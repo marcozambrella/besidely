@@ -13,11 +13,8 @@ os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-import limiti  # noqa: E402
 from app import app  # noqa: E402
-from database import crea_tabelle  # noqa: E402
 
-crea_tabelle([limiti])
 client = TestClient(app)
 
 
