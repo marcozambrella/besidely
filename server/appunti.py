@@ -19,15 +19,8 @@ from pydantic import BaseModel, Field, ValidationError
 from rank_bm25 import BM25Plus
 
 from database import Database, adesso, nuovo_id
-from utenti import errore, utente_corrente
-
-try:
-    from limiti import controlla_limite
-except ImportError:
-    # limiti.py arriva dal ramo "persone": senza limiti l'AI resta chiusa, mai aperta a tutti
-    def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
-        raise errore(503, "ai_spenta", "The AI assistant isn't switched on yet. Everything else works.")
-
+from limiti import QUOTA_FINITA, controlla_limite, errore, restituisci_prova
+from utenti import utente_corrente
 
 router = APIRouter(prefix="/api")
 
@@ -39,7 +32,6 @@ PAROLE_PER_PEZZO = 180
 PEZZI_PER_DOMANDA = 8
 
 # --- Cloudflare Workers AI ---
-AI_ACCESA = os.environ.get("AI_ACCESA", "0") == "1"
 CONTO_CLOUDFLARE = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
 INDIRIZZO_AI = "https://api.cloudflare.com/client/v4/accounts/" + CONTO_CLOUDFLARE + "/ai/v1/"
 CHIAVE_AI = os.environ.get("CLOUDFLARE_API_TOKEN", "")
@@ -282,15 +274,6 @@ def neuroni_rimasti() -> float:
     return NEURONI_AL_GIORNO - conto["spesi"]
 
 
-def errore_quota() -> HTTPException:
-    return errore(
-        429,
-        "quota_finita",
-        "This demo runs on free API keys and today's visitors used them all. Back at 00:00 UTC. "
-        "Coming soon: the full app without limits.",
-    )
-
-
 def salva_chiamata(id_chiamata: str, funzione: str, modello: str, token_entrata: int, token_uscita: int) -> None:
     neuroni = costo_in_neuroni(modello, token_entrata, token_uscita)
     with Database() as db:
@@ -309,7 +292,7 @@ def prenota_chiamata(funzione: str, modello: str, token_entrata: int, token_usci
     salva_chiamata(id_chiamata, funzione, modello, token_entrata, token_uscita)
     if neuroni_rimasti() < 0:
         annulla_chiamata(id_chiamata)
-        raise errore_quota()
+        raise errore(429, "quota_finita", QUOTA_FINITA)
     return id_chiamata
 
 
@@ -333,15 +316,10 @@ def stato_ai() -> dict:
     """Il sito la chiede prima di mostrare i pulsanti dell'AI."""
     domani = datetime.now(timezone.utc).date() + timedelta(days=1)
     return {
-        "accesa": AI_ACCESA,
+        "accesa": os.environ.get("AI_ACCESA", "") == "1",
         "quota_finita": neuroni_rimasti() < NEURONI_MINIMI,
         "riparte": domani.isoformat() + "T00:00:00+00:00",
     }
-
-
-def controlla_ai_accesa() -> None:
-    if not AI_ACCESA:
-        raise errore(503, "ai_spenta", "The AI assistant isn't switched on yet. Everything else works.")
 
 
 # ---------- Modello: qui e solo qui si parla con Cloudflare ----------
@@ -360,7 +338,7 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
     # 3036 è il codice di Cloudflare per "quota gratuita del giorno finita"
     if risposta.status_code == 429 and "3036" in risposta.text:
         segna_quota_finita()
-        raise errore_quota()
+        raise errore(429, "quota_finita", QUOTA_FINITA)
     # nel registro del server vanno solo i codici, mai il testo dello studente
     print("Cloudflare ha risposto", risposta.status_code, re.findall(r'"code":\s*(\d+)', risposta.text))
     raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
@@ -893,9 +871,13 @@ def salva_pagina(
 
     testo = dati.testo
     if dati.immagine:
-        controlla_ai_accesa()
         controlla_limite(richiesta, utente, "pagina")
-        testo = leggi_immagine(dati.immagine)
+        try:
+            testo = leggi_immagine(dati.immagine)
+        except Exception:
+            # colpa nostra, non sua: il tentativo non conta
+            restituisci_prova(richiesta, utente, "pagina")
+            raise
     with Database() as db:
         # se la rete cade a metà il sito rimanda la pagina: quella nuova prende il posto della vecchia
         db.esegui(
@@ -955,13 +937,16 @@ def fai_domanda(
     if salvata is not None and not dati.precedenti:
         return json.loads(salvata["risposta"])
 
-    controlla_ai_accesa()
-    controlla_limite(richiesta, utente, "domanda")
-    completa_vettori(id_documento, pezzi)
     precedenti = []
     for scambio in dati.precedenti:
         precedenti.append(scambio.model_dump())
-    risposta = rispondi(pagine, pezzi, dati.domanda, precedenti)
+    controlla_limite(richiesta, utente, "domanda")
+    try:
+        completa_vettori(id_documento, pezzi)
+        risposta = rispondi(pagine, pezzi, dati.domanda, precedenti)
+    except Exception:
+        restituisci_prova(richiesta, utente, "domanda")
+        raise
 
     if not precedenti:
         with Database() as db:
@@ -1042,9 +1027,12 @@ def genera_materiale(
         raise errore(409, "in_preparazione", "We're already working on it. This can take a minute.")
     IN_PREPARAZIONE.add(lavoro)
     try:
-        controlla_ai_accesa()
         controlla_limite(richiesta, utente, dati.tipo)
-        materiale = genera(pezzi, dati.tipo)
+        try:
+            materiale = genera(pezzi, dati.tipo)
+        except Exception:
+            restituisci_prova(richiesta, utente, dati.tipo)
+            raise
         with Database() as db:
             salva_materiale(db, documento, dati.tipo, materiale, oggi_dello_studente(utente))
             return leggi_materiale(db, id_documento, dati.tipo)

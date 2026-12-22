@@ -12,15 +12,8 @@ from pydantic import BaseModel, Field
 
 import appunti
 from appunti import Domanda
-from utenti import errore, utente_corrente
-
-try:
-    from limiti import controlla_ospite
-except ImportError:
-    # come in appunti.py: senza limiti la prova resta chiusa
-    def controlla_ospite(richiesta: Request, funzione: str, controllo_robot: str, codice_giudici: str) -> None:
-        raise errore(503, "ai_spenta", "The AI assistant isn't switched on yet. Everything else works.")
-
+from limiti import controlla_limite, controlla_ospite, errore, restituisci_prova
+from utenti import utente_corrente
 
 router = APIRouter(prefix="/api")
 
@@ -154,12 +147,16 @@ def chiedi_consiglio(dati: Domanda, richiesta: Request, utente: dict = Depends(u
     if e_in_pericolo(dati.domanda):
         # prima di limiti e quota: questa risposta deve arrivare sempre
         return {"risposta": RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
-    appunti.controlla_ai_accesa()
-    appunti.controlla_limite(richiesta, utente, "consigliere")
     precedenti = []
     for scambio in dati.precedenti:
         precedenti.append(scambio.model_dump())
-    return consiglia(dati.domanda, precedenti)
+    controlla_limite(richiesta, utente, "consigliere")
+    try:
+        return consiglia(dati.domanda, precedenti)
+    except Exception:
+        # colpa nostra, non sua: il tentativo non conta
+        restituisci_prova(richiesta, utente, "consigliere")
+        raise
 
 
 # ---------- Prova senza account: niente viene salvato ----------
@@ -195,11 +192,15 @@ def prova(funzione: str, dati: Prova, richiesta: Request) -> dict:
         if len("".join(dati.pagine)) > MASSIMO_CARATTERI_PROVA:
             raise errore(400, "documento_lungo", "This text is too long for the demo. Try fewer pages.")
 
-    appunti.controlla_ai_accesa()
     controlla_ospite(richiesta, funzione, dati.controllo_robot, dati.codice_giudici)
-    if funzione == "consigliere":
-        return consiglia(dati.domanda, [])
-    if funzione == "domanda":
-        appunti.aggiungi_vettori(pezzi)
-        return appunti.rispondi(pagine, pezzi, dati.domanda, [])
-    return appunti.genera(pezzi, funzione)
+    try:
+        if funzione == "consigliere":
+            return consiglia(dati.domanda, [])
+        if funzione == "domanda":
+            appunti.aggiungi_vettori(pezzi)
+            return appunti.rispondi(pagine, pezzi, dati.domanda, [])
+        return appunti.genera(pezzi, funzione)
+    except Exception:
+        # un ospite ha una prova sola: se l'AI si guasta deve poter riprovare
+        restituisci_prova(richiesta, None, funzione)
+        raise
