@@ -668,6 +668,56 @@ def test_tratti_sbagliati():
     assert disegno_di(codice) == {}
 
 
+# --- resistenza ---
+
+
+def test_tre_disegnano_insieme_e_vedono_la_stessa_cosa():
+    codice, ana, ben, cleo = in_tre()
+    amici = [ana, ben, cleo]
+    for amico in [ben, cleo]:
+        ana.fa("rispondi_permesso", id_utente=amico.id, cosa="lavagna", concesso=True)
+    for amico in amici:
+        amico.leggi()
+
+    # nessuno aspetta gli altri, come quando si disegna davvero
+    for passo in range(30):
+        for amico in amici:
+            messaggio = tratto("t-" + amico.id, [[passo / 100, 0.5]])
+            amico.canale.send_json({"tipo": "tratto", **messaggio})
+    for amico in amici:
+        amico.leggi()  # da qui in poi il server ha letto tutti i messaggi di tutti
+    disegno = disegno_di(codice)
+
+    atteso = []
+    for passo in range(30):
+        atteso.append([passo / 100, 0.5])
+    for amico in amici:
+        assert disegno["t-" + amico.id] == atteso
+
+    # chi entra adesso riceve lo stesso disegno in un colpo solo
+    cleo.cade()
+    cleo.entra(codice)
+    ricevuto = {}
+    for salvato in cleo.ricevuto("foglio")["tratti"]:
+        ricevuto[salvato["id"]] = salvato["punti"]
+    assert ricevuto == disegno
+
+
+def test_raffica_non_perde_messaggi_e_non_ferma_gli_altri():
+    codice, ana, ben, cleo = in_tre()
+    for _ in range(stanze.MESSAGGI_AL_SECONDO * 2):
+        ben.canale.send_json({"tipo": "tratto", **tratto("b1", [[0.5, 0.5]])})  # non ha il permesso
+    inizio = time.monotonic()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    assert time.monotonic() - inizio < 0.5
+    rifiuti = 0
+    for messaggio in ben.leggi():
+        if messaggio["tipo"] == "errore":
+            rifiuti = rifiuti + 1
+    assert rifiuti == stanze.MESSAGGI_AL_SECONDO * 2
+    assert disegno_di(codice) == {"a1": [[0.1, 0.1]]}
+
+
 # --- lavagna nel database ---
 
 

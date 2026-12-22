@@ -796,9 +796,12 @@ def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
     tratto["punti"].extend(punti)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] + len(punti)
     segna_foglio(stanza, foglio)
+    # agli altri bastano i punti nuovi
     pezzo = dict(tratto)
-    pezzo["punti"] = punti  # agli altri bastano i punti nuovi
-    avvisa_del_foglio(stanza, persona, messaggio.foglio, {"tipo": "tratto", "foglio": messaggio.foglio, **pezzo})
+    pezzo["punti"] = punti
+    pezzo["tipo"] = "tratto"
+    pezzo["foglio"] = messaggio.foglio
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, pezzo)
 
 
 def controlla_spazio(stanza: dict, foglio: dict, tratto: dict, quanti: int) -> None:
