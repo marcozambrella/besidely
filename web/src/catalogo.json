@@ -1,5 +1,33 @@
 [
-  { "id": "berretto", "nome": "Beanie", "posto": "testa", "rarita": "comune", "prezzo": 0, "gratis": true },
-  { "id": "cappellino", "nome": "Baseball Cap", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false },
-  { "id": "corona", "nome": "Crown", "posto": "testa", "rarita": "leggendario", "prezzo": 3000, "gratis": false }
+  {"id": "berretto", "nome": "Beanie", "posto": "testa", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "occhiali_tondi", "nome": "Round Glasses", "posto": "viso", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "sciarpa", "nome": "Scarf", "posto": "corpo", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "felpa_con_cappuccio", "nome": "Hoodie", "posto": "corpo", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "tazza", "nome": "Coffee Mug", "posto": "mano", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "zaino", "nome": "Backpack", "posto": "schiena", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "banner_quaderno", "nome": "Notebook Paper", "posto": "banner", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "banner_lavagna", "nome": "Chalkboard", "posto": "banner", "rarita": "comune", "prezzo": 0, "gratis": true},
+
+  {"id": "cappellino", "nome": "Baseball Cap", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "fiocco", "nome": "Hair Bow", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "occhiali_da_sole", "nome": "Sunglasses", "posto": "viso", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "cravatta", "nome": "Necktie", "posto": "corpo", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "banner_biblioteca", "nome": "Library Shelves", "posto": "banner", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "banner_pioggia", "nome": "Rainy Window", "posto": "banner", "rarita": "comune", "prezzo": 300, "gratis": false},
+
+  {"id": "cuffie", "nome": "Headphones", "posto": "testa", "rarita": "non_comune", "prezzo": 600, "gratis": false},
+  {"id": "orecchie_da_gatto", "nome": "Cat Ears", "posto": "testa", "rarita": "non_comune", "prezzo": 600, "gratis": false},
+  {"id": "camice", "nome": "Lab Coat", "posto": "corpo", "rarita": "non_comune", "prezzo": 600, "gratis": false},
+  {"id": "banner_tramonto", "nome": "Campus Sunset", "posto": "banner", "rarita": "non_comune", "prezzo": 600, "gratis": false},
+
+  {"id": "cilindro", "nome": "Top Hat", "posto": "testa", "rarita": "raro", "prezzo": 1200, "gratis": false},
+  {"id": "cappello_da_laurea", "nome": "Graduation Cap", "posto": "testa", "rarita": "raro", "prezzo": 1200, "gratis": false},
+  {"id": "banner_stelle", "nome": "Starry Night", "posto": "banner", "rarita": "raro", "prezzo": 1200, "gratis": false},
+
+  {"id": "cappello_da_mago", "nome": "Wizard Hat", "posto": "testa", "rarita": "epico", "prezzo": 2000, "gratis": false},
+  {"id": "mantello", "nome": "Hero Cape", "posto": "schiena", "rarita": "epico", "prezzo": 2000, "gratis": false},
+  {"id": "banner_aurora", "nome": "Northern Lights", "posto": "banner", "rarita": "epico", "prezzo": 2000, "gratis": false},
+
+  {"id": "corona", "nome": "Crown", "posto": "testa", "rarita": "leggendario", "prezzo": 3000, "gratis": false},
+  {"id": "banner_alloro", "nome": "Golden Laurel", "posto": "banner", "rarita": "leggendario", "prezzo": 3000, "gratis": false}
 ]
