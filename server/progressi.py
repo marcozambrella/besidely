@@ -412,7 +412,8 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
 def pescata_gratis(db: Database, utente: dict) -> bool:
     """Una pescata gratis al giorno, dopo aver studiato almeno un blocco."""
     oggi = oggi_di(utente)
-    if utente["giorno_pesca_gratis"] == oggi.isoformat():
+    # ">=" e non "==": chi torna indietro di un giorno cambiando fuso non deve ripescare
+    if utente["giorno_pesca_gratis"] >= oggi.isoformat():
         return False
     return leggi_giorni(db, utente["id"]).get(oggi) == "studiato"
 
