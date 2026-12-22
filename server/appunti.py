@@ -45,3 +45,23 @@ TABELLE = [
 
 
 # ---------- Mazzi e ripasso ----------
+
+# Metodo Leitner e non SM-2: si spiega in dieci secondi e basta un numero per carta, che lo studente può vedere.
+# Per esami a poche settimane la regolazione fine di SM-2 non serve.
+# Il numero in posizione 3 sono i giorni di attesa della scatola 3: ogni scatola raddoppia l'attesa.
+GIORNI_SCATOLA = [0, 1, 2, 4, 8, 16, 32]
+ULTIMA_SCATOLA = len(GIORNI_SCATOLA) - 1
+
+
+def nuova_scatola(scatola: int, voto: str) -> int:
+    """La scatola in cui finisce una carta dopo il voto dello studente."""
+    if voto == "again":
+        # non la sapeva: si ricomincia, e la rivede oggi stesso
+        return 0
+    if voto == "hard":
+        # resta dov'è, ma una carta nuova passa almeno a domani
+        return max(scatola, 1)
+    if voto == "good":
+        return min(scatola + 1, ULTIMA_SCATOLA)
+    # easy
+    return min(scatola + 2, ULTIMA_SCATOLA)
