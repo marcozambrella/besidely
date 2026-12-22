@@ -1,0 +1,13 @@
+# segreti: mai nel repo
+.env
+.env.*
+
+# generati
+__pycache__/
+.venv/
+node_modules/
+dist/
+*.db
+.pytest_cache/
+*.blend
+*.blend1
