@@ -241,7 +241,8 @@ def ciambella(centro, raggio_x, raggio_y, spessore, spicchi=28, lati=10, inclina
     for spicchio in range(spicchi):
         giro = 2 * math.pi * spicchio / spicchi
         for lato in range(lati):
-            angolo = 2 * math.pi * lato / lati
+            # mezzo passo in più: verso fuori c'è una faccia, non uno spigolo a punta
+            angolo = 2 * math.pi * (lato + 0.5) / lati
             fuori = spessore * math.cos(angolo)
             x = centro[0] + (raggio_x + fuori) * math.cos(giro)
             y = centro[1] + (raggio_y + fuori) * math.sin(giro)
@@ -1288,6 +1289,9 @@ def esporta_tutto(cartella):
     for stato in STATI_MASCOTTE:
         svuota_scena()
         crea_mascotte(stato)
+        # un .glb non sa far brillare una sfumatura e la schiarirebbe tutta: la luce propria la mette il sito
+        for materia in bpy.data.materials:
+            materia.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0
         esporta(os.path.join(cartella, "mascotte_" + stato + ".glb"))
 
 
