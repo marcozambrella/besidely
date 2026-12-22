@@ -122,9 +122,13 @@ TABELLE = [
 ]
 
 
+# l'elenco si legge dal disco: una volta sola, all'avvio
+FUSI = available_timezones()
+
+
 def controlla_fuso(fuso: str) -> str:
     """Un fuso inventato romperebbe il calcolo dei giorni."""
-    if fuso not in available_timezones():
+    if fuso not in FUSI:
         raise ValueError("unknown time zone")
     return fuso
 
@@ -333,7 +337,7 @@ def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
 @router.post("/registrati")
 def registrati(dati: Iscrizione) -> dict:
     if anni_compiuti(dati.nascita) < ETA_MINIMA:
-        raise errore(403, "eta_minima", "You must be 16 or older to use Besidely.")
+        raise errore(403, "eta_minima", f"You must be {ETA_MINIMA} or older to use Besidely.")
 
     email = dati.email.strip().lower()
     with Database() as db:
@@ -398,7 +402,7 @@ def frena_tentativi(email: str, rete: str) -> None:
         if tentativo["email"] == email and tentativo["rete"] == rete:
             di_persona = di_persona + 1
     if di_persona > TENTATIVI_PER_PERSONA or di_rete > TENTATIVI_PER_RETE or di_email > TENTATIVI_PER_EMAIL:
-        raise errore(429, "troppi_tentativi", "Too many attempts. Wait 15 minutes, then try again.")
+        raise errore(429, "troppi_tentativi", f"Too many attempts. Wait {MINUTI_DI_ATTESA} minutes, then try again.")
 
 
 @router.post("/accedi")
@@ -479,6 +483,14 @@ def salva_banner(db: Database, id_utente: str, banner: str) -> str:
     return banner
 
 
+def immagine_banner(db: Database, utente: dict) -> str | None:
+    """L'immagine caricata dalla persona, oppure None se usa un banner del catalogo."""
+    if utente["banner"] != BANNER_CARICATO:
+        return None
+    riga = db.leggi_uno("SELECT immagine FROM banner_caricati WHERE id_utente = ?", (utente["id"],))
+    return riga["immagine"]
+
+
 @router.patch("/io")
 def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
@@ -535,7 +547,7 @@ def aggiungi_corso(dati: NuovoCorso, utente: dict = Depends(utente_corrente)) ->
         corso["data_esame"] = dati.data_esame.isoformat()
     with Database() as db:
         if len(db.leggi_tutti("SELECT id FROM corsi WHERE id_utente = ?", (utente["id"],))) >= CORSI_MASSIMI:
-            raise errore(409, "troppi_corsi", "You can have up to 20 classes. Delete one to add another.")
+            raise errore(409, "troppi_corsi", f"You can have up to {CORSI_MASSIMI} classes. Delete one to add another.")
         db.esegui(
             """INSERT INTO corsi (id, id_utente, nome, materia, tipo, data_esame, creato)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -576,14 +588,6 @@ def sono_amici(db: Database, uno: str, altro: str) -> bool:
         (primo, secondo),
     )
     return amicizia is not None
-
-
-def immagine_banner(db: Database, utente: dict) -> str | None:
-    """L'immagine caricata dalla persona, oppure None se usa un banner del catalogo."""
-    if utente["banner"] != BANNER_CARICATO:
-        return None
-    riga = db.leggi_uno("SELECT immagine FROM banner_caricati WHERE id_utente = ?", (utente["id"],))
-    return riga["immagine"]
 
 
 def controlla_persona(db: Database, id_utente: str) -> None:
