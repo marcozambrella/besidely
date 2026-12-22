@@ -668,7 +668,7 @@ def giro_cappello(raggio, fuori):
         giro = 360 * passo / 24 - 180
         altezza = altezza_attaccatura(giro, 26, 22, 13, -6) + 3
         punti.append(tuple(punto_testa(direzione_da_gradi(giro, altezza), fuori)))
-    return tubo(punti, [raggio] * 25, 12, 2)
+    return tubo(punti, [raggio] * 25, 10, 1)
 
 
 def berretto():
