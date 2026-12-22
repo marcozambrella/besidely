@@ -1,16 +1,18 @@
 """Assistente appunti: domande con pagina citata, mappe, schemi, flashcard e quiz.
 
-Il file si legge dall'alto in basso: tabelle, testo, ricerca, documenti, mazzi.
+Il file si legge dall'alto in basso: tabelle, testo, ricerca, modello, documenti, mazzi.
 """
 
+import os
 import re
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import httpx2
 import numpy as np
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, ValidationError
 from rank_bm25 import BM25Plus
 
 from database import Database, adesso, nuovo_id
@@ -23,6 +25,25 @@ MASSIMO_PAGINE = 60
 # un libro di testo fitto arriva a circa 5.000 caratteri per pagina
 MASSIMO_CARATTERI = 300_000
 PAROLE_PER_PEZZO = 180
+
+# --- Cloudflare Workers AI ---
+AI_ACCESA = os.environ.get("AI_ACCESA", "0") == "1"
+INDIRIZZO_AI = "https://api.cloudflare.com/client/v4/accounts/" + os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") + "/ai/v1/"
+CHIAVE_AI = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+
+MODELLO_TESTI = "@cf/google/gemma-4-26b-a4b-it"
+MODELLO_VETTORI = "@cf/baai/bge-m3"
+
+# i neuroni sono l'unità di prezzo di Cloudflare: quanti per un milione di token in entrata e in uscita
+PREZZI = {
+    "@cf/google/gemma-4-26b-a4b-it": (9091, 27273),
+    "@cf/baai/bge-m3": (1075, 0),
+    "@cf/google/embeddinggemma-2": (154, 0),
+}
+# ogni giorno ce ne sono 10.000 gratis per tutta l'app: ci fermiamo un po' prima
+NEURONI_AL_GIORNO = 9500
+# con meno di così non si riesce più a fare neanche una domanda
+NEURONI_MINIMI = 50
 
 TABELLE = [
     """CREATE TABLE IF NOT EXISTS documenti (
@@ -47,6 +68,16 @@ TABELLE = [
         testo TEXT NOT NULL,
         vettore BYTEA,
         PRIMARY KEY (id_documento, posizione)
+    )""",
+    # una riga per ogni chiamata al modello: serve a non superare la quota gratuita del giorno
+    """CREATE TABLE IF NOT EXISTS chiamate_ai (
+        id TEXT PRIMARY KEY,
+        giorno TEXT NOT NULL,
+        funzione TEXT NOT NULL,
+        modello TEXT NOT NULL,
+        token_entrata INTEGER NOT NULL,
+        token_uscita INTEGER NOT NULL,
+        neuroni REAL NOT NULL
     )""",
     # un mazzo nasce a mano oppure dalle flashcard di un documento
     """CREATE TABLE IF NOT EXISTS mazzi (
@@ -183,6 +214,188 @@ def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndar
     for posizione in posizioni[:quanti]:
         trovati.append(pezzi[posizione])
     return trovati
+
+
+# ---------- Quota: i neuroni spesi oggi da tutta l'app ----------
+
+
+def giorno_quota() -> str:
+    """Cloudflare azzera il conto a mezzanotte UTC, per tutti."""
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def costo_in_neuroni(modello: str, token_entrata: int, token_uscita: int) -> float:
+    prezzo_entrata, prezzo_uscita = PREZZI[modello]
+    return (token_entrata * prezzo_entrata + token_uscita * prezzo_uscita) / 1_000_000
+
+
+def neuroni_rimasti() -> float:
+    with Database() as db:
+        conto = db.leggi_uno("SELECT SUM(neuroni) AS spesi FROM chiamate_ai WHERE giorno = ?", (giorno_quota(),))
+    if conto["spesi"] is None:
+        # oggi nessuno ha ancora usato l'AI
+        return NEURONI_AL_GIORNO
+    return NEURONI_AL_GIORNO - conto["spesi"]
+
+
+def errore_quota() -> HTTPException:
+    return errore(
+        429,
+        "quota_finita",
+        "This demo runs on free API keys and today's visitors used them all. Back at 00:00 UTC. "
+        "Coming soon: the full app without limits.",
+    )
+
+
+def salva_chiamata(id_chiamata: str, funzione: str, modello: str, token_entrata: int, token_uscita: int) -> None:
+    neuroni = costo_in_neuroni(modello, token_entrata, token_uscita)
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO chiamate_ai (id, giorno, funzione, modello, token_entrata, token_uscita, neuroni)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET token_entrata = excluded.token_entrata,
+                   token_uscita = excluded.token_uscita, neuroni = excluded.neuroni""",
+            (id_chiamata, giorno_quota(), funzione, modello, token_entrata, token_uscita, neuroni),
+        )
+
+
+def prenota_chiamata(funzione: str, modello: str, token_entrata: int, token_uscita: int) -> str:
+    """Prima di chiamare si segna la spesa massima, così due richieste insieme non superano la quota."""
+    if costo_in_neuroni(modello, token_entrata, token_uscita) > neuroni_rimasti():
+        raise errore_quota()
+    id_chiamata = nuovo_id()
+    salva_chiamata(id_chiamata, funzione, modello, token_entrata, token_uscita)
+    return id_chiamata
+
+
+def annulla_chiamata(id_chiamata: str) -> None:
+    with Database() as db:
+        db.esegui("DELETE FROM chiamate_ai WHERE id = ?", (id_chiamata,))
+
+
+@router.get("/ai/stato")
+def stato_ai() -> dict:
+    """Il sito la chiede prima di mostrare i pulsanti dell'AI."""
+    domani = datetime.now(timezone.utc).date() + timedelta(days=1)
+    return {
+        "accesa": AI_ACCESA,
+        "quota_finita": neuroni_rimasti() < NEURONI_MINIMI,
+        "riparte": domani.isoformat() + "T00:00:00+00:00",
+    }
+
+
+def controlla_ai_accesa() -> None:
+    if not AI_ACCESA:
+        raise errore(503, "ai_spenta", "The AI assistant isn't switched on yet. Everything else works.")
+
+
+# ---------- Modello: qui e solo qui si parla con Cloudflare ----------
+
+
+def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
+    """L'unica funzione che esce su internet. Nelle prove si sostituisce con una finta."""
+    intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
+    try:
+        risposta = httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=120)
+    except httpx2.HTTPError:
+        raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
+
+    if risposta.status_code == 200:
+        return risposta.json()
+    # 3036 è il codice di Cloudflare per "quota gratuita del giorno finita"
+    if risposta.status_code == 429 and "3036" in risposta.text:
+        raise errore_quota()
+    # nel registro del server va il motivo, mai il testo dello studente
+    print("Cloudflare ha risposto", risposta.status_code, risposta.text[:300])
+    raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
+
+
+def chiama_e_conta(funzione: str, percorso: str, corpo: dict, token_entrata: int, token_uscita: int) -> dict:
+    """Prenota la spesa stimata, chiama il modello e poi scrive la spesa vera."""
+    modello = corpo["model"]
+    id_chiamata = prenota_chiamata(funzione, modello, token_entrata, token_uscita)
+    try:
+        risposta = chiama_cloudflare(percorso, corpo)
+    except HTTPException:
+        # il modello non ha lavorato: la spesa prenotata si toglie
+        annulla_chiamata(id_chiamata)
+        raise
+    # se la risposta non dice quanti token ha usato resta valida la stima
+    uso = risposta.get("usage")
+    if uso:
+        salva_chiamata(id_chiamata, funzione, modello, uso["prompt_tokens"], uso.get("completion_tokens", 0))
+    return risposta
+
+
+def conta_token(testo: str) -> int:
+    """Una stima prudente: in inglese un token è lungo circa 4 caratteri."""
+    return len(testo) // 3
+
+
+def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma: type[BaseModel] | None) -> str:
+    """Una domanda al modello. Con "forma" gli si chiede di rispondere in JSON con quei campi."""
+    corpo = {
+        "model": MODELLO_TESTI,
+        "messages": messaggi,
+        "max_completion_tokens": massimo_token,
+        # poca fantasia: deve restare vicino al documento
+        "temperature": 0.2,
+        # senza questo il modello scrive un lungo ragionamento, che si paga
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    if forma is not None:
+        schema = {"name": forma.__name__, "schema": forma.model_json_schema()}
+        corpo["response_format"] = {"type": "json_schema", "json_schema": schema}
+
+    token_entrata = 0
+    for messaggio in messaggi:
+        token_entrata += conta_token(messaggio["content"])
+    risposta = chiama_e_conta(funzione, "chat/completions", corpo, token_entrata, massimo_token)
+    testo = risposta["choices"][0]["message"]["content"]
+    if testo is None:
+        return ""
+    return testo
+
+
+def solo_json(testo: str) -> str:
+    """A volte il modello scrive qualcosa prima o dopo il JSON: si tiene dalla prima graffa all'ultima."""
+    return testo[testo.find("{") : testo.rfind("}") + 1]
+
+
+def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: type[BaseModel]) -> BaseModel:
+    """Cloudflare non garantisce che il JSON sia giusto: lo controlla Pydantic, e c'è un solo secondo tentativo."""
+    testo = chiedi_testo(funzione, messaggi, massimo_token, forma)
+    try:
+        return forma.model_validate_json(solo_json(testo))
+    except ValidationError as problema:
+        correzione = "Your JSON was not valid. Send the whole JSON again, corrected.\n" + str(problema)[:1000]
+    messaggi = messaggi + [{"role": "assistant", "content": testo}, {"role": "user", "content": correzione}]
+    testo = chiedi_testo(funzione, messaggi, massimo_token, forma)
+    try:
+        return forma.model_validate_json(solo_json(testo))
+    except ValidationError:
+        raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
+
+
+def calcola_vettori(testi: list[str], per_domanda: bool) -> list[np.ndarray]:
+    """Trasforma ogni testo in un vettore lungo 1, così il prodotto tra due vettori dice quanto si somigliano."""
+    if MODELLO_VETTORI == "@cf/google/embeddinggemma-2":
+        # questo modello vuole sapere se il testo è una domanda o un pezzo di documento
+        inizio = "title: none | text: "
+        if per_domanda:
+            inizio = "task: search result | query: "
+        testi = [inizio + testo for testo in testi]
+
+    vettori = []
+    # cinquanta testi per volta, per non mandare richieste enormi
+    for partenza in range(0, len(testi), 50):
+        gruppo = testi[partenza : partenza + 50]
+        corpo = {"model": MODELLO_VETTORI, "input": gruppo}
+        risposta = chiama_e_conta("vettori", "embeddings", corpo, conta_token("".join(gruppo)), 0)
+        for dato in risposta["data"]:
+            vettore = np.array(dato["embedding"], dtype=np.float32)
+            vettori.append(vettore / np.linalg.norm(vettore))
+    return vettori
 
 
 # ---------- Documenti ----------

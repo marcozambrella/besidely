@@ -3,6 +3,7 @@
 Per lanciarle: uv run pytest prove_ai.py
 """
 
+import json
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -13,7 +14,9 @@ os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
 from app import app  # noqa: E402
@@ -138,6 +141,111 @@ def test_ricerca_per_significato():
 def test_unione_delle_classifiche():
     # il pezzo 2 è secondo in tutte e due, gli altri sono primi in una e ultimi nell'altra
     assert appunti.unisci_classifiche([[0, 2, 3, 1], [1, 2, 3, 0]])[0] == 2
+
+
+# ---------- Modello e quota ----------
+
+
+class ModelloFinto:
+    """Prende il posto di Cloudflare: dà le risposte preparate dalla prova e ricorda che cosa gli è stato chiesto."""
+
+    def __init__(self):
+        self.risposte = []
+        self.richieste = []
+
+    def chiama(self, percorso: str, corpo: dict) -> dict:
+        self.richieste.append(corpo)
+        if percorso == "embeddings":
+            dati = []
+            for testo in corpo["input"]:
+                # un vettore finto: quante volte compaiono tre lettere
+                dati.append({"embedding": [testo.count("a") + 1, testo.count("e"), testo.count("o")]})
+            return {"data": dati, "usage": {"prompt_tokens": 100}}
+        risposta = self.risposte.pop(0)
+        if isinstance(risposta, Exception):
+            raise risposta
+        if not isinstance(risposta, str):
+            risposta = json.dumps(risposta)
+        uso = {"prompt_tokens": 1000, "completion_tokens": 100}
+        return {"choices": [{"message": {"content": risposta}}], "usage": uso}
+
+
+@pytest.fixture
+def modello(monkeypatch):
+    """AI accesa, quota intatta e modello finto."""
+    with Database() as db:
+        db.esegui("DELETE FROM chiamate_ai")
+    finto = ModelloFinto()
+    monkeypatch.setattr(appunti, "AI_ACCESA", True)
+    monkeypatch.setattr(appunti, "chiama_cloudflare", finto.chiama)
+    return finto
+
+
+class Saluto(BaseModel):
+    saluto: str
+
+
+MESSAGGI = [{"role": "user", "content": "Say hi"}]
+
+
+def test_i_neuroni_si_contano(modello):
+    modello.risposte = [{"saluto": "hi"}]
+    appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    # 1000 token in entrata e 100 in uscita con i prezzi di Gemma 4
+    assert appunti.neuroni_rimasti() == pytest.approx(9500 - 9.091 - 2.7273)
+
+
+def test_json_sbagliato_un_solo_nuovo_tentativo(modello):
+    modello.risposte = ["Sure! Here it is", 'Fixed: {"saluto": "hi"} Bye']
+    assert appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto).saluto == "hi"
+
+    modello.risposte = ["no", "still no", {"saluto": "too late"}]
+    with pytest.raises(HTTPException) as errore:
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert errore.value.detail["codice"] == "risposta_illeggibile"
+    # il terzo tentativo non è mai partito
+    assert len(modello.risposte) == 1
+
+
+def test_quota_finita(modello):
+    modello.risposte = [{"saluto": "hi"}]
+    assert client.get("/api/ai/stato").json()["quota_finita"] is False
+    # un milione di token in entrata costa 9.091 neuroni: ne restano 409
+    appunti.salva_chiamata("grossa", "domanda", appunti.MODELLO_TESTI, 1_000_000, 0)
+    appunti.salva_chiamata("altra", "domanda", appunti.MODELLO_TESTI, 40_000, 0)
+    assert client.get("/api/ai/stato").json()["quota_finita"] is True
+    with pytest.raises(HTTPException) as errore:
+        appunti.chiedi_json("domanda", MESSAGGI, 2000, Saluto)
+    assert errore.value.detail["codice"] == "quota_finita"
+    # il modello non è stato chiamato
+    assert modello.richieste == []
+
+
+def test_se_il_modello_non_risponde_non_si_paga(modello):
+    modello.risposte = [appunti.errore(502, "ai_non_risponde", "...")]
+    with pytest.raises(HTTPException):
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert appunti.neuroni_rimasti() == 9500
+
+
+class RispostaFinta:
+    def __init__(self, stato: int, testo: str):
+        self.status_code = stato
+        self.text = testo
+
+
+def test_errori_di_cloudflare(monkeypatch):
+    # stato, testo della risposta, codice che arriva al sito
+    casi = [
+        (429, '{"errors": [{"code": 3036, "message": "daily free allocation"}]}', "quota_finita"),
+        (429, '{"errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}]}', "ai_non_risponde"),
+        (410, '{"errors": [{"code": 5028, "message": "deprecated"}]}', "ai_non_risponde"),
+    ]
+    for stato, testo, codice in casi:
+        monkeypatch.setattr(appunti.httpx2, "post", lambda *a, **k: RispostaFinta(stato, testo))
+        with pytest.raises(HTTPException) as errore:
+            appunti.chiama_cloudflare("chat/completions", {})
+        assert errore.value.detail["codice"] == codice
 
 
 # ---------- Mazzi e ripasso ----------
