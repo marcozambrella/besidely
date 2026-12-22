@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 MODALITA = "sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim"
 MODALITA_QUIZ = ["quiz_round", "team_battle"]
 
-# numeri del gioco: li decide Marco
+# numeri del gioco: si cambiano solo qui
 MINUTI_SPRINT = 15
 MINUTI_POMODORO = 25
 SECONDI_RISPOSTA = 10  # per leggere la risposta giusta prima della domanda dopo
