@@ -115,6 +115,7 @@ def test_nessuna_parola_si_perde():
 
 def test_caratteri_invisibili_tolti():
     assert appunti.pulisci_testo("a\u200bb\x00c\u202ed\n") == "abcd"
+    assert appunti.pulisci_testo("photo-\nsynthesis, x -\n1") == "photosynthesis, x -\n1"
 
 
 def pezzi_di_prova() -> list[dict]:
@@ -127,7 +128,8 @@ def pezzi_di_prova() -> list[dict]:
 def test_ricerca_per_parole():
     trovati = appunti.cerca(pezzi_di_prova(), "When did the French Revolution start?", 1)
     assert trovati[0]["pagina"] == 3
-    assert appunti.parole_di("ﬁelds photo-\nsynthesis") == ["field", "photosynthesi"]
+    # il primo carattere è "ﬁ", che nei PDF è uno solo
+    assert appunti.parole_di("ﬁelds of energy") == ["field", "of", "energy"]
 
 
 def test_ricerca_per_significato():

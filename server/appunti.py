@@ -133,14 +133,19 @@ TABELLE = [
 
 
 def pulisci_testo(testo: str) -> str:
-    """Toglie i caratteri invisibili: disturbano la ricerca e possono nascondere ordini per il modello."""
+    """Toglie i caratteri invisibili e riunisce le parole spezzate a fine riga.
+
+    I caratteri invisibili disturbano la ricerca e possono nascondere ordini per il modello.
+    """
     puliti = []
     for carattere in testo:
         # le categorie che iniziano per C sono i caratteri di controllo, invisibili o senza significato
         invisibile = unicodedata.category(carattere).startswith("C")
         if carattere in "\n\t" or not invisibile:
             puliti.append(carattere)
-    return "".join(puliti).strip()
+    pulito = "".join(puliti)
+    # "photo-" a capo "synthesis" torna una parola sola
+    return re.sub(r"(?<=[a-z])-[ \t]*\n\s*(?=[a-z])", "", pulito).strip()
 
 
 def dividi_in_frasi(testo: str) -> list[str]:
@@ -186,8 +191,6 @@ def dividi_in_pezzi(pagine: list[dict]) -> list[dict]:
 
 def parole_di(testo: str) -> list[str]:
     """Le parole in minuscolo, senza la "s" finale: così "cells" trova anche "cell"."""
-    # riunisce le parole spezzate a fine riga
-    testo = re.sub(r"-\s*\n\s*", "", testo)
     # NFKC trasforma i caratteri speciali dei PDF in lettere normali: "ﬁ", che è un carattere solo, diventa "fi"
     testo = unicodedata.normalize("NFKC", testo).lower()
     parole = []
@@ -496,7 +499,7 @@ def lettere_di(testo: str) -> str:
     """
     testo = unicodedata.normalize("NFKC", testo).lower()
     testo = re.sub("[‐‑–—−]", "-", testo)
-    # tra due lettere il trattino non è un meno: "well-known", "photo-\nsynthesis"
+    # tra due lettere il trattino non è un meno, come in "well-known"
     testo = re.sub(r"(?<=[a-z])\s*-\s*(?=[a-z])", "", testo)
     tenuti = []
     for carattere in testo:
