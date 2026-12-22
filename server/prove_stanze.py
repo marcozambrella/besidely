@@ -478,3 +478,89 @@ def test_messaggi_enormi():
     assert ben.rifiutato("chat", testo="a" * 50_000) == "troppo_grande"
     assert ben.rifiutato("mostra", immagine="a" * 600_000) == "troppo_grande"
     assert ana.ricevuto("chat") is None
+
+
+# --- timer e modalità ---
+
+
+def fase_di(codice: str) -> str:
+    return stato_di(codice)["timer"]["fase"]
+
+
+def secondi_rimasti(codice: str) -> int:
+    return round(stanze.stanze_aperte[codice]["timer"]["finisce"] - modalita.ora_adesso())
+
+
+def test_sprint_solo_chi_guida_comanda_il_timer():
+    codice, ana, ben, cleo = in_tre("sprint")
+    assert ben.rifiutato("timer", azione="avvia") == "permesso_negato"
+    assert ana.rifiutato("timer", azione="pausa") == "mossa_non_valida"
+    ana.fa("timer", azione="avvia")
+    assert ben.ricevuto("stato")["stato"]["timer"]["fase"] == "focus"
+    assert secondi_rimasti(codice) == 15 * 60
+    ana.fa("timer", azione="avvia")  # premuto due volte: non riparte da capo
+    passano(15 * 60 - 5)
+    assert fase_di(codice) == "focus"
+    passano(5)
+    assert fase_di(codice) == "fine"
+    ana.fa("timer", azione="avvia")  # si può ricominciare
+    assert fase_di(codice) == "focus"
+
+
+def test_pausa_e_ripresa():
+    codice, ana, ben, cleo = in_tre("sprint", {"minuti": 10})
+    ana.fa("timer", azione="avvia")
+    passano(60)
+    ana.fa("timer", azione="pausa")
+    timer = cleo.ricevuto("stato")["stato"]["timer"]
+    assert timer["in_pausa"] is True
+    assert timer["in_pausa_da"].endswith("+00:00")
+    passano(1000)
+    assert fase_di(codice) == "focus"
+    ana.fa("timer", azione="avvia")
+    assert stato_di(codice)["timer"]["in_pausa"] is False
+    assert secondi_rimasti(codice) == 9 * 60
+
+
+def test_pomodoro_intero_da_soli():
+    ana = Amico("Ana")
+    codice = ana.crea("pomodoro")
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    fasi = []
+    while fase_di(codice) != "fine":
+        timer = stato_di(codice)["timer"]
+        fasi.append([timer["fase"], timer["giro"], timer["giri"], secondi_rimasti(codice)])
+        passano(secondi_rimasti(codice))
+    assert fasi == [
+        ["focus", 1, 4, 1500],
+        ["riposo", 1, 4, 300],
+        ["focus", 2, 4, 1500],
+        ["riposo", 2, 4, 300],
+        ["focus", 3, 4, 1500],
+        ["riposo", 3, 4, 300],
+        ["focus", 4, 4, 1500],
+    ]
+
+
+def test_flow_finisce_solo_quando_lo_decide_chi_guida():
+    codice, ana, ben, cleo = in_tre("flow")
+    ana.fa("timer", azione="avvia")
+    passano(5 * 3600)
+    assert stato_di(codice)["timer"]["finisce"] is None
+    assert fase_di(codice) == "focus"
+    ana.fa("timer", azione="salta")
+    assert fase_di(codice) == "fine"
+    assert ana.rifiutato("timer", azione="salta") == "mossa_non_valida"
+
+
+def test_dopo_un_riavvio_si_recuperano_le_fasi_passate():
+    codice, ana, ben, cleo = in_tre("pomodoro")
+    ana.fa("timer", azione="avvia")
+    passano(1)
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+    modalita.time.avanti = modalita.time.avanti + 40 * 60  # focus 25, riposo 5, e 10 minuti del secondo focus
+    ben.entra(codice)
+    passano(0)
+    assert [fase_di(codice), stato_di(codice)["timer"]["giro"]] == ["focus", 2]
+    assert abs(secondi_rimasti(codice) - 15 * 60) <= 2  # nessuna deriva

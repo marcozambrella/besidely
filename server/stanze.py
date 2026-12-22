@@ -653,6 +653,18 @@ def controlla_immagine(immagine: str) -> None:
         raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
 
 
+class MessaggioTimer(BaseModel):
+    azione: str = Field(pattern="^(avvia|pausa|salta)$")
+
+
+def su_timer(stanza: dict, persona: dict, messaggio: MessaggioTimer) -> None:
+    pretendi_guida(stanza, persona)
+    if modalita.controlla_tempo(stanza):
+        cambia(stanza)  # il tempo era appena scaduto: il comando vale per la fase nuova
+    modalita.comanda_timer(stanza, messaggio.azione)
+    cambia(stanza)
+
+
 # tipo del messaggio -> (modello che lo controlla, funzione che lo esegue)
 AZIONI = {
     "esci": (MessaggioVuoto, su_esci),
@@ -667,6 +679,7 @@ AZIONI = {
     "sottotitolo": (MessaggioSottotitolo, su_sottotitolo),
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
+    "timer": (MessaggioTimer, su_timer),
 }
 
 
