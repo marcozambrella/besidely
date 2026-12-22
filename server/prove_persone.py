@@ -1833,3 +1833,21 @@ def test_29_febbraio(orologio):
     assert studia(orologio, intestazione, 15)["streak"] == 3
     assert giorni_studiati(intestazione) == ["2028-02-28", "2028-02-29", "2028-03-01"]
     assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto"]
+
+
+def test_cambiare_fuso_non_regala_pescate(orologio):
+    _, intestazione = nuovo_utente("furbo")
+    cambia_fuso(intestazione, LOS_ANGELES)
+    punta(orologio, "2026-04-14 20:00", LOS_ANGELES)
+    studia(orologio, intestazione, 15)
+    # poco dopo a New York è già il 15, mentre a Los Angeles è ancora il 14: ha studiato in tutti e due i giorni
+    cambia_fuso(intestazione, NEW_YORK)
+    punta(orologio, "2026-04-15 00:30", NEW_YORK)
+    studia(orologio, intestazione, 15)
+
+    riuscite = 0
+    for fuso in [NEW_YORK, LOS_ANGELES, NEW_YORK, LOS_ANGELES]:
+        cambia_fuso(intestazione, fuso)
+        if client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200:
+            riuscite = riuscite + 1
+    assert riuscite == 1
