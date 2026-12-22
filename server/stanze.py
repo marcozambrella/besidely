@@ -10,6 +10,7 @@ Come funziona, in breve:
 """
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -22,6 +23,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 
 import modalita
+import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
 from utenti import errore, utente_corrente, utente_da_token
@@ -45,6 +47,7 @@ MASSIMO_CARATTERI = 40_000  # per un messaggio normale
 MASSIMO_CARATTERI_PESANTI = 500_000  # per i messaggi che possono contenere un'immagine o un mazzo
 MESSAGGI_PESANTI = ["foglio", "mostra", "gioco"]
 MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
+MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
 PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3}
@@ -75,6 +78,9 @@ TABELLE = [
 # codice -> stanza. Vedi in cima al file perché può stare in memoria
 stanze_aperte: dict[str, dict] = {}
 
+# compiti partiti in sottofondo e non ancora finiti
+compiti_in_corso: set[asyncio.Task] = set()
+
 # id utente -> orari dei codici sbagliati
 codici_sbagliati: dict[str, list[float]] = {}
 
@@ -99,6 +105,7 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "allontanati": [],
         "timer": modalita.nuovo_timer(),
         "gioco": {},
+        "fine_annunciata": False,
         "vuota_da": ora_adesso(),
         "senza_host_da": ora_adesso(),
         # da qui in giù resta solo in memoria: vedi SOLO_IN_MEMORIA
@@ -225,8 +232,33 @@ def manda_a_tutti(stanza: dict, messaggio: dict, tranne: str | None = None) -> N
 def cambia(stanza: dict) -> None:
     """Da chiamare dopo ogni modifica alla stanza: sistema le conseguenze, segna da salvare e avvisa tutti."""
     ferma_schermo_senza_permesso(stanza)
+    controlla_fine(stanza)
     stanza["da_salvare"] = True
     manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
+
+
+def controlla_fine(stanza: dict) -> None:
+    """Quando il timer arriva alla fine, fa partire una volta sola `annuncia_fine`."""
+    finita = stanza["timer"]["fase"] == "fine"
+    if finita and not stanza["fine_annunciata"]:
+        compito = asyncio.create_task(annuncia_fine(stanza, collegati(stanza)))
+        # asyncio dimentica i compiti che nessuno tiene da parte
+        compiti_in_corso.add(compito)
+        compito.add_done_callback(compiti_in_corso.discard)
+    stanza["fine_annunciata"] = finita
+
+
+async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
+    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni.
+
+    È l'unico punto in cui le stanze parlano con progressi.py.
+    """
+    try:
+        await asyncio.to_thread(progressi.sessione_condivisa_finita, stanza["codice"], presenti)
+    except Exception:
+        # senza database si perde il bonus, ma il gruppo deve poter chiudere lo stesso
+        registro.exception("fine della sessione, stanza %s", stanza["codice"])
+    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
 
 
 def ferma_schermo_senza_permesso(stanza: dict) -> None:
@@ -281,9 +313,8 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     stanza["posta"][id_utente] = posta
     controlla_host(stanza)
     manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": None})
-    for id_altro, immagine in stanza["foto"].items():
-        # le foto non stanno nello stato, che parte spesso e deve restare leggero
-        manda(stanza, id_utente, {"tipo": "mostra", "da": id_altro, "cosa": "foto", "immagine": immagine})
+    for id_altro in stanza["foto"]:
+        manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
     cambia(stanza)
     return posta
 
@@ -442,6 +473,13 @@ class MessaggioReazione(BaseModel):
     nome: str = Field(pattern="^[a-z_]{1,20}$")
 
 
+class MessaggioMostra(BaseModel):
+    cosa: str = Field(pattern="^(foto|video|cartello|schermo|niente)$")
+    immagine: str = Field(default="", max_length=MASSIMO_FOTO)
+    testo: str = Field(default="", max_length=140)
+    dal_vivo: bool = False
+
+
 def pretendi_guida(stanza: dict, persona: dict) -> None:
     if ruolo_di(stanza, persona) == "student":
         raise Rifiuto("permesso_negato", "Only the host or a teacher can do this.")
@@ -578,6 +616,43 @@ def su_reazione(stanza: dict, persona: dict, messaggio: MessaggioReazione) -> No
     manda_a_tutti(stanza, {"tipo": "reazione", "da": persona["id"], "nome": messaggio.nome}, tranne=persona["id"])
 
 
+def su_mostra(stanza: dict, persona: dict, messaggio: MessaggioMostra) -> None:
+    """L'avatar tira fuori qualcosa. Le immagini di video e schermo viaggiano su LiveKit: qui si annunciano."""
+    if messaggio.cosa == "foto":
+        controlla_immagine(messaggio.immagine)
+    if messaggio.cosa == "schermo":
+        if "schermo" not in permessi_di(stanza, persona):
+            raise Rifiuto("permesso_negato", "Ask the host or a teacher to share your screen.")
+        if schermo_di(stanza) not in [None, persona["id"]]:
+            raise Rifiuto("schermo_occupato", "Someone else is sharing their screen.")
+
+    stanza["foto"].pop(persona["id"], None)
+    if messaggio.cosa == "niente":
+        persona["mostra"] = None
+    else:
+        persona["mostra"] = {"cosa": messaggio.cosa, "testo": messaggio.testo, "dal_vivo": messaggio.dal_vivo}
+    if messaggio.cosa == "foto":
+        stanza["foto"][persona["id"]] = messaggio.immagine
+        manda_a_tutti(stanza, messaggio_foto(stanza, persona["id"]), tranne=persona["id"])
+    cambia(stanza)
+
+
+def messaggio_foto(stanza: dict, id_utente: str) -> dict:
+    """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
+    return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
+
+
+def controlla_immagine(immagine: str) -> None:
+    """Solo foto vere: un SVG può contenere codice."""
+    trovato = re.match("data:image/(jpeg|png|webp);base64,", immagine)
+    if trovato is None:
+        raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
+    try:
+        base64.b64decode(immagine[trovato.end() :], validate=True)
+    except ValueError:
+        raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
+
+
 # tipo del messaggio -> (modello che lo controlla, funzione che lo esegue)
 AZIONI = {
     "esci": (MessaggioVuoto, su_esci),
@@ -591,6 +666,7 @@ AZIONI = {
     "chat": (MessaggioChat, su_chat),
     "sottotitolo": (MessaggioSottotitolo, su_sottotitolo),
     "reazione": (MessaggioReazione, su_reazione),
+    "mostra": (MessaggioMostra, su_mostra),
 }
 
 
@@ -636,6 +712,8 @@ def leggi_stanza(codice: str) -> dict | None:
     # nessuno è collegato: da adesso tutti hanno il solito tempo per rientrare
     for persona in stanza["persone"].values():
         persona["caduta_alle"] = ora_adesso()
+        if persona["mostra"] is not None and persona["mostra"]["cosa"] == "foto":
+            persona["mostra"] = None  # le foto non si salvano mai
     stanza["supplente"] = None
     stanza["senza_host_da"] = ora_adesso()
     stanza["vuota_da"] = ora_adesso()

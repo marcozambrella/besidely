@@ -18,8 +18,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
 import modalita  # noqa: E402
+import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
+from database import Database  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
@@ -374,6 +376,85 @@ def test_chat_e_reazioni_arrivano_agli_altri():
     assert ana.rifiutato("chat", testo="again") == "troppo_veloce"
     ben.fa("reazione", nome="clap")
     assert cleo.ricevuto("reazione")["nome"] == "clap"
+
+
+# --- mostrare foto, cartelli e schermo ---
+
+FOTO = "data:image/png;base64,iVBORw0KGgo="
+
+
+def test_foto_arriva_a_tutti_ma_non_si_salva():
+    codice, ana, ben, cleo = in_tre()
+    ben.fa("mostra", cosa="foto", immagine=FOTO, dal_vivo=True)
+    assert ana.ricevuto("mostra") == {"tipo": "mostra", "da": ben.id, "cosa": "foto", "immagine": FOTO}
+    assert scheda(codice, ben)["mostra"] == {"cosa": "foto", "testo": "", "dal_vivo": True}
+
+    # chi rientra la rivede
+    cleo.cade()
+    cleo.entra(codice)
+    assert cleo.ricevuto("mostra")["immagine"] == FOTO
+
+    # nel database non c'è, e dopo un riavvio l'avatar ha le mani vuote
+    passano(1)
+    with Database() as db:
+        riga = db.leggi_uno("SELECT stato FROM stanze WHERE codice = ?", (codice,))
+    assert "iVBOR" not in riga["stato"]
+    stanze.stanze_aperte.clear()
+    ana.entra(codice)
+    assert scheda(codice, ben)["mostra"] is None
+
+
+def test_foto_non_valide():
+    codice, ana, ben, cleo = in_tre()
+    svg = "data:image/svg+xml;base64,PHN2Zz4="
+    for immagine in ["", "https://example.com/foto.png", svg, "data:image/png;base64,non-è-base64"]:
+        ben.canale.send_json({"tipo": "mostra", "cosa": "foto", "immagine": immagine})
+        assert ben.canale.receive_json()["codice"] in ["immagine_non_valida", "troppo_veloce"]
+        time.sleep(stanze.PAUSE["mostra"])
+    assert scheda(codice, ben)["mostra"] is None
+
+
+def test_uno_schermo_alla_volta_e_solo_col_permesso():
+    codice, ana, ben, cleo = in_tre()
+    assert ben.rifiutato("mostra", cosa="schermo") == "permesso_negato"
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="schermo", concesso=True)
+    time.sleep(stanze.PAUSE["mostra"])
+    ben.fa("mostra", cosa="schermo")
+    assert ana.rifiutato("mostra", cosa="schermo") == "schermo_occupato"
+
+    # sullo schermo di Ben decide solo Ben, nemmeno l'host
+    cleo.fa("chiedi_permesso", cosa="scrivi_su_schermo")
+    risposta = {"id_utente": cleo.id, "cosa": "scrivi_su_schermo", "concesso": True}
+    assert ana.rifiutato("rispondi_permesso", **risposta) == "permesso_negato"
+    ben.fa("rispondi_permesso", **risposta)
+    assert scheda(codice, cleo)["permessi"] == ["scrivi_su_schermo"]
+
+    # tolto il permesso, la condivisione finisce e con lei quello di scriverci sopra
+    ana.fa("togli_permesso", id_utente=ben.id, cosa="schermo")
+    assert scheda(codice, ben)["mostra"] is None
+    assert scheda(codice, cleo)["permessi"] == []
+
+
+# --- fine della sessione ---
+
+
+def test_fine_della_sessione_condivisa(monkeypatch):
+    chiamate = []
+
+    def finta(codice_stanza: str, id_presenti: list[str]) -> None:
+        chiamate.append((codice_stanza, id_presenti))
+
+    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta, raising=False)
+    codice, ana, ben, cleo = in_tre()
+    cleo.cade()  # chi non c'è alla fine non conta
+    stanze.stanze_aperte[codice]["timer"]["fase"] = "fine"
+    ana.fa("mano", alzata=True)
+    ana.fa("mano", alzata=False)
+    finita = ben.canale.receive_json()
+    while finita["tipo"] != "sessione_finita":
+        finita = ben.canale.receive_json()
+    assert finita["presenti"] == [ana.id, ben.id]
+    assert chiamate == [(codice, [ana.id, ben.id])]  # una volta sola
 
 
 # --- messaggi rotti o enormi ---
