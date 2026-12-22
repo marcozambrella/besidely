@@ -26,6 +26,8 @@ from database import Database  # noqa: E402
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
 stanze.SECONDI_TRA_SALVATAGGI = 3600
+# nessuna attesa tra un messaggio e l'altro, tranne in chat dove la pausa si prova
+stanze.PAUSE = {"chat": 0.5}
 
 client = TestClient(app)
 canali_aperti = []
@@ -409,8 +411,7 @@ def test_foto_non_valide():
     svg = "data:image/svg+xml;base64,PHN2Zz4="
     for immagine in ["", "https://example.com/foto.png", svg, "data:image/png;base64,non-è-base64"]:
         ben.canale.send_json({"tipo": "mostra", "cosa": "foto", "immagine": immagine})
-        assert ben.canale.receive_json()["codice"] in ["immagine_non_valida", "troppo_veloce"]
-        time.sleep(stanze.PAUSE["mostra"])
+        assert ben.canale.receive_json()["codice"] == "immagine_non_valida"
     assert scheda(codice, ben)["mostra"] is None
 
 
@@ -418,7 +419,6 @@ def test_uno_schermo_alla_volta_e_solo_col_permesso():
     codice, ana, ben, cleo = in_tre()
     assert ben.rifiutato("mostra", cosa="schermo") == "permesso_negato"
     ana.fa("rispondi_permesso", id_utente=ben.id, cosa="schermo", concesso=True)
-    time.sleep(stanze.PAUSE["mostra"])
     ben.fa("mostra", cosa="schermo")
     assert ana.rifiutato("mostra", cosa="schermo") == "schermo_occupato"
 
@@ -428,6 +428,15 @@ def test_uno_schermo_alla_volta_e_solo_col_permesso():
     assert ana.rifiutato("rispondi_permesso", **risposta) == "permesso_negato"
     ben.fa("rispondi_permesso", **risposta)
     assert scheda(codice, cleo)["permessi"] == ["scrivi_su_schermo"]
+
+    # se chi condivide cade, il posto dello schermo è subito libero per un altro
+    ben.cade()
+    ana.fa("mostra", cosa="schermo")
+    assert scheda(codice, ana)["mostra"]["cosa"] == "schermo"
+    ana.fa("mostra", cosa="niente")
+    ben.entra(codice)
+    ben.fa("mostra", cosa="schermo")
+    ben.fa("rispondi_permesso", **risposta)
 
     # tolto il permesso, la condivisione finisce e con lei quello di scriverci sopra
     ana.fa("togli_permesso", id_utente=ben.id, cosa="schermo")

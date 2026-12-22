@@ -342,6 +342,8 @@ def segna_caduta(stanza: dict, id_utente: str) -> None:
     persona = stanza["persone"].get(id_utente)
     if persona is not None:
         persona["caduta_alle"] = ora_adesso()
+        if schermo_di(stanza) == id_utente:
+            persona["mostra"] = None  # altrimenti per 3 minuti nessun altro potrebbe condividere
     segna_se_vuota(stanza)
 
 
@@ -712,8 +714,8 @@ def leggi_stanza(codice: str) -> dict | None:
     # nessuno è collegato: da adesso tutti hanno il solito tempo per rientrare
     for persona in stanza["persone"].values():
         persona["caduta_alle"] = ora_adesso()
-        if persona["mostra"] is not None and persona["mostra"]["cosa"] == "foto":
-            persona["mostra"] = None  # le foto non si salvano mai
+        if persona["mostra"] is not None and persona["mostra"]["cosa"] in ["foto", "schermo"]:
+            persona["mostra"] = None  # le foto non si salvano mai, lo schermo va annunciato di nuovo
     stanza["supplente"] = None
     stanza["senza_host_da"] = ora_adesso()
     stanza["vuota_da"] = ora_adesso()
