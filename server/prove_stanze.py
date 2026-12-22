@@ -3,6 +3,7 @@
 Per lanciarle: uv run pytest prove_stanze.py
 """
 
+import json
 import os
 import tempfile
 
@@ -487,3 +488,449 @@ def test_messaggi_enormi():
     assert ben.rifiutato("chat", testo="a" * 50_000) == "troppo_grande"
     assert ben.rifiutato("mostra", immagine="a" * 600_000) == "troppo_grande"
     assert ana.ricevuto("chat") is None
+
+
+# --- timer e modalità ---
+
+
+def fase_di(codice: str) -> str:
+    return stato_di(codice)["timer"]["fase"]
+
+
+def secondi_rimasti(codice: str) -> int:
+    return round(stanze.stanze_aperte[codice]["timer"]["finisce"] - modalita.ora_adesso())
+
+
+def test_sprint_solo_chi_guida_comanda_il_timer():
+    codice, ana, ben, cleo = in_tre("sprint")
+    assert ben.rifiutato("timer", azione="avvia") == "permesso_negato"
+    assert ana.rifiutato("timer", azione="pausa") == "mossa_non_valida"
+    ana.fa("timer", azione="avvia")
+    assert ben.ricevuto("stato")["stato"]["timer"]["fase"] == "focus"
+    assert secondi_rimasti(codice) == 15 * 60
+    ana.fa("timer", azione="avvia")  # premuto due volte: non riparte da capo
+    passano(15 * 60 - 5)
+    assert fase_di(codice) == "focus"
+    passano(5)
+    assert fase_di(codice) == "fine"
+    ana.fa("timer", azione="avvia")  # si può ricominciare
+    assert fase_di(codice) == "focus"
+
+
+def test_pausa_e_ripresa():
+    codice, ana, ben, cleo = in_tre("sprint", {"minuti": 10})
+    ana.fa("timer", azione="avvia")
+    passano(60)
+    ana.fa("timer", azione="pausa")
+    timer = cleo.ricevuto("stato")["stato"]["timer"]
+    assert timer["in_pausa"] is True
+    assert timer["in_pausa_da"].endswith("+00:00")
+    passano(1000)
+    assert fase_di(codice) == "focus"
+    ana.fa("timer", azione="avvia")
+    assert stato_di(codice)["timer"]["in_pausa"] is False
+    assert secondi_rimasti(codice) == 9 * 60
+
+
+def test_pomodoro_intero_da_soli():
+    ana = Amico("Ana")
+    codice = ana.crea("pomodoro")
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    fasi = []
+    while fase_di(codice) != "fine":
+        timer = stato_di(codice)["timer"]
+        fasi.append([timer["fase"], timer["giro"], timer["giri"], secondi_rimasti(codice)])
+        passano(secondi_rimasti(codice))
+    assert fasi == [
+        ["focus", 1, 4, 1500],
+        ["riposo", 1, 4, 300],
+        ["focus", 2, 4, 1500],
+        ["riposo", 2, 4, 300],
+        ["focus", 3, 4, 1500],
+        ["riposo", 3, 4, 300],
+        ["focus", 4, 4, 1500],
+    ]
+
+
+def test_flow_finisce_solo_quando_lo_decide_chi_guida():
+    codice, ana, ben, cleo = in_tre("flow")
+    ana.fa("timer", azione="avvia")
+    passano(5 * 3600)
+    assert stato_di(codice)["timer"]["finisce"] is None
+    assert fase_di(codice) == "focus"
+    ana.fa("timer", azione="salta")
+    assert fase_di(codice) == "fine"
+    assert ana.rifiutato("timer", azione="salta") == "mossa_non_valida"
+
+
+def test_dopo_un_riavvio_si_recuperano_le_fasi_passate():
+    codice, ana, ben, cleo = in_tre("pomodoro")
+    ana.fa("timer", azione="avvia")
+    passano(1)
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+    modalita.time.avanti = modalita.time.avanti + 40 * 60  # focus 25, riposo 5, e 10 minuti del secondo focus
+    ben.entra(codice)
+    passano(0)
+    assert [fase_di(codice), stato_di(codice)["timer"]["giro"]] == ["focus", 2]
+    assert abs(secondi_rimasti(codice) - 15 * 60) <= 2  # nessuna deriva
+
+
+DOMANDE = [
+    {"testo": "2 + 2?", "scelte": ["3", "4", "5"], "giusta": 1, "spiegazione": "SEGRETO: two and two"},
+    {"testo": "Capital of France?", "scelte": ["Paris", "Rome"], "giusta": 0, "spiegazione": "SEGRETO: it is Paris"},
+    {"testo": "H2O?", "scelte": ["Salt", "Water"], "giusta": 1, "spiegazione": "SEGRETO: water"},
+]
+
+
+def gioco_di(codice: str) -> dict:
+    return stato_di(codice)["gioco"]
+
+
+def assert_niente_risposte(messaggi: list[dict]) -> None:
+    """Prima della fase `risposta` la soluzione non deve uscire, nemmeno nascosta in un campo qualsiasi."""
+    controllati = 0
+    for messaggio in messaggi:
+        grezzo = json.dumps(messaggio)
+        assert grezzo.count("SEGRETO") <= 1  # insieme a una soluzione non devono uscire le prossime
+        if messaggio["tipo"] == "stato" and messaggio["stato"]["timer"]["fase"] != "risposta":
+            controllati = controllati + 1
+            assert "SEGRETO" not in grezzo
+            assert '"giusta"' not in grezzo
+            assert messaggio["stato"]["gioco"]["esito"] is None
+    assert controllati > 0
+
+
+def test_quiz_round_in_tre():
+    codice, ana, ben, cleo = in_tre("quiz_round")
+    assert ana.rifiutato("timer", azione="avvia") == "mancano_domande"
+    assert ben.rifiutato("gioco", azione="prepara", domande=DOMANDE) == "permesso_negato"
+    senza_giusta = [{"testo": "?", "scelte": ["a", "b"], "giusta": 2}]
+    assert ana.rifiutato("gioco", azione="prepara", domande=senza_giusta) == "mossa_non_valida"
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    assert gioco_di(codice)["turno"] == ana.id
+    assert gioco_di(codice)["domanda"] == {"testo": "2 + 2?", "scelte": ["3", "4", "5"]}
+
+    ana.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    assert ana.rifiutato("gioco", azione="rispondi", numero=1, scelta=0) == "gia_risposto"
+    assert ben.rifiutato("gioco", azione="rispondi", numero=1, scelta=9) == "mossa_non_valida"
+    ben.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    assert gioco_di(codice)["hanno_risposto"] == [ana.id, ben.id]
+    assert_niente_risposte(cleo.leggi())
+
+    # con l'ultima risposta si passa subito alla soluzione
+    cleo.fa("gioco", azione="rispondi", numero=1, scelta=0)
+    esito = ben.ricevuto("stato")["stato"]["gioco"]["esito"]
+    assert esito["giusta"] == 1
+    assert esito["scelte"] == {ana.id: 1, ben.id: 1, cleo.id: 0}
+    assert gioco_di(codice)["punti"] == {ana.id: 10, ben.id: 3}
+    cleo.leggi()
+
+    passano(modalita.SECONDI_RISPOSTA)
+    assert gioco_di(codice)["turno"] == ben.id
+    assert cleo.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "domanda_chiusa"  # in ritardo
+    assert_niente_risposte(cleo.ricevuti)
+    passano(30)  # nessuno risponde: si va avanti lo stesso
+    assert fase_di(codice) == "risposta"
+    ana.fa("timer", azione="salta")
+    assert gioco_di(codice)["turno"] == cleo.id
+    ana.fa("timer", azione="salta")
+    passano(modalita.SECONDI_RISPOSTA)
+    assert fase_di(codice) == "fine"
+    assert gioco_di(codice)["giuste"] == {ana.id: 1, ben.id: 1}
+    assert_niente_risposte(cleo.leggi())
+
+
+def test_quiz_in_pausa_e_con_chi_cade():
+    codice, ana, ben, cleo = in_tre("quiz_round")
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    ana.fa("timer", azione="pausa")
+    assert ben.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "in_pausa"
+    assert ana.rifiutato("gioco", azione="prepara", domande=DOMANDE) == "mossa_non_valida"
+    ana.fa("timer", azione="avvia")
+    ana.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    ben.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    cleo.cade()  # mancava solo lei: non si aspetta tutto il tempo
+    passano(1)
+    assert fase_di(codice) == "risposta"
+
+
+def test_quiz_dopo_un_riavvio_e_risposta_fuori_tempo():
+    codice, ana, ben, cleo = in_tre("quiz_round")
+    ana.fa("gioco", azione="prepara", domande=DOMANDE * 20)  # più di 50: rifiutate
+    assert gioco_di(codice)["totale"] == 0
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    ana.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    passano(1)  # il salvataggio periodico
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+    benvenuto = json.dumps(ana.entra(codice))
+    assert "SEGRETO" not in benvenuto
+    assert '"giusta"' not in benvenuto
+    ben.entra(codice)
+    assert ana.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "gia_risposto"
+
+    # il tempo è scaduto ma l'orologio non è ancora passato: la risposta non vale lo stesso
+    ben.leggi()
+    modalita.time.avanti = modalita.time.avanti + 30
+    assert ben.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "domanda_chiusa"
+    assert ana.ricevuto("stato")["stato"]["timer"]["fase"] == "risposta"
+    assert gioco_di(codice)["punti"] == {ana.id: 10}
+
+
+def test_chi_arriva_a_meta_non_ha_tutti_i_turni():
+    codice, ana, ben, cleo = in_tre("quiz_round")
+    ana.fa("gioco", azione="prepara", domande=DOMANDE + DOMANDE)
+    cleo.cade()
+    ana.fa("timer", azione="avvia")
+    turni = []
+    for numero in range(1, 7):
+        turni.append(gioco_di(codice)["turno"])
+        if numero == 3:
+            cleo.entra(codice)
+        ana.fa("timer", azione="salta")
+        ana.fa("timer", azione="salta")
+    assert turni == [ana.id, ben.id, ana.id, cleo.id, ben.id, ana.id]
+
+
+def test_quiz_da_un_mazzo_di_carte_e_da_soli():
+    ana = Amico("Ana")
+    codice = ana.crea("quiz_round")
+    ana.entra(codice)
+    uguali = [{"fronte": "a", "retro": "Same"}, {"fronte": "b", "retro": "same "}]
+    assert ana.rifiutato("gioco", azione="prepara", carte=uguali) == "mancano_domande"
+    carte = []
+    for numero in range(5):
+        carte.append({"id": str(numero), "fronte": "front" + str(numero), "retro": "back" + str(numero)})
+    ana.fa("gioco", azione="prepara", carte=carte)
+    ana.fa("timer", azione="avvia")
+    for numero in range(1, 6):
+        domanda = gioco_di(codice)["domanda"]
+        assert len(domanda["scelte"]) == 4
+        giusta = domanda["scelte"].index("back" + str(numero - 1))
+        ana.fa("gioco", azione="rispondi", numero=numero, scelta=giusta)
+        assert fase_di(codice) == "risposta"
+        passano(modalita.SECONDI_RISPOSTA)
+    assert fase_di(codice) == "fine"
+    assert gioco_di(codice)["punti"] == {ana.id: 50}
+
+
+def test_team_battle_in_tre():
+    codice, ana, ben, cleo = in_tre("team_battle")
+    passano(1)
+    assert gioco_di(codice)["squadre"] == {ana.id: "A", ben.id: "B", cleo.id: "A"}
+    assert ben.rifiutato("gioco", azione="squadra", id_utente=ben.id, squadra="A") == "permesso_negato"
+    ana.fa("gioco", azione="squadra", id_utente=ana.id, squadra="B")
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    assert gioco_di(codice)["squadre"] == {ana.id: "B", ben.id: "B", cleo.id: "A"}
+    assert ana.rifiutato("gioco", azione="squadra", id_utente=ana.id, squadra="A") == "mossa_non_valida"
+
+    dora = Amico("Dora")  # arriva a partita iniziata: va dove sono in meno
+    dora.entra(codice)
+    passano(1)
+    assert gioco_di(codice)["squadre"][dora.id] == "A"
+    for amico, scelta in [(ana, 1), (ben, 0), (cleo, 1), (dora, 1)]:
+        amico.fa("gioco", azione="rispondi", numero=1, scelta=scelta)
+    assert fase_di(codice) == "risposta"
+    assert gioco_di(codice)["punti_squadre"] == {"A": 10, "B": 5}
+    assert_niente_risposte(ben.leggi())
+
+
+def test_team_battle_da_soli_contro_il_mazzo():
+    ana = Amico("Ana")
+    codice = ana.crea("team_battle")
+    ana.entra(codice)
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    for numero, scelta in [(1, 1), (2, 1), (3, 0)]:  # una giusta e due sbagliate
+        ana.fa("gioco", azione="rispondi", numero=numero, scelta=scelta)
+        passano(modalita.SECONDI_RISPOSTA)
+    assert fase_di(codice) == "fine"
+    assert gioco_di(codice)["punti_squadre"] == {"A": 10, "B": 20}
+
+
+def test_mosse_di_gioco_fuori_posto():
+    codice, ana, ben, cleo = in_tre("sprint")
+    assert ana.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "mossa_non_valida"
+    ana.canale.send_json({"tipo": "gioco", "azione": "inventata"})
+    assert ana.canale.receive_json()["codice"] == "messaggio_sbagliato"
+
+
+CARTE = [
+    {"id": "c1", "fronte": "Mitosis", "retro": "SEGRETO one"},
+    {"id": "c2", "fronte": "Meiosis", "retro": "SEGRETO two"},
+]
+
+
+def test_flashcard_in_tre():
+    codice, ana, ben, cleo = in_tre("flashcard_review")
+    assert ana.rifiutato("timer", azione="avvia") == "mancano_domande"
+    ana.fa("gioco", azione="prepara", carte=CARTE)
+    ana.fa("timer", azione="avvia")
+    assert ben.rifiutato("gioco", azione="voto", voto="easy") == "mossa_non_valida"
+    ana.fa("gioco", azione="gira")
+    ana.fa("gioco", azione="gira")  # due volte vale una
+    ben.fa("gioco", azione="gira")
+    for messaggio in cleo.leggi():
+        assert "SEGRETO" not in json.dumps(messaggio)
+    assert gioco_di(codice)["carta"] == {"id": "c1", "fronte": "Mitosis", "retro": None}
+
+    cleo.fa("gioco", azione="gira")
+    assert fase_di(codice) == "retro"
+    assert gioco_di(codice)["carta"]["retro"] == "SEGRETO one"
+    ana.fa("gioco", azione="voto", voto="easy")
+    ben.fa("gioco", azione="voto", voto="again")
+    assert gioco_di(codice)["hanno_votato"] == [ana.id, ben.id]
+    cleo.fa("gioco", azione="voto", voto="good")
+
+    # la seconda carta finisce il tempo da sola, senza voti
+    assert gioco_di(codice)["carta"]["id"] == "c2"
+    passano(2 * modalita.SECONDI_CARTA)
+
+    # la prima torna in fondo, ma una volta sola
+    assert gioco_di(codice)["carta"]["id"] == "c1"
+    assert [gioco_di(codice)["numero"], gioco_di(codice)["totale"]] == [3, 3]
+    passano(modalita.SECONDI_CARTA)
+    for amico in [ana, ben, cleo]:
+        amico.fa("gioco", azione="voto", voto="again")
+    assert fase_di(codice) == "fine"
+
+
+def test_flashcard_da_soli():
+    ana = Amico("Ana")
+    codice = ana.crea("flashcard_review")
+    ana.entra(codice)
+    ana.fa("gioco", azione="prepara", carte=CARTE)
+    ana.fa("timer", azione="avvia")
+    for _ in CARTE:
+        ana.fa("gioco", azione="gira")
+        ana.fa("gioco", azione="voto", voto="good")
+    assert fase_di(codice) == "fine"
+    ana.fa("timer", azione="avvia")  # lo stesso mazzo da capo
+    assert gioco_di(codice)["numero"] == 1
+
+
+def test_teach_it_in_tre():
+    codice, ana, ben, cleo = in_tre("teach_it")
+    cleo.fa("gioco", azione="argomento", testo="Photosynthesis")
+    ana.fa("timer", azione="avvia")
+    assert gioco_di(codice) == {"chi": ana.id, "argomenti": {cleo.id: "Photosynthesis"}, "prossimi": [ben.id, cleo.id]}
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["spiega", 300]
+    passano(300)
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["domande", 180]
+    passano(180)
+
+    # tocca a Ben: può scrivere e dare la parola anche se è uno student, solo finché spiega
+    assert gioco_di(codice)["chi"] == ben.id
+    assert scheda(codice, ben)["permessi"] == ["lavagna", "schermo"]
+    ben.fa("passa_turno", id_utente=cleo.id)
+    assert stato_di(codice)["turno"] == cleo.id
+
+    ben.canale.send_json({"tipo": "esci"})  # se ne va a metà: si passa subito a chi viene dopo
+    ana.leggi()
+    passano(1)
+    assert [fase_di(codice), gioco_di(codice)["chi"]] == ["spiega", cleo.id]
+    ana.fa("timer", azione="salta")
+    ana.fa("timer", azione="salta")
+    assert fase_di(codice) == "fine"
+    assert gioco_di(codice)["chi"] is None
+    assert scheda(codice, cleo)["permessi"] == []
+
+
+def test_teach_it_da_soli_e_chi_cade_tiene_il_turno():
+    ana = Amico("Ana")
+    codice = ana.crea("teach_it", {"minuti_spiega": 2, "minuti_domande": 1})
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    ana.cade()
+    passano(60)
+    assert fase_di(codice) == "spiega"
+    ana.entra(codice)
+    passano(60)
+    assert fase_di(codice) == "domande"
+    passano(60)
+    assert fase_di(codice) == "fine"
+
+
+def minuti_totali(id_esame: str, tempo_extra: str, con_riposi: bool) -> float:
+    totale = 0
+    for titolo, minuti in modalita.sezioni_esame(id_esame, tempo_extra):
+        if con_riposi or titolo != modalita.RIPOSO:
+            totale = totale + minuti
+    return totale
+
+
+def test_tempi_degli_esami():
+    assert minuti_totali("sat", "1", False) == 134  # le 2 ore e 14 del SAT vero
+    assert minuti_totali("sat", "1", True) == 144
+    assert minuti_totali("sat", "1.5", False) == 202
+    assert minuti_totali("sat", "1.5", True) == 222
+    assert minuti_totali("sat", "2", False) == 268
+    assert minuti_totali("sat", "2", True) == 298
+    assert minuti_totali("act", "1", False) == 125
+    assert minuti_totali("act_science", "1", False) == 165
+    assert minuti_totali("act", "1.5", True) == 125 * 1.5 + 15
+    totali_ap = {
+        "ap_calculus_ab": 190,
+        "ap_statistics": 180,
+        "ap_biology": 180,
+        "ap_chemistry": 195,
+        "ap_physics_1": 180,
+        "ap_computer_science_a": 180,
+        "ap_us_history": 195,
+        "ap_world_history": 195,
+        "ap_us_government": 180,
+        "ap_human_geography": 135,
+        "ap_psychology": 160,
+        "ap_english_language": 195,
+    }
+    for id_esame, totale in totali_ap.items():
+        assert minuti_totali(id_esame, "1", False) == totale
+        assert minuti_totali(id_esame, "2", True) == totale * 2 + 10
+    assert len(totali_ap) + 3 == len(modalita.ESAMI)
+
+
+def test_rotta_esami():
+    ana = Amico("Ana")
+    assert client.get("/api/esami").status_code == 401
+    elenco = client.get("/api/esami", headers=ana.intestazione).json()
+    assert elenco[0]["id"] == "sat"
+    assert elenco[0]["sezioni"][2] == {"titolo": "Break", "minuti": 10, "riposo": True}
+    dati = {"nome": "x", "modalita": "exam_sim", "impostazioni": {"esame": "inventato"}}
+    assert client.post("/api/stanze", json=dati, headers=ana.intestazione).status_code == 422
+
+
+def test_exam_sim_in_tre():
+    codice, ana, ben, cleo = in_tre("exam_sim", {"esame": "act", "tempo_extra": "1.5"})
+    ana.fa("timer", azione="avvia")
+    timer = cleo.ricevuto("stato")["stato"]["timer"]
+    assert [timer["fase"], timer["titolo"], timer["giro"], timer["giri"]] == ["esame", "English", 1, 3]
+    assert secondi_rimasti(codice) == 52.5 * 60
+    assert ana.rifiutato("timer", azione="pausa") == "mossa_non_valida"
+    assert ben.rifiutato("chat", testo="what is number 4?") == "silenzio"
+    ana.fa("timer", azione="salta")
+    passano(75 * 60)
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["riposo", 15 * 60]
+    time.sleep(stanze.PAUSE["chat"])
+    ben.fa("chat", testo="that was hard")
+    assert cleo.ricevuto("chat")["testo"] == "that was hard"
+    passano(15 * 60)
+    assert stato_di(codice)["timer"]["titolo"] == "Reading"
+    passano(60 * 60)
+    assert fase_di(codice) == "fine"
+
+
+def test_exam_sim_da_soli_con_pause_libere():
+    ana = Amico("Ana")
+    codice = ana.crea("exam_sim", {"esame": "sat", "tempo_extra": "2", "pause_libere": True})
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    ana.fa("timer", azione="pausa")
+    passano(600)
+    ana.fa("timer", azione="avvia")
+    assert secondi_rimasti(codice) == 64 * 60
+    passano(298 * 60)  # recupera tutte le sezioni in un colpo solo
+    assert fase_di(codice) == "fine"
