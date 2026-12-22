@@ -648,6 +648,29 @@ def test_quiz_in_pausa_e_con_chi_cade():
     assert fase_di(codice) == "risposta"
 
 
+def test_quiz_dopo_un_riavvio_e_risposta_fuori_tempo():
+    codice, ana, ben, cleo = in_tre("quiz_round")
+    ana.fa("gioco", azione="prepara", domande=DOMANDE * 20)  # più di 50: rifiutate
+    assert gioco_di(codice)["totale"] == 0
+    ana.fa("gioco", azione="prepara", domande=DOMANDE)
+    ana.fa("timer", azione="avvia")
+    ana.fa("gioco", azione="rispondi", numero=1, scelta=1)
+    passano(1)  # il salvataggio periodico
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+    benvenuto = json.dumps(ana.entra(codice))
+    assert "SEGRETO" not in benvenuto
+    assert '"giusta"' not in benvenuto
+    ben.entra(codice)
+    assert ana.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "gia_risposto"
+
+    # il tempo è scaduto ma l'orologio non è ancora passato: la risposta non vale lo stesso
+    ben.leggi()
+    modalita.time.avanti = modalita.time.avanti + 30
+    assert ben.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "domanda_chiusa"
+    assert ana.ricevuto("stato")["stato"]["timer"]["fase"] == "risposta"
+    assert gioco_di(codice)["punti"] == {ana.id: 10}
+
+
 def test_chi_arriva_a_meta_non_ha_tutti_i_turni():
     codice, ana, ben, cleo = in_tre("quiz_round")
     ana.fa("gioco", azione="prepara", domande=DOMANDE + DOMANDE)

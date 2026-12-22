@@ -338,9 +338,7 @@ def prepara_inizio(stanza: dict) -> None:
         return
     timer = stanza["timer"]
     timer["scaletta"] = scrivi_scaletta(stanza)
-    timer["giri"] = 0
-    for tappa in timer["scaletta"]:
-        timer["giri"] = max(timer["giri"], tappa["giro"])
+    timer["giri"] = timer["scaletta"][-1]["giro"]  # il giro dell'ultima tappa
 
 
 def fase_dopo(stanza: dict, quando: float) -> None:
