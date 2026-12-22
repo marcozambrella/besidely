@@ -28,6 +28,7 @@ except ImportError:
     def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
         raise errore(503, "ai_spenta", "The AI assistant isn't switched on yet. Everything else works.")
 
+
 router = APIRouter(prefix="/api")
 
 MASSIMO_DOCUMENTI = 20
@@ -39,7 +40,8 @@ PEZZI_PER_DOMANDA = 8
 
 # --- Cloudflare Workers AI ---
 AI_ACCESA = os.environ.get("AI_ACCESA", "0") == "1"
-INDIRIZZO_AI = "https://api.cloudflare.com/client/v4/accounts/" + os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") + "/ai/v1/"
+CONTO_CLOUDFLARE = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+INDIRIZZO_AI = "https://api.cloudflare.com/client/v4/accounts/" + CONTO_CLOUDFLARE + "/ai/v1/"
 CHIAVE_AI = os.environ.get("CLOUDFLARE_API_TOKEN", "")
 
 MODELLO_TESTI = "@cf/google/gemma-4-26b-a4b-it"
@@ -291,17 +293,28 @@ def salva_chiamata(id_chiamata: str, funzione: str, modello: str, token_entrata:
 
 
 def prenota_chiamata(funzione: str, modello: str, token_entrata: int, token_uscita: int) -> str:
-    """Prima di chiamare si segna la spesa massima, così due richieste insieme non superano la quota."""
-    if costo_in_neuroni(modello, token_entrata, token_uscita) > neuroni_rimasti():
-        raise errore_quota()
+    """Prima si segna la spesa massima e poi si guarda il totale: così due richieste insieme si vedono a vicenda."""
     id_chiamata = nuovo_id()
     salva_chiamata(id_chiamata, funzione, modello, token_entrata, token_uscita)
+    if neuroni_rimasti() < 0:
+        annulla_chiamata(id_chiamata)
+        raise errore_quota()
     return id_chiamata
 
 
 def annulla_chiamata(id_chiamata: str) -> None:
     with Database() as db:
         db.esegui("DELETE FROM chiamate_ai WHERE id = ?", (id_chiamata,))
+
+
+def segna_quota_finita() -> None:
+    """Cloudflare dice basta prima di noi, per esempio se qualcuno ha usato la stessa chiave dal suo computer."""
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO chiamate_ai (id, giorno, funzione, modello, token_entrata, token_uscita, neuroni)
+               VALUES (?, ?, 'quota finita', '', 0, 0, ?)""",
+            (nuovo_id(), giorno_quota(), NEURONI_AL_GIORNO),
+        )
 
 
 @router.get("/ai/stato")
@@ -327,7 +340,7 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
     """L'unica funzione che esce su internet. Nelle prove si sostituisce con una finta."""
     intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
     try:
-        risposta = httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=120)
+        risposta = httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=180)
     except httpx2.HTTPError:
         raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
 
@@ -335,6 +348,7 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
         return risposta.json()
     # 3036 è il codice di Cloudflare per "quota gratuita del giorno finita"
     if risposta.status_code == 429 and "3036" in risposta.text:
+        segna_quota_finita()
         raise errore_quota()
     # nel registro del server vanno solo i codici, mai il testo dello studente
     print("Cloudflare ha risposto", risposta.status_code, re.findall(r'"code":\s*(\d+)', risposta.text))

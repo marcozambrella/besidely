@@ -264,6 +264,8 @@ def test_errori_di_cloudflare(monkeypatch):
         with pytest.raises(HTTPException) as errore:
             appunti.chiama_cloudflare("chat/completions", {})
         assert errore.value.detail["codice"] == codice
+    # dopo il primo caso il sito sa che per oggi è finita
+    assert client.get("/api/ai/stato").json()["quota_finita"] is True
 
 
 # ---------- Domande con la pagina citata ----------
@@ -288,7 +290,8 @@ def test_domanda_con_citazione_vera(modello):
     frase = "The French Revolution began in 1789 with the storming of the Bastille."
     modello.risposte = [risposta_ai("It began in 1789.", (3, frase))]
     risposta = chiedi(io, id_documento, "When did it begin?").json()
-    assert risposta == {"risposta": "It began in 1789.", "citazioni": [{"pagina": 3, "frase": frase}], "trovata": True}
+    citazioni = [{"pagina": 3, "frase": frase}]
+    assert risposta == {"risposta": "It began in 1789.", "citazioni": citazioni, "trovata": True}
     assert modello.limiti == ["domanda"]
 
     # la stessa domanda non richiama il modello e non consuma il limite
