@@ -480,7 +480,7 @@ def test_fine_della_sessione_condivisa(monkeypatch):
     def finta(codice_stanza: str, id_presenti: list[str]) -> None:
         chiamate.append((codice_stanza, id_presenti))
 
-    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta, raising=False)
+    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
     codice, ana, ben, cleo = in_tre()
     cleo.cade()  # chi non c'è alla fine non conta
     stanze.stanze_aperte[codice]["timer"]["fase"] = "fine"
@@ -491,6 +491,32 @@ def test_fine_della_sessione_condivisa(monkeypatch):
         finita = ben.canale.receive_json()
     assert finita["presenti"] == [ana.id, ben.id]
     assert chiamate == [(codice, [ana.id, ben.id])]  # una volta sola
+
+
+def test_chi_finisce_insieme_riceve_il_bonus_di_gruppo():
+    """Con il vero progressi.py: dalla fine del timer alle monete."""
+    codice, ana, ben, cleo = in_tre()
+    sessioni = {}
+    for amico in [ana, ben, cleo]:
+        dati = {"modalita": "sprint", "minuti_previsti": 15, "codice_stanza": codice}
+        risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
+        sessioni[amico.id] = risposta.json()["id_sessione"]
+    with Database() as db:
+        # Ana e Ben hanno studiato un blocco intero, Cleo solo un minuto
+        for amico, secondi in [(ana, 900), (ben, 900), (cleo, 60)]:
+            db.esegui("UPDATE sessioni SET secondi = ?, monete = 30 WHERE id = ?", (secondi, sessioni[amico.id]))
+
+    ana.fa("timer", azione="avvia")
+    passano(15 * 60)
+    bonus = {}
+    for amico in [ana, ben, cleo]:
+        messaggio = amico.canale.receive_json()
+        while messaggio["tipo"] != "sessione_finita":
+            messaggio = amico.canale.receive_json()
+        indirizzo = f"/api/sessioni/{sessioni[amico.id]}/fine"
+        riepilogo = client.post(indirizzo, json={}, headers=amico.intestazione).json()
+        bonus[amico.id] = riepilogo["dettaglio_monete"]["gruppo"]
+    assert bonus == {ana.id: 3, ben.id: 3, cleo.id: 0}
 
 
 # --- messaggi rotti o enormi ---
