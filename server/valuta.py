@@ -19,6 +19,7 @@ from fastapi import HTTPException
 import appunti
 import utenti
 from database import crea_tabelle
+from limiti import controlla_interruttore
 
 DOCUMENTI = ["genetica", "fisica", "vulcani"]
 # una pagina giusta tra i primi 8 pezzi basta: sono quelli che riceve il modello
@@ -247,7 +248,7 @@ def main() -> None:
         appunti.MODELLO_VETTORI = scelte.vettori
     try:
         if con_vettori:
-            appunti.controlla_ai_accesa()
+            controlla_interruttore()
             # ogni chiamata al modello si segna nel database, insieme a quelle dell'app
             crea_tabelle([utenti, appunti])
         documenti = prepara_documenti(scelte.dati, con_vettori)
