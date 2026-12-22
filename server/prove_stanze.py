@@ -1,0 +1,399 @@
+"""Prove delle stanze: ingresso, ruoli, permessi, cadute, lavagna, modalità e chiamata.
+
+Per lanciarle: uv run pytest prove_stanze.py
+"""
+
+import os
+import tempfile
+
+# ogni giro di prove parte da un database vuoto, mai da quello vero, e senza voce
+os.environ["DATABASE_URL"] = ""
+os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
+os.environ["LIVEKIT_URL"] = ""
+
+import time  # noqa: E402
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
+
+import modalita  # noqa: E402
+import stanze  # noqa: E402
+from app import app  # noqa: E402
+
+# nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
+stanze.PASSO_OROLOGIO = 3600
+stanze.SECONDI_TRA_SALVATAGGI = 3600
+
+client = TestClient(app)
+canali_aperti = []
+
+
+class OrologioFinto:
+    """Prende il posto del modulo `time` dentro modalita.py: così un'ora passa subito."""
+
+    def __init__(self):
+        self.avanti = 0
+
+    def time(self) -> float:
+        return time.time() + self.avanti
+
+
+@pytest.fixture(autouse=True)
+def server_acceso():
+    """Accende il server prima di ogni prova e lo spegne dopo."""
+    modalita.time = OrologioFinto()
+    with client:
+        yield
+        # il server finto si spegne solo quando tutti i canali sono chiusi
+        for canale in list(canali_aperti):
+            chiudi(canale)
+    modalita.time = time
+
+
+def chiudi(canale) -> None:
+    canali_aperti.remove(canale)
+    canale.__exit__(None, None, None)
+
+
+def passano(secondi: int) -> None:
+    """Sposta l'orologio e fa il giro che il server farebbe da solo."""
+    modalita.time.avanti = modalita.time.avanti + secondi
+    for stanza in list(stanze.stanze_aperte.values()):
+        client.portal.call(stanze.controlla_stanza, stanza)
+    client.portal.call(stanze.sistema_archivio)
+
+
+class Amico:
+    """Uno studente con il suo account e il suo canale."""
+
+    quanti = 0
+
+    def __init__(self, soprannome: str):
+        Amico.quanti = Amico.quanti + 1
+        dati = {
+            "email": f"{soprannome.lower()}{Amico.quanti}@example.com",
+            "password": "una-password-lunga",
+            "soprannome": soprannome,
+            "nascita": "2009-01-15",
+            "livello": "high_school",
+            "anno": "junior",
+        }
+        risposta = client.post("/api/registrati", json=dati).json()
+        self.id = risposta["utente"]["id"]
+        self.token = risposta["token"]
+        self.intestazione = {"Authorization": "Bearer " + self.token}
+        self.ricevuti = []  # i messaggi arrivati con l'ultimo `leggi`
+
+    def crea(self, modalita_scelta: str = "sprint", impostazioni: dict | None = None) -> str:
+        dati = {"nome": "Bio study", "modalita": modalita_scelta}
+        if impostazioni is not None:
+            dati["impostazioni"] = impostazioni
+        risposta = client.post("/api/stanze", json=dati, headers=self.intestazione)
+        assert risposta.status_code == 200, risposta.text
+        return risposta.json()["codice"]
+
+    def entra(self, codice: str) -> dict:
+        """Entra e restituisce il primo messaggio: `benvenuto` oppure `errore`."""
+        self.canale = client.websocket_connect(f"/api/stanze/{codice}/canale")
+        self.canale.__enter__()
+        canali_aperti.append(self.canale)
+        self.canale.send_json({"tipo": "entra", "token": self.token})
+        return self.canale.receive_json()
+
+    def cade(self) -> None:
+        """Il canale si chiude senza `esci`, come quando salta la rete."""
+        chiudi(self.canale)
+
+    def leggi(self) -> list[dict]:
+        """Tutto quello che è arrivato finora.
+
+        Manda un messaggio che non esiste: quando torna il suo errore, prima è già arrivato tutto il resto.
+        """
+        self.ricevuti = []
+        self.canale.send_json({"tipo": "segnaposto_delle_prove"})
+        while True:
+            messaggio = self.canale.receive_json()
+            if messaggio["tipo"] == "errore" and messaggio["codice"] == "messaggio_sbagliato":
+                return self.ricevuti
+            self.ricevuti.append(messaggio)
+
+    def fa(self, tipo: str, **campi) -> list[dict]:
+        """Manda un messaggio, aspetta che il server l'abbia eseguito e restituisce le risposte."""
+        self.canale.send_json({"tipo": tipo, **campi})
+        return self.leggi()
+
+    def rifiutato(self, tipo: str, **campi) -> str:
+        """Come `fa`, ma si aspetta un errore e ne restituisce il codice."""
+        for messaggio in self.fa(tipo, **campi):
+            if messaggio["tipo"] == "errore":
+                return messaggio["codice"]
+        raise AssertionError("il server ha accettato " + tipo)
+
+    def ricevuto(self, tipo: str) -> dict | None:
+        """L'ultimo messaggio di questo tipo tra quelli arrivati adesso, oppure None."""
+        trovato = None
+        for messaggio in self.leggi():
+            if messaggio["tipo"] == tipo:
+                trovato = messaggio
+        return trovato
+
+
+def stato_di(codice: str) -> dict:
+    """Lo stato che il sito riceverebbe in questo momento."""
+    return stanze.stato_pubblico(stanze.stanze_aperte[codice])
+
+
+def scheda(codice: str, amico: Amico) -> dict:
+    for persona in stato_di(codice)["persone"]:
+        if persona["id"] == amico.id:
+            return persona
+    raise AssertionError("non è nella stanza")
+
+
+def in_tre(modalita_scelta: str = "sprint", impostazioni: dict | None = None):
+    """La situazione di partenza più comune: Ana è l'host, Ben e Cleo sono student."""
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    codice = ana.crea(modalita_scelta, impostazioni)
+    for amico in [ana, ben, cleo]:
+        amico.entra(codice)
+    for amico in [ana, ben, cleo]:
+        amico.leggi()
+    return codice, ana, ben, cleo
+
+
+# --- ingresso e uscita ---
+
+
+def test_riassunto_e_ingresso():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    codice = ana.crea()
+    benvenuto = ana.entra(codice)
+    assert benvenuto["tipo"] == "benvenuto"
+    assert benvenuto["livekit"] is None
+    assert benvenuto["stato"]["persone"][0]["ruolo"] == "host"
+
+    # il codice vale anche scritto in un altro modo
+    storpiato = codice.replace("-", " ").lower()
+    riassunto = client.get("/api/stanze/" + storpiato, headers=ben.intestazione).json()
+    assert riassunto["codice"] == codice
+    assert riassunto["persone"][0]["soprannome"] == "Ana"
+    assert riassunto["posti_liberi"] == 5
+
+    ben.entra(codice)
+    ben.leggi()
+    stato = ana.ricevuto("stato")["stato"]
+    assert [stato["persone"][0]["ruolo"], stato["persone"][1]["ruolo"]] == ["host", "student"]
+
+
+def test_senza_token_valido_non_si_entra():
+    ana = Amico("Ana")
+    codice = ana.crea()
+    ana.token = "inventato"
+    assert ana.entra(codice)["codice"] == "accesso_scaduto"
+    with pytest.raises(WebSocketDisconnect) as chiusura:
+        ana.canale.receive_json()
+    assert chiusura.value.code == stanze.CHIUSURA_DEFINITIVA
+
+
+def test_codice_inesistente_e_troppi_tentativi():
+    ana = Amico("Ana")
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI):
+        risposta = client.get("/api/stanze/OTTER-0000", headers=ana.intestazione)
+        assert risposta.json()["detail"]["codice"] == "stanza_non_trovata"
+    risposta = client.get("/api/stanze/OTTER-0000", headers=ana.intestazione)
+    assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
+
+
+def test_la_settima_persona_resta_fuori():
+    host = Amico("Host")
+    codice = host.crea()
+    host.entra(codice)
+    for numero in range(5):
+        altro = Amico("Amico" + str(numero))
+        assert altro.entra(codice)["tipo"] == "benvenuto"
+    ultimo = Amico("Ultimo")
+    assert ultimo.entra(codice)["codice"] == "stanza_piena"
+
+
+def test_uscita_libera_il_posto_e_passa_il_ruolo():
+    codice, ana, ben, cleo = in_tre()
+    ana.canale.send_json({"tipo": "esci"})
+    with pytest.raises(WebSocketDisconnect):
+        while True:
+            ana.canale.receive_json()
+    assert len(stato_di(codice)["persone"]) == 2
+    assert scheda(codice, ben)["ruolo"] == "host"
+
+
+# --- cadute e rientri ---
+
+
+def test_caduta_e_rientro_senza_perdere_niente():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    cleo.fa("mano", alzata=True)
+    ana.fa("rispondi_permesso", id_utente=cleo.id, cosa="lavagna", concesso=True)
+    cleo.cade()
+    ben.cade()
+    assert scheda(codice, cleo)["collegato"] is False
+
+    passano(60)
+    assert cleo.entra(codice)["tipo"] == "benvenuto"
+    ben.entra(codice)
+    assert scheda(codice, cleo)["mano_alzata"] is True
+    assert scheda(codice, cleo)["permessi"] == ["lavagna"]
+    assert scheda(codice, ben)["ruolo"] == "teacher"
+
+
+def test_dopo_tre_minuti_il_posto_si_libera():
+    codice, ana, ben, cleo = in_tre()
+    ben.cade()
+    passano(stanze.SECONDI_PER_RIENTRARE - 5)
+    assert len(stato_di(codice)["persone"]) == 3
+    passano(10)
+    assert len(stato_di(codice)["persone"]) == 2
+
+
+def test_host_caduto_sostituito_e_poi_tornato():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("ruolo", id_utente=cleo.id, ruolo="teacher")
+    ana.cade()
+    passano(5)
+    passano(5)
+    assert scheda(codice, cleo)["ruolo"] == "teacher"  # può essere solo un attimo senza rete
+    passano(15)
+    assert scheda(codice, cleo)["ruolo"] == "host"  # prima i teacher, anche se Ben è entrato prima
+    assert cleo.rifiutato("ruolo", id_utente=ben.id, ruolo="host") == "mossa_non_valida"
+
+    ana.entra(codice)
+    assert scheda(codice, ana)["ruolo"] == "host"
+    assert scheda(codice, cleo)["ruolo"] == "teacher"
+
+
+def test_host_che_non_torna():
+    codice, ana, ben, cleo = in_tre()
+    ana.cade()
+    passano(5)
+    passano(20)
+    passano(stanze.SECONDI_PER_RIENTRARE)
+    assert scheda(codice, ben)["ruolo"] == "host"
+    ana.entra(codice)
+    assert scheda(codice, ana)["ruolo"] == "student"
+
+
+def test_seconda_scheda_chiude_la_prima():
+    codice, ana, ben, cleo = in_tre()
+    prima_scheda = ben.canale
+    ben.entra(codice)
+    ultimo = None
+    with pytest.raises(WebSocketDisconnect) as chiusura:
+        while True:
+            ultimo = prima_scheda.receive_json()
+    assert ultimo["codice"] == "altro_dispositivo"
+    assert chiusura.value.code == stanze.CHIUSURA_DEFINITIVA
+    assert scheda(codice, ben)["collegato"] is True
+
+
+def test_riavvio_del_server():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    passano(1)  # il salvataggio periodico
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+    ben.entra(codice)
+    assert scheda(codice, ben)["ruolo"] == "teacher"
+    ana.entra(codice)
+    assert scheda(codice, ana)["ruolo"] == "host"
+
+
+def test_stanza_vuota_si_chiude():
+    codice, ana, ben, cleo = in_tre()
+    for amico in [ana, ben, cleo]:
+        amico.cade()
+    passano(stanze.SECONDI_STANZA_VUOTA + 1)
+    assert codice not in stanze.stanze_aperte
+    assert ana.entra(codice)["codice"] == "stanza_non_trovata"
+
+
+# --- ruoli, mani e permessi ---
+
+
+def test_coda_delle_mani_e_turno():
+    codice, ana, ben, cleo = in_tre()
+    cleo.fa("mano", alzata=True)
+    ben.fa("mano", alzata=True)
+    cleo.fa("mano", alzata=True)  # alzarla due volte non fa perdere il posto
+    assert stato_di(codice)["coda_mani"] == [cleo.id, ben.id]
+
+    assert ben.rifiutato("passa_turno", id_utente=ben.id) == "permesso_negato"
+    ana.fa("passa_turno", id_utente=cleo.id)
+    assert stato_di(codice)["turno"] == cleo.id
+    assert stato_di(codice)["coda_mani"] == [ben.id]
+    assert ben.rifiutato("passa_turno", id_utente=None) == "permesso_negato"
+    cleo.fa("passa_turno", id_utente=None)  # chi ha il turno può chiuderlo da solo
+    assert stato_di(codice)["turno"] is None
+
+
+def test_solo_host_assegna_ruoli_e_allontana():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    assert ben.rifiutato("ruolo", id_utente=cleo.id, ruolo="teacher") == "permesso_negato"
+    assert ben.rifiutato("allontana", id_utente=cleo.id) == "permesso_negato"
+    assert cleo.rifiutato("ruolo", id_utente=cleo.id, ruolo="host") == "permesso_negato"
+
+    ana.fa("ruolo", id_utente=ben.id, ruolo="host")
+    assert scheda(codice, ben)["ruolo"] == "host"
+    assert scheda(codice, ana)["ruolo"] == "teacher"
+    ben.fa("allontana", id_utente=cleo.id)
+    assert len(stato_di(codice)["persone"]) == 2
+    assert cleo.entra(codice)["codice"] == "allontanato"
+
+
+def test_chiedere_dare_e_togliere_un_permesso():
+    codice, ana, ben, cleo = in_tre()
+    cleo.fa("chiedi_permesso", cosa="lavagna")
+    assert stato_di(codice)["richieste"] == [{"id_utente": cleo.id, "cosa": "lavagna"}]
+    assert ben.rifiutato("rispondi_permesso", id_utente=cleo.id, cosa="lavagna", concesso=True) == "permesso_negato"
+
+    ana.fa("rispondi_permesso", id_utente=cleo.id, cosa="lavagna", concesso=True)
+    assert stato_di(codice)["richieste"] == []
+    assert scheda(codice, cleo)["permessi"] == ["lavagna"]
+
+    ana.fa("togli_permesso", id_utente=cleo.id, cosa="lavagna")
+    assert scheda(codice, cleo)["permessi"] == []
+
+
+def test_chat_e_reazioni_arrivano_agli_altri():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("chat", testo="hi!")
+    assert ana.ricevuto("chat") is None
+    assert ben.ricevuto("chat") == {"tipo": "chat", "da": ana.id, "testo": "hi!"}
+    assert ana.rifiutato("chat", testo="again") == "troppo_veloce"
+    ben.fa("reazione", nome="clap")
+    assert cleo.ricevuto("reazione")["nome"] == "clap"
+
+
+# --- messaggi rotti o enormi ---
+
+
+def test_messaggi_rotti_non_fanno_cadere_nessuno():
+    codice, ana, ben, cleo = in_tre()
+    rotti = ["", "ciao", "[]", "3", "null", '{"tipo": 5}', '{"tipo": "chat"}', '{"tipo": "mano", "alzata": []}']
+    rotti.append("[" * 100_000)
+    for testo in rotti:
+        ben.canale.send_text(testo)
+        assert ben.canale.receive_json()["tipo"] == "errore"
+    ben.canale.send_bytes(b"\x00\xff")
+    assert ben.canale.receive_json()["codice"] == "messaggio_sbagliato"
+    ben.fa("mano", alzata=True)
+    assert stato_di(codice)["coda_mani"] == [ben.id]
+
+
+def test_messaggi_enormi():
+    codice, ana, ben, cleo = in_tre()
+    assert ben.rifiutato("chat", testo="a" * 50_000) == "troppo_grande"
+    assert ben.rifiutato("mostra", immagine="a" * 600_000) == "troppo_grande"
+    assert ana.ricevuto("chat") is None
