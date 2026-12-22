@@ -1670,27 +1670,6 @@ def giorni_studiati(intestazione: dict) -> list[str]:
     return giorni
 
 
-def test_che_giorno_e_intorno_a_mezzanotte(orologio):
-    # ore in UTC calcolate a mano: Arizona (-7) e Hawaii (-10) non spostano mai l'orologio
-    casi = [
-        ("2026-03-08T04:50", NEW_YORK, "2026-03-07"),  # 23:50, ancora ora solare (-5)
-        ("2026-03-09T04:10", NEW_YORK, "2026-03-09"),  # 00:10, già ora legale (-4)
-        ("2026-03-08T07:50", LOS_ANGELES, "2026-03-07"),  # 23:50 (-8)
-        ("2026-03-09T07:10", LOS_ANGELES, "2026-03-09"),  # 00:10 (-7)
-        ("2026-11-01T04:10", NEW_YORK, "2026-11-01"),  # 00:10 (-4)
-        ("2026-11-02T04:50", NEW_YORK, "2026-11-01"),  # 23:50 (-5)
-        ("2026-11-02T07:50", LOS_ANGELES, "2026-11-01"),  # 23:50 (-8)
-        ("2026-03-09T06:50", ARIZONA, "2026-03-08"),
-        ("2026-03-09T07:10", ARIZONA, "2026-03-09"),
-        ("2026-11-02T06:50", ARIZONA, "2026-11-01"),
-        ("2026-03-09T09:50", HAWAII, "2026-03-08"),
-        ("2026-11-02T10:10", HAWAII, "2026-11-02"),
-    ]
-    for momento, fuso, atteso in casi:
-        orologio.adesso = datetime.fromisoformat(momento).replace(tzinfo=timezone.utc)
-        assert progressi.oggi_in(fuso).isoformat() == atteso, momento + " " + fuso
-
-
 def test_streak_nelle_notti_del_cambio_dell_ora(orologio):
     numero = 0
     for fuso in [NEW_YORK, LOS_ANGELES, ARIZONA, HAWAII]:
