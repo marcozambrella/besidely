@@ -5,6 +5,7 @@ Per lanciarle: uv run pytest prove_persone.py
 
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
 # con DATABASE_PROVE le stesse prove girano su un PostgreSQL di prova
@@ -12,11 +13,12 @@ os.environ["DATABASE_URL"] = os.environ.get("DATABASE_PROVE", "")
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
 import pytest  # noqa: E402
-from fastapi import Request  # noqa: E402
+from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import limiti  # noqa: E402
 from app import app  # noqa: E402
+from database import Database  # noqa: E402
 
 client = TestClient(app)
 
@@ -76,6 +78,16 @@ def test_dopo_uscita_il_token_non_vale():
 # Queste prove chiamano le funzioni di limiti.py direttamente, con richieste costruite qui.
 
 
+@pytest.fixture(autouse=True)
+def limiti_puliti(monkeypatch):
+    """Prima di ogni prova: AI accesa, nessuna chiave vera e conti a zero."""
+    monkeypatch.setattr(limiti, "SU_RENDER", False)
+    monkeypatch.setattr(limiti, "SEGRETO_INDIRIZZI", "segreto-di-prova")
+    monkeypatch.setenv("AI_ACCESA", "1")
+    with Database() as db:
+        db.esegui("DELETE FROM uso_giornaliero")
+
+
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
     """Una richiesta finta che arriva da questo indirizzo."""
     coppie = []
@@ -103,7 +115,6 @@ def test_su_render_vale_solo_cf_connecting_ip(monkeypatch):
 
 
 def test_fuori_da_render_le_intestazioni_non_contano(monkeypatch):
-    monkeypatch.setattr(limiti, "SU_RENDER", False)
     falsa = {"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "1.1.1.1"}
     assert limiti.indirizzo_vero(richiesta_da("192.0.2.5", falsa)) == "192.0.2.5"
 
@@ -123,11 +134,94 @@ def test_una_casa_ha_una_sola_impronta():
 
 def test_su_render_senza_segreto_il_server_non_parte(monkeypatch):
     monkeypatch.setenv("SEGRETO_INDIRIZZI", "")
-    monkeypatch.setattr(limiti, "SU_RENDER", False)
     assert limiti.leggi_segreto() != ""
     monkeypatch.setattr(limiti, "SU_RENDER", True)
     with pytest.raises(RuntimeError):
         limiti.leggi_segreto()
+
+
+def codice_errore(funzione, *valori) -> str:
+    """Chiama la funzione e restituisce il codice dell'errore che lancia, oppure "" se va tutto bene."""
+    try:
+        funzione(*valori)
+    except HTTPException as lanciato:
+        return lanciato.detail["codice"]
+    return ""
+
+
+def usati_oggi(chi: str, funzione: str) -> int:
+    with Database() as db:
+        riga = db.leggi_uno("SELECT usati FROM uso_giornaliero WHERE chi = ? AND funzione = ?", (chi, funzione))
+    if riga is None:
+        return 0
+    return riga["usati"]
+
+
+def insieme(funzione, *valori) -> list[str]:
+    """Venti chiamate uguali nello stesso momento: restituisce i codici degli errori, "" per chi è passato."""
+    with ThreadPoolExecutor(max_workers=20) as gruppo:
+        lavori = []
+        for _ in range(20):
+            lavori.append(gruppo.submit(codice_errore, funzione, *valori))
+    codici = []
+    for lavoro in lavori:
+        codici.append(lavoro.result())
+    return codici
+
+
+CASA = richiesta_da("198.51.100.1")
+SAM = {"id": "sam"}
+
+
+def test_interruttore_letto_ogni_volta(monkeypatch):
+    monkeypatch.setenv("AI_ACCESA", "0")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == "ai_spenta"
+    monkeypatch.delenv("AI_ACCESA")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == "ai_spenta"
+    monkeypatch.setenv("AI_ACCESA", "1")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+
+
+def test_tetto_della_persona():
+    for _ in range(limiti.TETTI_PERSONA["mappa"]):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == "limite_raggiunto"
+    # le altre funzioni e le altre persone hanno i loro conti
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "mappa") == ""
+
+
+def test_tetto_di_tutta_l_app(monkeypatch):
+    monkeypatch.setattr(limiti, "TETTO_APP", 1)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "domanda") == "quota_finita"
+    # Alex è stato fermato dal tetto dell'app: il suo conto personale non è cambiato
+    assert usati_oggi("alex", "domanda") == 0
+
+
+def test_richieste_insieme_non_superano_il_tetto():
+    codici = insieme(limiti.controlla_limite, CASA, SAM, "domanda")
+    assert codici.count("") == limiti.TETTI_PERSONA["domanda"]
+    assert codici.count("limite_raggiunto") == 20 - limiti.TETTI_PERSONA["domanda"]
+    assert usati_oggi("app", "tutte") == limiti.TETTI_PERSONA["domanda"]
+
+
+def test_se_l_ai_fallisce_la_richiesta_non_conta():
+    limiti.controlla_limite(CASA, SAM, "quiz")
+    limiti.restituisci_prova(CASA, SAM, "quiz")
+    assert usati_oggi("sam", "quiz") == 0
+    assert usati_oggi("app", "tutte") == 0
+    # un conto non può andare sotto zero
+    limiti.restituisci_prova(CASA, SAM, "quiz")
+    assert usati_oggi("sam", "quiz") == 0
+
+
+def test_il_giorno_dopo_si_riparte():
+    with Database() as db:
+        db.esegui("INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES ('2026-01-01', 'sam', 'quiz', 99)")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+    # la riga di ieri è stata cancellata, resta solo quella di oggi
+    assert usati_oggi("sam", "quiz") == 1
 
 
 # --- Richieste contemporanee ---

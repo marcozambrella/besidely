@@ -1,4 +1,8 @@
-"""Limiti: chi può usare cosa e quante volte. Qui sta anche il riconoscimento della rete di chi chiama."""
+"""Limiti: chi può usare cosa e quante volte. Qui sta anche il riconoscimento della rete di chi chiama.
+
+Gli altri moduli usano tre funzioni: controlla_limite, controlla_ospite e restituisci_prova.
+Aspettano il database e altri servizi: vanno chiamate da rotte "def", perché in una "async def" fermerebbero tutti.
+"""
 
 import hashlib
 import hmac
@@ -8,14 +12,50 @@ import os
 
 from fastapi import APIRouter, HTTPException, Request
 
-import database  # noqa: F401  (legge il file .env: va caricato prima di guardare le variabili qui sotto)
+from database import Database, adesso
 
 router = APIRouter(prefix="/api")
 
 # Render imposta da solo questa variabile: serve a capire se siamo online o sul computer di sviluppo
 SU_RENDER = os.environ.get("RENDER", "") == "true"
 
-TABELLE = []
+# --- Numeri dei limiti ---
+# La quota gratuita dell'AI riparte a mezzanotte UTC, quindi i conti sono al giorno e in UTC.
+# La quota vera la misura appunti.py: questi tetti sono una seconda barriera, più semplice.
+
+# quante volte al giorno ogni persona con un account può usare ogni funzione
+TETTI_PERSONA = {
+    "domanda": 15,
+    "mappa": 2,
+    "schema": 2,
+    "flashcard": 2,
+    "quiz": 2,
+    "consigliere": 5,
+    "pagina": 60,
+}
+
+# richieste al giorno di tutta l'app: la quota basta per circa 250 pagine lette, o per 140 domande
+TETTO_APP = 250
+
+# richieste al giorno di tutti gli ospiti insieme: 10 prove complete da 6 funzioni.
+# È sotto il tetto dell'app, così resta qualcosa per chi ha un account
+TETTO_OSPITI = 60
+
+QUOTA_FINITA = (
+    "This demo runs on free API keys and today's visitors used them all. "
+    "Back at 00:00 UTC. Coming soon: the full app without limits."
+)
+
+TABELLE = [
+    # quante richieste sono state fatte oggi. "chi" è l'id di una persona, oppure "app" o "ospiti" per i totali
+    """CREATE TABLE IF NOT EXISTS uso_giornaliero (
+        giorno TEXT NOT NULL,
+        chi TEXT NOT NULL,
+        funzione TEXT NOT NULL,
+        usati INTEGER NOT NULL,
+        PRIMARY KEY (giorno, chi, funzione)
+    )""",
+]
 
 
 def errore(stato: int, codice: str, messaggio: str) -> HTTPException:
@@ -77,3 +117,74 @@ def impronta_rete(richiesta: Request) -> str:
     """Quello che si salva al posto dell'indirizzo: sempre uguale per la stessa rete, ma illeggibile."""
     rete = rete_di_casa(indirizzo_vero(richiesta))
     return hmac.new(SEGRETO_INDIRIZZI.encode(), rete.encode(), hashlib.sha256).hexdigest()
+
+
+# --- Conti del giorno ---
+
+
+def controlla_interruttore() -> None:
+    """L'AI si accende e si spegne da Render. Si legge ogni volta, non solo all'avvio."""
+    if os.environ.get("AI_ACCESA", "") != "1":
+        raise errore(503, "ai_spenta", "The AI features are switched off right now. Please come back later.")
+
+
+def conta_richiesta(db: Database, chi: str, funzione: str, tetto: int) -> bool:
+    """Aggiunge una richiesta al conto di oggi. Se il tetto è già raggiunto non aggiunge niente e risponde False.
+
+    Il controllo sta dentro lo stesso comando che aggiunge: due richieste insieme non possono superare il tetto.
+    """
+    oggi = adesso()[:10]
+    # la prima richiesta della giornata crea la riga, le altre la trovano già
+    db.esegui(
+        "INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES (?, ?, ?, 0) ON CONFLICT DO NOTHING",
+        (oggi, chi, funzione),
+    )
+    comando = db.esegui(
+        """UPDATE uso_giornaliero SET usati = usati + 1
+           WHERE giorno = ? AND chi = ? AND funzione = ? AND usati < ?""",
+        (oggi, chi, funzione, tetto),
+    )
+    return comando.rowcount == 1
+
+
+def togli_richiesta(db: Database, chi: str, funzione: str) -> None:
+    db.esegui(
+        """UPDATE uso_giornaliero SET usati = usati - 1
+           WHERE giorno = ? AND chi = ? AND funzione = ? AND usati > 0""",
+        (adesso()[:10], chi, funzione),
+    )
+
+
+def cancella_vecchi() -> None:
+    """Toglie le righe che non servono più. Si fa a ogni chiamata, così non serve un processo a parte."""
+    with Database() as db:
+        db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (adesso()[:10],))
+
+
+# --- Funzioni per gli altri moduli ---
+
+
+def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
+    """Per chi ha un account. Va chiamata solo quando serve davvero il modello, subito prima di usarlo.
+
+    Se non lancia errori, la richiesta è già stata contata.
+    """
+    controlla_interruttore()
+    cancella_vecchi()
+    # un errore dentro "with" annulla tutto: chi viene fermato dal secondo tetto non consuma il primo
+    with Database() as db:
+        if not conta_richiesta(db, utente["id"], funzione, TETTI_PERSONA[funzione]):
+            raise errore(
+                429,
+                "limite_raggiunto",
+                "You've reached today's limit for this feature. It starts over at 00:00 UTC.",
+            )
+        if not conta_richiesta(db, "app", "tutte", TETTO_APP):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+
+
+def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
+    """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più."""
+    with Database() as db:
+        togli_richiesta(db, utente["id"], funzione)
+        togli_richiesta(db, "app", "tutte")
