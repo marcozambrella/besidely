@@ -244,7 +244,7 @@ function creaForma(tratto: Tratto, proporzioni: number): Path2D {
 function coloraTratto(pennello: CanvasRenderingContext2D, tratto: Tratto, forma: Path2D) {
   if (FIGURE.includes(tratto.strumento)) {
     pennello.strokeStyle = tratto.colore
-    pennello.lineWidth = tratto.spessore * LARGHEZZA_FOGLIO
+    pennello.lineWidth = tratto.spessore * LARGHEZZA_FOGLIO * 0.6 // larga come la penna premuta a metà
     pennello.lineCap = 'round'
     pennello.lineJoin = 'round'
     pennello.stroke(forma)
@@ -367,10 +367,11 @@ export default function Lavagna(proprieta: Proprieta) {
   // ---------- Quando ridisegnare ----------
 
   useEffect(() => {
+    const elemento = riquadro.current! // può scattare ancora una volta mentre la lavagna si chiude
     const osservatore = new ResizeObserver(() => {
-      setArea({ larghezza: riquadro.current!.clientWidth, altezza: riquadro.current!.clientHeight })
+      setArea({ larghezza: elemento.clientWidth, altezza: elemento.clientHeight })
     })
-    osservatore.observe(riquadro.current!)
+    osservatore.observe(elemento)
     return () => osservatore.disconnect()
   }, [])
 
