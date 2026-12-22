@@ -6,7 +6,9 @@ Come funziona, in breve:
 - ogni persona è collegata con un WebSocket, un canale sempre aperto. Il primo messaggio è `entra`, con il token;
 - decide tutto il server: il sito chiede, il server controlla i permessi e poi avvisa tutti;
 - le funzioni che cambiano una stanza non hanno `await`: finché una lavora nessun'altra la interrompe;
-- una volta al secondo `orologio` guarda i timer, chi è caduto e cosa va salvato nel database.
+- una volta al secondo `orologio` guarda i timer e chi è caduto; ogni dieci secondi `archivista` salva nel
+  database le stanze cambiate, così si riprendono anche se il server si riavvia;
+- voce, video e schermo non passano da qui ma da LiveKit: noi gli diciamo solo chi può trasmettere cosa.
 """
 
 import asyncio
@@ -1427,9 +1429,9 @@ async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asy
     """Legge ed esegue i messaggi di una persona finché resta collegata."""
     ritmo = {"inizio": time.monotonic(), "quanti": 0, "ultimi": {}}
     while True:
+        await rallenta(ritmo)  # prima di leggere: così vale anche per i messaggi rotti
         try:
             dati = await ricevi(websocket)
-            await rallenta(ritmo)
             if stanza["posta"].get(id_utente) is not posta:
                 return  # nel frattempo è uscita, è stata allontanata o è entrata da un altro dispositivo
             controlla_pausa(ritmo, dati["tipo"])
