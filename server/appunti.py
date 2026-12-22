@@ -191,12 +191,23 @@ def dividi_in_pezzi(pagine: list[dict]) -> list[dict]:
 # ---------- Ricerca: per parole e per significato ----------
 
 
+# parole che stanno in ogni domanda e in ogni pagina: contarle confonde la ricerca
+PAROLE_COMUNI = set(
+    """a about all am an and any are as at be been before but by can could did do does doing dont explain for from
+    get had has have how i if im in into is isnt it its just like me my no not of on or other our out over own s
+    should so some such t tell than that the their them then there these they thing this those through to too up
+    very was we were what when where which who why will with would you your""".split()
+)
+
+
 def parole_di(testo: str) -> list[str]:
-    """Le parole in minuscolo, senza la "s" finale: così "cells" trova anche "cell"."""
+    """Le parole utili in minuscolo, senza la "s" finale: così "cells" trova anche "cell"."""
     # NFKC trasforma i caratteri speciali dei PDF in lettere normali: "ﬁ", che è un carattere solo, diventa "fi"
     testo = unicodedata.normalize("NFKC", testo).lower()
     parole = []
     for parola in re.findall(r"\w+", testo):
+        if parola in PAROLE_COMUNI:
+            continue
         if len(parola) > 3:
             parola = parola.removesuffix("s")
         parole.append(parola)
