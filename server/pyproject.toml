@@ -17,4 +17,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
 ]
+
+[tool.pytest.ini_options]
+# i file di prova si chiamano prove_qualcosa.py
+python_files = "prove_*.py"

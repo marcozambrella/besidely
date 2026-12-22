@@ -5,8 +5,10 @@ Per avviarlo: uv run uvicorn app:app --reload
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 import appunti
 import consigliere
@@ -35,6 +37,21 @@ for modulo in MODULI:
     app.include_router(modulo.router)
 
 crea_tabelle(MODULI)
+
+
+@app.exception_handler(RequestValidationError)
+def dati_sbagliati(richiesta: Request, guasto: RequestValidationError) -> JSONResponse:
+    """I dati scritti male danno un errore nella stessa forma di tutti gli altri, con i nomi dei campi da correggere."""
+    campi = []
+    for problema in guasto.errors():
+        # "loc" è il percorso del campo, per esempio ("body", "email")
+        campi.append(str(problema["loc"][-1]))
+    dettaglio = {
+        "codice": "dati_sbagliati",
+        "messaggio": "Some of this information isn't valid. Please check it and try again.",
+        "campi": campi,
+    }
+    return JSONResponse({"detail": dettaglio}, status_code=422)
 
 
 @app.get("/api/salute")

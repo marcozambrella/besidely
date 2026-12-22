@@ -1831,3 +1831,10 @@ def test_cambiare_fuso_non_regala_pescate(orologio):
         if client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200:
             riuscite = riuscite + 1
     assert riuscite == 1
+
+
+def test_dati_sbagliati_nella_forma_comune():
+    risposta = client.post("/api/registrati", json={"email": "senza-chiocciola"})
+    assert risposta.status_code == 422
+    assert risposta.json()["detail"]["codice"] == "dati_sbagliati"
+    assert "email" in risposta.json()["detail"]["campi"]
