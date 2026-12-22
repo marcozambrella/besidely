@@ -604,6 +604,8 @@ def su_togli_permesso(stanza: dict, persona: dict, messaggio: MessaggioTogliPerm
 
 
 def su_chat(stanza: dict, persona: dict, messaggio: MessaggioChat) -> None:
+    if modalita.silenzio(stanza):
+        raise Rifiuto("silenzio", "Chat opens again at the next break.")
     manda_a_tutti(stanza, {"tipo": "chat", "da": persona["id"], "testo": messaggio.testo}, tranne=persona["id"])
 
 
@@ -928,6 +930,12 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "persone": presenti,
         "posti_liberi": MASSIMO_PERSONE - posti_occupati,
     }
+
+
+@router.get("/esami")
+def esami(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    """Quelli che si possono simulare in Exam Sim, con i tempi veri."""
+    return modalita.elenco_esami()
 
 
 # --- il canale ---

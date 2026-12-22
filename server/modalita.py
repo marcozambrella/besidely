@@ -37,7 +37,118 @@ TITOLI = {
     "risposta": "Answer",
     "fronte": "Front",
     "retro": "Back",
+    "esame": "Exam",
     "fine": "Done",
+}
+
+# --- esami: tempi veri, in minuti ---
+
+# Fonti, lette a dicembre 2026:
+# - SAT: satsuite.collegeboard.org, Accommodations Guide (autunno 2026)
+# - ACT: act.org, Section Test Timings (luglio 2026)
+# - AP: apcentral.collegeboard.org, pagina di ogni esame
+
+RIPOSO = "Break"
+SCELTA_MULTIPLA = "Section I: Multiple Choice"
+PARTE_A = "Section I, Part A: Multiple Choice"
+PARTE_B = "Section I, Part B: Short Answer"
+APERTE = "Section II: Free Response"
+
+ESAMI = {
+    "sat": {
+        "nome": "Digital SAT",
+        "sezioni": [
+            ("Reading and Writing, Module 1", 32),
+            ("Reading and Writing, Module 2", 32),
+            (RIPOSO, 10),
+            ("Math, Module 1", 35),
+            ("Math, Module 2", 35),
+        ],
+    },
+    "act": {
+        "nome": "ACT",
+        "sezioni": [("English", 35), ("Math", 50), (RIPOSO, 15), ("Reading", 40)],
+    },
+    "act_science": {
+        "nome": "ACT with Science",
+        "sezioni": [("English", 35), ("Math", 50), (RIPOSO, 15), ("Reading", 40), ("Science", 40)],
+    },
+    "ap_calculus_ab": {
+        "nome": "AP Calculus AB",
+        "sezioni": [
+            ("Section I, Part A: No Calculator", 62),
+            ("Section I, Part B: Calculator", 38),
+            (RIPOSO, 10),
+            ("Section II, Part A: Calculator", 30),
+            ("Section II, Part B: No Calculator", 60),
+        ],
+    },
+    "ap_statistics": {
+        "nome": "AP Statistics",
+        "sezioni": [(SCELTA_MULTIPLA, 90), (RIPOSO, 10), (APERTE, 90)],
+    },
+    "ap_biology": {
+        "nome": "AP Biology",
+        "sezioni": [(SCELTA_MULTIPLA, 90), (RIPOSO, 10), (APERTE, 90)],
+    },
+    "ap_chemistry": {
+        "nome": "AP Chemistry",
+        "sezioni": [(SCELTA_MULTIPLA, 90), (RIPOSO, 10), (APERTE, 105)],
+    },
+    "ap_physics_1": {
+        "nome": "AP Physics 1",
+        "sezioni": [(SCELTA_MULTIPLA, 85), (RIPOSO, 10), (APERTE, 95)],
+    },
+    "ap_computer_science_a": {
+        "nome": "AP Computer Science A",
+        "sezioni": [(SCELTA_MULTIPLA, 90), (RIPOSO, 10), (APERTE, 90)],
+    },
+    "ap_us_history": {
+        "nome": "AP U.S. History",
+        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (APERTE, 100)],
+    },
+    "ap_world_history": {
+        "nome": "AP World History: Modern",
+        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (APERTE, 100)],
+    },
+    "ap_us_government": {
+        "nome": "AP U.S. Government",
+        "sezioni": [(SCELTA_MULTIPLA, 80), (RIPOSO, 10), (APERTE, 100)],
+    },
+    "ap_human_geography": {
+        "nome": "AP Human Geography",
+        "sezioni": [(SCELTA_MULTIPLA, 60), (RIPOSO, 10), (APERTE, 75)],
+    },
+    "ap_psychology": {
+        "nome": "AP Psychology",
+        "sezioni": [(SCELTA_MULTIPLA, 90), (RIPOSO, 10), (APERTE, 70)],
+    },
+    "ap_english_language": {
+        "nome": "AP English Language",
+        "sezioni": [(SCELTA_MULTIPLA, 60), (RIPOSO, 10), (APERTE, 135)],
+    },
+}
+
+# Il SAT con più tempo ha minuti arrotondati e riposi in più: non basta moltiplicare
+SAT_CON_TEMPO_EXTRA = {
+    "1.5": [
+        ("Reading and Writing, Module 1", 48),
+        (RIPOSO, 5),
+        ("Reading and Writing, Module 2", 48),
+        (RIPOSO, 10),
+        ("Math, Module 1", 53),
+        (RIPOSO, 5),
+        ("Math, Module 2", 53),
+    ],
+    "2": [
+        ("Reading and Writing, Module 1", 64),
+        (RIPOSO, 5),
+        ("Reading and Writing, Module 2", 64),
+        (RIPOSO, 20),
+        ("Math, Module 1", 70),
+        (RIPOSO, 5),
+        ("Math, Module 2", 70),
+    ],
 }
 
 
@@ -79,6 +190,9 @@ class Impostazioni(BaseModel):
     secondi_domanda: int = Field(default=30, ge=15, le=180)
     minuti_spiega: int = Field(default=5, ge=1, le=30)
     minuti_domande: int = Field(default=3, ge=1, le=30)
+    esame: str = Field(default="sat", pattern="^(" + "|".join(ESAMI) + ")$")
+    tempo_extra: str = Field(default="1", pattern=r"^(1|1\.5|2)$")
+    pause_libere: bool = False  # Exam Sim: chi ha diritto alle "breaks as needed" può fermare il tempo
 
 
 # --- timer: uno solo per tutte le modalità ---
@@ -143,6 +257,8 @@ def pretendi_in_corso(stanza: dict) -> None:
 
 def metti_in_pausa(stanza: dict) -> None:
     pretendi_in_corso(stanza)
+    if stanza["modalita"] == "exam_sim" and not stanza["impostazioni"]["pause_libere"]:
+        raise Rifiuto("mossa_non_valida", "Like on test day, the clock can't be paused.")
     if stanza["timer"]["pausa_da"] is None:
         stanza["timer"]["pausa_da"] = ora_adesso()
 
@@ -252,6 +368,8 @@ def scrivi_scaletta(stanza: dict) -> list[dict]:
         return scaletta_pomodoro(stanza)
     if stanza["modalita"] == "teach_it":
         return scaletta_teach_it(stanza)
+    if stanza["modalita"] == "exam_sim":
+        return scaletta_esame(stanza)
     if stanza["modalita"] == "flow":
         return [nuova_tappa("focus", None, 1)]  # senza limite: finisce con `salta`
     return [nuova_tappa("focus", minuti_di_studio(stanza, MINUTI_SPRINT), 1)]
@@ -285,6 +403,48 @@ def scaletta_teach_it(stanza: dict) -> list[dict]:
         scaletta.append(nuova_tappa("spiega", impostazioni["minuti_spiega"], giro, id_utente))
         scaletta.append(nuova_tappa("domande", impostazioni["minuti_domande"], giro, id_utente))
     return scaletta
+
+
+def scaletta_esame(stanza: dict) -> list[dict]:
+    impostazioni = stanza["impostazioni"]
+    scaletta = []
+    giro = 0
+    for titolo, minuti in sezioni_esame(impostazioni["esame"], impostazioni["tempo_extra"]):
+        if titolo == RIPOSO:
+            scaletta.append(nuova_tappa("riposo", minuti, giro))
+        else:
+            giro = giro + 1
+            tappa = nuova_tappa("esame", minuti, giro)
+            tappa["titolo"] = titolo
+            scaletta.append(tappa)
+    return scaletta
+
+
+def sezioni_esame(id_esame: str, tempo_extra: str) -> list[tuple]:
+    if id_esame == "sat" and tempo_extra in SAT_CON_TEMPO_EXTRA:
+        return SAT_CON_TEMPO_EXTRA[tempo_extra]
+    sezioni = []
+    for titolo, minuti in ESAMI[id_esame]["sezioni"]:
+        if titolo != RIPOSO:
+            minuti = minuti * float(tempo_extra)  # il tempo in più vale per le sezioni, non per il riposo
+        sezioni.append((titolo, minuti))
+    return sezioni
+
+
+def elenco_esami() -> list[dict]:
+    """Gli esami da scegliere creando la stanza, a tempo normale."""
+    elenco = []
+    for id_esame, esame in ESAMI.items():
+        sezioni = []
+        for titolo, minuti in esame["sezioni"]:
+            sezioni.append({"titolo": titolo, "minuti": minuti, "riposo": titolo == RIPOSO})
+        elenco.append({"id": id_esame, "nome": esame["nome"], "sezioni": sezioni})
+    return elenco
+
+
+def silenzio(stanza: dict) -> bool:
+    """Durante una sezione d'esame non si scrive in chat. Nei riposi sì."""
+    return stanza["timer"]["fase"] == "esame"
 
 
 def tappa_dopo(stanza: dict, quando: float) -> None:

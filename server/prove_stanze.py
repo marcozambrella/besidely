@@ -821,3 +821,84 @@ def test_teach_it_da_soli_e_chi_cade_tiene_il_turno():
     assert fase_di(codice) == "domande"
     passano(60)
     assert fase_di(codice) == "fine"
+
+
+def minuti_totali(id_esame: str, tempo_extra: str, con_riposi: bool) -> float:
+    totale = 0
+    for titolo, minuti in modalita.sezioni_esame(id_esame, tempo_extra):
+        if con_riposi or titolo != modalita.RIPOSO:
+            totale = totale + minuti
+    return totale
+
+
+def test_tempi_degli_esami():
+    assert minuti_totali("sat", "1", False) == 134  # le 2 ore e 14 del SAT vero
+    assert minuti_totali("sat", "1", True) == 144
+    assert minuti_totali("sat", "1.5", False) == 202
+    assert minuti_totali("sat", "1.5", True) == 222
+    assert minuti_totali("sat", "2", False) == 268
+    assert minuti_totali("sat", "2", True) == 298
+    assert minuti_totali("act", "1", False) == 125
+    assert minuti_totali("act_science", "1", False) == 165
+    assert minuti_totali("act", "1.5", True) == 125 * 1.5 + 15
+    totali_ap = {
+        "ap_calculus_ab": 190,
+        "ap_statistics": 180,
+        "ap_biology": 180,
+        "ap_chemistry": 195,
+        "ap_physics_1": 180,
+        "ap_computer_science_a": 180,
+        "ap_us_history": 195,
+        "ap_world_history": 195,
+        "ap_us_government": 180,
+        "ap_human_geography": 135,
+        "ap_psychology": 160,
+        "ap_english_language": 195,
+    }
+    for id_esame, totale in totali_ap.items():
+        assert minuti_totali(id_esame, "1", False) == totale
+        assert minuti_totali(id_esame, "2", True) == totale * 2 + 10
+    assert len(totali_ap) + 3 == len(modalita.ESAMI)
+
+
+def test_rotta_esami():
+    ana = Amico("Ana")
+    assert client.get("/api/esami").status_code == 401
+    elenco = client.get("/api/esami", headers=ana.intestazione).json()
+    assert elenco[0]["id"] == "sat"
+    assert elenco[0]["sezioni"][2] == {"titolo": "Break", "minuti": 10, "riposo": True}
+    dati = {"nome": "x", "modalita": "exam_sim", "impostazioni": {"esame": "inventato"}}
+    assert client.post("/api/stanze", json=dati, headers=ana.intestazione).status_code == 422
+
+
+def test_exam_sim_in_tre():
+    codice, ana, ben, cleo = in_tre("exam_sim", {"esame": "act", "tempo_extra": "1.5"})
+    ana.fa("timer", azione="avvia")
+    timer = cleo.ricevuto("stato")["stato"]["timer"]
+    assert [timer["fase"], timer["titolo"], timer["giro"], timer["giri"]] == ["esame", "English", 1, 3]
+    assert secondi_rimasti(codice) == 52.5 * 60
+    assert ana.rifiutato("timer", azione="pausa") == "mossa_non_valida"
+    assert ben.rifiutato("chat", testo="what is number 4?") == "silenzio"
+    ana.fa("timer", azione="salta")
+    passano(75 * 60)
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["riposo", 15 * 60]
+    time.sleep(stanze.PAUSE["chat"])
+    ben.fa("chat", testo="that was hard")
+    assert cleo.ricevuto("chat")["testo"] == "that was hard"
+    passano(15 * 60)
+    assert stato_di(codice)["timer"]["titolo"] == "Reading"
+    passano(60 * 60)
+    assert fase_di(codice) == "fine"
+
+
+def test_exam_sim_da_soli_con_pause_libere():
+    ana = Amico("Ana")
+    codice = ana.crea("exam_sim", {"esame": "sat", "tempo_extra": "2", "pause_libere": True})
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    ana.fa("timer", azione="pausa")
+    passano(600)
+    ana.fa("timer", azione="avvia")
+    assert secondi_rimasti(codice) == 64 * 60
+    passano(298 * 60)  # recupera tutte le sezioni in un colpo solo
+    assert fase_di(codice) == "fine"
