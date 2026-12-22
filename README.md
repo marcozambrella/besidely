@@ -13,6 +13,9 @@ Middle/High School division. Work in progress.
 # server
 cd server && uv run uvicorn app:app --reload
 
+# tests (in server/)
+uv run pytest -n 4
+
 # website, in another terminal
 cd web && npm install && npm run dev
 ```

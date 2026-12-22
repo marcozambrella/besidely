@@ -1,0 +1,383 @@
+"""Limiti: chi può usare cosa e quante volte. Qui sta anche il riconoscimento della rete di chi chiama.
+
+Gli altri moduli usano tre funzioni: controlla_limite, controlla_ospite e restituisci_prova.
+Aspettano il database e altri servizi: vanno chiamate da rotte "def", perché in una "async def" fermerebbero tutti.
+"""
+
+import hashlib
+import hmac
+import ipaddress
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+
+import httpx2
+from fastapi import APIRouter, HTTPException, Request
+
+from database import Database, adesso
+
+router = APIRouter(prefix="/api")
+
+# httpx2 annota gli indirizzi che chiama, e in quello di proxycheck.io ci sono la chiave e la rete della persona
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+
+# Render imposta da solo questa variabile: serve a capire se siamo online o sul computer di sviluppo
+SU_RENDER = os.environ.get("RENDER", "") == "true"
+
+# --- Numeri dei limiti ---
+# La quota gratuita dell'AI riparte a mezzanotte UTC, quindi i conti sono al giorno e in UTC.
+# La quota vera la misura appunti.py: questi tetti sono una seconda barriera, più semplice.
+
+# quante volte al giorno ogni persona con un account può usare ogni funzione
+TETTI_PERSONA = {
+    "domanda": 15,
+    "mappa": 2,
+    "schema": 2,
+    "flashcard": 2,
+    "quiz": 2,
+    "consigliere": 5,
+    "pagina": 60,
+}
+
+# richieste al giorno di tutta l'app: la quota basta per circa 250 pagine lette, o per 140 domande
+TETTO_APP = 250
+
+# le funzioni che si possono provare senza account
+FUNZIONI_OSPITI = ["domanda", "mappa", "schema", "flashcard", "quiz", "consigliere"]
+
+# richieste al giorno di tutti gli ospiti insieme: 10 prove complete da 6 funzioni.
+# È sotto il tetto dell'app, così resta qualcosa per chi ha un account
+TETTO_OSPITI = 60
+
+# dopo quanti giorni la stessa rete può riprovare: fino ad allora si conserva la sua impronta, poi si cancella
+GIORNI_PROVA = 30
+
+# per quante ore si ricorda se una rete usa un proxy: proxycheck.io consiglia al massimo una
+ORE_CONTROLLO_PROXY = 1
+
+# quanto dev'essere sicuro proxycheck.io, da 0 a 100: consiglia più di 85 a chi non vuole bloccare innocenti
+SICUREZZA_PROXY = 85
+
+# secondi di attesa per i servizi esterni, prima di considerarli guasti
+ATTESA_SERVIZI = 4
+
+QUOTA_FINITA = (
+    "This demo runs on free API keys and today's visitors used them all. "
+    "Back at 00:00 UTC. Coming soon: the full app without limits."
+)
+
+TABELLE = [
+    # quante richieste sono state fatte oggi. "chi" è l'id di una persona, oppure "app" o "ospiti" per i totali
+    """CREATE TABLE IF NOT EXISTS uso_giornaliero (
+        giorno TEXT NOT NULL,
+        chi TEXT NOT NULL,
+        funzione TEXT NOT NULL,
+        usati INTEGER NOT NULL,
+        PRIMARY KEY (giorno, chi, funzione)
+    )""",
+    # ogni rete ha al massimo una riga per funzione: è la chiave a impedire due prove
+    """CREATE TABLE IF NOT EXISTS prove_ospiti (
+        rete TEXT NOT NULL,
+        funzione TEXT NOT NULL,
+        quando TEXT NOT NULL,
+        PRIMARY KEY (rete, funzione)
+    )""",
+    # la risposta di proxycheck.io per ogni rete, 1 se usa un proxy: evita di richiederla a ogni prova
+    """CREATE TABLE IF NOT EXISTS reti_controllate (
+        rete TEXT PRIMARY KEY,
+        proxy INTEGER NOT NULL,
+        quando TEXT NOT NULL
+    )""",
+]
+
+
+def errore(stato: int, codice: str, messaggio: str) -> HTTPException:
+    """Tutti gli errori dell'app hanno questa forma: un codice per il sito e una frase per la persona."""
+    return HTTPException(stato, {"codice": codice, "messaggio": messaggio})
+
+
+# --- Da quale rete arriva la richiesta ---
+
+
+def leggi_segreto() -> str:
+    """La chiave con cui si nascondono gli indirizzi: senza, nessuno può risalire a chi li usava."""
+    segreto = os.environ.get("SEGRETO_INDIRIZZI", "")
+    if segreto != "":
+        return segreto
+    if SU_RENDER:
+        # meglio un server fermo che indirizzi nascosti con una chiave che tutti possono leggere nel repo
+        raise RuntimeError("Manca SEGRETO_INDIRIZZI: aggiungila alle variabili d'ambiente su Render e riavvia.")
+    return "solo-per-sviluppo"
+
+
+# letta qui, all'avvio: se manca su Render il server non parte
+SEGRETO_INDIRIZZI = leggi_segreto()
+
+
+def indirizzo_vero(richiesta: Request) -> str:
+    """L'indirizzo di chi chiama, oppure un testo vuoto se non lo sappiamo con certezza.
+
+    Online davanti a Render c'è Cloudflare, che scrive l'indirizzo vero in CF-Connecting-IP e respinge
+    chi prova a mandarla già scritta. X-Forwarded-For invece non va usata: il primo valore lo sceglie chi chiama.
+    """
+    if SU_RENDER:
+        indirizzo = richiesta.headers.get("cf-connecting-ip", "")
+        if indirizzo == "":
+            # non deve succedere. Non si ripiega su client.host: può venire da X-Forwarded-For
+            logging.warning("Richiesta senza CF-Connecting-IP: conta come rete sconosciuta")
+        return indirizzo
+    # sul computer di sviluppo non c'è Cloudflare: l'intestazione la può scrivere chiunque, quindi si ignora
+    return richiesta.client.host
+
+
+def rete_di_casa(indirizzo: str) -> str:
+    """Con IPv6 ogni casa ha miliardi di indirizzi: si tiene solo la prima metà (/64), uguale per tutta la casa."""
+    try:
+        numero = ipaddress.ip_address(indirizzo)
+    except ValueError:
+        # chi non ha un indirizzo leggibile finisce in un'unica rete: tutti insieme hanno i limiti di una casa sola
+        return "sconosciuta"
+    if numero.version == 4:
+        return str(numero)
+    if numero.ipv4_mapped is not None:
+        # un IPv4 scritto in forma IPv6
+        return str(numero.ipv4_mapped)
+    rete = ipaddress.ip_network((numero, 64), strict=False)
+    return str(rete.network_address)
+
+
+def impronta_rete(richiesta: Request) -> str:
+    """Quello che si salva al posto dell'indirizzo: sempre uguale per la stessa rete, ma illeggibile."""
+    rete = rete_di_casa(indirizzo_vero(richiesta))
+    return hmac.new(SEGRETO_INDIRIZZI.encode(), rete.encode(), hashlib.sha256).hexdigest()
+
+
+# --- Conti del giorno ---
+
+
+def controlla_interruttore() -> None:
+    """L'AI si accende e si spegne da Render. Si legge ogni volta, non solo all'avvio."""
+    if os.environ.get("AI_ACCESA", "") != "1":
+        raise errore(503, "ai_spenta", "The AI features are switched off right now. Please come back later.")
+
+
+def conta_richiesta(db: Database, chi: str, funzione: str, tetto: int) -> bool:
+    """Aggiunge una richiesta al conto di oggi. Se il tetto è già raggiunto non aggiunge niente e risponde False.
+
+    Il controllo sta dentro lo stesso comando che aggiunge: due richieste insieme non possono superare il tetto.
+    """
+    oggi = adesso()[:10]
+    # la prima richiesta della giornata crea la riga, le altre la trovano già
+    db.esegui(
+        "INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES (?, ?, ?, 0) ON CONFLICT DO NOTHING",
+        (oggi, chi, funzione),
+    )
+    comando = db.esegui(
+        """UPDATE uso_giornaliero SET usati = usati + 1
+           WHERE giorno = ? AND chi = ? AND funzione = ? AND usati < ?""",
+        (oggi, chi, funzione, tetto),
+    )
+    return comando.rowcount == 1
+
+
+def togli_richiesta(db: Database, chi: str, funzione: str) -> None:
+    db.esegui(
+        """UPDATE uso_giornaliero SET usati = usati - 1
+           WHERE giorno = ? AND chi = ? AND funzione = ? AND usati > 0""",
+        (adesso()[:10], chi, funzione),
+    )
+
+
+def cancella_vecchi() -> None:
+    """Toglie le righe che non servono più. Si fa a ogni chiamata, così non serve un processo a parte."""
+    ora = datetime.now(timezone.utc)
+    inizio_prove = ora - timedelta(days=GIORNI_PROVA)
+    inizio_controlli = ora - timedelta(hours=ORE_CONTROLLO_PROXY)
+    with Database() as db:
+        db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (adesso()[:10],))
+        db.esegui("DELETE FROM prove_ospiti WHERE quando < ?", (inizio_prove.isoformat(timespec="seconds"),))
+        db.esegui("DELETE FROM reti_controllate WHERE quando < ?", (inizio_controlli.isoformat(timespec="seconds"),))
+
+
+# --- Controlli per chi non ha un account ---
+
+
+def chiedi_turnstile(gettone: str, indirizzo: str, chiave: str) -> dict:
+    """Chiede a Cloudflare se il gettone del controllo anti-robot è buono. Ogni gettone vale una volta sola."""
+    dati = {"secret": chiave, "response": gettone, "remoteip": indirizzo}
+    risposta = httpx2.post(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify", data=dati, timeout=ATTESA_SERVIZI
+    )
+    return risposta.json()
+
+
+def e_una_persona(richiesta: Request, gettone: str | None) -> bool:
+    chiave = os.environ.get("TURNSTILE_SECRET", "")
+    if chiave == "":
+        if SU_RENDER:
+            logging.warning("Manca TURNSTILE_SECRET: gli ospiti vengono rifiutati")
+            return False
+        # sul computer di sviluppo si può lavorare senza chiave
+        return True
+    if not gettone:
+        return False
+    try:
+        risposta = chiedi_turnstile(gettone, indirizzo_vero(richiesta), chiave)
+    except (httpx2.HTTPError, ValueError) as guasto:
+        # se Cloudflare non risponde si rifiuta: è l'unica difesa dai robot, e la persona non perde la sua prova.
+        # Nel registro va solo il tipo di guasto
+        logging.warning("Turnstile non risponde: %s", type(guasto).__name__)
+        return False
+    if risposta.get("success") is True:
+        return True
+    # i codici dicono se il problema è il gettone o la nostra chiave
+    logging.warning("Turnstile ha detto no: %s", risposta.get("error-codes"))
+    return False
+
+
+def chiedi_proxycheck(indirizzo: str, chiave: str) -> dict:
+    """Chiede a proxycheck.io che cosa sa di un indirizzo. Documentazione: https://proxycheck.io/api/"""
+    # tag 0: proxycheck.io non deve salvare l'indirizzo nel registro del nostro account
+    parametri = {"key": chiave, "tag": 0}
+    risposta = httpx2.get("https://proxycheck.io/v3/" + indirizzo, params=parametri, timeout=ATTESA_SERVIZI)
+    return risposta.json()
+
+
+def scheda_dice_proxy(scheda: dict) -> bool:
+    """Decide se bloccare, leggendo la scheda che proxycheck.io dà di un indirizzo.
+
+    Dei campi di "detections" contano solo proxy, vpn e tor: servono a cambiare indirizzo e riprovare. Gli altri no:
+    - hosting: anche la rete filtrata di una scuola può uscire da un centro dati
+    - scraper e compromised: basta un computer infetto per bloccare tutta la scuola, e ai robot pensa Turnstile
+    - anonymous: è il riassunto degli altri
+    """
+    if scheda["network"]["type"] == "Wireless":
+        # operatore mobile: migliaia di persone escono con lo stesso indirizzo
+        return False
+    trovato = scheda["detections"]
+    if trovato["proxy"] or trovato["vpn"] or trovato["tor"]:
+        # "confidence" scende col tempo: un vecchio sospetto non basta
+        return trovato["confidence"] > SICUREZZA_PROXY
+    return False
+
+
+def usa_un_proxy(richiesta: Request) -> bool:
+    """Se il controllo non riesce si lascia passare: meglio un proxy in più che una persona vera bloccata."""
+    chiave = os.environ.get("PROXYCHECK_KEY", "")
+    if chiave == "":
+        return False
+
+    rete = impronta_rete(richiesta)
+    with Database() as db:
+        # le righe scadute le ha già tolte cancella_vecchi
+        riga = db.leggi_uno("SELECT proxy FROM reti_controllate WHERE rete = ?", (rete,))
+    if riga is not None:
+        return riga["proxy"] == 1
+
+    # qui il database è chiuso: la risposta può farsi aspettare
+    indirizzo = indirizzo_vero(richiesta)
+    try:
+        risposta = chiedi_proxycheck(indirizzo, chiave)
+        if risposta["status"] not in ("ok", "warning"):
+            # "denied" vuol dire quota finita o chiave spenta, "error" indirizzo non valido
+            logging.warning("proxycheck.io non ha controllato: %s", risposta["status"])
+            return False
+        proxy = scheda_dice_proxy(risposta[indirizzo])
+    except Exception as guasto:
+        # qualunque guasto: servizio spento o risposta diversa dal solito. Nel registro va solo il tipo,
+        # perché il messaggio può contenere l'indirizzo e la chiave
+        logging.warning("proxycheck.io non funziona: %s", type(guasto).__name__)
+        return False
+
+    with Database() as db:
+        db.esegui(
+            "INSERT INTO reti_controllate (rete, proxy, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (rete, int(proxy), adesso()),
+        )
+    return proxy
+
+
+def codice_giudici_giusto(codice: str | None) -> bool:
+    segreto = os.environ.get("CODICE_GIUDICI", "")
+    # senza un codice impostato non deve passare nessuno, nemmeno chi manda un testo vuoto
+    if segreto == "" or not codice:
+        return False
+    return hmac.compare_digest(codice.strip().encode(), segreto.encode())
+
+
+# --- Funzioni per gli altri moduli ---
+
+
+def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
+    """Per chi ha un account. Va chiamata solo quando serve davvero il modello, subito prima di usarlo.
+
+    Se non lancia errori, la richiesta è già stata contata.
+    """
+    controlla_interruttore()
+    cancella_vecchi()
+    # un errore dentro "with" annulla tutto: chi viene fermato dal secondo tetto non consuma il primo
+    with Database() as db:
+        if not conta_richiesta(db, utente["id"], funzione, TETTI_PERSONA[funzione]):
+            raise errore(
+                429,
+                "limite_raggiunto",
+                "You've reached today's limit for this feature. It starts over at 00:00 UTC.",
+            )
+        if not conta_richiesta(db, "app", "tutte", TETTO_APP):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+
+
+def controlla_ospite(
+    richiesta: Request, funzione: str, controllo_robot: str | None, codice_giudici: str | None
+) -> None:
+    """Per chi prova senza account: una volta per funzione, per ogni rete di casa.
+
+    Se non lancia errori, la prova è già stata contata. L'ordine conta: la prova si segna per ultima,
+    così chi viene fermato prima non la perde.
+    """
+    controlla_interruttore()
+    if funzione not in FUNZIONI_OSPITI:
+        # il nome arriva dall'indirizzo della pagina: con nomi inventati si avrebbero prove infinite
+        raise errore(404, "funzione_sconosciuta", "This feature doesn't exist.")
+    if not e_una_persona(richiesta, controllo_robot):
+        raise errore(403, "robot", "We couldn't check that you're human. Please try again.")
+    cancella_vecchi()
+
+    giudice = codice_giudici_giusto(codice_giudici)
+    if not giudice and usa_un_proxy(richiesta):
+        raise errore(403, "proxy", "Turn off your VPN or proxy to try this. The ready-made examples still work.")
+
+    # un errore dentro "with" annulla tutto: chi viene fermato da un tetto non perde la sua prova
+    with Database() as db:
+        if not giudice:
+            comando = db.esegui(
+                "INSERT INTO prove_ospiti (rete, funzione, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                (impronta_rete(richiesta), funzione, adesso()),
+            )
+            if comando.rowcount == 0:
+                # la riga c'era già
+                raise errore(
+                    429,
+                    "limite_raggiunto",
+                    "This feature was already tried from your network. Create a free account to keep going.",
+                )
+        if not conta_richiesta(db, "ospiti", "tutte", TETTO_OSPITI):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+        if not conta_richiesta(db, "app", "tutte", TETTO_APP):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+
+
+def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
+    """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più.
+
+    Per gli ospiti "utente" è None e la loro rete può riprovare.
+    """
+    with Database() as db:
+        if utente is None:
+            db.esegui(
+                "DELETE FROM prove_ospiti WHERE rete = ? AND funzione = ?", (impronta_rete(richiesta), funzione)
+            )
+            togli_richiesta(db, "ospiti", "tutte")
+        else:
+            togli_richiesta(db, utente["id"], funzione)
+        togli_richiesta(db, "app", "tutte")
