@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 os.environ["DATABASE_URL"] = ""
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -37,6 +38,106 @@ def iscrivi(email: str) -> dict:
 
 def test_le_tabelle_si_creano():
     assert client.get("/api/salute").json() == {"ok": True}
+
+
+# ---------- Documenti e ricerca ----------
+
+PAGINE = [
+    "Photosynthesis happens in the chloroplast.\n\nPlants use sunlight, water and carbon dioxide to make sugar.",
+    "Mitochondria release energy from sugar. This process is called cellular respiration.",
+    "The French Revolution began in 1789 with the storming of the Bastille.",
+]
+
+
+def carica(io: dict, pagine: list[str]) -> str:
+    """Carica un documento come fa il sito: una pagina alla volta, poi "pronto"."""
+    id_documento = client.post("/api/documenti", json={"titolo": "Notes"}, headers=io).json()["id"]
+    indirizzo = "/api/documenti/" + id_documento
+    for numero, testo in enumerate(pagine, start=1):
+        risposta = client.put(f"{indirizzo}/pagine/{numero}", json={"testo": testo}, headers=io)
+        assert risposta.status_code == 200
+    assert client.post(indirizzo + "/pronto", headers=io).status_code == 200
+    return id_documento
+
+
+def test_documento_caricato_e_cancellato():
+    io = iscrivi("documenti@example.com")
+    id_documento = carica(io, PAGINE)
+    documento = client.get("/api/documenti", headers=io).json()[0]
+    assert documento["pagine"] == 3
+    assert documento["pronto"] is True
+
+    client.delete("/api/documenti/" + id_documento, headers=io)
+    assert client.get("/api/documenti", headers=io).json() == []
+
+
+def test_il_documento_di_un_altro_non_esiste():
+    id_documento = carica(iscrivi("padrona@example.com"), PAGINE)
+    altro = iscrivi("curioso@example.com")
+    assert client.delete("/api/documenti/" + id_documento, headers=altro).status_code == 404
+    assert client.get("/api/documenti", headers=altro).json() == []
+
+
+def test_limiti_del_documento():
+    io = iscrivi("limiti@example.com")
+    id_documento = client.post("/api/documenti", json={"titolo": "Long"}, headers=io).json()["id"]
+    indirizzo = "/api/documenti/" + id_documento
+    assert client.put(indirizzo + "/pagine/61", json={"testo": "x"}, headers=io).status_code == 400
+    # senza testo non c'è niente da studiare
+    assert client.post(indirizzo + "/pronto", headers=io).json()["detail"]["codice"] == "documento_vuoto"
+
+
+def test_i_pezzi_rispettano_pagine_e_paragrafi():
+    lungo = "First sentence about cells. " * 100
+    pezzi = appunti.dividi_in_pezzi([{"numero": 1, "testo": "Title\n\nShort text."}, {"numero": 2, "testo": lungo}])
+    assert pezzi[0]["testo"] == "Title\nShort text."
+    assert pezzi[0]["pagina"] == 1
+    for pezzo in pezzi[1:]:
+        assert pezzo["pagina"] == 2
+        assert len(pezzo["testo"].split()) <= appunti.PAROLE_PER_PEZZO
+        # nessuna frase tagliata a metà
+        assert pezzo["testo"].endswith("cells.")
+
+
+def test_nessuna_parola_si_perde():
+    # mille parole senza un punto, come in una tabella
+    testo = "energy " * 1000
+    pezzi = appunti.dividi_in_pezzi([{"numero": 1, "testo": testo}])
+    parole = 0
+    for pezzo in pezzi:
+        parole += len(pezzo["testo"].split())
+    assert parole == 1000
+
+
+def test_caratteri_invisibili_tolti():
+    assert appunti.pulisci_testo("a\u200bb\x00c\u202ed\n") == "abcd"
+
+
+def pezzi_di_prova() -> list[dict]:
+    pagine = []
+    for numero, testo in enumerate(PAGINE, start=1):
+        pagine.append({"numero": numero, "testo": testo})
+    return appunti.dividi_in_pezzi(pagine)
+
+
+def test_ricerca_per_parole():
+    trovati = appunti.cerca(pezzi_di_prova(), "When did the French Revolution start?", 1)
+    assert trovati[0]["pagina"] == 3
+    assert appunti.parole_di("ﬁelds photo-\nsynthesis") == ["field", "photosynthesi"]
+
+
+def test_ricerca_per_significato():
+    # vettori scelti a mano: il secondo pezzo è il più vicino alla domanda
+    pezzi = pezzi_di_prova()
+    pezzi[0]["vettore"] = np.array([1.0, 0.0])
+    pezzi[1]["vettore"] = np.array([0.0, 1.0])
+    pezzi[2]["vettore"] = np.array([0.6, 0.8])
+    assert appunti.cerca_per_significato(pezzi, np.array([0.0, 1.0])) == [1, 2, 0]
+
+
+def test_unione_delle_classifiche():
+    # il pezzo 2 è secondo in tutte e due, gli altri sono primi in una e ultimi nell'altra
+    assert appunti.unisci_classifiche([[0, 2, 3, 1], [1, 2, 3, 0]])[0] == 2
 
 
 # ---------- Mazzi e ripasso ----------
@@ -151,6 +252,8 @@ def test_la_carta_torna_il_giorno_giusto(orologio):
     # good: dalla scatola 0 alla 1, si rivede domani
     assert vota(io, id_carta, "good").json() == {"scatola": 1, "scade": "2026-12-02", "giorni": 1}
     assert da_ripassare(io) == []
+    # doppio clic: il secondo voto non conta
+    assert vota(io, id_carta, "good").status_code == 409
 
     # il giorno dopo easy: dalla 1 alla 3, si rivede tra 4 giorni
     orologio.ora = datetime(2026, 12, 2, 17, 0, tzinfo=timezone.utc)
