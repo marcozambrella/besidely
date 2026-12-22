@@ -3,7 +3,7 @@
 Il file si legge dall'alto in basso: tabelle, documenti, ricerca, modello, domande, materiali, mazzi.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
@@ -71,6 +71,10 @@ class NuovoMazzo(BaseModel):
 class NuovaCarta(BaseModel):
     fronte: str = Field(min_length=1, max_length=500)
     retro: str = Field(min_length=1, max_length=2000)
+
+
+class Voto(BaseModel):
+    voto: str = Field(pattern="^(again|hard|good|easy)$")
 
 
 def nuova_scatola(scatola: int, voto: str) -> int:
@@ -197,3 +201,34 @@ def cancella_carta(id_carta: str, utente: dict = Depends(utente_corrente)) -> di
         carta_di(db, id_carta, utente)
         db.esegui("DELETE FROM carte WHERE id = ?", (id_carta,))
     return {"ok": True}
+
+
+@router.get("/ripasso")
+def ripasso(id_mazzo: str = "", utente: dict = Depends(utente_corrente)) -> dict:
+    """Le carte da rivedere oggi, le più in ritardo per prime. Senza id_mazzo le prende da tutti i mazzi."""
+    oggi = oggi_dello_studente(utente).isoformat()
+    sql = """SELECT carte.id, carte.fronte, carte.retro, carte.pagina, carte.scatola,
+                    mazzi.id AS id_mazzo, mazzi.nome AS nome_mazzo
+             FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
+             WHERE mazzi.id_utente = ? AND carte.scade <= ?"""
+    valori = (utente["id"], oggi)
+    with Database() as db:
+        if id_mazzo != "":
+            mazzo_di(db, id_mazzo, utente)
+            sql = sql + " AND mazzi.id = ?"
+            valori = (utente["id"], oggi, id_mazzo)
+        carte = db.leggi_tutti(sql + " ORDER BY carte.scade, carte.creata, carte.pagina", valori)
+    return {"carte": carte}
+
+
+@router.post("/carte/{id_carta}/voto")
+def vota_carta(id_carta: str, dati: Voto, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        carta = carta_di(db, id_carta, utente)
+        scatola = nuova_scatola(carta["scatola"], dati.voto)
+        giorni = GIORNI_SCATOLA[scatola]
+        # si conta da oggi, non dalla vecchia scadenza: chi è in ritardo riparte da adesso
+        giorno = oggi_dello_studente(utente) + timedelta(days=giorni)
+        scade = giorno.isoformat()
+        db.esegui("UPDATE carte SET scatola = ?, scade = ? WHERE id = ?", (scatola, scade, id_carta))
+    return {"scatola": scatola, "scade": scade, "giorni": giorni}
