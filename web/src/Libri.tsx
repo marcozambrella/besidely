@@ -335,6 +335,13 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     setPunto({ pagina: giusta, y })
   }
 
+  // L'altra vista si apre sulla pagina che si sta leggendo
+  function cambia_vista() {
+    setBozza(null)
+    setPunto({ pagina, y: 0 })
+    setVistaTesto(!vista_testo)
+  }
+
   function cambia_zoom(passo: number) {
     const nuovo = Math.round((zoom + passo) * 100) / 100
     setZoom(Math.min(Math.max(nuovo, 0.5), 3))
@@ -392,11 +399,11 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
       return
     }
     const sta_scrivendo = bersaglio.closest('input, textarea, select') !== null
-    if (sta_scrivendo || evento.ctrlKey || evento.altKey || evento.metaKey || evento.shiftKey) {
-      // Shift serve per "+" su molte tastiere, ma con le frecce serve a selezionare il testo
-      if (sta_scrivendo || evento.key !== '+' || evento.ctrlKey || evento.metaKey) {
-        return
-      }
+    if (sta_scrivendo || evento.ctrlKey || evento.altKey || evento.metaKey) {
+      return
+    }
+    if (evento.shiftKey && evento.key.startsWith('Arrow')) {
+      return // Shift e frecce selezionano il testo
     }
     // Pagina ingrandita più dello schermo: le frecce la spostano di lato, come fa già il browser
     const area = document.querySelector('.pagine')
@@ -450,7 +457,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
           </div>
         )}
         <div className="gruppo">
-          <button aria-pressed={vista_testo} onClick={() => setVistaTesto(!vista_testo)}>
+          <button aria-pressed={vista_testo} onClick={cambia_vista}>
             Text view
           </button>
           <button
