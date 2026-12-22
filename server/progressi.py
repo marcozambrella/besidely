@@ -239,9 +239,12 @@ def copri_giorni_saltati(giorni: dict, protezioni: int, oggi: date) -> dict:
 def calcola_streak(giorni: dict, oggi: date) -> int:
     """Conta all'indietro i giorni studiati. Riposi e protezioni tengono viva la streak ma non la allungano."""
     giorno = oggi
-    if giorni.get(oggi) not in COPERTI:
+    if len(giorni) > 0:
+        # chi vola verso ovest può aver già studiato in un giorno che lì deve ancora arrivare
+        giorno = max(oggi, max(giorni))
+    if giorni.get(giorno) not in COPERTI:
         # oggi non ha ancora studiato, ma ha tempo fino a mezzanotte
-        giorno = oggi - timedelta(days=1)
+        giorno = giorno - timedelta(days=1)
     streak = 0
     while giorni.get(giorno) in COPERTI:
         if giorni[giorno] == "studiato":

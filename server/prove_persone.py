@@ -1,4 +1,4 @@
-"""Prove di account, amici, streak, monete, negozio e pesca.
+"""Prove di account, amici, streak, monete, negozio, pesca e limiti.
 
 Per lanciarle: uv run pytest prove_persone.py
 """
@@ -1723,6 +1723,7 @@ def test_chi_viaggia_non_perde_la_streak(orologio):
     studia(orologio, intestazione, 15)
     # arriva a Los Angeles, dove è ancora il 15: può studiare anche quel giorno, che era coperto dal riposo
     cambia_fuso(intestazione, LOS_ANGELES)
+    assert leggi_progressi(intestazione)["streak"] == 2
     studia(orologio, intestazione, 15)
     assert giorni_studiati(intestazione) == ["2026-04-14", "2026-04-15", "2026-04-16"]
     punta(orologio, "2026-04-17 12:00", LOS_ANGELES)
