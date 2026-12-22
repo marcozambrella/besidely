@@ -2,13 +2,16 @@
 
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
 from database import Database, adesso, nuovo_id
+from limiti import errore
 
 router = APIRouter(prefix="/api")
 
@@ -27,13 +30,28 @@ TABELLE = [
         fuso TEXT NOT NULL,
         codice_amico TEXT UNIQUE NOT NULL,
         visibile INTEGER NOT NULL DEFAULT 1,
+        obiettivo_minuti INTEGER NOT NULL DEFAULT 30,
+        avatar TEXT NOT NULL DEFAULT '{}',
+        banner TEXT NOT NULL DEFAULT '',
+        preferenze TEXT NOT NULL DEFAULT '{}',
         monete INTEGER NOT NULL DEFAULT 0,
+        protezioni INTEGER NOT NULL DEFAULT 0,
+        pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
+        giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
+        ultimo_segno TEXT NOT NULL DEFAULT '',
         creato TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS accessi (
         impronta TEXT PRIMARY KEY,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         scade TEXT NOT NULL
+    )""",
+    # solo gli oggetti comprati o pescati: quelli gratis del catalogo sono di tutti
+    """CREATE TABLE IF NOT EXISTS posseduti (
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        id_oggetto TEXT NOT NULL,
+        avuto TEXT NOT NULL,
+        PRIMARY KEY (id_utente, id_oggetto)
     )""",
 ]
 
@@ -51,11 +69,6 @@ class Iscrizione(BaseModel):
 class Credenziali(BaseModel):
     email: str
     password: str
-
-
-def errore(stato: int, codice: str, messaggio: str) -> HTTPException:
-    """Tutti gli errori dell'app hanno questa forma: un codice per il sito e una frase per la persona."""
-    return HTTPException(stato, {"codice": codice, "messaggio": messaggio})
 
 
 def anni_compiuti(nascita: date) -> int:
@@ -125,6 +138,64 @@ def scheda_utente(utente: dict) -> dict:
         "visibile": bool(utente["visibile"]),
         "monete": utente["monete"],
     }
+
+
+# --- Monete e oggetti ---
+# Tutte le funzioni di questa parte si usano dentro un "with Database() as db".
+
+
+def blocca_utente(db: Database, id_utente: str) -> dict:
+    """Mette in fila le richieste della stessa persona e restituisce i suoi dati freschi.
+
+    Va chiamata per prima quando si leggono dati per poi cambiarli. La scrittura finta fa aspettare qui
+    un'altra richiesta uguale finché la prima non ha finito: così le monete non si spendono due volte.
+    """
+    db.esegui("UPDATE utenti SET monete = monete WHERE id = ?", (id_utente,))
+    return db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
+
+
+def aggiungi_monete(db: Database, id_utente: str, quante: int) -> None:
+    db.esegui("UPDATE utenti SET monete = monete + ? WHERE id = ?", (quante, id_utente))
+
+
+def togli_monete(db: Database, id_utente: str, quante: int) -> None:
+    """Il controllo sta dentro lo stesso comando che toglie: il conto non può andare sotto zero."""
+    comando = db.esegui(
+        "UPDATE utenti SET monete = monete - ? WHERE id = ? AND monete >= ?",
+        (quante, id_utente, quante),
+    )
+    if comando.rowcount == 0:
+        raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
+
+
+def leggi_catalogo() -> list[dict]:
+    """I cosmetici stanno in un solo file, letto sia dal sito sia dal server."""
+    file_catalogo = Path(__file__).parent.parent / "web" / "src" / "catalogo.json"
+    return json.loads(file_catalogo.read_text(encoding="utf-8"))
+
+
+CATALOGO = leggi_catalogo()
+
+
+def trova_oggetto(id_oggetto: str) -> dict | None:
+    for oggetto in CATALOGO:
+        if oggetto["id"] == id_oggetto:
+            return oggetto
+    return None
+
+
+def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
+    """Gli id di tutto quello che la persona può indossare: gli oggetti gratis e i suoi."""
+    posseduti = []
+    for oggetto in CATALOGO:
+        if oggetto["gratis"]:
+            posseduti.append(oggetto["id"])
+    for riga in db.leggi_tutti("SELECT id_oggetto FROM posseduti WHERE id_utente = ?", (id_utente,)):
+        posseduti.append(riga["id_oggetto"])
+    return posseduti
+
+
+# --- Iscrizione e accesso ---
 
 
 @router.post("/registrati")

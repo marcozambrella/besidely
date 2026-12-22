@@ -1,0 +1,5 @@
+[
+  { "id": "berretto", "nome": "Beanie", "posto": "testa", "rarita": "comune", "prezzo": 0, "gratis": true },
+  { "id": "cappellino", "nome": "Baseball Cap", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false },
+  { "id": "corona", "nome": "Crown", "posto": "testa", "rarita": "leggendario", "prezzo": 3000, "gratis": false }
+]
