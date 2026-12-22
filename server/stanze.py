@@ -104,7 +104,7 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "richieste": [],  # permessi chiesti e non ancora decisi
         "allontanati": [],
         "timer": modalita.nuovo_timer(),
-        "gioco": {},
+        "gioco": modalita.nuovo_gioco(tipo),
         "fine_annunciata": False,
         "vuota_da": ora_adesso(),
         "senza_host_da": ora_adesso(),
@@ -665,6 +665,28 @@ def su_timer(stanza: dict, persona: dict, messaggio: MessaggioTimer) -> None:
     cambia(stanza)
 
 
+class MessaggioGioco(BaseModel, extra="allow"):
+    """Gli altri campi dipendono dall'azione: li controlla il modello scritto in modalita.AZIONI_GIOCO."""
+
+    azione: str
+
+
+def su_gioco(stanza: dict, persona: dict, messaggio: MessaggioGioco) -> None:
+    if messaggio.azione not in modalita.AZIONI_GIOCO:
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+    modello, funzione, dove_vale = modalita.AZIONI_GIOCO[messaggio.azione]
+    if stanza["modalita"] not in dove_vale:
+        raise Rifiuto("mossa_non_valida", "This doesn't work in this study mode.")
+    if messaggio.azione in modalita.AZIONI_DELLA_GUIDA:
+        pretendi_guida(stanza, persona)
+    mossa = controlla_campi(modello, messaggio.model_dump())
+    if modalita.controlla_tempo(stanza):
+        cambia(stanza)  # il tempo era appena scaduto: la mossa vale per la fase nuova
+    funzione(stanza, persona["id"], mossa)
+    modalita.controlla_tempo(stanza)  # se era l'ultima risposta che mancava si va subito avanti
+    cambia(stanza)
+
+
 # tipo del messaggio -> (modello che lo controlla, funzione che lo esegue)
 AZIONI = {
     "esci": (MessaggioVuoto, su_esci),
@@ -680,6 +702,7 @@ AZIONI = {
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
     "timer": (MessaggioTimer, su_timer),
+    "gioco": (MessaggioGioco, su_gioco),
 }
 
 

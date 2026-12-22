@@ -4,8 +4,10 @@ Qui ci sono solo le regole: funzioni che leggono e cambiano il dizionario della 
 Chi le chiama è stanze.py, che poi avvisa tutti. Per questo qui non si importa mai stanze.py.
 """
 
+import random
 import time
 from datetime import datetime, timezone
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
@@ -14,12 +16,22 @@ MODALITA = "sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battl
 # numeri del gioco: li decide Marco
 MINUTI_SPRINT = 15
 MINUTI_POMODORO = 25
+SECONDI_RISPOSTA = 10  # per leggere la risposta giusta prima della domanda dopo
+PUNTI_DI_TURNO = 10  # Quiz Round: a chi tocca
+PUNTI_IN_SILENZIO = 3  # Quiz Round: agli altri
+PUNTI_SQUADRA = 10  # Team Battle: se rispondono giusto tutti
+SCELTE_DA_CARTE = 4
+MASSIMO_DOMANDE = 50  # e carte
+
+MODALITA_QUIZ = ["quiz_round", "team_battle"]
 
 # fase -> titolo da mostrare. Nelle simulazioni d'esame il titolo è quello della sezione
 TITOLI = {
     "attesa": "Ready to start",
     "focus": "Focus",
     "riposo": "Break",
+    "domanda": "Question",
+    "risposta": "Answer",
     "fine": "Done",
 }
 
@@ -59,6 +71,7 @@ class Impostazioni(BaseModel):
     minuti: int | None = Field(default=None, ge=1, le=180)  # None: quelli normali della modalità
     minuti_riposo: int = Field(default=5, ge=1, le=60)
     giri: int = Field(default=4, ge=1, le=12)
+    secondi_domanda: int = Field(default=30, ge=15, le=180)
 
 
 # --- timer: uno solo per tutte le modalità ---
@@ -133,16 +146,33 @@ def salta(stanza: dict) -> None:
 
 def controlla_tempo(stanza: dict) -> bool:
     """Chiamata una volta al secondo: passa alla fase dopo se il tempo è scaduto. True se è cambiato qualcosa."""
+    cambiata = completa_squadre(stanza)
     timer = stanza["timer"]
     if timer["pausa_da"] is not None:
-        return False
-    cambiata = False
+        return cambiata
     # Di solito fa un giro solo. Se il server è stato spento, recupera tutte le fasi passate intanto.
     # Ogni fase comincia quando finiva quella prima, così i ritardi non si sommano.
     while timer["finisce"] is not None and timer["finisce"] <= ora_adesso():
         fase_dopo(stanza, timer["finisce"])
         cambiata = True
+    if fase_completa(stanza):
+        fase_dopo(stanza, ora_adesso())
+        cambiata = True
     return cambiata
+
+
+def fase_completa(stanza: dict) -> bool:
+    """True se non serve aspettare la fine del tempo, perché tutti i collegati hanno già risposto."""
+    fase = stanza["timer"]["fase"]
+    if fase == "domanda":
+        fatto = stanza["gioco"]["risposte"]
+    else:
+        return False
+    presenti = collegati(stanza)
+    for id_utente in presenti:
+        if id_utente not in fatto:
+            return False
+    return len(presenti) > 0
 
 
 def timer_pubblico(stanza: dict) -> dict:
@@ -170,6 +200,9 @@ def orario_iso(secondi: float | None) -> str | None:
 
 def prepara_inizio(stanza: dict) -> None:
     """Rimette tutto a zero per una sessione nuova. Subito dopo `fase_dopo` fa partire la prima fase."""
+    if stanza["modalita"] in MODALITA_QUIZ:
+        azzera_partita(stanza)
+        return
     timer = stanza["timer"]
     timer["scaletta"] = scrivi_scaletta(stanza)
     timer["giri"] = 0
@@ -179,7 +212,10 @@ def prepara_inizio(stanza: dict) -> None:
 
 def fase_dopo(stanza: dict, quando: float) -> None:
     """`quando` è l'orario in cui comincia la fase nuova."""
-    tappa_dopo(stanza, quando)
+    if stanza["modalita"] in MODALITA_QUIZ:
+        quiz_dopo(stanza, quando)
+    else:
+        tappa_dopo(stanza, quando)
 
 
 # --- modalità con la scaletta: si sa già dall'inizio quali fasi ci saranno ---
@@ -229,6 +265,291 @@ def tappa_dopo(stanza: dict, quando: float) -> None:
     timer["giro"] = tappa["giro"]
 
 
+# --- Quiz Round e Team Battle ---
+
+
+class Domanda(BaseModel):
+    testo: str = Field(min_length=1, max_length=500)
+    scelte: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(min_length=2, max_length=6)
+    giusta: int = Field(ge=0)  # posizione in `scelte`, a partire da 0
+    spiegazione: str | None = Field(default=None, max_length=1000)
+
+
+class Carta(BaseModel):
+    id: str | None = Field(default=None, max_length=40)
+    fronte: str = Field(min_length=1, max_length=500)
+    retro: str = Field(min_length=1, max_length=2000)
+
+
+class MossaPrepara(BaseModel):
+    """O domande già pronte, o un mazzo di carte."""
+
+    domande: list[Domanda] = Field(default=[], max_length=MASSIMO_DOMANDE)
+    carte: list[Carta] = Field(default=[], max_length=MASSIMO_DOMANDE)
+
+
+class MossaRispondi(BaseModel):
+    numero: int  # della domanda: così una risposta in ritardo non vale per quella dopo
+    scelta: int = Field(ge=0)
+
+
+class MossaSquadra(BaseModel):
+    id_utente: str
+    squadra: str = Field(pattern="^(A|B)$")
+
+
+def nuovo_gioco(tipo: str) -> dict:
+    if tipo in MODALITA_QUIZ:
+        return {
+            "domande": [],
+            "numero": 0,  # della domanda in corso, a partire da 1
+            "risposte": {},  # id utente -> scelta
+            "turno": None,
+            "ultimi_turni": {},  # id utente -> numero dell'ultima domanda in cui toccava a lui
+            "punti": {},
+            "giuste": {},  # id utente -> quante risposte giuste
+            "squadre": {},  # id utente -> "A" o "B"
+            "punti_squadre": {"A": 0, "B": 0},
+        }
+    return {}
+
+
+def prepara(stanza: dict, id_utente: str, mossa: MossaPrepara) -> None:
+    if stanza["timer"]["fase"] not in ["attesa", "fine"]:
+        raise Rifiuto("mossa_non_valida", "Finish this game before changing the cards.")
+    prepara_domande(stanza, mossa)
+    stanza["timer"] = nuovo_timer()
+
+
+def prepara_domande(stanza: dict, mossa: MossaPrepara) -> None:
+    domande = []
+    for domanda in mossa.domande:
+        if domanda.giusta >= len(domanda.scelte):
+            raise Rifiuto("mossa_non_valida", "One question has no right answer.")
+        domande.append(domanda.model_dump())
+    if mossa.carte:
+        domande = domande_da_carte(mossa.carte)
+    if not domande:
+        raise Rifiuto("mancano_domande", "Add some questions first.")
+    gioco = nuovo_gioco(stanza["modalita"])
+    gioco["domande"] = domande
+    gioco["squadre"] = stanza["gioco"]["squadre"]
+    stanza["gioco"] = gioco
+
+
+def domande_da_carte(carte: list[Carta]) -> list[dict]:
+    """Il retro giusto più quelli di altre carte, mescolati. Così un mazzo diventa un quiz anche senza AI."""
+    domande = []
+    for carta in carte:
+        scelte = [carta.retro]
+        gia_viste = [carta.retro.strip().lower()]
+        for altra in random.sample(carte, len(carte)):
+            retro = altra.retro.strip().lower()
+            if len(scelte) < SCELTE_DA_CARTE and retro not in gia_viste:
+                scelte.append(altra.retro)
+                gia_viste.append(retro)
+        if len(scelte) < 2:
+            raise Rifiuto("mancano_domande", "Add at least two cards with different answers.")
+        random.shuffle(scelte)
+        giusta = scelte.index(carta.retro)
+        domande.append({"testo": carta.fronte, "scelte": scelte, "giusta": giusta, "spiegazione": None})
+    return domande
+
+
+def azzera_partita(stanza: dict) -> None:
+    """Stesse domande e stesse squadre, punti da zero."""
+    vecchio = stanza["gioco"]
+    if not vecchio["domande"]:
+        raise Rifiuto("mancano_domande", "Add some questions first.")
+    gioco = nuovo_gioco(stanza["modalita"])
+    gioco["domande"] = vecchio["domande"]
+    gioco["squadre"] = vecchio["squadre"]
+    stanza["gioco"] = gioco
+    completa_squadre(stanza)
+
+
+def domanda_attuale(gioco: dict) -> dict:
+    return gioco["domande"][gioco["numero"] - 1]
+
+
+def quiz_dopo(stanza: dict, quando: float) -> None:
+    """Domanda, risposta giusta, domanda dopo, e così via fino alla fine."""
+    gioco = stanza["gioco"]
+    timer = stanza["timer"]
+    if timer["fase"] == "domanda":
+        assegna_punti(stanza)
+        comincia_fase(stanza, "risposta", SECONDI_RISPOSTA, quando)
+    elif gioco["numero"] == len(gioco["domande"]):
+        comincia_fase(stanza, "fine", None, quando)
+    else:
+        gioco["numero"] = gioco["numero"] + 1
+        gioco["risposte"] = {}
+        if stanza["modalita"] == "quiz_round":
+            gioco["turno"] = scegli_turno(stanza)
+        timer["giro"] = gioco["numero"]
+        timer["giri"] = len(gioco["domande"])
+        comincia_fase(stanza, "domanda", stanza["impostazioni"]["secondi_domanda"], quando)
+
+
+def scegli_turno(stanza: dict) -> str | None:
+    """Tocca a chi aspetta da più domande; a pari merito a chi è in stanza da prima.
+
+    Contare i turni fatti non andrebbe bene: chi arriva a metà partita ne avrebbe zero e toccherebbe sempre a lui.
+    """
+    ultimi = stanza["gioco"]["ultimi_turni"]
+    scelto = None
+    for id_utente in collegati(stanza):
+        if scelto is None or ultimi.get(id_utente, 0) < ultimi.get(scelto, 0):
+            scelto = id_utente
+    if scelto is not None:
+        ultimi[scelto] = stanza["gioco"]["numero"]
+    return scelto
+
+
+def rispondi(stanza: dict, id_utente: str, mossa: MossaRispondi) -> None:
+    gioco = stanza["gioco"]
+    if stanza["timer"]["fase"] != "domanda" or mossa.numero != gioco["numero"]:
+        raise Rifiuto("domanda_chiusa", "This question is closed.")
+    pretendi_senza_pausa(stanza)
+    if id_utente in gioco["risposte"]:
+        raise Rifiuto("gia_risposto", "You already answered this question.")
+    if mossa.scelta >= len(domanda_attuale(gioco)["scelte"]):
+        raise Rifiuto("mossa_non_valida", "This answer is not in the list.")
+    gioco["risposte"][id_utente] = mossa.scelta
+
+
+def pretendi_senza_pausa(stanza: dict) -> None:
+    if stanza["timer"]["pausa_da"] is not None:
+        raise Rifiuto("in_pausa", "The game is paused.")
+
+
+def assegna_punti(stanza: dict) -> None:
+    gioco = stanza["gioco"]
+    giusta = domanda_attuale(gioco)["giusta"]
+    for id_utente, scelta in gioco["risposte"].items():
+        if scelta == giusta:
+            gioco["giuste"][id_utente] = gioco["giuste"].get(id_utente, 0) + 1
+            if stanza["modalita"] == "quiz_round":
+                punti = PUNTI_IN_SILENZIO
+                if id_utente == gioco["turno"]:
+                    punti = PUNTI_DI_TURNO
+                gioco["punti"][id_utente] = gioco["punti"].get(id_utente, 0) + punti
+    if stanza["modalita"] == "team_battle":
+        assegna_punti_squadre(stanza)
+
+
+def assegna_punti_squadre(stanza: dict) -> None:
+    """Conta la quota di risposte giuste, non il numero: così due contro tre è alla pari."""
+    quota_a = quota_giuste(stanza, "A")
+    quota_b = quota_giuste(stanza, "B")
+    if quota_a is None and quota_b is None:
+        return
+    # una squadra senza nessuno la gioca il mazzo, che segna quando gli altri sbagliano
+    if quota_a is None:
+        quota_a = 1 - quota_b
+    if quota_b is None:
+        quota_b = 1 - quota_a
+    punti = stanza["gioco"]["punti_squadre"]
+    punti["A"] = punti["A"] + PUNTI_SQUADRA * quota_a
+    punti["B"] = punti["B"] + PUNTI_SQUADRA * quota_b
+
+
+def quota_giuste(stanza: dict, squadra: str) -> float | None:
+    """Da 0 (tutti sbagliato) a 1 (tutti giusto), None se nella squadra non c'è nessuno."""
+    gioco = stanza["gioco"]
+    giusta = domanda_attuale(gioco)["giusta"]
+    quanti = 0
+    quanti_giusto = 0
+    for id_utente, sua_squadra in gioco["squadre"].items():
+        ha_risposto = id_utente in gioco["risposte"]
+        # chi è caduto prima di rispondere non fa perdere punti ai compagni
+        if sua_squadra == squadra and (ha_risposto or id_utente in collegati(stanza)):
+            quanti = quanti + 1
+            if ha_risposto and gioco["risposte"][id_utente] == giusta:
+                quanti_giusto = quanti_giusto + 1
+    if quanti == 0:
+        return None
+    return quanti_giusto / quanti
+
+
+def completa_squadre(stanza: dict) -> bool:
+    """Mette nella squadra più piccola chi non ne ha ancora una. True se ha aggiunto qualcuno."""
+    if stanza["modalita"] != "team_battle":
+        return False
+    squadre = stanza["gioco"]["squadre"]
+    aggiunto = False
+    for id_utente in collegati(stanza):
+        if id_utente not in squadre:
+            if quanti_in_squadra(stanza, "A") <= quanti_in_squadra(stanza, "B"):
+                squadre[id_utente] = "A"
+            else:
+                squadre[id_utente] = "B"
+            aggiunto = True
+    return aggiunto
+
+
+def quanti_in_squadra(stanza: dict, squadra: str) -> int:
+    quanti = 0
+    for id_utente, sua_squadra in stanza["gioco"]["squadre"].items():
+        # chi è uscito resta segnato, così se torna ritrova la sua squadra, ma non occupa un posto
+        if sua_squadra == squadra and id_utente in stanza["persone"]:
+            quanti = quanti + 1
+    return quanti
+
+
+def cambia_squadra(stanza: dict, id_utente: str, mossa: MossaSquadra) -> None:
+    if stanza["timer"]["fase"] not in ["attesa", "fine"]:
+        raise Rifiuto("mossa_non_valida", "Teams are locked until the game ends.")
+    if mossa.id_utente not in stanza["persone"]:
+        raise Rifiuto("persona_assente", "This person is no longer in the room.")
+    stanza["gioco"]["squadre"][mossa.id_utente] = mossa.squadra
+
+
+def quiz_pubblico(stanza: dict) -> dict:
+    """La risposta giusta e le scelte degli altri escono solo nella fase `risposta`."""
+    gioco = stanza["gioco"]
+    fase = stanza["timer"]["fase"]
+    domanda = None
+    turno = None
+    esito = None
+    if fase in ["domanda", "risposta"]:
+        attuale = domanda_attuale(gioco)
+        domanda = {"testo": attuale["testo"], "scelte": attuale["scelte"]}
+        turno = gioco["turno"]
+        if fase == "risposta":
+            esito = {
+                "giusta": attuale["giusta"],
+                "spiegazione": attuale["spiegazione"],
+                "scelte": gioco["risposte"],
+            }
+    punti_squadre = {}
+    for squadra, punti in gioco["punti_squadre"].items():
+        punti_squadre[squadra] = round(punti, 1)
+    return {
+        "numero": gioco["numero"],
+        "totale": len(gioco["domande"]),
+        "domanda": domanda,
+        "turno": turno,
+        "hanno_risposto": list(gioco["risposte"]),
+        "punti": gioco["punti"],
+        "giuste": gioco["giuste"],
+        "squadre": gioco["squadre"],
+        "punti_squadre": punti_squadre,
+        "esito": esito,
+    }
+
+
+# --- mosse di gioco che arrivano dal sito ---
+
+# azione -> (modello che la controlla, funzione che la esegue, modalità in cui vale)
+AZIONI_GIOCO = {
+    "prepara": (MossaPrepara, prepara, MODALITA_QUIZ),
+    "rispondi": (MossaRispondi, rispondi, MODALITA_QUIZ),
+    "squadra": (MossaSquadra, cambia_squadra, ["team_battle"]),
+}
+AZIONI_DELLA_GUIDA = ["prepara", "squadra"]  # solo host e teacher
+
+
 # --- quello che vede il sito ---
 
 
@@ -238,4 +559,6 @@ def chi_spiega(stanza: dict) -> str | None:
 
 
 def gioco_pubblico(stanza: dict) -> dict:
+    if stanza["modalita"] in MODALITA_QUIZ:
+        return quiz_pubblico(stanza)
     return {}
