@@ -57,6 +57,7 @@ interface Gesto {
   penna: boolean
   iniziato: number
   tratto: Tratto | null // null = sta usando la gomma
+  gomma: { x: number; y: number } // ultima posizione della gomma, in pixel dell'area
   inviati: number // quanti punti sono già partiti
   ultimoInvio: number
 }
@@ -234,12 +235,11 @@ export default function Lavagna(proprieta: Proprieta) {
   const [strumento, setStrumento] = useState<Strumento>('penna')
   const [colore, setColore] = useState(COLORI[0].valore)
   const [spessore, setSpessore] = useState(SPESSORI[1].valore)
-  const [pennaVista, setPennaVista] = useState(false) // è comparsa una penna: da qui in poi il dito non scrive...
-  const [ditoScrive, setDitoScrive] = useState(true) // ...a meno che la persona non lo riaccenda
+  const [ditoScrive, setDitoScrive] = useState(true) // si spegne da solo quando compare una penna
 
   const [area, setArea] = useState<Misura>({ larghezza: 0, altezza: 0 })
   const [vista, setVista] = useState<Vista>({ zoom: 1, centroX: 0.5, centroY: 0.5 })
-  const [immagine, setImmagine] = useState<HTMLImageElement | HTMLCanvasElement | null>(null)
+  const [caricata, setCaricata] = useState<HTMLImageElement | null>(null) // l'ultima immagine di sfondo scaricata
   const [idMio, setIdMio] = useState('') // il tratto che sto facendo adesso
   const [adesso, setAdesso] = useState(0)
   const [, setGiro] = useState(0) // cambia solo per ridisegnare il tratto in corso
@@ -250,8 +250,15 @@ export default function Lavagna(proprieta: Proprieta) {
   const telaViva = useRef<HTMLCanvasElement>(null)
   const gesto = useRef<Gesto | null>(null)
   const tocchi = useRef(new Map<number, { x: number; y: number }>()) // dita e mouse premuti, in pixel dell'area
+  const pennaVista = useRef(false)
   const fotogramma = useRef(0)
 
+  let immagine: HTMLImageElement | HTMLCanvasElement | null = null
+  if (typeof sfondo !== 'string') {
+    immagine = sfondo ?? null
+  } else if (caricata !== null && caricata.getAttribute('src') === sfondo) {
+    immagine = caricata // finché non arriva quella giusta il foglio resta bianco
+  }
   let proporzioni = PROPORZIONI_FOGLIO
   if (immagine !== null) {
     proporzioni = immagine.width / immagine.height
@@ -313,24 +320,25 @@ export default function Lavagna(proprieta: Proprieta) {
 
   useEffect(() => {
     if (typeof sfondo !== 'string') {
-      setImmagine(sfondo ?? null)
       return
     }
-    setImmagine(null)
     const nuova = new Image()
-    nuova.onload = () => setImmagine(nuova)
+    nuova.onload = () => setCaricata(nuova)
     nuova.src = sfondo
     return () => {
       nuova.onload = null // intanto lo sfondo è cambiato di nuovo
     }
   }, [sfondo])
 
-  // Dopo ogni novità si ricontrolla chi sta ancora scrivendo, subito e quando il tempo è passato
+  // Finché qualcuno scrive si ricontrolla ogni mezzo secondo se ha finito
+  const qualcunoScrive = inCorso.length > 0
   useEffect(() => {
-    setAdesso(Date.now())
-    const attesa = setTimeout(() => setAdesso(Date.now()), TEMPO_IN_CORSO)
-    return () => clearTimeout(attesa)
-  }, [tratti])
+    if (!qualcunoScrive) {
+      return
+    }
+    const orologio = setInterval(() => setAdesso(Date.now()), 500)
+    return () => clearInterval(orologio)
+  }, [qualcunoScrive])
 
   let elencoFermi = ''
   for (const tratto of fermi) {
@@ -347,6 +355,8 @@ export default function Lavagna(proprieta: Proprieta) {
     for (const tratto of fermi) {
       coloraTratto(pennello, tratto, formaDi(tratto))
     }
+    // `fermi` è un elenco nuovo a ogni giro: per sapere se è cambiato davvero si guarda `elencoFermi`
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [elencoFermi, foglio, area, vista, immagine])
 
   // Senza elenco di dipendenze: a ogni giro si rifà, ma qui ci sono solo pochi tratti
@@ -397,6 +407,7 @@ export default function Lavagna(proprieta: Proprieta) {
       penna: evento.pointerType === 'pen',
       iniziato: ora,
       tratto: null,
+      gomma: { x, y },
       inviati: 0,
       ultimoInvio: ora,
     }
@@ -406,7 +417,7 @@ export default function Lavagna(proprieta: Proprieta) {
     }
     gesto.current = nuovo
     if (strumento === 'gomma') {
-      cancellaSotto(evento)
+      cancellaSotto(nuovo, evento)
       return
     }
     nuovo.tratto = {
@@ -476,17 +487,25 @@ export default function Lavagna(proprieta: Proprieta) {
     }
   }
 
-  function cancellaSotto(evento: PointerEvent) {
-    const { x, y } = posizione(evento)
+  /** Cancella i tratti sfiorati dall'ultima posizione a questa: se la mano va veloce sono lontane. */
+  function cancellaSotto(corrente: Gesto, evento: PointerEvent) {
+    const prima = corrente.gomma
+    const dopo = posizione(evento)
+    corrente.gomma = dopo
+    const passi = Math.ceil(Math.hypot(dopo.x - prima.x, dopo.y - prima.y) / RAGGIO_GOMMA) + 1
     const scala = LARGHEZZA_FOGLIO / rettangolo.larghezza
-    const xFoglio = (x - rettangolo.sinistra) * scala
-    const yFoglio = (y - rettangolo.alto) * scala
+
     for (const tratto of tratti) {
-      if (
-        tratto.foglio === foglio &&
-        toccaTratto(tratto, xFoglio, yFoglio, RAGGIO_GOMMA * scala, proporzioni)
-      ) {
-        suCancella(foglio, tratto.id)
+      if (tratto.foglio !== foglio) {
+        continue
+      }
+      for (let passo = 1; passo <= passi; passo++) {
+        const x = (prima.x + ((dopo.x - prima.x) * passo) / passi - rettangolo.sinistra) * scala
+        const y = (prima.y + ((dopo.y - prima.y) * passo) / passi - rettangolo.alto) * scala
+        if (toccaTratto(tratto, x, y, RAGGIO_GOMMA * scala, proporzioni)) {
+          suCancella(foglio, tratto.id)
+          break
+        }
       }
     }
   }
@@ -515,8 +534,9 @@ export default function Lavagna(proprieta: Proprieta) {
     const penna = evento.pointerType === 'pen'
 
     if (penna) {
-      if (!pennaVista) {
-        setPennaVista(true)
+      if (!pennaVista.current) {
+        // solo la prima volta: se poi la persona riaccende il dito, resta acceso
+        pennaVista.current = true
         setDitoScrive(false)
       }
       // il palmo si appoggia spesso prima della punta: quello che aveva iniziato si butta
@@ -553,7 +573,7 @@ export default function Lavagna(proprieta: Proprieta) {
         return
       }
       if (corrente.tratto === null) {
-        cancellaSotto(evento)
+        cancellaSotto(corrente, evento)
       } else {
         continua(corrente.tratto, evento.nativeEvent)
       }
@@ -682,14 +702,15 @@ export default function Lavagna(proprieta: Proprieta) {
         <button type="button" onClick={annulla} disabled={!puoScrivere || ultimoMio === null}>
           Undo my last stroke
         </button>
-        {pennaVista && puoScrivere && (
+        {navigator.maxTouchPoints > 0 && (
           <label>
             <input
               type="checkbox"
               checked={ditoScrive}
+              disabled={!puoScrivere}
               onChange={(evento) => setDitoScrive(evento.target.checked)}
             />
-            Draw with finger too
+            Draw with finger
           </label>
         )}
 
@@ -772,7 +793,7 @@ const STILE = `
 }
 .lavagna-barra label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .lavagna-barra button { min-width: 44px; min-height: 44px; }
-.lavagna-barra :disabled, .lavagna-barra fieldset:disabled label { opacity: 0.5; }
+.lavagna-barra button:disabled, .lavagna-barra fieldset:disabled { opacity: 0.6; }
 .lavagna-campione { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--bordo, #b8b8c0); }
 .lavagna-avviso { margin: 0; min-height: 1.5em; }
 .lavagna-area {
