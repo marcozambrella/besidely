@@ -20,6 +20,7 @@ import time
 from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from livekit import api
@@ -51,6 +52,13 @@ MASSIMO_CARATTERI_PESANTI = 500_000  # per i messaggi che possono contenere un'i
 MESSAGGI_PESANTI = ["foglio", "mostra", "gioco"]
 MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
 MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
+# la lavagna: i limiti tengono la memoria sotto controllo, perché il server gratuito ha solo 512 MB
+MASSIMO_FOGLI = 20
+MASSIMO_SFONDO = 400_000  # caratteri: circa 300 KB, una pagina di PDF rimpicciolita dal sito
+MASSIMO_PUNTI_MESSAGGIO = 500
+MASSIMO_PUNTI_TRATTO = 3_000
+MASSIMO_TRATTI_FOGLIO = 1_500
+MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
 PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
@@ -75,6 +83,14 @@ TABELLE = [
         id_creatore TEXT NOT NULL,
         stato TEXT NOT NULL,
         aggiornata TEXT NOT NULL
+    )""",
+    # la lavagna sta a parte perché pesa: così si riscrivono solo i fogli cambiati. `tratti` è in JSON
+    """CREATE TABLE IF NOT EXISTS stanze_fogli (
+        codice TEXT NOT NULL REFERENCES stanze(codice) ON DELETE CASCADE,
+        foglio INTEGER NOT NULL,
+        sfondo TEXT,
+        tratti TEXT NOT NULL,
+        PRIMARY KEY (codice, foglio)
     )""",
 ]
 
@@ -109,18 +125,30 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "timer": modalita.nuovo_timer(),
         "gioco": modalita.nuovo_gioco(tipo),
         "fine_annunciata": False,
+        "foglio": 1,  # il foglio della lavagna che tutti stanno guardando
         "vuota_da": ora_adesso(),
         "senza_host_da": ora_adesso(),
         # da qui in giù resta solo in memoria: vedi SOLO_IN_MEMORIA
         "posta": {},  # id utente -> messaggi da consegnare. C'è solo chi è collegato adesso
         "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
         "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
+        "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
+        "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
 
 
-SOLO_IN_MEMORIA = ["posta", "foto", "sorgenti", "da_salvare", "salvata_alle"]
+SOLO_IN_MEMORIA = ["posta", "foto", "sorgenti", "fogli", "punti_lavagna", "da_salvare", "salvata_alle"]
+
+
+def nuovo_foglio() -> dict:
+    return {
+        "sfondo": None,
+        "tratti": {},  # id del tratto -> tratto, in ordine di disegno
+        "cambiato": True,  # va scritto nel database: un foglio nuovo ancora non c'è
+        "sfondo_cambiato": False,  # segnato a parte perché lo sfondo pesa e cambia poco
+    }
 
 
 def nuova_persona(utente: dict) -> dict:
@@ -200,6 +228,8 @@ def stato_pubblico(stanza: dict) -> dict:
         "persone": persone,
         "coda_mani": stanza["coda_mani"],
         "turno": stanza["turno"],
+        "foglio": stanza["foglio"],
+        "fogli": len(stanza["fogli"]),
         "richieste": stanza["richieste"],
         "timer": modalita.timer_pubblico(stanza),
         "gioco": modalita.gioco_pubblico(stanza),
@@ -218,6 +248,8 @@ def spedisci(stanza: dict, id_utente: str, testo: str) -> None:
         # rete troppo lenta: la stacchiamo, rientrando riceverà tutto da capo
         chiudi_canale(stanza, id_utente, CHIUSURA_RETE_LENTA)
         segna_caduta(stanza, id_utente)
+        # gli altri lo sapranno subito dopo questo messaggio, non in mezzo
+        asyncio.get_running_loop().call_soon(cambia, stanza)
         return
     posta.put_nowait(testo)
 
@@ -321,6 +353,7 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": livekit})
     for id_altro in stanza["foto"]:
         manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
+    manda(stanza, id_utente, messaggio_foglio(stanza))
     cambia(stanza)
     return posta
 
@@ -673,6 +706,9 @@ def controlla_immagine(immagine: str) -> None:
         raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
 
 
+# --- timer e giochi: le regole stanno in modalita.py ---
+
+
 class MessaggioTimer(BaseModel):
     azione: str = Field(pattern="^(avvia|pausa|salta)$")
 
@@ -707,6 +743,173 @@ def su_gioco(stanza: dict, persona: dict, messaggio: MessaggioGioco) -> None:
     cambia(stanza)
 
 
+# --- la lavagna ---
+# Ognuno ha sul suo schermo solo il foglio di adesso. Lo riceve intero quando entra e quando si cambia pagina,
+# poi riceve solo i pezzi nuovi. Per questo i tratti non passano da `cambia`: lo stato non li contiene.
+
+# x, y e pressione della penna vanno da 0 a 1: così il disegno è uguale su schermi di ogni misura
+Frazione = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Punto = Annotated[list[Frazione], Field(min_length=2, max_length=3)]
+
+
+class MessaggioFoglio(BaseModel):
+    foglio: int = Field(ge=1)
+    sfondo: str | None = Field(default=None, max_length=MASSIMO_SFONDO)
+
+
+class MessaggioTratto(BaseModel):
+    foglio: int
+    id: str = Field(pattern="^[A-Za-z0-9-]{1,40}$")
+    strumento: str = Field(pattern="^(penna|evidenziatore|linea|rettangolo|cerchio)$")
+    colore: str = Field(pattern="^#[0-9a-fA-F]{6}$")
+    spessore: float = Field(gt=0, le=0.1, allow_inf_nan=False)  # rispetto alla larghezza della pagina
+    punti: list[Punto] = Field(min_length=1, max_length=MASSIMO_PUNTI_MESSAGGIO)
+
+
+class MessaggioCancellaTratto(BaseModel):
+    foglio: int
+    id: str = Field(max_length=40)
+
+
+class MessaggioPulisci(BaseModel):
+    foglio: int
+
+
+def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
+    """Cambia pagina o sfondo per tutti. Il numero dopo l'ultimo crea un foglio nuovo."""
+    if modalita.chi_spiega(stanza) != persona["id"]:
+        pretendi_guida(stanza, persona)
+    if messaggio.foglio > MASSIMO_FOGLI:
+        raise Rifiuto("lavagna_piena", "This board has no room for more pages.")
+    if messaggio.foglio > len(stanza["fogli"]) + 1:
+        raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
+    # `sfondo` assente vuol dire "lascialo com'è", null vuol dire "toglilo"
+    sfondo_indicato = "sfondo" in messaggio.model_fields_set
+    if messaggio.sfondo is not None:
+        controlla_immagine(messaggio.sfondo)
+
+    if messaggio.foglio > len(stanza["fogli"]):
+        stanza["fogli"].append(nuovo_foglio())
+    if sfondo_indicato:
+        foglio = stanza["fogli"][messaggio.foglio - 1]
+        foglio["sfondo"] = messaggio.sfondo
+        foglio["sfondo_cambiato"] = True
+        segna_foglio(stanza, foglio)
+    stanza["foglio"] = messaggio.foglio
+    manda_a_tutti(stanza, messaggio_foglio(stanza))
+    cambia(stanza)
+
+
+def messaggio_foglio(stanza: dict) -> dict:
+    """Il foglio di adesso con tutto quello che c'è sopra."""
+    foglio = stanza["fogli"][stanza["foglio"] - 1]
+    tratti = list(foglio["tratti"].values())
+    return {"tipo": "foglio", "foglio": stanza["foglio"], "sfondo": foglio["sfondo"], "tratti": tratti}
+
+
+def segna_foglio(stanza: dict, foglio: dict) -> None:
+    """Il foglio andrà nel database al prossimo salvataggio."""
+    foglio["cambiato"] = True
+    stanza["da_salvare"] = True
+
+
+def foglio_indicato(stanza: dict, numero: int) -> dict:
+    if numero < 1 or numero > len(stanza["fogli"]):
+        raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
+    return stanza["fogli"][numero - 1]
+
+
+def pretendi_lavagna(stanza: dict, persona: dict) -> None:
+    if "lavagna" not in permessi_di(stanza, persona):
+        raise Rifiuto("permesso_negato", "Ask the host or a teacher for the pen.")
+
+
+def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
+    """Un tratto nuovo, oppure altri punti per un tratto che la stessa persona sta ancora disegnando."""
+    pretendi_lavagna(stanza, persona)
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    punti = []
+    for punto in messaggio.punti:
+        arrotondato = []
+        for numero in punto:
+            arrotondato.append(round(numero, 4))
+        punti.append(arrotondato)
+
+    tratto = foglio["tratti"].get(messaggio.id)
+    if tratto is None:
+        tratto = {
+            "id": messaggio.id,
+            "da": persona["id"],
+            "strumento": messaggio.strumento,
+            "colore": messaggio.colore,
+            "spessore": messaggio.spessore,
+            "punti": [],
+        }
+    if tratto["da"] != persona["id"]:
+        raise Rifiuto("mossa_non_valida", "This line belongs to someone else.")
+    controlla_spazio(stanza, foglio, tratto, len(punti))
+
+    foglio["tratti"][messaggio.id] = tratto
+    tratto["punti"].extend(punti)
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] + len(punti)
+    segna_foglio(stanza, foglio)
+    # agli altri bastano i punti nuovi
+    pezzo = dict(tratto)
+    pezzo["punti"] = punti
+    pezzo["tipo"] = "tratto"
+    pezzo["foglio"] = messaggio.foglio
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, pezzo)
+
+
+def controlla_spazio(stanza: dict, foglio: dict, tratto: dict, quanti: int) -> None:
+    """Rifiuta altri `quanti` punti se la lavagna diventerebbe troppo pesante."""
+    if len(tratto["punti"]) + quanti > MASSIMO_PUNTI_TRATTO:
+        raise Rifiuto("lavagna_piena", "This line is too long. Lift the pen and start a new one.")
+    if tratto["id"] not in foglio["tratti"] and len(foglio["tratti"]) >= MASSIMO_TRATTI_FOGLIO:
+        raise Rifiuto("lavagna_piena", "This page is full. Try a new one.")
+    if stanza["punti_lavagna"] + quanti > MASSIMO_PUNTI_STANZA:
+        raise Rifiuto("lavagna_piena", "The board is full. Erase something first.")
+
+
+def avvisa_del_foglio(stanza: dict, persona: dict, numero: int, messaggio: dict) -> None:
+    """Manda la modifica agli altri, ma solo se è sul foglio di adesso: gli altri fogli non li hanno davanti."""
+    if numero == stanza["foglio"]:
+        manda_a_tutti(stanza, messaggio, tranne=persona["id"])
+
+
+def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancellaTratto) -> None:
+    pretendi_lavagna(stanza, persona)
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    tratto = foglio["tratti"].get(messaggio.id)
+    if tratto is None:
+        return  # l'ha appena cancellato un altro
+    if tratto["da"] != persona["id"] and ruolo_di(stanza, persona) == "student":
+        raise Rifiuto("permesso_negato", "You can only erase your own lines.")
+    del foglio["tratti"][messaggio.id]
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] - len(tratto["punti"])
+    segna_foglio(stanza, foglio)
+    avviso = {"tipo": "cancella_tratto", "da": persona["id"], "foglio": messaggio.foglio, "id": messaggio.id}
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
+
+
+def su_pulisci(stanza: dict, persona: dict, messaggio: MessaggioPulisci) -> None:
+    """Toglie tutti i tratti e lascia lo sfondo."""
+    pretendi_guida(stanza, persona)
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
+    foglio["tratti"] = {}
+    segna_foglio(stanza, foglio)
+    avviso = {"tipo": "pulisci", "da": persona["id"], "foglio": messaggio.foglio}
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
+
+
+def conta_punti(foglio: dict) -> int:
+    quanti = 0
+    for tratto in foglio["tratti"].values():
+        quanti = quanti + len(tratto["punti"])
+    return quanti
+
+
 # tipo del messaggio -> (modello che lo controlla, funzione che lo esegue)
 AZIONI = {
     "esci": (MessaggioVuoto, su_esci),
@@ -725,6 +928,10 @@ AZIONI = {
     "gioco": (MessaggioGioco, su_gioco),
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
+    "foglio": (MessaggioFoglio, su_foglio),
+    "tratto": (MessaggioTratto, su_tratto),
+    "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
+    "pulisci": (MessaggioPulisci, su_pulisci),
 }
 
 
@@ -859,13 +1066,25 @@ def pulisci_codice(codice: str) -> str:
     return lettere + "-" + cifre
 
 
-def scrivi_stanza(codice: str, id_creatore: str, stato: str) -> None:
+def scrivi_stanza(codice: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
+    """Stanza e fogli cambiati insieme: o si salva tutto o niente."""
     with Database() as db:
         db.esegui(
             """INSERT INTO stanze (codice, id_creatore, stato, aggiornata) VALUES (?, ?, ?, ?)
                ON CONFLICT (codice) DO UPDATE SET stato = excluded.stato, aggiornata = excluded.aggiornata""",
             (codice, id_creatore, stato, adesso()),
         )
+        for foglio in fogli:
+            db.esegui(
+                """INSERT INTO stanze_fogli (codice, foglio, tratti) VALUES (?, ?, ?)
+                   ON CONFLICT (codice, foglio) DO UPDATE SET tratti = excluded.tratti""",
+                (codice, foglio["numero"], foglio["tratti"]),
+            )
+            if foglio["sfondo_cambiato"]:
+                db.esegui(
+                    "UPDATE stanze_fogli SET sfondo = ? WHERE codice = ? AND foglio = ?",
+                    (foglio["sfondo"], codice, foglio["numero"]),
+                )
 
 
 def cancella_stanza(codice: str) -> None:
@@ -884,6 +1103,9 @@ def leggi_stanza(codice: str) -> dict | None:
         riga = db.leggi_uno(
             "SELECT stato FROM stanze WHERE codice = ? AND aggiornata > ?", (codice, limite_abbandono())
         )
+        righe_fogli = db.leggi_tutti(
+            "SELECT sfondo, tratti FROM stanze_fogli WHERE codice = ? ORDER BY foglio", (codice,)
+        )
     if riga is None:
         return None
     stanza = json.loads(riga["stato"])
@@ -898,6 +1120,19 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["posta"] = {}
     stanza["foto"] = {}
     stanza["sorgenti"] = {}
+    stanza["fogli"] = []
+    stanza["punti_lavagna"] = 0
+    for riga_foglio in righe_fogli:
+        foglio = nuovo_foglio()
+        foglio["sfondo"] = riga_foglio["sfondo"]
+        foglio["tratti"] = json.loads(riga_foglio["tratti"])
+        foglio["cambiato"] = False
+        stanza["fogli"].append(foglio)
+        stanza["punti_lavagna"] = stanza["punti_lavagna"] + conta_punti(foglio)
+    while len(stanza["fogli"]) < stanza["foglio"]:
+        # raro: qualcuno è entrato nell'istante in cui la stanza vuota si cancellava. Meglio un foglio
+        # bianco che una stanza in cui non si entra più
+        stanza["fogli"].append(nuovo_foglio())
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -941,13 +1176,39 @@ def testo_da_salvare(stanza: dict) -> str:
     return json.dumps(da_salvare)
 
 
+def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
+    """Copia i fogli da salvare così come sono adesso, e azzera i loro segni."""
+    fogli = []
+    for numero, foglio in enumerate(stanza["fogli"], start=1):
+        if foglio["cambiato"]:
+            fogli.append(
+                {
+                    "numero": numero,
+                    "tratti": json.dumps(foglio["tratti"]),
+                    "sfondo": foglio["sfondo"],
+                    "sfondo_cambiato": foglio["sfondo_cambiato"],
+                }
+            )
+            foglio["cambiato"] = False
+            foglio["sfondo_cambiato"] = False
+    return fogli
+
+
 async def salva(stanza: dict) -> None:
     # si azzera prima di aspettare il database: quello che cambia intanto si salva al giro dopo
     stanza["da_salvare"] = False
+    fogli = prendi_fogli_cambiati(stanza)
+    stato = testo_da_salvare(stanza)
     try:
-        await asyncio.to_thread(scrivi_stanza, stanza["codice"], stanza["id_creatore"], testo_da_salvare(stanza))
+        await asyncio.to_thread(scrivi_stanza, stanza["codice"], stanza["id_creatore"], stato, fogli)
     except Exception:
+        # non è stato salvato niente: si rimettono i segni e si riprova al giro dopo
         stanza["da_salvare"] = True
+        for salvato in fogli:
+            foglio = stanza["fogli"][salvato["numero"] - 1]
+            foglio["cambiato"] = True
+            if salvato["sfondo_cambiato"]:
+                foglio["sfondo_cambiato"] = True
         raise
     stanza["salvata_alle"] = ora_adesso()
 
@@ -1042,7 +1303,7 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
 
     scelte = dati.impostazioni.model_dump()
     stanza = nuova_stanza(codice, utente["id"], dati.nome, dati.modalita, dati.id_corso, scelte)
-    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza))
+    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
     return {"codice": codice}
 
 
