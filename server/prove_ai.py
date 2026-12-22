@@ -129,7 +129,7 @@ def test_ricerca_per_parole():
     trovati = appunti.cerca(pezzi_di_prova(), "When did the French Revolution start?", 1)
     assert trovati[0]["pagina"] == 3
     # il primo carattere è "ﬁ", che nei PDF è uno solo
-    assert appunti.parole_di("ﬁelds of energy") == ["field", "of", "energy"]
+    assert appunti.parole_di("The ﬁelds of energy") == ["field", "energy"]
 
 
 def test_ricerca_per_significato():
@@ -320,7 +320,8 @@ def test_citazione_inventata_scartata(modello):
     id_documento = carica(io, PAGINE)
     vera = "Mitochondria release energy from sugar."
     modello.risposte = [risposta_ai("Energy.", (2, vera), (2, "Mitochondria were discovered by Albert Einstein."))]
-    assert chiedi(io, id_documento, "What do mitochondria do?").json()["citazioni"] == [{"pagina": 2, "frase": vera}]
+    citazioni = chiedi(io, id_documento, "What do mitochondria do?").json()["citazioni"]
+    assert citazioni == [{"pagina": 2, "frase": vera}]
 
     # nessuna citazione vera: la risposta non si mostra
     modello.risposte = [risposta_ai("Einstein did it.", (2, "Mitochondria were discovered by Albert Einstein."))]
@@ -335,7 +336,8 @@ def test_pagina_sbagliata_corretta(modello):
 
 
 def test_confronto_delle_frasi():
-    pagina = {"numero": 1, "testo": "The well-known photo-\nsynthesis is ef\ufb01cient. Hooke says F = −kx for a spring."}
+    testo = "The well-known photo-\nsynthesis is ef\ufb01cient. Hooke says F = −kx for a spring."
+    pagina = {"numero": 1, "testo": testo}
     uguali = ["the well known photosynthesis is efficient", "Hooke says F = -kx for a spring"]
     for frase in uguali:
         assert appunti.pagina_della_frase(appunti.Citazione(pagina=1, frase=frase), [pagina]) == 1
