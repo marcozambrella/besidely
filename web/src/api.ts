@@ -1,0 +1,892 @@
+// Tutto quello che il sito dice al server passa da qui. I nomi dei campi sono quelli del contratto.
+// Prima le richieste normali (account, progressi, negozio, stanze, appunti), in fondo il canale delle stanze.
+
+// vuoto = il server sta allo stesso indirizzo del sito
+const SERVER: string = import.meta.env.VITE_SERVER ?? ''
+
+// ---------- Base ----------
+
+export class ErroreServer extends Error {
+  codice: string // per il sito, es. 'quota_finita'
+  messaggio: string // frase in inglese da mostrare
+
+  constructor(codice: string, messaggio: string) {
+    super(messaggio)
+    this.codice = codice
+    this.messaggio = messaggio
+  }
+}
+
+const POSTO_TOKEN = 'besidely_token'
+
+// il token vive in questa variabile: localStorage può essere vietato dal browser e serve solo a ritrovarlo dopo
+let token: string | null = null
+try {
+  token = localStorage.getItem(POSTO_TOKEN)
+} catch {
+  // si resta fuori: basterà accedere di nuovo
+}
+
+function salvaToken(nuovo: string | null) {
+  token = nuovo
+  try {
+    if (nuovo === null) {
+      localStorage.removeItem(POSTO_TOKEN)
+    } else {
+      localStorage.setItem(POSTO_TOKEN, nuovo)
+    }
+  } catch {
+    // vale fino a quando si chiude la pagina
+  }
+}
+
+/** Dice se c'è un accesso salvato. Se è ancora buono lo sa solo il server. */
+export function haAccesso(): boolean {
+  return token !== null
+}
+
+async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: object): Promise<Risposta> {
+  const intestazioni: Record<string, string> = {}
+  if (token !== null) {
+    intestazioni['Authorization'] = 'Bearer ' + token
+  }
+  if (corpo !== undefined) {
+    intestazioni['Content-Type'] = 'application/json'
+  }
+
+  let risposta
+  let dati
+  try {
+    risposta = await fetch(SERVER + '/api' + indirizzo, {
+      method: metodo,
+      headers: intestazioni,
+      body: JSON.stringify(corpo),
+    })
+    dati = await risposta.json()
+  } catch {
+    // niente rete, oppure il server gratuito dorme e al suo posto risponde una pagina che non è JSON
+    throw new ErroreServer(
+      'server_irraggiungibile',
+      "We can't reach the server. It may be waking up: wait about a minute and try again.",
+    )
+  }
+  if (risposta.ok) {
+    return dati
+  }
+
+  if (dati.detail === undefined || dati.detail.codice === undefined) {
+    // FastAPI ha rifiutato i campi da solo, con una forma tutta sua
+    throw new ErroreServer('dati_non_validi', 'Something in this form is not right. Check it and try again.')
+  }
+  if (dati.detail.codice === 'accesso_scaduto') {
+    salvaToken(null)
+  }
+  throw new ErroreServer(dati.detail.codice, dati.detail.messaggio)
+}
+
+/** Da chiamare appena si apre il sito: il server gratuito si addormenta e ci mette circa un minuto a svegliarsi. */
+export function svegliaServer() {
+  return chiama<{ ok: boolean }>('GET', '/salute')
+}
+
+// ---------- Account ----------
+
+export interface Avatar {
+  pelle?: string
+  capelli?: string
+  colore_capelli?: string
+  corpo?: string
+  testa?: string
+  viso?: string
+  mano?: string
+  schiena?: string
+}
+
+export type Livello = 'high_school' | 'college'
+export type Anno = 'freshman' | 'sophomore' | 'junior' | 'senior' | 'graduate'
+
+export interface Utente {
+  id: string
+  email: string
+  soprannome: string
+  livello: Livello
+  anno: Anno
+  fuso: string
+  codice_amico: string
+  visibile: boolean
+  monete: number
+  obiettivo_minuti: number
+  avatar: Avatar
+  banner: string
+  preferenze: Record<string, unknown> // impostazioni di accessibilità, le decide il sito
+}
+
+export interface Iscrizione {
+  email: string
+  password: string
+  soprannome: string
+  nascita: string // AAAA-MM-GG
+  livello: Livello
+  anno: Anno
+  fuso: string // es. America/New_York
+}
+
+export interface ModificheUtente {
+  soprannome?: string
+  livello?: Livello
+  anno?: Anno
+  fuso?: string
+  visibile?: boolean
+  obiettivo_minuti?: number
+  avatar?: Avatar
+  banner?: string
+  preferenze?: Record<string, unknown>
+}
+
+interface Accesso {
+  token: string
+  utente: Utente
+}
+
+export async function registrati(dati: Iscrizione): Promise<Utente> {
+  const accesso = await chiama<Accesso>('POST', '/registrati', dati)
+  salvaToken(accesso.token)
+  return accesso.utente
+}
+
+export async function accedi(email: string, password: string): Promise<Utente> {
+  const accesso = await chiama<Accesso>('POST', '/accedi', { email, password })
+  salvaToken(accesso.token)
+  return accesso.utente
+}
+
+export async function esci() {
+  try {
+    await chiama('POST', '/esci')
+  } catch {
+    // anche se il server non risponde, da questo browser si esce
+  }
+  salvaToken(null)
+}
+
+export function leggiUtente() {
+  return chiama<Utente>('GET', '/io')
+}
+
+export function cambiaUtente(modifiche: ModificheUtente) {
+  return chiama<Utente>('PATCH', '/io', modifiche)
+}
+
+export async function eliminaAccount() {
+  await chiama('DELETE', '/io')
+  salvaToken(null)
+}
+
+// ---------- Corsi ----------
+
+export interface NuovoCorso {
+  nome: string
+  materia: string
+  tipo: 'regular' | 'honors' | 'ap' | 'college'
+  data_esame?: string | null
+}
+
+export interface Corso extends NuovoCorso {
+  id: string
+}
+
+export function leggiCorsi() {
+  return chiama<Corso[]>('GET', '/corsi')
+}
+
+export function creaCorso(corso: NuovoCorso) {
+  return chiama<Corso>('POST', '/corsi', corso)
+}
+
+export function eliminaCorso(id: string) {
+  return chiama('DELETE', '/corsi/' + id)
+}
+
+// ---------- Amici ----------
+
+export interface Presenza {
+  stato: 'studying' | 'online' | 'offline'
+  corso?: string | null
+  modalita?: Modalita
+  da?: string // ora di inizio
+  codice_stanza?: string | null
+}
+
+export interface Amico {
+  id: string
+  soprannome: string
+  avatar: Avatar
+  presenza: Presenza
+  streak: number
+  streak_insieme: number
+}
+
+export interface PersonaVicina {
+  id: string
+  soprannome: string
+  avatar: Avatar
+}
+
+export interface Mascotte {
+  livello: number // da 0 a 5
+  umore: string
+}
+
+export interface Profilo {
+  id: string
+  soprannome: string
+  avatar: Avatar
+  banner: string
+  streak: number
+  mascotte: Mascotte
+  ore: number
+  materie: string[]
+}
+
+export function leggiAmici() {
+  return chiama<Amico[]>('GET', '/amici')
+}
+
+/** Risponde 'amici' se l'altra persona aveva già mandato la sua richiesta. */
+export function chiediAmicizia(codiceAmico: string) {
+  return chiama<{ stato: 'richiesta' | 'amici' }>('POST', '/amici', { codice_amico: codiceAmico })
+}
+
+export function leggiRichiesteAmicizia() {
+  return chiama<{ ricevute: PersonaVicina[]; inviate: PersonaVicina[] }>('GET', '/amici/richieste')
+}
+
+export function accettaAmico(id: string) {
+  return chiama('POST', '/amici/' + id + '/accetta')
+}
+
+export function togliAmico(id: string) {
+  return chiama('DELETE', '/amici/' + id)
+}
+
+export function bloccaAmico(id: string) {
+  return chiama('POST', '/amici/' + id + '/blocca')
+}
+
+export function segnalaAmico(id: string, motivo: string) {
+  return chiama('POST', '/amici/' + id + '/segnala', { motivo })
+}
+
+export function leggiProfilo(id: string) {
+  return chiama<Profilo>('GET', '/profilo/' + id)
+}
+
+// ---------- Sessioni e progressi ----------
+
+export type Modalita =
+  'sprint' | 'pomodoro' | 'flow' | 'quiz_round' | 'teach_it' | 'flashcard_review' | 'team_battle' | 'exam_sim'
+
+export interface NuovaSessione {
+  modalita: Modalita
+  id_corso?: string
+  minuti_previsti: number
+  codice_stanza?: string
+}
+
+export interface FineSessione {
+  nota?: string
+  risposte_giuste?: number
+  ha_spiegato?: boolean
+}
+
+export interface EsitoSessione {
+  minuti: number
+  monete: number
+  dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
+  streak: number
+  oggetti_stanza: string[] // quelli appena arrivati nella stanza del mese
+  pescata_gratis: boolean
+}
+
+export interface Progressi {
+  streak: number
+  studiato_oggi: boolean
+  protezioni: number
+  riposo_usato: boolean
+  recupero: { streak: number; minuti_richiesti: number; minuti_fatti: number } | null // null = niente da riparare
+  minuti_oggi: number
+  obiettivo_minuti: number
+  calendario: { giorno: string; minuti: number; stato: string }[] // i giorni senza niente non ci sono
+  mascotte: Mascotte
+  stanza_mese: { mese: string; tema: string; oggetti: string[]; oggetti_totali: number }
+  streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean })[]
+  kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
+  pescata_gratis: boolean
+}
+
+export interface SessioneAmico {
+  id_sessione: string
+  id_amico: string
+  soprannome: string
+  avatar: Avatar
+  modalita: Modalita
+  corso: string | null
+  minuti: number
+  finita: string
+  kudos: number
+  kudos_mio: boolean
+}
+
+export function iniziaSessione(sessione: NuovaSessione) {
+  return chiama<{ id_sessione: string }>('POST', '/sessioni', sessione)
+}
+
+/** Va chiamata ogni 30 secondi: i minuti li conta il server. */
+export function battitoSessione(id: string) {
+  return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
+}
+
+export function finisciSessione(id: string, fine: FineSessione) {
+  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine', fine)
+}
+
+export function leggiProgressi() {
+  return chiama<Progressi>('GET', '/progressi')
+}
+
+export function compraProtezione() {
+  return chiama<{ protezioni: number; monete: number }>('POST', '/streak/protezione')
+}
+
+export function recuperaStreak() {
+  return chiama<{ streak: number }>('POST', '/streak/recupera')
+}
+
+/** Le sessioni finite dagli amici, dalla più recente. */
+export function leggiAttivita() {
+  return chiama<SessioneAmico[]>('GET', '/attivita')
+}
+
+export function mandaKudos(idSessione: string) {
+  return chiama('POST', '/attivita/' + idSessione + '/kudos')
+}
+
+// ---------- Negozio e pesca ----------
+
+export interface Oggetto {
+  id: string
+  nome: string
+  posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner'
+  rarita: string
+  prezzo: number
+  gratis: boolean
+}
+
+export interface Negozio {
+  oggetti: Oggetto[]
+  posseduti: string[]
+  monete: number
+}
+
+export interface Pesca {
+  probabilita: Record<string, number> // rarità (o monete) -> per cento
+  prezzo: number
+  gratis_disponibile: boolean
+  mancano_alla_garanzia: number
+}
+
+export interface Pescata {
+  tipo: 'oggetto' | 'monete'
+  rarita: string | null
+  oggetto: Oggetto | null
+  doppione: boolean
+  monete: number
+}
+
+export function leggiNegozio() {
+  return chiama<Negozio>('GET', '/negozio')
+}
+
+export function compraOggetto(idOggetto: string) {
+  return chiama<{ posseduti: string[]; monete: number }>('POST', '/negozio/compra', { id_oggetto: idOggetto })
+}
+
+export function leggiPesca() {
+  return chiama<Pesca>('GET', '/pesca')
+}
+
+export function pesca(gratis: boolean) {
+  return chiama<Pescata>('POST', '/pesca', { gratis })
+}
+
+// ---------- Documenti e AI ----------
+
+export interface Documento {
+  id: string
+  titolo: string
+  id_corso: string | null
+  pronto: boolean
+  creato: string
+  pagine: number
+}
+
+export interface Scambio {
+  domanda: string
+  risposta: string
+}
+
+export interface RispostaDocumento {
+  risposta: string
+  citazioni: { pagina: number; frase: string }[]
+  trovata: boolean
+}
+
+export interface Mappa {
+  nodi: { id: string; testo: string; pagina: number }[]
+  archi: { da: string; a: string; relazione: string }[]
+}
+
+export interface Schema {
+  punti: { testo: string; pagina: number; figli: { testo: string; pagina: number }[] }[]
+}
+
+export interface Flashcard {
+  carte: { id: string; fronte: string; retro: string; pagina: number }[]
+}
+
+export interface Quiz {
+  // `giusta` è la posizione in `scelte`, da 0
+  domande: {
+    id: string
+    testo: string
+    scelte: string[]
+    giusta: number
+    spiegazione: string
+    pagina: number
+  }[]
+}
+
+export interface Materiali {
+  mappa: Mappa | null
+  schema: Schema | null
+  flashcard: Flashcard | null
+  quiz: Quiz | null
+}
+
+export function leggiStatoAI() {
+  return chiama<{ accesa: boolean; quota_finita: boolean; riparte: string | null }>('GET', '/ai/stato')
+}
+
+export function leggiDocumenti() {
+  return chiama<Documento[]>('GET', '/documenti')
+}
+
+export function creaDocumento(titolo: string, idCorso?: string) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso })
+}
+
+/** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
+export function mandaPagina(id: string, numero: number, pagina: { testo: string } | { immagine: string }) {
+  return chiama('PUT', '/documenti/' + id + '/pagine/' + numero, pagina)
+}
+
+export function chiudiDocumento(id: string) {
+  return chiama<{ id: string; pagine: number }>('POST', '/documenti/' + id + '/pronto')
+}
+
+export function eliminaDocumento(id: string) {
+  return chiama('DELETE', '/documenti/' + id)
+}
+
+export function chiediAlDocumento(id: string, domanda: string, precedenti: Scambio[] = []) {
+  return chiama<RispostaDocumento>('POST', '/documenti/' + id + '/domanda', { domanda, precedenti })
+}
+
+/** Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz` */
+export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
+  return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
+}
+
+export function leggiMateriali(id: string) {
+  return chiama<Materiali>('GET', '/documenti/' + id + '/materiali')
+}
+
+// ---------- Mazzi e ripasso ----------
+
+export interface Mazzo {
+  id: string
+  nome: string
+  id_corso: string | null
+  id_documento: string | null
+  carte: number
+  da_ripassare: number
+}
+
+export interface Carta {
+  id: string
+  fronte: string
+  retro: string
+  pagina: number | null
+  scatola: number
+}
+
+export interface MazzoAperto {
+  id: string
+  nome: string
+  id_corso: string | null
+  id_documento: string | null
+  carte: (Carta & { scade: string })[]
+}
+
+export interface CartaDaRipassare extends Carta {
+  id_mazzo: string
+  nome_mazzo: string
+}
+
+export function leggiMazzi() {
+  return chiama<Mazzo[]>('GET', '/mazzi')
+}
+
+export function creaMazzo(nome: string, idCorso?: string) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_corso: idCorso })
+}
+
+export function apriMazzo(id: string) {
+  return chiama<MazzoAperto>('GET', '/mazzi/' + id)
+}
+
+export function eliminaMazzo(id: string) {
+  return chiama('DELETE', '/mazzi/' + id)
+}
+
+export function creaCarta(idMazzo: string, fronte: string, retro: string) {
+  return chiama<{ id: string }>('POST', '/mazzi/' + idMazzo + '/carte', { fronte, retro })
+}
+
+export function eliminaCarta(id: string) {
+  return chiama('DELETE', '/carte/' + id)
+}
+
+/** Le carte da rivedere oggi; senza mazzo le prende da tutti. */
+export function leggiRipasso(idMazzo = '') {
+  return chiama<{ carte: CartaDaRipassare[] }>('GET', '/ripasso?id_mazzo=' + idMazzo)
+}
+
+export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') {
+  return chiama<{ scatola: number; scade: string; giorni: number }>('POST', '/carte/' + id + '/voto', {
+    voto,
+  })
+}
+
+// ---------- Consigliere e prova senza account ----------
+
+export interface RispostaConsigliere {
+  risposta: string
+  fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
+}
+
+export interface Prova {
+  pagine: string[] // il testo di ogni pagina, massimo 10
+  domanda?: string
+  controllo_robot: string
+  codice_giudici?: string
+}
+
+export function chiediAlConsigliere(domanda: string, precedenti: Scambio[] = []) {
+  return chiama<RispostaConsigliere>('POST', '/consigliere', { domanda, precedenti })
+}
+
+/** Risponde come la funzione vera, es. `prova<Quiz>('quiz', dati)`. */
+export function prova<Risposta>(funzione: string, dati: Prova) {
+  return chiama<Risposta>('POST', '/prova/' + funzione, dati)
+}
+
+// ---------- Stanze ----------
+
+export interface NuovaStanza {
+  nome: string
+  modalita: Modalita
+  id_corso?: string
+  impostazioni: Record<string, unknown>
+}
+
+export type Ruolo = 'host' | 'teacher' | 'student'
+export type Permesso = 'lavagna' | 'schermo' | 'scrivi_su_schermo'
+
+export interface CosaMostrata {
+  cosa: 'foto' | 'video' | 'cartello' | 'schermo' | 'niente'
+  immagine?: string
+  testo?: string
+  dal_vivo?: boolean
+}
+
+export interface PersonaStanza {
+  id: string
+  soprannome: string
+  avatar: Avatar
+  ruolo: Ruolo
+  mano_alzata: boolean
+  permessi: Permesso[]
+  mostra: CosaMostrata | null
+  collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
+}
+
+export interface StatoStanza {
+  codice: string
+  nome: string
+  modalita: Modalita
+  id_corso: string | null
+  impostazioni: Record<string, unknown>
+  ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
+  persone: PersonaStanza[]
+  coda_mani: string[]
+  turno: string | null
+  richieste: { id_utente: string; cosa: Permesso }[] // permessi chiesti e non ancora decisi
+  timer: { fase: string; finisce?: string; in_pausa?: boolean; giro?: number }
+  foglio: number
+  gioco: Record<string, unknown>
+}
+
+export interface RiassuntoStanza {
+  codice: string
+  nome: string
+  modalita: Modalita
+  id_corso: string | null
+  impostazioni: Record<string, unknown>
+  persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
+  posti_liberi: number
+}
+
+export function creaStanza(stanza: NuovaStanza) {
+  return chiama<{ codice: string }>('POST', '/stanze', stanza)
+}
+
+/** Il riassunto da mostrare prima di entrare. */
+export function leggiStanza(codice: string) {
+  return chiama<RiassuntoStanza>('GET', '/stanze/' + codice)
+}
+
+// ---------- Lavagna ----------
+
+export type Punto = number[] // [x, y] da 0 a 1 rispetto al foglio; con la penna c'è anche la pressione, [x, y, p]
+
+export interface Tratto {
+  foglio: number // da 1
+  id: string
+  strumento: 'penna' | 'evidenziatore'
+  colore: string
+  spessore: number // da 0 a 1 rispetto alla larghezza del foglio
+  punti: Punto[]
+  da: string // id di chi scrive
+  aggiornato?: number // quando sono arrivati gli ultimi punti: lo mette aggiornaTratti, non viaggia in rete
+}
+
+export type MessaggioLavagna =
+  | ({ tipo: 'tratto' } & Tratto)
+  | { tipo: 'cancella_tratto'; foglio: number; id: string }
+  | { tipo: 'pulisci'; foglio: number }
+
+/** La lavagna dopo un messaggio. Vale per quelli degli altri, per i propri e per quelli rimasti in coda. */
+export function aggiornaTratti(tratti: Tratto[], messaggio: MessaggioLavagna): Tratto[] {
+  const nuovi: Tratto[] = []
+
+  if (messaggio.tipo === 'tratto') {
+    const arrivato = { ...messaggio, aggiornato: Date.now() }
+    let trovato = false
+    for (const tratto of tratti) {
+      if (tratto.id === arrivato.id) {
+        // un tratto viaggia a pezzi: stesso id vuol dire punti da aggiungere in fondo
+        const punti = tratto.punti.concat(arrivato.punti)
+        nuovi.push({ ...tratto, punti, aggiornato: arrivato.aggiornato })
+        trovato = true
+      } else {
+        nuovi.push(tratto)
+      }
+    }
+    if (!trovato) {
+      nuovi.push(arrivato)
+    }
+    return nuovi
+  }
+
+  for (const tratto of tratti) {
+    const daTogliere =
+      tratto.foglio === messaggio.foglio && (messaggio.tipo === 'pulisci' || tratto.id === messaggio.id)
+    if (!daTogliere) {
+      nuovi.push(tratto)
+    }
+  }
+  return nuovi
+}
+
+// ---------- Canale della stanza ----------
+
+// quello che il sito può mandare: tipo -> campi
+export interface MessaggiSito {
+  esci: object
+  chat: { testo: string }
+  reazione: { nome: string }
+  sottotitolo: { testo: string }
+  mano: { alzata: boolean }
+  passa_turno: { id_utente: string | null }
+  ruolo: { id_utente: string; ruolo: Ruolo }
+  allontana: { id_utente: string }
+  chiedi_permesso: { cosa: Permesso }
+  rispondi_permesso: { id_utente: string; cosa: Permesso; concesso: boolean }
+  togli_permesso: { id_utente: string; cosa: Permesso }
+  foglio: { foglio: number; sfondo?: string }
+  tratto: Tratto
+  cancella_tratto: { foglio: number; id: string }
+  pulisci: { foglio: number }
+  timer: { azione: 'avvia' | 'pausa' | 'salta' }
+  mostra: CosaMostrata
+  gioco: { azione: string; [campo: string]: unknown }
+}
+
+// quello che può arrivare
+export interface MessaggiServer {
+  benvenuto: { stato: StatoStanza; livekit: { indirizzo: string; token: string } | null; tratti?: Tratto[] }
+  stato: { stato: StatoStanza }
+  tratto: { tipo: 'tratto' } & Tratto // si passa così com'è ad aggiornaTratti, come i due sotto
+  cancella_tratto: { tipo: 'cancella_tratto'; foglio: number; id: string; da: string }
+  pulisci: { tipo: 'pulisci'; foglio: number; da: string }
+  chat: { da: string; testo: string }
+  reazione: { da: string; nome: string }
+  sottotitolo: { da: string; testo: string }
+  mostra: { da: string } & CosaMostrata
+  errore: { codice: string; messaggio: string }
+  collegamento: { stato: StatoCanale } // questo non viene dal server: lo manda il Canale quando cambia stato
+}
+
+export type StatoCanale =
+  | 'collegamento' // primo tentativo
+  | 'collegato'
+  | 'rientro' // caduto, riprova da solo
+  | 'rifiutato' // il server non ci vuole: il motivo è nell'ultimo messaggio `errore`
+  | 'chiuso' // siamo usciti noi
+
+const ATTESE = [1, 2, 4, 8, 15] // secondi tra un tentativo e l'altro; poi sempre 15
+const CHIUSURA_DEFINITIVA = 4000 // numero con cui il server dice "non riprovare"
+// gli altri messaggi (mano, reazioni, sottotitoli...) dopo una caduta non hanno più senso
+const DA_NON_PERDERE = ['chat', 'tratto', 'cancella_tratto', 'pulisci', 'mostra']
+const MASSIMO_CODA = 1000
+
+/**
+ * Il collegamento sempre aperto con una stanza. Ognuno si usa una volta: dopo `chiudi` se ne crea un altro.
+ *
+ *   const canale = new Canale('ROCKET-42')
+ *   canale.ascolta('chat', (messaggio) => ...)
+ *   canale.invia('chat', { testo: 'Hi!' })
+ *   canale.chiudi()
+ */
+export class Canale {
+  stato: StatoCanale = 'collegamento'
+  // Messaggi da mandare appena si rientra. Quando arriva `benvenuto` sono ancora qui: chi tiene i tratti riparte
+  // da quelli del server e poi ci applica questi con aggiornaTratti, altrimenti il lavoro fatto da scollegati sparisce.
+  coda: any[] = []
+
+  private indirizzo: string
+  private socket: WebSocket | null = null
+  private tentativi = 0
+  private sveglia = 0
+  private ascoltatori: { tipo: string; funzione: (messaggio: any) => void }[] = []
+
+  constructor(codice: string) {
+    let base = SERVER
+    if (base === '') {
+      base = location.origin
+    }
+    // http diventa ws, https diventa wss
+    this.indirizzo = base.replace('http', 'ws') + '/api/stanze/' + encodeURIComponent(codice) + '/canale'
+    this.collega()
+  }
+
+  /** Restituisce la funzione per smettere di ascoltare. */
+  ascolta<Tipo extends keyof MessaggiServer>(
+    tipo: Tipo,
+    funzione: (messaggio: MessaggiServer[Tipo]) => void,
+  ) {
+    const ascoltatore = { tipo, funzione }
+    this.ascoltatori.push(ascoltatore)
+    return () => {
+      this.ascoltatori = this.ascoltatori.filter((altro) => altro !== ascoltatore)
+    }
+  }
+
+  /** Restituisce false se il messaggio è andato perso perché siamo scollegati. */
+  invia<Tipo extends keyof MessaggiSito>(tipo: Tipo, campi: MessaggiSito[Tipo]): boolean {
+    const messaggio = { tipo, ...campi }
+    if (this.stato === 'collegato' && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(messaggio))
+      return true
+    }
+    const finito = this.stato === 'rifiutato' || this.stato === 'chiuso'
+    if (finito || !DA_NON_PERDERE.includes(tipo) || this.coda.length >= MASSIMO_CODA) {
+      return false
+    }
+    this.coda.push(messaggio)
+    return true
+  }
+
+  /** Uscita voluta: `esci` libera subito il posto, invece di tenerlo per chi è caduto. */
+  chiudi() {
+    this.invia('esci', {})
+    this.cambiaStato('chiuso')
+    clearTimeout(this.sveglia)
+    this.socket?.close()
+  }
+
+  private collega() {
+    const socket = new WebSocket(this.indirizzo)
+    this.socket = socket
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ tipo: 'entra', token }))
+    }
+
+    socket.onmessage = (evento) => {
+      const messaggio = JSON.parse(evento.data)
+      if (messaggio.tipo !== 'benvenuto') {
+        this.avvisa(messaggio)
+        return
+      }
+      // solo ora siamo dentro: prima il server non accetta altri messaggi
+      this.tentativi = 0
+      this.cambiaStato('collegato')
+      this.avvisa(messaggio)
+      for (const arretrato of this.coda) {
+        socket.send(JSON.stringify(arretrato))
+      }
+      this.coda = []
+    }
+
+    // scatta sia quando il canale cade sia quando non si riesce ad aprirlo
+    socket.onclose = (evento) => {
+      if (this.stato === 'chiuso') {
+        return
+      }
+      if (evento.code === CHIUSURA_DEFINITIVA) {
+        this.cambiaStato('rifiutato')
+        return
+      }
+      this.cambiaStato('rientro')
+      const posizione = Math.min(this.tentativi, ATTESE.length - 1)
+      this.tentativi = this.tentativi + 1
+      this.sveglia = setTimeout(() => this.collega(), ATTESE[posizione] * 1000)
+    }
+  }
+
+  private cambiaStato(nuovo: StatoCanale) {
+    this.stato = nuovo
+    this.avvisa({ tipo: 'collegamento', stato: nuovo })
+  }
+
+  private avvisa(messaggio: any) {
+    for (const ascoltatore of this.ascoltatori) {
+      if (ascoltatore.tipo === messaggio.tipo) {
+        ascoltatore.funzione(messaggio)
+      }
+    }
+  }
+}
