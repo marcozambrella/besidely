@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
-from limiti import errore, impronta_rete
+from limiti import cancella_vecchi, errore, impronta_rete
 
 router = APIRouter(prefix="/api")
 
@@ -406,6 +406,8 @@ def accedi(dati: Credenziali, richiesta: Request) -> dict:
     email = dati.email.strip().lower()
     rete = impronta_rete(richiesta)
     frena_tentativi(email, rete)
+    # le impronte delle reti vanno tolte dopo 30 giorni anche se nessuno usa l'AI: qui si passa ogni giorno
+    cancella_vecchi()
     with Database() as db:
         utente = db.leggi_uno("SELECT * FROM utenti WHERE email = ?", (email,))
         # stessa frase nei due casi: non si deve capire quali email sono iscritte
