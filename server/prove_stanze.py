@@ -725,3 +725,57 @@ def test_mosse_di_gioco_fuori_posto():
     assert ana.rifiutato("gioco", azione="rispondi", numero=1, scelta=1) == "mossa_non_valida"
     ana.canale.send_json({"tipo": "gioco", "azione": "inventata"})
     assert ana.canale.receive_json()["codice"] == "messaggio_sbagliato"
+
+
+CARTE = [
+    {"id": "c1", "fronte": "Mitosis", "retro": "SEGRETO one"},
+    {"id": "c2", "fronte": "Meiosis", "retro": "SEGRETO two"},
+]
+
+
+def test_flashcard_in_tre():
+    codice, ana, ben, cleo = in_tre("flashcard_review")
+    assert ana.rifiutato("timer", azione="avvia") == "mancano_domande"
+    ana.fa("gioco", azione="prepara", carte=CARTE)
+    ana.fa("timer", azione="avvia")
+    assert ben.rifiutato("gioco", azione="voto", voto="easy") == "mossa_non_valida"
+    ana.fa("gioco", azione="gira")
+    ana.fa("gioco", azione="gira")  # due volte vale una
+    ben.fa("gioco", azione="gira")
+    for messaggio in cleo.leggi():
+        assert "SEGRETO" not in json.dumps(messaggio)
+    assert gioco_di(codice)["carta"] == {"id": "c1", "fronte": "Mitosis", "retro": None}
+
+    cleo.fa("gioco", azione="gira")
+    assert fase_di(codice) == "retro"
+    assert gioco_di(codice)["carta"]["retro"] == "SEGRETO one"
+    ana.fa("gioco", azione="voto", voto="easy")
+    ben.fa("gioco", azione="voto", voto="again")
+    assert gioco_di(codice)["hanno_votato"] == [ana.id, ben.id]
+    cleo.fa("gioco", azione="voto", voto="good")
+
+    # la seconda carta finisce il tempo da sola, senza voti
+    assert gioco_di(codice)["carta"]["id"] == "c2"
+    passano(2 * modalita.SECONDI_CARTA)
+
+    # la prima torna in fondo, ma una volta sola
+    assert gioco_di(codice)["carta"]["id"] == "c1"
+    assert [gioco_di(codice)["numero"], gioco_di(codice)["totale"]] == [3, 3]
+    passano(modalita.SECONDI_CARTA)
+    for amico in [ana, ben, cleo]:
+        amico.fa("gioco", azione="voto", voto="again")
+    assert fase_di(codice) == "fine"
+
+
+def test_flashcard_da_soli():
+    ana = Amico("Ana")
+    codice = ana.crea("flashcard_review")
+    ana.entra(codice)
+    ana.fa("gioco", azione="prepara", carte=CARTE)
+    ana.fa("timer", azione="avvia")
+    for _ in CARTE:
+        ana.fa("gioco", azione="gira")
+        ana.fa("gioco", azione="voto", voto="good")
+    assert fase_di(codice) == "fine"
+    ana.fa("timer", azione="avvia")  # lo stesso mazzo da capo
+    assert gioco_di(codice)["numero"] == 1

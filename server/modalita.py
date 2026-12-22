@@ -21,6 +21,7 @@ PUNTI_DI_TURNO = 10  # Quiz Round: a chi tocca
 PUNTI_IN_SILENZIO = 3  # Quiz Round: agli altri
 PUNTI_SQUADRA = 10  # Team Battle: se rispondono giusto tutti
 SCELTE_DA_CARTE = 4
+SECONDI_CARTA = 60  # Flashcard Review: per ogni lato della carta
 MASSIMO_DOMANDE = 50  # e carte
 
 MODALITA_QUIZ = ["quiz_round", "team_battle"]
@@ -32,6 +33,8 @@ TITOLI = {
     "riposo": "Break",
     "domanda": "Question",
     "risposta": "Answer",
+    "fronte": "Front",
+    "retro": "Back",
     "fine": "Done",
 }
 
@@ -166,6 +169,10 @@ def fase_completa(stanza: dict) -> bool:
     fase = stanza["timer"]["fase"]
     if fase == "domanda":
         fatto = stanza["gioco"]["risposte"]
+    elif fase == "fronte":
+        fatto = stanza["gioco"]["girate"]
+    elif fase == "retro":
+        fatto = stanza["gioco"]["voti"]
     else:
         return False
     presenti = collegati(stanza)
@@ -203,6 +210,9 @@ def prepara_inizio(stanza: dict) -> None:
     if stanza["modalita"] in MODALITA_QUIZ:
         azzera_partita(stanza)
         return
+    if stanza["modalita"] == "flashcard_review":
+        azzera_ripasso(stanza)
+        return
     timer = stanza["timer"]
     timer["scaletta"] = scrivi_scaletta(stanza)
     timer["giri"] = 0
@@ -214,6 +224,8 @@ def fase_dopo(stanza: dict, quando: float) -> None:
     """`quando` è l'orario in cui comincia la fase nuova."""
     if stanza["modalita"] in MODALITA_QUIZ:
         quiz_dopo(stanza, quando)
+    elif stanza["modalita"] == "flashcard_review":
+        carta_dopo(stanza, quando)
     else:
         tappa_dopo(stanza, quando)
 
@@ -311,13 +323,24 @@ def nuovo_gioco(tipo: str) -> dict:
             "squadre": {},  # id utente -> "A" o "B"
             "punti_squadre": {"A": 0, "B": 0},
         }
+    if tipo == "flashcard_review":
+        return {
+            "carte": [],
+            "fila": [],  # le carte da vedere: quelle con un voto "again" ci finiscono due volte
+            "numero": 0,  # della carta in corso nella fila, a partire da 1
+            "girate": [],  # chi vuole vedere il retro
+            "voti": {},  # id utente -> voto
+        }
     return {}
 
 
 def prepara(stanza: dict, id_utente: str, mossa: MossaPrepara) -> None:
     if stanza["timer"]["fase"] not in ["attesa", "fine"]:
         raise Rifiuto("mossa_non_valida", "Finish this game before changing the cards.")
-    prepara_domande(stanza, mossa)
+    if stanza["modalita"] == "flashcard_review":
+        prepara_mazzo(stanza, mossa)
+    else:
+        prepara_domande(stanza, mossa)
     stanza["timer"] = nuovo_timer()
 
 
@@ -539,13 +562,104 @@ def quiz_pubblico(stanza: dict) -> dict:
     }
 
 
+# --- Flashcard Review ---
+
+
+class MossaVuota(BaseModel):
+    """Per le mosse che hanno solo l'azione."""
+
+
+class MossaVoto(BaseModel):
+    voto: str = Field(pattern="^(again|hard|good|easy)$")
+
+
+def prepara_mazzo(stanza: dict, mossa: MossaPrepara) -> None:
+    carte = []
+    for carta in mossa.carte:
+        carte.append(carta.model_dump())
+    if not carte:
+        raise Rifiuto("mancano_domande", "Add some cards first.")
+    stanza["gioco"] = nuovo_gioco("flashcard_review")
+    stanza["gioco"]["carte"] = carte
+
+
+def azzera_ripasso(stanza: dict) -> None:
+    carte = stanza["gioco"]["carte"]
+    if not carte:
+        raise Rifiuto("mancano_domande", "Add some cards first.")
+    stanza["gioco"] = nuovo_gioco("flashcard_review")
+    stanza["gioco"]["carte"] = carte
+    stanza["gioco"]["fila"] = list(carte)
+
+
+def carta_dopo(stanza: dict, quando: float) -> None:
+    """Fronte, retro, carta dopo, e così via fino alla fine della fila."""
+    gioco = stanza["gioco"]
+    timer = stanza["timer"]
+    if timer["fase"] == "fronte":
+        comincia_fase(stanza, "retro", SECONDI_CARTA, quando)
+        return
+    if timer["fase"] == "retro":
+        prima_volta = gioco["numero"] <= len(gioco["carte"])
+        if prima_volta and "again" in gioco["voti"].values():
+            gioco["fila"].append(gioco["fila"][gioco["numero"] - 1])
+    if gioco["numero"] == len(gioco["fila"]):
+        comincia_fase(stanza, "fine", None, quando)
+        return
+    gioco["numero"] = gioco["numero"] + 1
+    gioco["girate"] = []
+    gioco["voti"] = {}
+    timer["giro"] = gioco["numero"]
+    timer["giri"] = len(gioco["fila"])
+    comincia_fase(stanza, "fronte", SECONDI_CARTA, quando)
+
+
+def gira(stanza: dict, id_utente: str, mossa: MossaVuota) -> None:
+    if stanza["timer"]["fase"] != "fronte":
+        raise Rifiuto("mossa_non_valida", "There is no card to flip right now.")
+    pretendi_senza_pausa(stanza)
+    if id_utente not in stanza["gioco"]["girate"]:
+        stanza["gioco"]["girate"].append(id_utente)
+
+
+def vota(stanza: dict, id_utente: str, mossa: MossaVoto) -> None:
+    if stanza["timer"]["fase"] != "retro":
+        raise Rifiuto("mossa_non_valida", "Flip the card before rating it.")
+    pretendi_senza_pausa(stanza)
+    stanza["gioco"]["voti"][id_utente] = mossa.voto  # finché mancano gli altri si può cambiare idea
+
+
+def ripasso_pubblico(stanza: dict) -> dict:
+    """Il retro esce solo quando la carta è girata. Dei voti si vede chi ha votato, non che cosa."""
+    gioco = stanza["gioco"]
+    fase = stanza["timer"]["fase"]
+    carta = None
+    if fase in ["fronte", "retro"]:
+        attuale = gioco["fila"][gioco["numero"] - 1]
+        carta = {"id": attuale["id"], "fronte": attuale["fronte"], "retro": None}
+        if fase == "retro":
+            carta["retro"] = attuale["retro"]
+    totale = len(gioco["fila"])
+    if fase == "attesa":
+        totale = len(gioco["carte"])
+    return {
+        "numero": gioco["numero"],
+        "totale": totale,
+        "carta": carta,
+        "hanno_girato": gioco["girate"],
+        "hanno_votato": list(gioco["voti"]),
+    }
+
+
 # --- mosse di gioco che arrivano dal sito ---
 
 # azione -> (modello che la controlla, funzione che la esegue, modalità in cui vale)
 AZIONI_GIOCO = {
-    "prepara": (MossaPrepara, prepara, MODALITA_QUIZ),
+    "prepara": (MossaPrepara, prepara, MODALITA_QUIZ + ["flashcard_review"]),
     "rispondi": (MossaRispondi, rispondi, MODALITA_QUIZ),
     "squadra": (MossaSquadra, cambia_squadra, ["team_battle"]),
+    "gira": (MossaVuota, gira, ["flashcard_review"]),
+    "voto": (MossaVoto, vota, ["flashcard_review"]),
 }
 AZIONI_DELLA_GUIDA = ["prepara", "squadra"]  # solo host e teacher
 
@@ -561,4 +675,6 @@ def chi_spiega(stanza: dict) -> str | None:
 def gioco_pubblico(stanza: dict) -> dict:
     if stanza["modalita"] in MODALITA_QUIZ:
         return quiz_pubblico(stanza)
+    if stanza["modalita"] == "flashcard_review":
+        return ripasso_pubblico(stanza)
     return {}
