@@ -56,6 +56,7 @@ MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
 MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
 # la lavagna: i limiti tengono la memoria sotto controllo, perché il server gratuito ha solo 512 MB
 MASSIMO_FOGLI = 20
+FOGLIO_SCHERMO = 0  # foglio trasparente sopra lo schermo condiviso: si svuota quando la condivisione finisce
 MASSIMO_SFONDO = 400_000  # caratteri: circa 300 KB, una pagina di PDF rimpicciolita dal sito
 MASSIMO_PUNTI_MESSAGGIO = 500
 MASSIMO_PUNTI_TRATTO = 3_000
@@ -135,13 +136,23 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
         "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
         "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
+        "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
 
 
-SOLO_IN_MEMORIA = ["posta", "foto", "sorgenti", "fogli", "punti_lavagna", "da_salvare", "salvata_alle"]
+SOLO_IN_MEMORIA = [
+    "posta",
+    "foto",
+    "sorgenti",
+    "fogli",
+    "foglio_schermo",
+    "punti_lavagna",
+    "da_salvare",
+    "salvata_alle",
+]
 
 
 def nuovo_foglio() -> dict:
@@ -194,6 +205,8 @@ def permessi_di(stanza: dict, persona: dict) -> list[str]:
         for cosa in ["lavagna", "schermo"]:
             if cosa not in permessi:
                 permessi.append(cosa)
+    if schermo_di(stanza) == persona["id"]:
+        permessi.append("scrivi_su_schermo")  # sul proprio schermo si scrive sempre
     return permessi
 
 
@@ -311,6 +324,7 @@ def ferma_schermo_senza_permesso(stanza: dict) -> None:
             id_schermo = None
 
     if id_schermo is None:
+        svuota_foglio(stanza, stanza["foglio_schermo"])
         for persona in stanza["persone"].values():
             if "scrivi_su_schermo" in persona["permessi_dati"]:
                 persona["permessi_dati"].remove("scrivi_su_schermo")
@@ -356,7 +370,9 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": livekit})
     for id_altro in stanza["foto"]:
         manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
-    manda(stanza, id_utente, messaggio_foglio(stanza))
+    manda(stanza, id_utente, messaggio_foglio(stanza, stanza["foglio"]))
+    if schermo_di(stanza) is not None:
+        manda(stanza, id_utente, messaggio_foglio(stanza, FOGLIO_SCHERMO))
     cambia(stanza)
     return posta
 
@@ -620,8 +636,8 @@ def togli_richiesta(stanza: dict, id_utente: str, cosa: str) -> None:
 def su_chiedi_permesso(stanza: dict, persona: dict, messaggio: MessaggioChiediPermesso) -> None:
     if messaggio.cosa in permessi_di(stanza, persona):
         return
-    if messaggio.cosa == "scrivi_su_schermo" and schermo_di(stanza) in [None, persona["id"]]:
-        raise Rifiuto("mossa_non_valida", "Nobody else is sharing a screen.")
+    if messaggio.cosa == "scrivi_su_schermo" and schermo_di(stanza) is None:
+        raise Rifiuto("mossa_non_valida", "Nobody is sharing a screen.")
     richiesta = {"id_utente": persona["id"], "cosa": messaggio.cosa}
     if richiesta not in stanza["richieste"]:
         stanza["richieste"].append(richiesta)
@@ -799,15 +815,15 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
         foglio["sfondo_cambiato"] = True
         segna_foglio(stanza, foglio)
     stanza["foglio"] = messaggio.foglio
-    manda_a_tutti(stanza, messaggio_foglio(stanza))
+    manda_a_tutti(stanza, messaggio_foglio(stanza, messaggio.foglio))
     cambia(stanza)
 
 
-def messaggio_foglio(stanza: dict) -> dict:
-    """Il foglio di adesso con tutto quello che c'è sopra."""
-    foglio = stanza["fogli"][stanza["foglio"] - 1]
+def messaggio_foglio(stanza: dict, numero: int) -> dict:
+    """Un foglio con tutto quello che c'è sopra."""
+    foglio = foglio_indicato(stanza, numero)
     tratti = list(foglio["tratti"].values())
-    return {"tipo": "foglio", "foglio": stanza["foglio"], "sfondo": foglio["sfondo"], "tratti": tratti}
+    return {"tipo": "foglio", "foglio": numero, "sfondo": foglio["sfondo"], "tratti": tratti}
 
 
 def segna_foglio(stanza: dict, foglio: dict) -> None:
@@ -817,19 +833,27 @@ def segna_foglio(stanza: dict, foglio: dict) -> None:
 
 
 def foglio_indicato(stanza: dict, numero: int) -> dict:
+    if numero == FOGLIO_SCHERMO:
+        return stanza["foglio_schermo"]
     if numero < 1 or numero > len(stanza["fogli"]):
         raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
     return stanza["fogli"][numero - 1]
 
 
-def pretendi_lavagna(stanza: dict, persona: dict) -> None:
-    if "lavagna" not in permessi_di(stanza, persona):
-        raise Rifiuto("permesso_negato", "Ask the host or a teacher for the pen.")
+def permesso_del_foglio(numero: int) -> str:
+    if numero == FOGLIO_SCHERMO:
+        return "scrivi_su_schermo"
+    return "lavagna"
+
+
+def pretendi_penna(stanza: dict, persona: dict, numero: int) -> None:
+    if permesso_del_foglio(numero) not in permessi_di(stanza, persona):
+        raise Rifiuto("permesso_negato", "Ask for the pen first.")
 
 
 def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
     """Un tratto nuovo, oppure altri punti per un tratto che la stessa persona sta ancora disegnando."""
-    pretendi_lavagna(stanza, persona)
+    pretendi_penna(stanza, persona, messaggio.foglio)
     foglio = foglio_indicato(stanza, messaggio.foglio)
     punti = []
     for punto in messaggio.punti:
@@ -876,19 +900,20 @@ def controlla_spazio(stanza: dict, foglio: dict, tratto: dict, quanti: int) -> N
 
 
 def avvisa_del_foglio(stanza: dict, persona: dict, numero: int, messaggio: dict) -> None:
-    """Manda la modifica agli altri, ma solo se è sul foglio di adesso: gli altri fogli non li hanno davanti."""
-    if numero == stanza["foglio"]:
+    """Manda la modifica agli altri, ma solo se è su un foglio che hanno davanti."""
+    if numero in [stanza["foglio"], FOGLIO_SCHERMO]:
         manda_a_tutti(stanza, messaggio, tranne=persona["id"])
 
 
 def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancellaTratto) -> None:
-    pretendi_lavagna(stanza, persona)
+    pretendi_penna(stanza, persona, messaggio.foglio)
     foglio = foglio_indicato(stanza, messaggio.foglio)
     tratto = foglio["tratti"].get(messaggio.id)
     if tratto is None:
         return  # l'ha appena cancellato un altro
-    if tratto["da"] != persona["id"] and ruolo_di(stanza, persona) == "student":
-        raise Rifiuto("permesso_negato", "You can only erase your own lines.")
+    if tratto["da"] != persona["id"]:
+        # i tratti degli altri li toglie solo chi decide su quel foglio
+        pretendi_di_decidere(stanza, persona, permesso_del_foglio(messaggio.foglio))
     del foglio["tratti"][messaggio.id]
     foglio["testi"].pop(messaggio.id, None)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] - len(tratto["punti"])
@@ -899,14 +924,18 @@ def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancella
 
 def su_pulisci(stanza: dict, persona: dict, messaggio: MessaggioPulisci) -> None:
     """Toglie tutti i tratti e lascia lo sfondo."""
-    pretendi_guida(stanza, persona)
+    pretendi_di_decidere(stanza, persona, permesso_del_foglio(messaggio.foglio))
     foglio = foglio_indicato(stanza, messaggio.foglio)
-    stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
-    foglio["tratti"] = {}
-    foglio["testi"] = {}
+    svuota_foglio(stanza, foglio)
     segna_foglio(stanza, foglio)
     avviso = {"tipo": "pulisci", "da": persona["id"], "foglio": messaggio.foglio}
     avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
+
+
+def svuota_foglio(stanza: dict, foglio: dict) -> None:
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
+    foglio["tratti"] = {}
+    foglio["testi"] = {}
 
 
 def conta_punti(foglio: dict) -> int:
@@ -1127,6 +1156,7 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["foto"] = {}
     stanza["sorgenti"] = {}
     stanza["fogli"] = []
+    stanza["foglio_schermo"] = nuovo_foglio()
     stanza["punti_lavagna"] = 0
     for riga_foglio in righe_fogli:
         foglio = nuovo_foglio()

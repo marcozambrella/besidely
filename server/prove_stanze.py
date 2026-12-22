@@ -1351,6 +1351,40 @@ def test_tratti_sbagliati():
     assert disegno_di(codice) == {}
 
 
+def test_scrivere_sullo_schermo_di_un_altro():
+    codice, ana, ben, cleo = in_tre()
+    assert ana.rifiutato("tratto", **tratto("a1", [[0.1, 0.1]], foglio=0)) == "permesso_negato"  # nessuno condivide
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="schermo", concesso=True)
+    ben.fa("mostra", cosa="schermo")
+    ben.fa("tratto", **tratto("b1", [[0.1, 0.1]], foglio=0))
+    # decide Ben: nemmeno l'host scrive sul suo schermo senza chiedere
+    assert ana.rifiutato("tratto", **tratto("a1", [[0.1, 0.1]], foglio=0)) == "permesso_negato"
+    ben.fa("rispondi_permesso", id_utente=cleo.id, cosa="scrivi_su_schermo", concesso=True)
+    ana.leggi()
+    cleo.fa("tratto", **tratto("c1", [[0.2, 0.2]], foglio=0))
+    assert ana.ricevuto("tratto")["id"] == "c1"
+    assert cleo.rifiutato("tratto", **tratto("c2", [[0.2, 0.2]], foglio=1)) == "permesso_negato"
+    assert cleo.rifiutato("cancella_tratto", foglio=0, id="b1") == "permesso_negato"
+    assert ana.rifiutato("pulisci", foglio=0) == "permesso_negato"
+
+    # chi rientra riceve la lavagna e poi quello che c'è sopra lo schermo
+    cleo.cade()
+    cleo.entra(codice)
+    sopra_lo_schermo = cleo.ricevuto("foglio")
+    assert sopra_lo_schermo["foglio"] == 0
+    assert len(sopra_lo_schermo["tratti"]) == 2
+    ben.fa("cancella_tratto", foglio=0, id="c1")
+    assert cleo.ricevuto("cancella_tratto")["id"] == "c1"
+
+    # finita la condivisione non resta né il disegno né il permesso
+    ben.fa("mostra", cosa="niente")
+    stanza = stanze.stanze_aperte[codice]
+    assert stanza["foglio_schermo"]["tratti"] == {}
+    assert stanza["punti_lavagna"] == 0
+    assert scheda(codice, cleo)["permessi"] == []
+    assert disegno_di(codice) == {}
+
+
 # --- resistenza ---
 
 
