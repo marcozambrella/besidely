@@ -583,10 +583,11 @@ def capelli_lunghi():
     """Lisci fino alle spalle, con la frangia di lato."""
     forme = [guscio(0.045, davanti=44, tempia=20, orecchio=-20, dietro=-60)]
     # dietro: una massa sola, piena, che arriva alle spalle
-    forme.append(scatola_morbida((0, 0.13, -0.16), (0.385, 0.215, 0.33), 0.75, 4))
+    forme.append(scatola_morbida((0, 0.12, -0.15), (0.4, 0.235, 0.36), 0.93, 5))
     for lato in (1, -1):
         forme.append(ciocca([(lato * 8 - 14, 66, 0.0), (lato * 52, 42, 0.03), (lato * 74, 6, 0.035),
                              (lato * 78, -30, 0.05), (lato * 80, -52, 0.09)], [0.05, 0.08, 0.075, 0.07, 0.035]))
+        forme.append(ciocca([(lato * 90, 40, 0.0), (lato * 98, 0, 0.02), (lato * 100, -34, 0.04)], [0.08, 0.09, 0.07]))
     forme.append(ciocca([(-30, 60, 0.01), (4, 48, 0.04), (36, 33, 0.04), (64, 12, 0.02)], [0.05, 0.065, 0.055, 0.03]))
     return fondi(forme, 1400, lisciate=8)
 
@@ -692,15 +693,16 @@ def tocco_da_laurea():
 
 
 def cappello_da_mago():
-    stoffa = materiale("stoffa", "#3B4A7A")
-    fascia = materiale("fascia", "#E2A93B")
-    tesa = tornio([(0, 0.03), (0.3, 0.03), (0.47, 0.012), (0.52, -0.012), (0.47, -0.03), (0.3, -0.012), (0, -0.012)], 32, 2, 2.0)
-    inclinata = Matrix.Translation((0, 0.02, 0.15)) @ Matrix.Rotation(math.radians(14), 4, "X")
-    cono = tubo([(0, 0.02, 0.15), (0, 0.03, 0.32), (0.01, 0.05, 0.5), (0.06, 0.09, 0.68), (0.18, 0.12, 0.8), (0.29, 0.12, 0.78)],
-                [0.34, 0.27, 0.19, 0.12, 0.07, 0.035], 24, 4)
-    pezzi = [(fondi([sposta(tesa, inclinata), cono, calotta(0.03)], 1000, lisciate=5), stoffa)]
-    anello = ciambella((0, 0, 0), 0.315, 0.315, 0.026, 32, 8, alto=1.5)
-    pezzi.append((sposta(anello, Matrix.Translation((0, 0.024, 0.225)) @ Matrix.Rotation(math.radians(10), 4, "X")), fascia))
+    stoffa = materiale("stoffa", "#3F4E78")
+    fascia = materiale("fascia", "#D9A441")
+    # davanti il cappello sta un po' più su che dietro, così gli occhi restano liberi
+    inclinato = Matrix.Translation((0, 0.01, 0.13)) @ Matrix.Rotation(math.radians(-13), 4, "X")
+    tesa = tornio([(0, 0.03), (0.3, 0.03), (0.47, 0.014), (0.51, -0.008), (0.47, -0.026), (0.3, -0.014), (0, -0.014)], 32, 2, 2.0)
+    cono = tubo([(0, 0, 0.02), (0, 0, 0.14), (0.01, 0.01, 0.3), (0.05, 0.02, 0.45), (0.15, 0.03, 0.56), (0.25, 0.03, 0.54)],
+                [0.37, 0.33, 0.21, 0.125, 0.07, 0.035], 28, 4)
+    pezzi = [(fondi([sposta(tesa, inclinato), sposta(cono, inclinato), calotta(0.05)], 1000, lisciate=4), stoffa)]
+    nastro = ciambella((0, 0, 0.07), 0.352, 0.352, 0.018, 32, 8, alto=2.0)
+    pezzi.append((sposta(nastro, inclinato), fascia))
     return pezzi
 
 
@@ -746,7 +748,7 @@ def crea_testa(genitore, materiali, colori):
 
     pezzi = []
     for lato in (1, -1):
-        punti = [(lato * 0.098, 0.079), (lato * 0.14, 0.088), (lato * 0.186, 0.07)]
+        punti = [(lato * 0.096, 0.077), (lato * 0.14, 0.088), (lato * 0.186, 0.07)]
         riga = tubo(linea_sulla_faccia(albero, punti, 0.004), [0.0095, 0.012, 0.0085], 8, 3)
         pezzi.append((sposta(riga, su), materiali["sopracciglia"]))
     sopracciglia = crea_oggetto("sopracciglia", pezzi, (0, -0.3, CENTRO_TESTA + 0.06), testa)
@@ -921,10 +923,10 @@ STATI_MASCOTTE = {
     "assonnato": {"corpo": "#93A9AE", "punta": "#C9D6D5", "luce": 0.0, "lunghezza": 0.3, "curva": 7.2, "spalle": 0.125,
                   "torace": 0.165, "vita": 0.2, "bicipite": 0.052, "gamba": 0.2, "occhi": "chiusi", "bocca": "piccola",
                   "fascia": False},
-    "allegro": {"corpo": "#E59A4C", "punta": "#FBD486", "luce": 0.0, "lunghezza": 0.27, "curva": 2.6, "spalle": 0.15,
+    "allegro": {"corpo": "#E3A644", "punta": "#FBE0A0", "luce": 0.0, "lunghezza": 0.27, "curva": 2.6, "spalle": 0.15,
                 "torace": 0.19, "vita": 0.182, "bicipite": 0.056, "gamba": 0.25, "occhi": "aperti", "bocca": "sorriso",
                 "fascia": False},
-    "sgargiante": {"corpo": "#E4603F", "punta": "#FFC64D", "luce": 0.35, "lunghezza": 0.4, "curva": 0.9, "spalle": 0.215,
+    "sgargiante": {"corpo": "#E8703F", "punta": "#FFD75E", "luce": 0.3, "lunghezza": 0.4, "curva": 2.0, "spalle": 0.215,
                    "torace": 0.245, "vita": 0.165, "bicipite": 0.074, "gamba": 0.31, "occhi": "aperti", "bocca": "aperta",
                    "fascia": True},
 }
@@ -934,7 +936,7 @@ def testa_a_goccia(lunghezza, curva):
     """Una palla che in alto si allunga in una punta, piegata verso sx quanto dice "curva"."""
     profilo = [(0, 0.2 + lunghezza), (0.026, 0.188 + lunghezza), (0.055, 0.14 + lunghezza * 0.85), (0.1, 0.16 + lunghezza * 0.45),
                (0.19, 0.17), (0.265, 0.06), (0.285, -0.05), (0.255, -0.155), (0.16, -0.235), (0, -0.265)]
-    vertici, facce = tornio(profilo, 28, 2, 2.1, 0.95)
+    vertici, facce = tornio(profilo, 32, 3, 2.1, 0.95)
     inizio_piega = 0.12
     piegati = []
     for x, y, z in vertici:
@@ -971,6 +973,7 @@ def crea_mascotte(stato):
     misure = STATI_MASCOTTE[stato]
     corpo = materiale("corpo", misure["corpo"])
     chiaro = materiale("dettagli", "#F6ECD9")
+    sportivo = materiale("sportivo", "#1F5B63")
     scuro = materiale("occhi", COLORI_BASE["occhi"])
     materiali = {"bocca": materiale("bocca", "#421619"), "denti": materiale("denti", COLORI_BASE["denti"]),
                  "lingua": materiale("lingua", COLORI_BASE["lingua"])}
@@ -986,14 +989,18 @@ def crea_mascotte(stato):
     if atletico:
         altezza = 0.4
     forme = [tornio([(0, altezza + 0.05), (spalle * 0.55, altezza + 0.035), (spalle, altezza - 0.03), (misure["torace"], altezza - 0.12),
-                     ((misure["torace"] + misure["vita"]) / 2, altezza * 0.42), (misure["vita"], 0.07), (misure["vita"] * 0.9, 0.0),
-                     (misure["vita"] * 0.5, -0.05), (0, -0.06)], 32, 3, 2.3, 0.76)]
+                     ((misure["torace"] + misure["vita"]) / 2, altezza * 0.42), (misure["vita"], 0.09), (misure["vita"] * 1.02, 0.02),
+                     (misure["vita"] * 0.8, -0.045), (0, -0.065)], 32, 3, 2.3, 0.8)]
     if atletico:
         for lato in (1, -1):
-            forme.append(ellissoide((lato * 0.092, -0.125, altezza - 0.115), (0.1, 0.062, 0.075), 18, 12))
+            forme.append(ellissoide((lato * 0.095, -0.132, altezza - 0.12), (0.098, 0.068, 0.072), 18, 12))
             forme.append(ellissoide((lato * 0.215, 0, altezza - 0.055), (0.085, 0.08, 0.085), 18, 12))
-    tronco = sposta(fondi(forme, 900, 0.012, 7), Matrix.Translation((0, 0, anche)))
-    pezzi["busto"] = crea_oggetto("busto", [(tronco, corpo)], (0, 0, anche), radice)
+    tronco = sposta(fondi(forme, 1000, 0.011, 4), Matrix.Translation((0, 0, anche)))
+    parti = [(tronco, corpo)]
+    if atletico:
+        pantaloncini = tornio([(0, 0.1), (0.13, 0.1), (0.178, 0.085), (0.187, 0.02), (0.15, -0.055), (0, -0.07)], 28, 2, 2.3, 0.82)
+        parti.append((sposta(pantaloncini, Matrix.Translation((0, 0, anche))), sportivo))
+    pezzi["busto"] = crea_oggetto("busto", parti, (0, 0, anche), radice)
 
     # testa
     collo = altezza + 0.02
@@ -1018,14 +1025,15 @@ def crea_mascotte(stato):
     crea_bocca_mascotte(misure["bocca"], albero, materiali, pezzi)
 
     if misure["fascia"]:
-        fascia = ciambella((0, 0, centro + 0.115), 0.232, 0.22, 0.034, 32, 8, alto=1.3)
-        pezzi["fascia"] = crea_oggetto("fascia", [(fascia, chiaro)], genitore=testa)
+        # una fascetta da corsa sulla fronte, che segue la testa
+        fascia = ciambella((0, 0, centro + 0.082), 0.252, 0.239, 0.011, 36, 8, alto=2.6)
+        pezzi["fascia"] = crea_oggetto("fascia", [(fascia, sportivo)], genitore=testa)
 
     for lato, nome in ((1, "sx"), (-1, "dx")):
-        braccio, mano = braccio_mascotte(lato, nome, misure, altezza, pezzi["busto"], corpo, chiaro)
+        braccio, mano = braccio_mascotte(lato, nome, misure, altezza, pezzi["busto"], corpo, sportivo)
         pezzi["braccio_" + nome] = braccio
         pezzi["mano_" + nome] = mano
-        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo, chiaro)
+        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo, chiaro, sportivo)
     return pezzi
 
 
@@ -1062,7 +1070,7 @@ def crea_bocca_mascotte(tipo, albero, materiali, pezzi):
         bocca_aperta(pezzi, 0.9)
 
 
-def braccio_mascotte(lato, nome, misure, altezza, busto, corpo, chiaro):
+def braccio_mascotte(lato, nome, misure, altezza, busto, corpo, sportivo):
     grosso = misure["bicipite"]
     spalla = Vector((lato * (misure["spalle"] + 0.015), 0, altezza - 0.055))
     linea = [spalla, spalla + Vector((lato * 0.05, 0, -0.085)), spalla + Vector((lato * 0.066, -0.006, -0.16)),
@@ -1071,8 +1079,8 @@ def braccio_mascotte(lato, nome, misure, altezza, busto, corpo, chiaro):
     forma = tubo(linea, [grosso, grosso * 1.08, 0.05, 0.05 + (grosso - 0.05) * 0.6], 14, 2)
     parti = [(forma, corpo)]
     if misure["fascia"]:
-        polsino = ciambella((0, 0, 0), 0.052, 0.052, 0.022, 16, 7, alto=1.4)
-        parti.append((sposta(polsino, Matrix.Translation(linea[3]) @ Matrix.Rotation(math.radians(-10), 4, "X")), chiaro))
+        polsino = ciambella((0, 0, 0), 0.056, 0.056, 0.014, 16, 7, alto=2.2)
+        parti.append((sposta(polsino, Matrix.Translation(linea[3]) @ Matrix.Rotation(math.radians(-10), 4, "X")), sportivo))
     braccio = crea_oggetto("braccio_" + nome, parti, spalla, busto)
     polso = Vector((lato * 0.072, -0.028, -0.26))
     palmo = ellissoide(polso + Vector((0, -0.008, -0.045)), (0.056, 0.062, 0.064), 18, 12)
@@ -1081,7 +1089,7 @@ def braccio_mascotte(lato, nome, misure, altezza, busto, corpo, chiaro):
     return braccio, mano
 
 
-def gamba_mascotte(lato, nome, lunga, anche, radice, corpo, chiaro):
+def gamba_mascotte(lato, nome, lunga, anche, radice, corpo, chiaro, sportivo):
     anca = Vector((lato * 0.088, 0, anche))
     fondo = -anche + 0.07
     linea = [anca + Vector((0, 0, -0.01)), anca + Vector((lato * 0.008, 0, fondo * 0.5)), anca + Vector((lato * 0.01, 0, fondo))]
@@ -1091,6 +1099,9 @@ def gamba_mascotte(lato, nome, lunga, anche, radice, corpo, chiaro):
                    300, 0.01, 6)
     suola = tornio([(0, 0.022), (0.075, 0.022), (0.09, 0.011), (0.092, -0.004), (0.086, -0.018), (0, -0.02)], 18, 1, 2.3, 1.6)
     parti = [(gamba, corpo), (sposta(scarpa, in_fuori), chiaro), (sposta(suola, in_fuori @ Matrix.Translation((0, -0.036, 0.02))), chiaro)]
+    if lunga > 0.3:
+        # la gamba corta dei pantaloncini
+        parti.append((tubo([linea[0], linea[0] + Vector((lato * 0.006, 0, -0.075))], [0.094, 0.098], 16, 2), sportivo))
     return crea_oggetto("gamba_" + nome, parti, anca, radice)
 
 
@@ -1109,10 +1120,19 @@ def bocca_aperta(pezzi, quanto):
     pezzi["bocca_aperta"].scale = (0.75 + 0.25 * quanto, 1, max(0.15, quanto))
 
 
+def alza_braccio(pezzi, lato, gradi, allunga=1.0):
+    """Alza un braccio di fianco. Le braccia sono corte e la testa è grande: alzandole si allungano, come nei cartoni."""
+    verso = 1
+    if lato == "sx":
+        verso = -1
+    ruota(pezzi["braccio_" + lato], x=-12, y=verso * gradi)
+    pezzi["braccio_" + lato].scale = (1, 1, allunga)
+    pezzi["mano_" + lato].scale = (1, 1, 1 / allunga)
+
+
 def posa(pezzi, nome):
     """Mette il personaggio in posa. x negativo porta braccia e gambe in avanti."""
     if nome == "fermo":
-        ruota(pezzi["testa"], z=0)
         ruota(pezzi["braccio_sx"], x=-6)
         ruota(pezzi["braccio_dx"], x=-6)
     if nome in ("seduto", "seduto_mano_alzata", "seduto_mostra"):
@@ -1121,19 +1141,29 @@ def posa(pezzi, nome):
         ruota(pezzi["braccio_sx"], x=-52, z=-14)
         ruota(pezzi["braccio_dx"], x=-52, z=14)
     if nome in ("mano_alzata", "seduto_mano_alzata"):
-        ruota(pezzi["braccio_dx"], x=-6, y=152)
-        ruota(pezzi["testa"], x=-5, y=-4)
+        alza_braccio(pezzi, "dx", 122, 1.4)
+        ruota(pezzi["testa"], y=4)
     if nome in ("mostra", "seduto_mostra"):
         ruota(pezzi["braccio_dx"], x=-82, z=24)
         ruota(pezzi["braccio_sx"], x=-82, z=-24)
     if nome == "spiega":
-        ruota(pezzi["braccio_dx"], x=-20, y=108)
+        alza_braccio(pezzi, "dx", 88, 1.15)
         ruota(pezzi["braccio_sx"], x=-48, z=-10)
         ruota(pezzi["testa"], y=4, z=-6)
+    if nome == "saluta":
+        alza_braccio(pezzi, "dx", 112, 1.2)
+        ruota(pezzi["testa"], y=7)
+    if nome == "riposa":
+        # seduto a terra, mani in grembo, testa un po' di lato
+        ruota(pezzi["gamba_sx"], x=-86, z=16)
+        ruota(pezzi["gamba_dx"], x=-86, z=-16)
+        ruota(pezzi["braccio_sx"], x=-46, z=-30)
+        ruota(pezzi["braccio_dx"], x=-46, z=30)
+        ruota(pezzi["testa"], x=8, y=9)
     if nome == "festeggia":
-        ruota(pezzi["braccio_dx"], x=-12, y=142)
-        ruota(pezzi["braccio_sx"], x=-12, y=-142)
-        ruota(pezzi["testa"], x=-8)
+        alza_braccio(pezzi, "dx", 116, 1.25)
+        alza_braccio(pezzi, "sx", 116, 1.25)
+        ruota(pezzi["testa"], x=-6)
 
 
 # ------------------------------------------------------------------ luci, camera, immagini di prova
@@ -1195,3 +1225,67 @@ def punta_camera(posto, verso, obiettivo=80):
 def scatta(percorso):
     bpy.context.scene.render.filepath = os.path.abspath(percorso)
     bpy.ops.render.render(write_still=True)
+
+
+def fai_anteprime(cartella):
+    """Le immagini da guardare a ogni modifica: il personaggio dai quattro lati."""
+    svuota_scena()
+    prepara_studio()
+    pezzi = crea_avatar("Maya")
+    posa(pezzi, "fermo")
+    for nome, gradi in (("davanti", 0), ("tre_quarti", 38), ("lato", 90), ("dietro", 180)):
+        ruota(pezzi["radice"], z=gradi)
+        punta_camera((0, -5.2, 1.15), (0, 0, 0.8), 85)
+        scatta(os.path.join(cartella, "maya_" + nome + ".png"))
+
+
+# ------------------------------------------------------------------ esportazione per il sito
+
+def esporta(percorso):
+    """Salva tutta la scena in un file .glb: nomi, perni, materiali e normali restano."""
+    bpy.ops.export_scene.gltf(filepath=os.path.abspath(percorso), export_format="GLB", export_yup=True,
+                              export_animations=False, export_morph=True, export_morph_normal=True,
+                              export_cameras=False, export_lights=False, use_visible=False)
+    print(os.path.basename(percorso), os.path.getsize(percorso) // 1024, "KB,", conta_triangoli(), "triangoli")
+
+
+def conta_triangoli():
+    totale = 0
+    for oggetto in bpy.data.objects:
+        if oggetto.type == "MESH":
+            for faccia in oggetto.data.polygons:
+                totale += len(faccia.vertices) - 2
+    return totale
+
+
+def esporta_tutto(cartella):
+    """Un file per il corpo e uno per ogni cosa che si può cambiare: capelli, cappelli, occhiali, mascotte."""
+    os.makedirs(cartella, exist_ok=True)
+    svuota_scena()
+    pezzi = crea_avatar("Maya")
+    bpy.data.objects.remove(pezzi["capelli"])
+    esporta(os.path.join(cartella, "avatar_base.glb"))
+    for nome in ACCONCIATURE:
+        svuota_scena()
+        crea_capelli(nome, materiale("capelli", COLORI_BASE["capelli"]))
+        esporta(os.path.join(cartella, "capelli_" + nome + ".glb"))
+    for nome in CAPPELLI:
+        svuota_scena()
+        crea_cappello(nome)
+        esporta(os.path.join(cartella, "cappello_" + nome + ".glb"))
+    svuota_scena()
+    crea_oggetto("occhiali", occhiali(materiale("montatura", COLORI_BASE["montatura"])))
+    esporta(os.path.join(cartella, "occhiali_tondi.glb"))
+    for stato in STATI_MASCOTTE:
+        svuota_scena()
+        crea_mascotte(stato)
+        esporta(os.path.join(cartella, "mascotte_" + stato + ".glb"))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        print("Uso: python crea_modelli.py --glb CARTELLA   oppure   --anteprime CARTELLA")
+    elif sys.argv[1] == "--glb":
+        esporta_tutto(sys.argv[2])
+    elif sys.argv[1] == "--anteprime":
+        fai_anteprime(sys.argv[2])
