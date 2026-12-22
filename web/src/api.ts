@@ -234,14 +234,15 @@ export interface PersonaVicina {
 
 export interface Mascotte {
   livello: number // da 0 a 5
-  umore: string
+  umore: 'assonnato' | 'sereno' | 'contento' | 'allegro' | 'entusiasta' | 'raggiante'
 }
 
 export interface Profilo {
   id: string
   soprannome: string
   avatar: Avatar
-  banner: string
+  banner: string // id del catalogo, oppure 'caricato': allora l'immagine è qui sotto
+  immagine_banner: string | null
   streak: number
   mascotte: Mascotte
   ore: number
@@ -308,6 +309,8 @@ export interface EsitoSessione {
   pescata_gratis: boolean
 }
 
+export type StatoGiorno = 'iniziato' | 'studiato' | 'riposo' | 'protetto' | 'recuperato' | 'perso'
+
 export interface Progressi {
   streak: number
   studiato_oggi: boolean
@@ -316,7 +319,7 @@ export interface Progressi {
   recupero: { streak: number; minuti_richiesti: number; minuti_fatti: number } | null // null = niente da riparare
   minuti_oggi: number
   obiettivo_minuti: number
-  calendario: { giorno: string; minuti: number; stato: string }[] // i giorni senza niente non ci sono
+  calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
   mascotte: Mascotte
   stanza_mese: { mese: string; tema: string; oggetti: string[]; oggetti_totali: number }
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean })[]
@@ -373,11 +376,14 @@ export function mandaKudos(idSessione: string) {
 
 // ---------- Negozio e pesca ----------
 
+export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario'
+
+// La stessa forma ha web/src/catalogo.json
 export interface Oggetto {
   id: string
   nome: string
   posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner'
-  rarita: string
+  rarita: Rarita
   prezzo: number
   gratis: boolean
 }
@@ -389,18 +395,20 @@ export interface Negozio {
 }
 
 export interface Pesca {
-  probabilita: Record<string, number> // rarità (o monete) -> per cento
+  probabilita: Record<Rarita | 'monete', number> // per cento
   prezzo: number
   gratis_disponibile: boolean
-  mancano_alla_garanzia: number
+  mancano_alla_garanzia: number // 1 = la prossima è almeno rara di sicuro
 }
 
 export interface Pescata {
   tipo: 'oggetto' | 'monete'
-  rarita: string | null
+  rarita: Rarita | null
   oggetto: Oggetto | null
   doppione: boolean
-  monete: number
+  monete: number // quelle uscite, o rese per il doppione
+  saldo: number // quante se ne hanno adesso
+  mancano_alla_garanzia: number
 }
 
 export function leggiNegozio() {
@@ -604,21 +612,57 @@ export function prova<Risposta>(funzione: string, dati: Prova) {
 
 // ---------- Stanze ----------
 
+export interface ImpostazioniStanza {
+  minuti?: number
+  minuti_riposo?: number
+  giri?: number
+  secondi_domanda?: number
+  minuti_spiega?: number
+  minuti_domande?: number
+  esame?: string // id di leggiEsami
+  tempo_extra?: '1' | '1.5' | '2'
+  pause_libere?: boolean
+}
+
 export interface NuovaStanza {
   nome: string
   modalita: Modalita
   id_corso?: string
-  impostazioni: Record<string, unknown>
+  impostazioni?: ImpostazioniStanza
 }
 
 export type Ruolo = 'host' | 'teacher' | 'student'
 export type Permesso = 'lavagna' | 'schermo' | 'scrivi_su_schermo'
 
+// Quello che una persona tiene in mano. L'immagine delle foto arriva a parte, nel messaggio `mostra`
 export interface CosaMostrata {
-  cosa: 'foto' | 'video' | 'cartello' | 'schermo' | 'niente'
-  immagine?: string
-  testo?: string
-  dal_vivo?: boolean
+  cosa: 'foto' | 'video' | 'cartello' | 'schermo'
+  testo: string
+  dal_vivo: boolean
+}
+
+export type Fase =
+  | 'attesa' // non ancora partito
+  | 'focus'
+  | 'riposo'
+  | 'spiega'
+  | 'domande'
+  | 'domanda'
+  | 'risposta'
+  | 'fronte'
+  | 'retro'
+  | 'esame'
+  | 'fine'
+
+export interface Timer {
+  fase: Fase
+  titolo: string
+  giro: number
+  giri: number
+  iniziata: string | null
+  finisce: string | null // null = senza limite
+  in_pausa: boolean
+  in_pausa_da: string | null
 }
 
 export interface PersonaStanza {
@@ -637,15 +681,52 @@ export interface StatoStanza {
   nome: string
   modalita: Modalita
   id_corso: string | null
-  impostazioni: Record<string, unknown>
+  impostazioni: ImpostazioniStanza
   ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
   persone: PersonaStanza[]
   coda_mani: string[]
   turno: string | null
   richieste: { id_utente: string; cosa: Permesso }[] // permessi chiesti e non ancora decisi
-  timer: { fase: string; finisce?: string; in_pausa?: boolean; giro?: number }
-  foglio: number
-  gioco: Record<string, unknown>
+  timer: Timer
+  foglio: number // la pagina della lavagna aperta per tutti
+  fogli: number // quante sono
+  gioco: GiocoQuiz | GiocoCarte | GiocoSpiega | Record<string, never> // dipende dalla modalità
+}
+
+// Quiz Round e Team Battle
+export interface GiocoQuiz {
+  numero: number
+  totale: number
+  domanda: { testo: string; scelte: string[] } | null
+  turno: string | null // a chi tocca la domanda
+  hanno_risposto: string[]
+  punti: Record<string, number> // chi manca vale 0
+  giuste: Record<string, number>
+  squadre: Record<string, 'A' | 'B'>
+  punti_squadre: { A: number; B: number }
+  esito: { giusta: number; spiegazione: string | null; scelte: Record<string, number> } | null // solo in fase `risposta`
+}
+
+// Flashcard Review
+export interface GiocoCarte {
+  numero: number
+  totale: number
+  carta: { id: string; fronte: string; retro: string | null } | null
+  hanno_girato: string[]
+  hanno_votato: string[]
+}
+
+// Teach It
+export interface GiocoSpiega {
+  chi: string | null
+  argomenti: Record<string, string>
+  prossimi: string[]
+}
+
+export interface Esame {
+  id: string
+  nome: string
+  sezioni: { titolo: string; minuti: number; riposo: boolean }[]
 }
 
 export interface RiassuntoStanza {
@@ -653,7 +734,7 @@ export interface RiassuntoStanza {
   nome: string
   modalita: Modalita
   id_corso: string | null
-  impostazioni: Record<string, unknown>
+  impostazioni: ImpostazioniStanza
   persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
   posti_liberi: number
 }
@@ -664,17 +745,26 @@ export function creaStanza(stanza: NuovaStanza) {
 
 /** Il riassunto da mostrare prima di entrare. */
 export function leggiStanza(codice: string) {
-  return chiama<RiassuntoStanza>('GET', '/stanze/' + codice)
+  return chiama<RiassuntoStanza>('GET', '/stanze/' + encodeURIComponent(codice))
+}
+
+/** Gli esami con i tempi ufficiali tra cui scegliere in Exam Sim. */
+export function leggiEsami() {
+  return chiama<Esame[]>('GET', '/esami')
 }
 
 // ---------- Lavagna ----------
 
 export type Punto = number[] // [x, y] da 0 a 1 rispetto al foglio; con la penna c'è anche la pressione, [x, y, p]
 
+export const FOGLIO_SCHERMO = 0 // il foglio trasparente sopra lo schermo condiviso; le pagine partono da 1
+
+export type StrumentoTratto = 'penna' | 'evidenziatore' | 'linea' | 'rettangolo' | 'cerchio'
+
 export interface Tratto {
-  foglio: number // da 1
-  id: string
-  strumento: 'penna' | 'evidenziatore'
+  foglio: number
+  id: string // al massimo 40 tra lettere, numeri e trattini
+  strumento: StrumentoTratto
   colore: string
   spessore: number // da 0 a 1 rispetto alla larghezza del foglio
   punti: Punto[]
@@ -686,10 +776,27 @@ export type MessaggioLavagna =
   | ({ tipo: 'tratto' } & Tratto)
   | { tipo: 'cancella_tratto'; foglio: number; id: string }
   | { tipo: 'pulisci'; foglio: number }
+  | { tipo: 'foglio'; foglio: number; sfondo: string | null; tratti: Omit<Tratto, 'foglio'>[] }
 
 /** La lavagna dopo un messaggio. Vale per quelli degli altri, per i propri e per quelli rimasti in coda. */
 export function aggiornaTratti(tratti: Tratto[], messaggio: MessaggioLavagna): Tratto[] {
   const nuovi: Tratto[] = []
+
+  if (messaggio.tipo === 'foglio') {
+    // il contenuto intero di una pagina. Delle pagine chiuse il server non manda le modifiche, quindi si buttano;
+    // il foglio sopra lo schermo condiviso invece vive per conto suo
+    const schermo = messaggio.foglio === FOGLIO_SCHERMO
+    for (const tratto of tratti) {
+      const eraSchermo = tratto.foglio === FOGLIO_SCHERMO
+      if (eraSchermo !== schermo) {
+        nuovi.push(tratto)
+      }
+    }
+    for (const tratto of messaggio.tratti) {
+      nuovi.push({ ...tratto, foglio: messaggio.foglio })
+    }
+    return nuovi
+  }
 
   if (messaggio.tipo === 'tratto') {
     const arrivato = { ...messaggio, aggiornato: Date.now() }
@@ -735,26 +842,36 @@ export interface MessaggiSito {
   chiedi_permesso: { cosa: Permesso }
   rispondi_permesso: { id_utente: string; cosa: Permesso; concesso: boolean }
   togli_permesso: { id_utente: string; cosa: Permesso }
-  foglio: { foglio: number; sfondo?: string }
+  foglio: { foglio: number; sfondo?: string | null } // sfondo assente = resta, null = si toglie
   tratto: Tratto
   cancella_tratto: { foglio: number; id: string }
   pulisci: { foglio: number }
   timer: { azione: 'avvia' | 'pausa' | 'salta' }
-  mostra: CosaMostrata
+  mostra: { cosa: CosaMostrata['cosa'] | 'niente'; immagine?: string; testo?: string; dal_vivo?: boolean }
   gioco: { azione: string; [campo: string]: unknown }
+  voce: object // chiede un token fresco per la chiamata: dura 2 minuti
+  voce_collegata: object
+}
+
+export interface AccessoChiamata {
+  indirizzo: string
+  token: string
 }
 
 // quello che può arrivare
 export interface MessaggiServer {
-  benvenuto: { stato: StatoStanza; livekit: { indirizzo: string; token: string } | null; tratti?: Tratto[] }
+  benvenuto: { stato: StatoStanza; livekit: AccessoChiamata | null } // livekit null = la stanza è senza voce
   stato: { stato: StatoStanza }
-  tratto: { tipo: 'tratto' } & Tratto // si passa così com'è ad aggiornaTratti, come i due sotto
+  foglio: { tipo: 'foglio'; foglio: number; sfondo: string | null; tratti: Omit<Tratto, 'foglio'>[] }
+  tratto: { tipo: 'tratto' } & Tratto // si passa così com'è ad aggiornaTratti, come gli altri tre
   cancella_tratto: { tipo: 'cancella_tratto'; foglio: number; id: string; da: string }
   pulisci: { tipo: 'pulisci'; foglio: number; da: string }
   chat: { da: string; testo: string }
   reazione: { da: string; nome: string }
   sottotitolo: { da: string; testo: string }
-  mostra: { da: string } & CosaMostrata
+  mostra: { da: string; cosa: 'foto'; immagine: string } // solo le foto: il resto è in stato.persone
+  voce: { livekit: AccessoChiamata }
+  sessione_finita: { presenti: string[] } // da qui in poi si può chiamare finisciSessione
   errore: { codice: string; messaggio: string }
   collegamento: { stato: StatoCanale } // questo non viene dal server: lo manda il Canale quando cambia stato
 }
@@ -766,10 +883,12 @@ export type StatoCanale =
   | 'rifiutato' // il server non ci vuole: il motivo è nell'ultimo messaggio `errore`
   | 'chiuso' // siamo usciti noi
 
-const ATTESE = [1, 2, 4, 8, 15] // secondi tra un tentativo e l'altro; poi sempre 15
+// Secondi tra un tentativo e l'altro, poi sempre 3: il posto in stanza resta nostro per 3 minuti
+const ATTESE = [1, 2, 3]
 const CHIUSURA_DEFINITIVA = 4000 // numero con cui il server dice "non riprovare"
-// gli altri messaggi (mano, reazioni, sottotitoli...) dopo una caduta non hanno più senso
-const DA_NON_PERDERE = ['chat', 'tratto', 'cancella_tratto', 'pulisci', 'mostra']
+// Mano, reazioni e sottotitoli dopo una caduta non hanno più senso. La chat torna indietro a chi l'ha scritta:
+// il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare
+const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci', 'mostra']
 const MASSIMO_CODA = 1000
 
 /**
@@ -782,8 +901,8 @@ const MASSIMO_CODA = 1000
  */
 export class Canale {
   stato: StatoCanale = 'collegamento'
-  // Messaggi da mandare appena si rientra. Quando arriva `benvenuto` sono ancora qui: chi tiene i tratti riparte
-  // da quelli del server e poi ci applica questi con aggiornaTratti, altrimenti il lavoro fatto da scollegati sparisce.
+  // Messaggi da mandare appena si rientra. Quando arriva il primo `foglio` sono ancora qui: chi tiene i tratti
+  // riparte da quelli del server e poi ci applica questi, altrimenti il lavoro fatto da scollegati sparisce.
   coda: any[] = []
 
   private indirizzo: string
@@ -847,18 +966,16 @@ export class Canale {
 
     socket.onmessage = (evento) => {
       const messaggio = JSON.parse(evento.data)
-      if (messaggio.tipo !== 'benvenuto') {
-        this.avvisa(messaggio)
-        return
-      }
-      // solo ora siamo dentro: prima il server non accetta altri messaggi
-      this.tentativi = 0
-      this.cambiaStato('collegato')
       this.avvisa(messaggio)
-      for (const arretrato of this.coda) {
-        socket.send(JSON.stringify(arretrato))
+      // all'ingresso il server manda `benvenuto`, le foto, la lavagna e per ultimo `stato`: solo lì si è pronti
+      if (messaggio.tipo === 'stato' && this.stato !== 'collegato') {
+        this.tentativi = 0
+        for (const arretrato of this.coda) {
+          socket.send(JSON.stringify(arretrato))
+        }
+        this.coda = []
+        this.cambiaStato('collegato')
       }
-      this.coda = []
     }
 
     // scatta sia quando il canale cade sia quando non si riesce ad aprirlo
