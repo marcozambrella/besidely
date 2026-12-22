@@ -2,6 +2,11 @@
 
 Qui ci sono solo le regole: funzioni che leggono e cambiano il dizionario della stanza, senza rete e senza database.
 Chi le chiama è stanze.py, che poi avvisa tutti. Per questo qui non si importa mai stanze.py.
+
+Una sessione passa da una fase all'altra (`fase_dopo`), e ci sono due modi di decidere la prossima:
+- Sprint, Pomodoro, Flow, Teach It ed Exam Sim scrivono all'inizio una scaletta e poi la seguono;
+- Quiz Round, Team Battle e Flashcard Review la decidono al momento, perché dipende da chi risponde.
+Tutto ciò che sta in `stanza["timer"]` e `stanza["gioco"]` si salva in JSON: dopo un riavvio si riprende da lì.
 """
 
 import random
@@ -12,6 +17,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 MODALITA = "sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim"
+MODALITA_QUIZ = ["quiz_round", "team_battle"]
 
 # numeri del gioco: li decide Marco
 MINUTI_SPRINT = 15
@@ -23,8 +29,6 @@ PUNTI_SQUADRA = 10  # Team Battle: se rispondono giusto tutti
 SCELTE_DA_CARTE = 4
 SECONDI_CARTA = 60  # Flashcard Review: per ogni lato della carta
 MASSIMO_DOMANDE = 50  # e carte
-
-MODALITA_QUIZ = ["quiz_round", "team_battle"]
 
 # fase -> titolo da mostrare. Nelle simulazioni d'esame il titolo è quello della sezione
 TITOLI = {
