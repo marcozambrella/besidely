@@ -779,3 +779,45 @@ def test_flashcard_da_soli():
     assert fase_di(codice) == "fine"
     ana.fa("timer", azione="avvia")  # lo stesso mazzo da capo
     assert gioco_di(codice)["numero"] == 1
+
+
+def test_teach_it_in_tre():
+    codice, ana, ben, cleo = in_tre("teach_it")
+    cleo.fa("gioco", azione="argomento", testo="Photosynthesis")
+    ana.fa("timer", azione="avvia")
+    assert gioco_di(codice) == {"chi": ana.id, "argomenti": {cleo.id: "Photosynthesis"}, "prossimi": [ben.id, cleo.id]}
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["spiega", 300]
+    passano(300)
+    assert [fase_di(codice), secondi_rimasti(codice)] == ["domande", 180]
+    passano(180)
+
+    # tocca a Ben: può scrivere e dare la parola anche se è uno student, solo finché spiega
+    assert gioco_di(codice)["chi"] == ben.id
+    assert scheda(codice, ben)["permessi"] == ["lavagna", "schermo"]
+    ben.fa("passa_turno", id_utente=cleo.id)
+    assert stato_di(codice)["turno"] == cleo.id
+
+    ben.canale.send_json({"tipo": "esci"})  # se ne va a metà: si passa subito a chi viene dopo
+    ana.leggi()
+    passano(1)
+    assert [fase_di(codice), gioco_di(codice)["chi"]] == ["spiega", cleo.id]
+    ana.fa("timer", azione="salta")
+    ana.fa("timer", azione="salta")
+    assert fase_di(codice) == "fine"
+    assert gioco_di(codice)["chi"] is None
+    assert scheda(codice, cleo)["permessi"] == []
+
+
+def test_teach_it_da_soli_e_chi_cade_tiene_il_turno():
+    ana = Amico("Ana")
+    codice = ana.crea("teach_it", {"minuti_spiega": 2, "minuti_domande": 1})
+    ana.entra(codice)
+    ana.fa("timer", azione="avvia")
+    ana.cade()
+    passano(60)
+    assert fase_di(codice) == "spiega"
+    ana.entra(codice)
+    passano(60)
+    assert fase_di(codice) == "domande"
+    passano(60)
+    assert fase_di(codice) == "fine"

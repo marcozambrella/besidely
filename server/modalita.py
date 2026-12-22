@@ -31,6 +31,8 @@ TITOLI = {
     "attesa": "Ready to start",
     "focus": "Focus",
     "riposo": "Break",
+    "spiega": "Explain",
+    "domande": "Questions",
     "domanda": "Question",
     "risposta": "Answer",
     "fronte": "Front",
@@ -75,6 +77,8 @@ class Impostazioni(BaseModel):
     minuti_riposo: int = Field(default=5, ge=1, le=60)
     giri: int = Field(default=4, ge=1, le=12)
     secondi_domanda: int = Field(default=30, ge=15, le=180)
+    minuti_spiega: int = Field(default=5, ge=1, le=30)
+    minuti_domande: int = Field(default=3, ge=1, le=30)
 
 
 # --- timer: uno solo per tutte le modalità ---
@@ -93,6 +97,7 @@ def nuovo_timer() -> dict:
         "finisce": None,  # None: senza limite di tempo
         "pausa_da": None,
         "scaletta": [],  # le tappe che mancano, vedi `nuova_tappa`
+        "chi": None,  # Teach It: a chi appartiene la fase in corso
     }
 
 
@@ -165,8 +170,10 @@ def controlla_tempo(stanza: dict) -> bool:
 
 
 def fase_completa(stanza: dict) -> bool:
-    """True se non serve aspettare la fine del tempo, perché tutti i collegati hanno già risposto."""
+    """True se è inutile aspettare la fine del tempo: hanno risposto tutti, o chi spiegava è uscito."""
     fase = stanza["timer"]["fase"]
+    if chi_spiega(stanza) is not None:
+        return chi_spiega(stanza) not in stanza["persone"]
     if fase == "domanda":
         fatto = stanza["gioco"]["risposte"]
     elif fase == "fronte":
@@ -233,16 +240,18 @@ def fase_dopo(stanza: dict, quando: float) -> None:
 # --- modalità con la scaletta: si sa già dall'inizio quali fasi ci saranno ---
 
 
-def nuova_tappa(fase: str, minuti: float | None, giro: int) -> dict:
+def nuova_tappa(fase: str, minuti: float | None, giro: int, chi: str | None = None) -> dict:
     secondi = None
     if minuti is not None:
         secondi = minuti * 60
-    return {"fase": fase, "titolo": TITOLI[fase], "secondi": secondi, "giro": giro}
+    return {"fase": fase, "titolo": TITOLI[fase], "secondi": secondi, "giro": giro, "chi": chi}
 
 
 def scrivi_scaletta(stanza: dict) -> list[dict]:
     if stanza["modalita"] == "pomodoro":
         return scaletta_pomodoro(stanza)
+    if stanza["modalita"] == "teach_it":
+        return scaletta_teach_it(stanza)
     if stanza["modalita"] == "flow":
         return [nuova_tappa("focus", None, 1)]  # senza limite: finisce con `salta`
     return [nuova_tappa("focus", minuti_di_studio(stanza, MINUTI_SPRINT), 1)]
@@ -266,15 +275,30 @@ def scaletta_pomodoro(stanza: dict) -> list[dict]:
     return scaletta
 
 
+def scaletta_teach_it(stanza: dict) -> list[dict]:
+    """Un turno a testa: spiega, poi risponde alle domande. Da soli le domande servono a controllare gli appunti."""
+    impostazioni = stanza["impostazioni"]
+    scaletta = []
+    giro = 0
+    for id_utente in collegati(stanza):
+        giro = giro + 1
+        scaletta.append(nuova_tappa("spiega", impostazioni["minuti_spiega"], giro, id_utente))
+        scaletta.append(nuova_tappa("domande", impostazioni["minuti_domande"], giro, id_utente))
+    return scaletta
+
+
 def tappa_dopo(stanza: dict, quando: float) -> None:
     timer = stanza["timer"]
-    if not timer["scaletta"]:
-        comincia_fase(stanza, "fine", None, quando)
-        return
-    tappa = timer["scaletta"].pop(0)
-    comincia_fase(stanza, tappa["fase"], tappa["secondi"], quando)
-    timer["titolo"] = tappa["titolo"]
-    timer["giro"] = tappa["giro"]
+    while timer["scaletta"]:
+        tappa = timer["scaletta"].pop(0)
+        # chi è uscito dalla stanza perde il suo turno; chi è solo caduto può ancora rientrare
+        if tappa["chi"] is None or tappa["chi"] in stanza["persone"]:
+            comincia_fase(stanza, tappa["fase"], tappa["secondi"], quando)
+            timer["titolo"] = tappa["titolo"]
+            timer["giro"] = tappa["giro"]
+            timer["chi"] = tappa["chi"]
+            return
+    comincia_fase(stanza, "fine", None, quando)
 
 
 # --- Quiz Round e Team Battle ---
@@ -331,6 +355,8 @@ def nuovo_gioco(tipo: str) -> dict:
             "girate": [],  # chi vuole vedere il retro
             "voti": {},  # id utente -> voto
         }
+    if tipo == "teach_it":
+        return {"argomenti": {}}  # id utente -> di che cosa parlerà
     return {}
 
 
@@ -651,6 +677,32 @@ def ripasso_pubblico(stanza: dict) -> dict:
     }
 
 
+# --- Teach It ---
+
+
+class MossaArgomento(BaseModel):
+    testo: str = Field(max_length=120)
+
+
+def scrivi_argomento(stanza: dict, id_utente: str, mossa: MossaArgomento) -> None:
+    stanza["gioco"]["argomenti"][id_utente] = mossa.testo
+
+
+def chi_spiega(stanza: dict) -> str | None:
+    """In Teach It chi sta spiegando può scrivere e condividere come un teacher, anche mentre gli fanno domande."""
+    if stanza["timer"]["fase"] in ["spiega", "domande"]:
+        return stanza["timer"]["chi"]
+    return None
+
+
+def teach_it_pubblico(stanza: dict) -> dict:
+    prossimi = []
+    for tappa in stanza["timer"]["scaletta"]:
+        if tappa["fase"] == "spiega" and tappa["chi"] in stanza["persone"]:
+            prossimi.append(tappa["chi"])
+    return {"chi": chi_spiega(stanza), "argomenti": stanza["gioco"]["argomenti"], "prossimi": prossimi}
+
+
 # --- mosse di gioco che arrivano dal sito ---
 
 # azione -> (modello che la controlla, funzione che la esegue, modalità in cui vale)
@@ -660,6 +712,7 @@ AZIONI_GIOCO = {
     "squadra": (MossaSquadra, cambia_squadra, ["team_battle"]),
     "gira": (MossaVuota, gira, ["flashcard_review"]),
     "voto": (MossaVoto, vota, ["flashcard_review"]),
+    "argomento": (MossaArgomento, scrivi_argomento, ["teach_it"]),
 }
 AZIONI_DELLA_GUIDA = ["prepara", "squadra"]  # solo host e teacher
 
@@ -667,14 +720,11 @@ AZIONI_DELLA_GUIDA = ["prepara", "squadra"]  # solo host e teacher
 # --- quello che vede il sito ---
 
 
-def chi_spiega(stanza: dict) -> str | None:
-    """In Teach It chi sta spiegando può scrivere e condividere come un teacher."""
-    return None
-
-
 def gioco_pubblico(stanza: dict) -> dict:
     if stanza["modalita"] in MODALITA_QUIZ:
         return quiz_pubblico(stanza)
     if stanza["modalita"] == "flashcard_review":
         return ripasso_pubblico(stanza)
+    if stanza["modalita"] == "teach_it":
+        return teach_it_pubblico(stanza)
     return {}
