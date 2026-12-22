@@ -8,8 +8,9 @@ import json
 import os
 import tempfile
 
-# ogni giro di prove parte da un database vuoto, mai da quello vero, e senza voce
-os.environ["DATABASE_URL"] = ""
+# ogni giro di prove parte da un database vuoto, mai da quello vero, e senza voce.
+# DATABASE_PROVE serve a ripeterle su un PostgreSQL usa e getta
+os.environ["DATABASE_URL"] = os.environ.get("DATABASE_PROVE", "")
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 os.environ["LIVEKIT_URL"] = ""
 
