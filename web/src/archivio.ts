@@ -42,7 +42,7 @@ export type Evidenziazione = {
 }
 
 // Un pezzo di testo del PDF: da quale a quale lettera del testo, e dove sta sulla pagina
-export type Pezzo = Rettangolo & { inizio: number; fine: number }
+export type Pezzo = Rettangolo & { inizio: number; fine: number; carattere: string }
 export type TestoPagina = { testo: string; pezzi: Pezzo[] }
 
 export type PaginaEstratta = { testo: string } | { immagine: string }
@@ -306,6 +306,7 @@ export async function leggi_testo(documento: PDFDocumentProxy, numero: number): 
         y: (y - altezza * 0.9) / vista.height,
         larghezza: parte.width / vista.width,
         altezza: (altezza * 1.15) / vista.height,
+        carattere: contenuto.styles[parte.fontName].fontFamily,
       })
       testo += parte.str
     } else if (parte.str !== '' && testo !== '' && !testo.endsWith(' ')) {
@@ -319,8 +320,10 @@ export async function leggi_testo(documento: PDFDocumentProxy, numero: number): 
   return { testo, pezzi }
 }
 
+const metro = document.createElement('canvas').getContext('2d')!
+
 // Dove sta sulla pagina il testo da una lettera a un'altra (per la ricerca e la vista testo).
-// La larghezza delle lettere è una media: il bordo può sbagliare di qualche punto.
+// Il PDF dà solo la larghezza del pezzo intero: quella delle lettere la stimiamo con un carattere simile.
 export function trova_rettangoli(pagina: TestoPagina, inizio: number, fine: number): Rettangolo[] {
   const rettangoli: Rettangolo[] = []
   for (const pezzo of pagina.pezzi) {
@@ -329,11 +332,14 @@ export function trova_rettangoli(pagina: TestoPagina, inizio: number, fine: numb
     if (da >= a) {
       continue
     }
-    const lettera = pezzo.larghezza / (pezzo.fine - pezzo.inizio)
+    metro.font = '20px ' + pezzo.carattere
+    const intero = metro.measureText(pagina.testo.slice(pezzo.inizio, pezzo.fine)).width
+    const prima = metro.measureText(pagina.testo.slice(pezzo.inizio, da)).width
+    const dentro = metro.measureText(pagina.testo.slice(da, a)).width
     rettangoli.push({
-      x: pezzo.x + (da - pezzo.inizio) * lettera,
+      x: pezzo.x + (prima / intero) * pezzo.larghezza,
       y: pezzo.y,
-      larghezza: (a - da) * lettera,
+      larghezza: (dentro / intero) * pezzo.larghezza,
       altezza: pezzo.altezza,
     })
   }

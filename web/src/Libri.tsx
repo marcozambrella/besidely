@@ -801,7 +801,7 @@ function VistaPagine(dati: DatiVistaPagine) {
       clearTimeout(attesa)
       attesa = window.setTimeout(() => {
         if (area.current) {
-          setSpazio(area.current.clientWidth - 16)
+          setSpazio(area.current.clientWidth - 18) // meno i margini e il bordo del foglio
         }
       }, 100)
     })
@@ -991,7 +991,7 @@ function Pagina({
       testo?.cancel()
     }
     // suForma cambia a ogni disegno del padre, ma fa sempre la stessa cosa
-  }, [documento, numero, larghezza])
+  }, [documento, numero, larghezza]) // oxlint-disable-line react/exhaustive-deps
 
   const mie = evidenziazioni.filter((una) => una.pagina === numero)
   return (
@@ -1172,7 +1172,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
       speechSynthesis.cancel()
     }
     // frasi e frase dipendono da contenuto; suPagina fa sempre la stessa cosa
-  }, [legge, attuale, contenuto, pagina, preferenze.voce, preferenze.velocita])
+  }, [legge, attuale, contenuto, pagina, preferenze.voce, preferenze.velocita]) // oxlint-disable-line react/exhaustive-deps
 
   // Anche qui si evidenzia selezionando: dalle lettere si risale alla posizione sulla pagina
   useEffect(() => {
@@ -1768,6 +1768,8 @@ const STILE = `
 .pannello { width: 340px; overflow: auto; padding: 16px; border-inline-start: 1px solid var(--l-bordo); display: grid; gap: 12px; align-content: start; }
 .pannello .chiudi { justify-self: end; }
 .pannello label { display: grid; gap: 4px; }
+.pannello form label { flex: 1; }
+.pannello form input { width: 100%; }
 .pannello .cursore { grid-template-columns: 1fr auto; }
 .pannello .cursore input { grid-column: 1 / -1; padding: 0; accent-color: var(--l-accento); }
 .pannello fieldset { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; }
