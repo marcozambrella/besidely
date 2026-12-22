@@ -892,7 +892,7 @@ export default function Lavagna(proprieta: Proprieta) {
   )
 }
 
-// Aspetto minimo e provvisorio: quello vero arriva con lo stile scelto da Marco
+// Aspetto minimo e provvisorio: quello vero arriva con lo stile definitivo
 const STILE = `
 .lavagna { display: flex; flex-direction: column; gap: 8px; height: 100%; color: var(--testo, #1b1b1f); }
 .lavagna-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
