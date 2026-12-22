@@ -167,3 +167,10 @@ def test_guadagni_e_spese_insieme_tornano():
         assert not isinstance(risultato, Exception), repr(risultato)
     # 1000 + 10 guadagni da 50 - 10 spese da 100
     assert leggi_utente(utente["id"])["monete"] == 500
+
+
+def test_stessa_email_iscritta_due_volte_insieme():
+    # la stessa email scritta in due modi: conta come uguale
+    chiamate = [(iscrivi, ("doppia@example.com",)), (iscrivi, ("Doppia@Example.com",))]
+    risposte = tutte_insieme(chiamate)
+    assert conta_stati(risposte) == {200: 1, 409: 1}
