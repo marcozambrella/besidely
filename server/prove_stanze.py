@@ -505,6 +505,9 @@ class LiveKitFinto:
         self.richieste = []
         self.guasto = None
 
+    def __call__(self, *chiavi):
+        return self  # prende il posto di `api.LiveKitAPI(indirizzo, chiave, segreto)`
+
     async def __aenter__(self):
         return self
 
@@ -680,7 +683,7 @@ def test_dopo_un_riavvio_i_permessi_si_riallineano(con_livekit):
 
 def test_livekit_guasto_non_ferma_la_stanza(con_livekit, monkeypatch):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
-    monkeypatch.setattr(stanze.api, "LiveKitAPI", lambda *chiavi: finto)
+    monkeypatch.setattr(stanze.api, "LiveKitAPI", finto)
     finto.guasto = OSError("LiveKit spento")
     compito = client.portal.start_task_soon(stanze.segui_coda_chiamata)
     ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")

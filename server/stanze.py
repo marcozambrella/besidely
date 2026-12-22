@@ -650,7 +650,7 @@ def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
 
 def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     """I permessi possono essere cambiati tra la creazione del token e il collegamento."""
-    metti_in_coda(stanza["codice"])
+    avvisa_livekit(stanza["codice"])
 
 
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
@@ -708,7 +708,10 @@ def chiamata_accesa() -> bool:
 
 
 def sorgenti_di(stanza: dict, persona: dict) -> list[str]:
-    """Cosa può trasmettere. La "camera" serve a tutti: è anche il video della galleria mostrato dall'avatar."""
+    """Cosa può trasmettere. La "camera" serve a tutti: è anche il video della galleria mostrato dall'avatar.
+
+    LiveKit si fida del nome che il sito dà alla traccia: uno schermo spacciato per "camera" passerebbe.
+    """
     sorgenti = ["microphone", "camera"]
     if "schermo" in permessi_di(stanza, persona):
         sorgenti.append("screen_share")
@@ -734,7 +737,8 @@ def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
     return {"indirizzo": LIVEKIT_URL, "token": token.to_jwt()}
 
 
-def metti_in_coda(codice: str) -> None:
+def avvisa_livekit(codice: str) -> None:
+    """Prenota `allinea_chiamata` per questa stanza. Non aspetta la rete, quindi si può usare ovunque."""
     if chiamata_accesa():
         coda_chiamata.put_nowait(codice)
 
@@ -746,18 +750,18 @@ def aggiorna_chiamata(stanza: dict) -> None:
         sorgenti[persona["id"]] = sorgenti_di(stanza, persona)
     if sorgenti != stanza["sorgenti"]:
         stanza["sorgenti"] = sorgenti
-        metti_in_coda(stanza["codice"])
+        avvisa_livekit(stanza["codice"])
 
 
 def ricontrolla_chiamate() -> None:
-    """Rimedia ai guasti di rete, e a chi è stato allontanato ma si ricollega con un token ancora valido."""
+    """Ogni dieci secondi: rimedia ai guasti di rete e a chi, allontanato, si ricollega con un token rimasto valido."""
     if coda_chiamata.empty():
         for codice in stanze_aperte:
-            metti_in_coda(codice)
+            avvisa_livekit(codice)
 
 
 async def segui_coda_chiamata() -> None:
-    """Un compito solo per tutte le stanze: così due cambi vicini non arrivano mai a LiveKit al contrario."""
+    """Gira finché il server è acceso. È uno solo: così due cambi vicini non arrivano a LiveKit al contrario."""
     async with api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) as livekit:
         while True:
             codice = await coda_chiamata.get()
@@ -779,7 +783,7 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)
         if persona is None:
-            # LiveKit gli ha rinnovato il token per altri 10 minuti: `revoke_token_ts` annulla quelli dati finora
+            # LiveKit rinnova da solo i token, per 10 minuti alla volta: `revoke_token_ts` annulla quelli dati finora
             uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=int(time.time()))
             await se_esiste(livekit.room.remove_participant(uscita))
             continue
@@ -793,7 +797,7 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
 
 
 async def se_esiste(richiesta: Coroutine) -> None:
-    """Se la persona è appena uscita o la chiamata non è mai cominciata, non è un errore."""
+    """Aspetta la richiesta. Se la persona è appena uscita, o nessuno si era mai collegato, non è un errore."""
     try:
         await richiesta
     except api.ServerError as guasto:
@@ -941,7 +945,7 @@ async def sistema_archivio() -> None:
         try:
             if vuota_da is not None and ora_adesso() - vuota_da >= SECONDI_STANZA_VUOTA:
                 del stanze_aperte[stanza["codice"]]
-                metti_in_coda(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
+                avvisa_livekit(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
                 await asyncio.to_thread(cancella_stanza, stanza["codice"])
             elif stanza["da_salvare"] or ora_adesso() - stanza["salvata_alle"] >= SECONDI_TRA_BATTITI:
                 await salva(stanza)
