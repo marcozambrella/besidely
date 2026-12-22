@@ -188,7 +188,7 @@ export interface NuovoCorso {
   nome: string
   materia: string
   tipo: 'regular' | 'honors' | 'ap' | 'college'
-  data_esame?: string
+  data_esame?: string | null
 }
 
 export interface Corso extends NuovoCorso {
@@ -211,10 +211,10 @@ export function eliminaCorso(id: string) {
 
 export interface Presenza {
   stato: 'studying' | 'online' | 'offline'
-  corso?: string
+  corso?: string | null
   modalita?: Modalita
   da?: string // ora di inizio
-  codice_stanza?: string
+  codice_stanza?: string | null
 }
 
 export interface Amico {
@@ -226,17 +226,24 @@ export interface Amico {
   streak_insieme: number
 }
 
-export interface RichiestaAmicizia {
+export interface PersonaVicina {
   id: string
   soprannome: string
   avatar: Avatar
 }
 
+export interface Mascotte {
+  livello: number // da 0 a 5
+  umore: string
+}
+
 export interface Profilo {
+  id: string
   soprannome: string
   avatar: Avatar
   banner: string
   streak: number
+  mascotte: Mascotte
   ore: number
   materie: string[]
 }
@@ -245,12 +252,13 @@ export function leggiAmici() {
   return chiama<Amico[]>('GET', '/amici')
 }
 
+/** Risponde 'amici' se l'altra persona aveva già mandato la sua richiesta. */
 export function chiediAmicizia(codiceAmico: string) {
-  return chiama('POST', '/amici', { codice_amico: codiceAmico })
+  return chiama<{ stato: 'richiesta' | 'amici' }>('POST', '/amici', { codice_amico: codiceAmico })
 }
 
 export function leggiRichiesteAmicizia() {
-  return chiama<RichiestaAmicizia[]>('GET', '/amici/richieste')
+  return chiama<{ ricevute: PersonaVicina[]; inviate: PersonaVicina[] }>('GET', '/amici/richieste')
 }
 
 export function accettaAmico(id: string) {
@@ -294,22 +302,39 @@ export interface FineSessione {
 export interface EsitoSessione {
   minuti: number
   monete: number
-  dettaglio_monete: unknown // forma non ancora scritta nel contratto
+  dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
   streak: number
-  oggetti_stanza: unknown
+  oggetti_stanza: string[] // quelli appena arrivati nella stanza del mese
   pescata_gratis: boolean
 }
 
 export interface Progressi {
   streak: number
+  studiato_oggi: boolean
   protezioni: number
   riposo_usato: boolean
+  recupero: { streak: number; minuti_richiesti: number; minuti_fatti: number } | null // null = niente da riparare
   minuti_oggi: number
   obiettivo_minuti: number
-  calendario: unknown // forma non ancora scritta nel contratto
-  mascotte: { livello: number; umore: string } // livello da 0 a 5
-  stanza_mese: { mese: string; tema: string; oggetti: unknown }
-  streak_amici: unknown
+  calendario: { giorno: string; minuti: number; stato: string }[] // i giorni senza niente non ci sono
+  mascotte: Mascotte
+  stanza_mese: { mese: string; tema: string; oggetti: string[]; oggetti_totali: number }
+  streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean })[]
+  kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
+  pescata_gratis: boolean
+}
+
+export interface SessioneAmico {
+  id_sessione: string
+  id_amico: string
+  soprannome: string
+  avatar: Avatar
+  modalita: Modalita
+  corso: string | null
+  minuti: number
+  finita: string
+  kudos: number
+  kudos_mio: boolean
 }
 
 export function iniziaSessione(sessione: NuovaSessione) {
@@ -318,7 +343,7 @@ export function iniziaSessione(sessione: NuovaSessione) {
 
 /** Va chiamata ogni 30 secondi: i minuti li conta il server. */
 export function battitoSessione(id: string) {
-  return chiama('POST', '/sessioni/' + id + '/battito')
+  return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
 }
 
 export function finisciSessione(id: string, fine: FineSessione) {
@@ -330,16 +355,16 @@ export function leggiProgressi() {
 }
 
 export function compraProtezione() {
-  return chiama('POST', '/streak/protezione')
+  return chiama<{ protezioni: number; monete: number }>('POST', '/streak/protezione')
 }
 
 export function recuperaStreak() {
-  return chiama('POST', '/streak/recupera')
+  return chiama<{ streak: number }>('POST', '/streak/recupera')
 }
 
-/** Le sessioni finite dagli amici. La forma non è ancora scritta nel contratto. */
+/** Le sessioni finite dagli amici, dalla più recente. */
 export function leggiAttivita() {
-  return chiama<unknown>('GET', '/attivita')
+  return chiama<SessioneAmico[]>('GET', '/attivita')
 }
 
 export function mandaKudos(idSessione: string) {
@@ -364,7 +389,7 @@ export interface Negozio {
 }
 
 export interface Pesca {
-  probabilita: Record<string, number> // rarità -> probabilità
+  probabilita: Record<string, number> // rarità (o monete) -> per cento
   prezzo: number
   gratis_disponibile: boolean
   mancano_alla_garanzia: number
@@ -372,8 +397,8 @@ export interface Pesca {
 
 export interface Pescata {
   tipo: 'oggetto' | 'monete'
-  rarita: string
-  oggetto?: Oggetto
+  rarita: string | null
+  oggetto: Oggetto | null
   doppione: boolean
   monete: number
 }
@@ -383,7 +408,7 @@ export function leggiNegozio() {
 }
 
 export function compraOggetto(idOggetto: string) {
-  return chiama('POST', '/negozio/compra', { id_oggetto: idOggetto })
+  return chiama<{ posseduti: string[]; monete: number }>('POST', '/negozio/compra', { id_oggetto: idOggetto })
 }
 
 export function leggiPesca() {
@@ -558,6 +583,7 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
 export interface RispostaConsigliere {
   risposta: string
   fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
 }
 
 export interface Prova {
@@ -603,18 +629,33 @@ export interface PersonaStanza {
   mano_alzata: boolean
   permessi: Permesso[]
   mostra: CosaMostrata | null
+  collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
 }
 
 export interface StatoStanza {
   codice: string
   nome: string
   modalita: Modalita
+  id_corso: string | null
+  impostazioni: Record<string, unknown>
+  ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
   persone: PersonaStanza[]
   coda_mani: string[]
   turno: string | null
+  richieste: { id_utente: string; cosa: Permesso }[] // permessi chiesti e non ancora decisi
   timer: { fase: string; finisce?: string; in_pausa?: boolean; giro?: number }
   foglio: number
   gioco: Record<string, unknown>
+}
+
+export interface RiassuntoStanza {
+  codice: string
+  nome: string
+  modalita: Modalita
+  id_corso: string | null
+  impostazioni: Record<string, unknown>
+  persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
+  posti_liberi: number
 }
 
 export function creaStanza(stanza: NuovaStanza) {
@@ -623,7 +664,7 @@ export function creaStanza(stanza: NuovaStanza) {
 
 /** Il riassunto da mostrare prima di entrare. */
 export function leggiStanza(codice: string) {
-  return chiama<Partial<StatoStanza>>('GET', '/stanze/' + codice)
+  return chiama<RiassuntoStanza>('GET', '/stanze/' + codice)
 }
 
 // ---------- Lavagna ----------
