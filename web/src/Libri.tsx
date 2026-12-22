@@ -1293,7 +1293,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
           {preferenze.righello && (
             <div
               className="righello"
-              style={{ top: riga - altezza_riga * 0.75, height: altezza_riga * 1.5 }}
+              style={{ top: riga - altezza_riga, height: altezza_riga * 2 }}
             />
           )}
         </div>
@@ -1746,6 +1746,7 @@ const STILE = `
   border-color: var(--l-accento);
 }
 .libri :focus-visible { outline: 3px solid var(--l-accento); outline-offset: 2px; }
+.libri :is(.pagine, .scorri):focus-visible { outline-offset: -3px; }
 .libri .nascosto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .libri .errore { padding: 8px 12px; border-inline-start: 4px solid #b3261e; background: var(--l-tenue); }
 .libri .gruppo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -1761,7 +1762,7 @@ const STILE = `
 .libro img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: top; background: #fff; border: 1px solid var(--l-bordo); }
 .libro strong { overflow-wrap: anywhere; }
 .libro progress { width: 100%; accent-color: var(--l-accento); }
-.libri dialog { max-width: 420px; padding: 20px; color: inherit; background: var(--l-fondo); border: 1px solid var(--l-bordo); border-radius: 8px; }
+.libri dialog { max-width: min(420px, calc(100% - 32px)); padding: 20px; color: inherit; background: var(--l-fondo); border: 1px solid var(--l-bordo); border-radius: 8px; }
 .libri dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .scelte { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
@@ -1797,14 +1798,14 @@ const STILE = `
 .libri .pagine .foglio { box-sizing: content-box; }
 .tela canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .segni { position: absolute; inset: 0; }
-.segni .segno { position: absolute; mix-blend-mode: multiply; }
+.libri .segni .segno { position: absolute; box-sizing: content-box; mix-blend-mode: multiply; }
 
 /* Tipi di evidenziazione: colore più motivo (riga piena, doppia, ondulata, tratteggiata) */
 .idea { --tinta: #f7e463; --riga: solid; }
-.definizione { --tinta: #a9d8f5; --riga: double; }
+.definizione { --tinta: #a9d8f5; --riga: double; border-bottom-width: 4px; }
 .domanda { --tinta: #efbfd9; --riga: dotted; }
 .esempio { --tinta: #a5e3cb; --riga: dashed; }
-.segno { background: var(--tinta); border-bottom: 3px var(--riga) #333; }
+.segno { background: var(--tinta); border-bottom: 2px var(--riga) #333; }
 .segno.bozza { background: rgb(29 78 216 / 0.25); border: 0; }
 .segno.trovato { background: #ffd08a; border: 2px solid #8a4b00; }
 .libri .tipo { color: #1d1d1f; background: var(--tinta); border-color: #333; border-bottom: 4px var(--riga) #333; }
@@ -1823,6 +1824,7 @@ const STILE = `
 }
 .testo-pdf .markedContent { display: contents; }
 .testo-pdf ::selection { color: transparent; background: rgb(29 78 216 / 0.35); }
+.testo-pdf br::selection { background: transparent; }
 .testo-pdf[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
 .testo-pdf[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
 .testo-pdf[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
@@ -1836,7 +1838,7 @@ const STILE = `
 .barra-evidenzia .nota input { width: 100%; }
 
 /* Vista testo */
-.vista-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vista-testo { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .scorri { flex: 1; min-height: 0; overflow: auto; }
 .testo-pagina { position: relative; min-height: 100%; overflow: clip; padding: 24px 16px 40vh; }
 .testo-pagina > div:first-child { margin: 0 auto; }
@@ -1850,7 +1852,8 @@ const STILE = `
   .corpo { flex-direction: column; }
   .pannello { width: 100%; height: 50%; border-inline-start: 0; border-top: 2px solid var(--l-bordo); }
   .barra { gap: 6px; }
-  .libri .barra button { padding: 6px 8px; font-size: 0.9rem; }
+  .barra h1 { position: absolute; clip-path: inset(50%); } /* resta per i lettori di schermo */
+  .libri .barra button { padding: 6px; font-size: 0.8rem; }
   .libri .barra input { width: 56px; padding: 6px; }
 }
 `
