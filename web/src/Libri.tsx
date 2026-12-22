@@ -444,7 +444,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
       <header className="barra">
         <button onClick={chiudi}>Back</button>
         <h1>{libro.titolo}</h1>
-        <VaiAPagina key={pagina} pagina={pagina} pagine={libro.pagine} suVai={vai_a} />
+        <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vai_a} />
         {!vista_testo && (
           <div className="gruppo" role="group" aria-label="Zoom">
             <button onClick={() => cambia_zoom(-0.25)} disabled={zoom <= 0.5} aria-label="Zoom out">
@@ -567,17 +567,17 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   )
 }
 
-// key={pagina} qui sopra: quando la pagina cambia, la casella riparte dal numero nuovo
 type DatiVaiAPagina = { pagina: number; pagine: number; suVai: (numero: number) => void }
 
 function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
-  const [scritto, setScritto] = useState(String(pagina))
+  const [scritto, setScritto] = useState<string | null>(null) // null = mostra la pagina letta
   return (
     <form
       className="gruppo"
       onSubmit={(evento) => {
         evento.preventDefault()
-        suVai(Number(scritto))
+        suVai(Number(scritto ?? pagina))
+        setScritto(null)
       }}
     >
       <button
@@ -595,8 +595,9 @@ function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
           min={1}
           max={pagine}
           required
-          value={scritto}
+          value={scritto ?? pagina}
           onChange={(evento) => setScritto(evento.target.value)}
+          onBlur={() => setScritto(null)}
         />
       </label>
       <span>of {pagine}</span>
@@ -1291,10 +1292,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
             ))}
           </div>
           {preferenze.righello && (
-            <div
-              className="righello"
-              style={{ top: riga - altezza_riga, height: altezza_riga * 2 }}
-            />
+            <div className="righello" style={{ top: riga - altezza_riga, height: altezza_riga * 2 }} />
           )}
         </div>
       </div>
@@ -1802,10 +1800,10 @@ const STILE = `
 
 /* Tipi di evidenziazione: colore più motivo (riga piena, doppia, ondulata, tratteggiata) */
 .idea { --tinta: #f7e463; --riga: solid; }
-.definizione { --tinta: #a9d8f5; --riga: double; border-bottom-width: 4px; }
+.definizione { --tinta: #a9d8f5; --riga: double; --spessore: 4px; }
 .domanda { --tinta: #efbfd9; --riga: dotted; }
 .esempio { --tinta: #a5e3cb; --riga: dashed; }
-.segno { background: var(--tinta); border-bottom: 2px var(--riga) #333; }
+.segno { background: var(--tinta); border-bottom: var(--spessore, 2px) var(--riga) #333; }
 .segno.bozza { background: rgb(29 78 216 / 0.25); border: 0; }
 .segno.trovato { background: #ffd08a; border: 2px solid #8a4b00; }
 .libri .tipo { color: #1d1d1f; background: var(--tinta); border-color: #333; border-bottom: 4px var(--riga) #333; }
