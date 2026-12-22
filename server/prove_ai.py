@@ -368,6 +368,107 @@ def test_ai_spenta(modello, monkeypatch):
     assert modello.richieste == []
 
 
+# ---------- Materiali su tutto il documento ----------
+
+
+def genera(io: dict, id_documento: str, tipo: str):
+    return client.post(f"/api/documenti/{id_documento}/genera", json={"tipo": tipo}, headers=io)
+
+
+def test_mappa_generata_una_volta_sola(modello):
+    io = iscrivi("mappa@example.com")
+    id_documento = carica(io, PAGINE)
+    mappa = {
+        "nodi": [
+            {"id": "n1", "testo": "Photosynthesis", "pagina": 1},
+            {"id": "n2", "testo": "Sugar", "pagina": 1},
+            {"id": "n3", "testo": "Invented", "pagina": 99},
+        ],
+        "archi": [{"da": "n1", "a": "n2", "relazione": "makes"}, {"da": "n1", "a": "n3", "relazione": "needs"}],
+    }
+    modello.risposte = [mappa]
+    risposta = genera(io, id_documento, "mappa").json()
+    # la pagina 99 non esiste: via il nodo e la freccia che ci arrivava
+    assert len(risposta["nodi"]) == 2
+    assert risposta["archi"] == [{"da": "n1", "a": "n2", "relazione": "makes"}]
+    # il modello ha letto tutte le pagine
+    letto = modello.richieste[0]["messages"][1]["content"]
+    for testo in ["chloroplast", "Mitochondria", "Bastille"]:
+        assert testo in letto
+
+    # la seconda volta il modello non serve
+    assert genera(io, id_documento, "mappa").json() == risposta
+    assert len(modello.richieste) == 1
+    materiali = client.get(f"/api/documenti/{id_documento}/materiali", headers=io).json()
+    assert materiali == {"mappa": risposta, "schema": None, "flashcard": None, "quiz": None}
+
+
+def test_schema(modello):
+    io = iscrivi("schema@example.com")
+    figli = [{"testo": "It needs light.", "pagina": 1}, {"testo": "Wrong page.", "pagina": 50}]
+    modello.risposte = [{"punti": [{"testo": "Plants make sugar.", "pagina": 1, "figli": figli}]}]
+    schema = genera(io, carica(io, PAGINE), "schema").json()
+    assert schema["punti"][0]["figli"] == figli[:1]
+
+
+def test_le_flashcard_diventano_un_mazzo(modello):
+    io = iscrivi("flashcard@example.com")
+    id_documento = carica(io, PAGINE)
+    modello.risposte = [{"carte": [{"fronte": "Where?", "retro": "In the chloroplast.", "pagina": 1}]}]
+    carte = genera(io, id_documento, "flashcard").json()["carte"]
+    assert carte[0]["fronte"] == "Where?"
+    # la carta è già nel ripasso di oggi, con lo stesso id
+    ripasso = client.get("/api/ripasso", headers=io).json()["carte"]
+    assert ripasso[0]["id"] == carte[0]["id"]
+    assert ripasso[0]["nome_mazzo"] == "Notes"
+    # cancellato il documento, il mazzo resta
+    client.delete("/api/documenti/" + id_documento, headers=io)
+    assert len(client.get("/api/ripasso", headers=io).json()["carte"]) == 1
+
+
+def test_quiz_con_scelte_mescolate(modello):
+    io = iscrivi("quiz@example.com")
+    domande = []
+    for numero in range(40):
+        domanda = {"testo": f"Question {numero}?", "giusta": "right", "sbagliate": ["a", "b", "c"]}
+        domande.append(domanda | {"spiegazione": "Because.", "pagina": 1})
+    # la risposta giusta è anche tra le sbagliate: questa si scarta
+    domande.append(domande[0] | {"sbagliate": ["right", "b", "c"]})
+    modello.risposte = [{"domande": domande}]
+    quiz = genera(io, carica(io, PAGINE), "quiz").json()["domande"]
+    assert len(quiz) == 40
+    posti = set()
+    for domanda in quiz:
+        assert domanda["scelte"][domanda["giusta"]] == "right"
+        posti.add(domanda["giusta"])
+    assert posti == {0, 1, 2, 3}
+
+
+def test_generazione_vuota_o_fallita_non_si_salva(modello):
+    io = iscrivi("vuota@example.com")
+    id_documento = carica(io, PAGINE)
+    modello.risposte = [{"domande": []}, {"domande": []}]
+    assert genera(io, id_documento, "quiz").status_code == 502
+    # si può riprovare: il lavoro non è rimasto segnato come in corso
+    assert genera(io, id_documento, "quiz").json()["detail"]["codice"] == "risposta_illeggibile"
+
+
+def test_pagina_scansionata(modello):
+    io = iscrivi("scansione@example.com")
+    id_documento = client.post("/api/documenti", json={"titolo": "Scan"}, headers=io).json()["id"]
+    indirizzo = f"/api/documenti/{id_documento}/pagine/1"
+    modello.risposte = ["The Moon has no atmosphere."]
+    immagine = "data:image/jpeg;base64,AAAA"
+    assert client.put(indirizzo, json={"immagine": immagine}, headers=io).status_code == 200
+    contenuto = modello.richieste[0]["messages"][0]["content"]
+    assert contenuto[0] == {"type": "image_url", "image_url": {"url": immagine}}
+    assert modello.limiti == ["pagina"]
+    with Database() as db:
+        assert appunti.leggi_pagine(db, id_documento)[0]["testo"] == "The Moon has no atmosphere."
+    # un indirizzo qualsiasi non è un'immagine
+    assert client.put(indirizzo, json={"immagine": "https://example.com/a.jpg"}, headers=io).status_code == 422
+
+
 # ---------- Mazzi e ripasso ----------
 
 
