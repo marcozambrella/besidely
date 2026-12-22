@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -52,7 +53,7 @@ MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
 MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce": 1}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -113,12 +114,13 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         # da qui in giù resta solo in memoria: vedi SOLO_IN_MEMORIA
         "posta": {},  # id utente -> messaggi da consegnare. C'è solo chi è collegato adesso
         "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
+        "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
 
 
-SOLO_IN_MEMORIA = ["posta", "foto", "da_salvare", "salvata_alle"]
+SOLO_IN_MEMORIA = ["posta", "foto", "sorgenti", "da_salvare", "salvata_alle"]
 
 
 def nuova_persona(utente: dict) -> dict:
@@ -235,6 +237,7 @@ def cambia(stanza: dict) -> None:
     """Da chiamare dopo ogni modifica alla stanza: sistema le conseguenze, segna da salvare e avvisa tutti."""
     ferma_schermo_senza_permesso(stanza)
     controlla_fine(stanza)
+    aggiorna_chiamata(stanza)
     stanza["da_salvare"] = True
     manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
 
@@ -645,6 +648,11 @@ def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     manda(stanza, persona["id"], {"tipo": "voce", "livekit": accesso_chiamata(stanza, persona)})
 
 
+def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """I permessi possono essere cambiati tra la creazione del token e il collegamento."""
+    metti_in_coda(stanza["codice"])
+
+
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
     """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
     return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
@@ -676,6 +684,7 @@ AZIONI = {
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
     "voce": (MessaggioVuoto, su_voce),
+    "voce_collegata": (MessaggioVuoto, su_voce_collegata),
 }
 
 
@@ -688,6 +697,10 @@ LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
 # il token serve solo a collegarsi: se dura poco, uno vecchio non ridà un permesso tolto
 DURATA_TOKEN = timedelta(minutes=2)
+SECONDI_PER_LIVEKIT = 5  # poi si lascia perdere: si riprova con `ricontrolla_chiamate`
+
+# codici delle stanze da allineare su LiveKit. Le svuota un compito solo, in ordine
+coda_chiamata: asyncio.Queue = asyncio.Queue()
 
 
 def chiamata_accesa() -> bool:
@@ -719,6 +732,73 @@ def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
     token.with_grants(diritti)
     token.with_ttl(DURATA_TOKEN)
     return {"indirizzo": LIVEKIT_URL, "token": token.to_jwt()}
+
+
+def metti_in_coda(codice: str) -> None:
+    if chiamata_accesa():
+        coda_chiamata.put_nowait(codice)
+
+
+def aggiorna_chiamata(stanza: dict) -> None:
+    """Se è cambiato chi c'è o cosa può trasmettere, per qualunque motivo, LiveKit va avvisato."""
+    sorgenti = {}
+    for persona in stanza["persone"].values():
+        sorgenti[persona["id"]] = sorgenti_di(stanza, persona)
+    if sorgenti != stanza["sorgenti"]:
+        stanza["sorgenti"] = sorgenti
+        metti_in_coda(stanza["codice"])
+
+
+def ricontrolla_chiamate() -> None:
+    """Rimedia ai guasti di rete, e a chi è stato allontanato ma si ricollega con un token ancora valido."""
+    if coda_chiamata.empty():
+        for codice in stanze_aperte:
+            metti_in_coda(codice)
+
+
+async def segui_coda_chiamata() -> None:
+    """Un compito solo per tutte le stanze: così due cambi vicini non arrivano mai a LiveKit al contrario."""
+    async with api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) as livekit:
+        while True:
+            codice = await coda_chiamata.get()
+            try:
+                await asyncio.wait_for(allinea_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
+            except Exception as guasto:
+                # senza LiveKit manca la voce, ma la stanza deve continuare
+                registro.warning("chiamata, stanza %s: %r", codice, guasto)
+
+
+async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
+    """Confronta chi è in chiamata con chi è nella stanza in questo momento, e corregge le differenze."""
+    stanza = stanze_aperte.get(codice)
+    if stanza is None:
+        await se_esiste(livekit.room.delete_room(api.DeleteRoomRequest(room=codice)))
+        return
+    elenco = await livekit.room.list_participants(api.ListParticipantsRequest(room=codice))
+    for partecipante in elenco.participants:
+        id_utente = partecipante.identity
+        persona = stanza["persone"].get(id_utente)
+        if persona is None:
+            # LiveKit gli ha rinnovato il token per altri 10 minuti: `revoke_token_ts` annulla quelli dati finora
+            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=int(time.time()))
+            await se_esiste(livekit.room.remove_participant(uscita))
+            continue
+        giuste = []
+        for sorgente in sorgenti_di(stanza, persona):
+            giuste.append(api.TrackSource.Value(sorgente.upper()))
+        if sorted(partecipante.permission.can_publish_sources) != sorted(giuste):
+            permesso = api.ParticipantPermission(can_subscribe=True, can_publish=True, can_publish_sources=giuste)
+            cambio = api.UpdateParticipantRequest(room=codice, identity=id_utente, permission=permesso)
+            await se_esiste(livekit.room.update_participant(cambio))
+
+
+async def se_esiste(richiesta: Coroutine) -> None:
+    """Se la persona è appena uscita o la chiamata non è mai cominciata, non è un errore."""
+    try:
+        await richiesta
+    except api.ServerError as guasto:
+        if guasto.code != "not_found":
+            raise
 
 
 # --- trovare le stanze e salvarle ---
@@ -770,6 +850,7 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["vuota_da"] = ora_adesso()
     stanza["posta"] = {}
     stanza["foto"] = {}
+    stanza["sorgenti"] = {}
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -860,6 +941,7 @@ async def sistema_archivio() -> None:
         try:
             if vuota_da is not None and ora_adesso() - vuota_da >= SECONDI_STANZA_VUOTA:
                 del stanze_aperte[stanza["codice"]]
+                metti_in_coda(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
                 await asyncio.to_thread(cancella_stanza, stanza["codice"])
             elif stanza["da_salvare"] or ora_adesso() - stanza["salvata_alle"] >= SECONDI_TRA_BATTITI:
                 await salva(stanza)
@@ -871,6 +953,7 @@ async def archivista() -> None:
     """Separato dall'orologio, perché il database può farsi aspettare e il timer no."""
     while True:
         await asyncio.sleep(SECONDI_TRA_SALVATAGGI)
+        ricontrolla_chiamate()
         await sistema_archivio()
 
 
@@ -878,6 +961,8 @@ async def archivista() -> None:
 async def vita_del_server(app):
     """FastAPI esegue la parte prima di `yield` quando si accende e quella dopo quando si spegne."""
     compiti = [asyncio.create_task(orologio()), asyncio.create_task(archivista())]
+    if chiamata_accesa():
+        compiti.append(asyncio.create_task(segui_coda_chiamata()))
     yield
     for compito in compiti:
         compito.cancel()
