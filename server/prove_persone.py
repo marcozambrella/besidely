@@ -245,6 +245,9 @@ def test_ospite_una_prova_per_funzione_per_rete():
     assert codice_errore(limiti.controlla_ospite, stessa_casa, "quiz", "", "") == "limite_raggiunto"
     assert codice_errore(limiti.controlla_ospite, stessa_casa, "mappa", "", "") == ""
     assert codice_errore(limiti.controlla_ospite, altra_casa, "quiz", "", "") == ""
+    # un nome inventato non regala un'altra prova, e le pagine scansionate sono solo per chi ha un account
+    assert codice_errore(limiti.controlla_ospite, casa, "quiz2", "", "") == "funzione_sconosciuta"
+    assert codice_errore(limiti.controlla_ospite, casa, "pagina", "", "") == "funzione_sconosciuta"
 
 
 def test_ospite_non_scavalca_il_limite_con_intestazioni_false(monkeypatch):

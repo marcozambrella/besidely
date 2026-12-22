@@ -42,6 +42,9 @@ TETTI_PERSONA = {
 # richieste al giorno di tutta l'app: la quota basta per circa 250 pagine lette, o per 140 domande
 TETTO_APP = 250
 
+# le funzioni che si possono provare senza account
+FUNZIONI_OSPITI = ["domanda", "mappa", "schema", "flashcard", "quiz", "consigliere"]
+
 # richieste al giorno di tutti gli ospiti insieme: 10 prove complete da 6 funzioni.
 # È sotto il tetto dell'app, così resta qualcosa per chi ha un account
 TETTO_OSPITI = 60
@@ -254,7 +257,7 @@ def scheda_dice_proxy(scheda: dict) -> bool:
     trovato = scheda["detections"]
     if trovato["proxy"] or trovato["vpn"] or trovato["tor"]:
         # "confidence" scende col tempo: un vecchio sospetto non basta
-        return trovato["confidence"] >= SICUREZZA_PROXY
+        return trovato["confidence"] > SICUREZZA_PROXY
     return False
 
 
@@ -333,6 +336,9 @@ def controlla_ospite(
     così chi viene fermato prima non la perde.
     """
     controlla_interruttore()
+    if funzione not in FUNZIONI_OSPITI:
+        # il nome arriva dall'indirizzo della pagina: con nomi inventati si avrebbero prove infinite
+        raise errore(404, "funzione_sconosciuta", "This feature doesn't exist.")
     if not e_una_persona(richiesta, controllo_robot):
         raise errore(403, "robot", "We couldn't check that you're human. Please try again.")
     cancella_vecchi()
