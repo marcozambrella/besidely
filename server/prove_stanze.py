@@ -237,6 +237,20 @@ def test_uscita_libera_il_posto_e_passa_il_ruolo():
     assert scheda(codice, ben)["ruolo"] == "host"
 
 
+def test_chi_e_bloccato_dall_host_non_trova_la_stanza():
+    codice, ana, ben, cleo = in_tre()
+    dario = Amico("Dario")
+    client.post(f"/api/amici/{dario.id}/blocca", headers=ben.intestazione)
+    assert dario.entra(codice)["tipo"] == "benvenuto"  # conta solo l'host, non gli altri
+    dario.cade()
+    client.post(f"/api/amici/{dario.id}/blocca", headers=ana.intestazione)
+    # la stessa risposta di un codice inventato
+    assert dario.entra(codice)["codice"] == "stanza_non_trovata"
+    riassunto = client.get(f"/api/stanze/{codice}", headers=dario.intestazione)
+    assert riassunto.status_code == 404
+    assert riassunto.json()["detail"]["codice"] == "stanza_non_trovata"
+
+
 # --- cadute e rientri ---
 
 

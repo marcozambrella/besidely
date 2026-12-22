@@ -70,6 +70,8 @@ PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio
 CHIUSURA_DEFINITIVA = 4000
 CHIUSURA_RETE_LENTA = 4001
 
+STANZA_NON_TROVATA = "We can't find this room. Check the code, or it may have closed."
+
 # parole corte che al telefono non si confondono tra loro
 PAROLE_CODICE = [
     "APPLE", "BANJO", "CACTUS", "CASTLE", "COMET", "COOKIE", "DESERT", "DRAGON", "EAGLE", "FOREST",
@@ -275,7 +277,10 @@ def manda(stanza: dict, id_utente: str, messaggio: dict) -> None:
 
 
 def manda_a_tutti(stanza: dict, messaggio: dict, tranne: str | None = None) -> None:
-    testo = json.dumps(messaggio)
+    spedisci_a_tutti(stanza, json.dumps(messaggio), tranne)
+
+
+def spedisci_a_tutti(stanza: dict, testo: str, tranne: str | None = None) -> None:
     for id_utente in list(stanza["posta"]):
         if id_utente != tranne:
             spedisci(stanza, id_utente, testo)
@@ -370,9 +375,9 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": livekit})
     for id_altro in stanza["foto"]:
         manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
-    manda(stanza, id_utente, messaggio_foglio(stanza, stanza["foglio"]))
+    spedisci(stanza, id_utente, testo_del_foglio(stanza, stanza["foglio"]))
     if schermo_di(stanza) is not None:
-        manda(stanza, id_utente, messaggio_foglio(stanza, FOGLIO_SCHERMO))
+        spedisci(stanza, id_utente, testo_del_foglio(stanza, FOGLIO_SCHERMO))
     cambia(stanza)
     return posta
 
@@ -815,15 +820,30 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
         foglio["sfondo_cambiato"] = True
         segna_foglio(stanza, foglio)
     stanza["foglio"] = messaggio.foglio
-    manda_a_tutti(stanza, messaggio_foglio(stanza, messaggio.foglio))
+    spedisci_a_tutti(stanza, testo_del_foglio(stanza, messaggio.foglio))
     cambia(stanza)
 
 
-def messaggio_foglio(stanza: dict, numero: int) -> dict:
-    """Un foglio con tutto quello che c'è sopra."""
+def testo_del_foglio(stanza: dict, numero: int) -> str:
+    """Il messaggio `foglio`, con tutto quello che c'è sopra, già scritto in JSON."""
     foglio = foglio_indicato(stanza, numero)
-    tratti = list(foglio["tratti"].values())
-    return {"tipo": "foglio", "foglio": numero, "sfondo": foglio["sfondo"], "tratti": tratti}
+    inizio = json.dumps({"tipo": "foglio", "foglio": numero, "sfondo": foglio["sfondo"]})
+    # i tratti si aggiungono prima della graffa finale: vedi perché in `testo_dei_tratti`
+    return inizio[:-1] + ', "tratti": ' + testo_dei_tratti(foglio) + "}"
+
+
+def testo_dei_tratti(foglio: dict) -> str:
+    """Tutti i tratti in JSON, per il sito e per il database.
+
+    Il testo di ogni tratto si tiene da parte e si rifà solo se il tratto è cambiato: rifarli tutti ogni volta,
+    con la lavagna piena, fermava il server per secondi.
+    """
+    testi = []
+    for id_tratto, tratto in foglio["tratti"].items():
+        if id_tratto not in foglio["testi"]:
+            foglio["testi"][id_tratto] = json.dumps(tratto)
+        testi.append(foglio["testi"][id_tratto])
+    return "[" + ", ".join(testi) + "]"
 
 
 def segna_foglio(stanza: dict, foglio: dict) -> None:
@@ -1175,6 +1195,26 @@ def leggi_stanza(codice: str) -> dict | None:
     return stanza
 
 
+def chi_lo_ha_bloccato(id_utente: str) -> list[str]:
+    with Database() as db:
+        righe = db.leggi_tutti("SELECT da FROM blocchi WHERE a = ?", (id_utente,))
+    chi = []
+    for riga in righe:
+        chi.append(riga["da"])
+    return chi
+
+
+async def stanza_per(codice: str, id_utente: str) -> dict:
+    """La stanza con questo codice, se il suo host non ha bloccato questa persona."""
+    # i blocchi si leggono prima: dopo `prendi_stanza` non si aspetta più niente, o la stanza potrebbe chiudersi
+    bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, id_utente)
+    stanza = await prendi_stanza(codice, id_utente)
+    if stanza["host"] in bloccato_da:
+        # la stessa risposta di un codice sbagliato: chi è bloccato non deve accorgersene
+        raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+    return stanza
+
+
 async def prendi_stanza(codice: str, id_utente: str) -> dict:
     """La stanza dalla memoria, oppure dal database."""
     if codice in stanze_aperte:
@@ -1187,7 +1227,7 @@ async def prendi_stanza(codice: str, id_utente: str) -> dict:
         return stanze_aperte[codice]
     if stanza is None:
         segna_codice_sbagliato(id_utente)
-        raise Rifiuto("stanza_non_trovata", "We can't find this room. Check the code, or it may have closed.")
+        raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
     stanze_aperte[codice] = stanza
     return stanza
 
@@ -1211,20 +1251,6 @@ def testo_da_salvare(stanza: dict) -> str:
         if campo not in SOLO_IN_MEMORIA:
             da_salvare[campo] = valore
     return json.dumps(da_salvare)
-
-
-def testo_dei_tratti(foglio: dict) -> str:
-    """Tutti i tratti in JSON, per il database.
-
-    Il testo di ogni tratto si tiene da parte e si rifà solo se il tratto è cambiato: rifarli tutti a ogni
-    salvataggio, con la lavagna piena, fermava il server per secondi.
-    """
-    testi = []
-    for id_tratto, tratto in foglio["tratti"].items():
-        if id_tratto not in foglio["testi"]:
-            foglio["testi"][id_tratto] = json.dumps(tratto)
-        testi.append(foglio["testi"][id_tratto])
-    return "[" + ", ".join(testi) + "]"
 
 
 def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
@@ -1367,7 +1393,7 @@ def nuovo_codice() -> str:
 async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente)) -> dict:
     """Quello che si vede prima di entrare."""
     try:
-        stanza = await prendi_stanza(pulisci_codice(codice), utente["id"])
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
     except Rifiuto as rifiuto:
         raise errore(404, rifiuto.codice, rifiuto.messaggio)
     presenti = []
@@ -1498,7 +1524,7 @@ async def canale(websocket: WebSocket, codice: str) -> None:
     await websocket.accept()
     try:
         utente = await riconosci(websocket)
-        stanza = await prendi_stanza(pulisci_codice(codice), utente["id"])
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
         posta = fai_entrare(stanza, utente)
     except Rifiuto as rifiuto:
         avviso = {"tipo": "errore", "codice": rifiuto.codice, "messaggio": rifiuto.messaggio}
