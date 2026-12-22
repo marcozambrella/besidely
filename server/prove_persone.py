@@ -10,6 +10,7 @@ import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
 # con DATABASE_PROVE le stesse prove girano su un PostgreSQL di prova
@@ -1640,3 +1641,195 @@ def test_pescata_gratis_usata_piu_volte_insieme(lento, monkeypatch):
         chiamate.append((manda, ("POST", "/api/pesca", intestazione, {"gratis": True})))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
     assert leggi_utente(utente["id"])["pescate_senza_raro"] == 1
+
+
+# --- Fusi orari e calendario ---
+# Nel 2026 gli Stati Uniti spostano l'ora l'8 marzo (giorno di 23 ore) e il 1 novembre (giorno di 25 ore).
+
+NEW_YORK = "America/New_York"
+LOS_ANGELES = "America/Los_Angeles"
+ARIZONA = "America/Phoenix"
+HAWAII = "Pacific/Honolulu"
+
+
+def punta(orologio: Orologio, momento: str, fuso: str) -> None:
+    """Mette l'orologio a un'ora locale, per esempio punta(orologio, "2026-03-08 23:30", NEW_YORK)."""
+    locale = datetime.fromisoformat(momento).replace(tzinfo=ZoneInfo(fuso))
+    orologio.adesso = locale.astimezone(timezone.utc)
+
+
+def cambia_fuso(intestazione: dict, fuso: str) -> None:
+    assert client.patch("/api/io", json={"fuso": fuso}, headers=intestazione).status_code == 200
+
+
+def giorni_studiati(intestazione: dict) -> list[str]:
+    giorni = []
+    for giorno in leggi_progressi(intestazione)["calendario"]:
+        if giorno["stato"] == "studiato":
+            giorni.append(giorno["giorno"])
+    return giorni
+
+
+def test_che_giorno_e_intorno_a_mezzanotte(orologio):
+    # ore in UTC calcolate a mano: Arizona (-7) e Hawaii (-10) non spostano mai l'orologio
+    casi = [
+        ("2026-03-08T04:50", NEW_YORK, "2026-03-07"),  # 23:50, ancora ora solare (-5)
+        ("2026-03-09T04:10", NEW_YORK, "2026-03-09"),  # 00:10, già ora legale (-4)
+        ("2026-03-08T07:50", LOS_ANGELES, "2026-03-07"),  # 23:50 (-8)
+        ("2026-03-09T07:10", LOS_ANGELES, "2026-03-09"),  # 00:10 (-7)
+        ("2026-11-01T04:10", NEW_YORK, "2026-11-01"),  # 00:10 (-4)
+        ("2026-11-02T04:50", NEW_YORK, "2026-11-01"),  # 23:50 (-5)
+        ("2026-11-02T07:50", LOS_ANGELES, "2026-11-01"),  # 23:50 (-8)
+        ("2026-03-09T06:50", ARIZONA, "2026-03-08"),
+        ("2026-03-09T07:10", ARIZONA, "2026-03-09"),
+        ("2026-11-02T06:50", ARIZONA, "2026-11-01"),
+        ("2026-03-09T09:50", HAWAII, "2026-03-08"),
+        ("2026-11-02T10:10", HAWAII, "2026-11-02"),
+    ]
+    for momento, fuso, atteso in casi:
+        orologio.adesso = datetime.fromisoformat(momento).replace(tzinfo=timezone.utc)
+        assert progressi.oggi_in(fuso).isoformat() == atteso, momento + " " + fuso
+
+
+def test_streak_nelle_notti_del_cambio_dell_ora(orologio):
+    numero = 0
+    for fuso in [NEW_YORK, LOS_ANGELES, ARIZONA, HAWAII]:
+        numero = numero + 1
+        _, intestazione = nuovo_utente(f"cambioora{numero}")
+        cambia_fuso(intestazione, fuso)
+
+        # il giorno di 23 ore, dalla sera prima a poco dopo la mezzanotte seguente
+        for momento in ["2026-03-07 23:30", "2026-03-08 23:30", "2026-03-09 00:10"]:
+            punta(orologio, momento, fuso)
+            riepilogo = studia(orologio, intestazione, 15)
+        assert riepilogo["streak"] == 3
+        assert giorni_studiati(intestazione) == ["2026-03-07", "2026-03-08", "2026-03-09"]
+
+        # il giorno di 25 ore: la prima e l'ultima mezz'ora sono lo stesso giorno
+        for momento in ["2026-10-31 23:30", "2026-11-01 00:10", "2026-11-01 23:30"]:
+            punta(orologio, momento, fuso)
+            riepilogo = studia(orologio, intestazione, 15)
+        assert riepilogo["streak"] == 2
+        assert giorni_studiati(intestazione) == ["2026-10-31", "2026-11-01"]
+
+
+def test_minuti_giusti_mentre_l_ora_si_sposta(orologio):
+    _, intestazione = nuovo_utente("orasispostata")
+    # a marzo dalle 1:50 si passa alle 3:10, a novembre dalle 1:50 si torna alle 1:10: sono sempre 20 minuti
+    for momento in ["2026-03-08 01:50", "2026-11-01 01:50"]:
+        punta(orologio, momento, NEW_YORK)
+        assert studia(orologio, intestazione, 20)["minuti"] == 20
+
+
+def test_sessione_a_cavallo_della_mezzanotte(orologio):
+    _, intestazione = nuovo_utente("mezzanotte")
+    punta(orologio, "2026-04-14 23:50", NEW_YORK)
+    riepilogo = studia(orologio, intestazione, 30)
+    assert riepilogo["minuti"] == 30
+    assert riepilogo["monete"] == 30
+    assert riepilogo["streak"] == 1
+
+    # ogni battito va nel giorno in cui arriva, e il blocco conta per il giorno in cui finisce
+    assert leggi_progressi(intestazione)["calendario"] == [
+        {"giorno": "2026-04-14", "minuti": 9, "stato": "iniziato"},
+        {"giorno": "2026-04-15", "minuti": 21, "stato": "studiato"},
+    ]
+
+
+def test_chi_viaggia_non_perde_la_streak(orologio):
+    _, intestazione = nuovo_utente("viaggia")
+    punta(orologio, "2026-04-14 20:00", NEW_YORK)
+    studia(orologio, intestazione, 15)
+    punta(orologio, "2026-04-16 00:10", NEW_YORK)
+    studia(orologio, intestazione, 15)
+    # arriva a Los Angeles, dove è ancora il 15: può studiare anche quel giorno, che era coperto dal riposo
+    cambia_fuso(intestazione, LOS_ANGELES)
+    studia(orologio, intestazione, 15)
+    assert giorni_studiati(intestazione) == ["2026-04-14", "2026-04-15", "2026-04-16"]
+    punta(orologio, "2026-04-17 12:00", LOS_ANGELES)
+    assert studia(orologio, intestazione, 15)["streak"] == 4
+
+    # verso est si salta quasi un giorno: lo copre il riposo della settimana
+    cambia_fuso(intestazione, "Asia/Tokyo")
+    punta(orologio, "2026-04-19 09:00", "Asia/Tokyo")
+    assert studia(orologio, intestazione, 15)["streak"] == 5
+
+
+def test_amici_in_fusi_diversi(orologio):
+    est, est_h = nuovo_utente("costaest")
+    ovest, ovest_h = nuovo_utente("costaovest")
+    cambia_fuso(ovest_h, LOS_ANGELES)
+    # l'amicizia l'ha chiesta chi sta a New York: i giorni della streak insieme sono i suoi
+    diventa_amici(est, ovest)
+
+    casi = [
+        ("2026-04-15 00:30", 1),  # a Los Angeles è ancora il 14
+        ("2026-04-15 21:00", 1),  # stesso giorno a New York, anche se a Los Angeles è un altro
+        ("2026-04-16 00:30", 2),
+    ]
+    for momento, attesa in casi:
+        punta(orologio, momento, NEW_YORK)
+        sessione_est = inizia(est_h, stanza="COSTE")
+        sessione_ovest = inizia(ovest_h, stanza="COSTE")
+        for _ in range(15):
+            orologio.avanti(minuti=1)
+            client.post(f"/api/sessioni/{sessione_est}/battito", headers=est_h)
+            client.post(f"/api/sessioni/{sessione_ovest}/battito", headers=ovest_h)
+        progressi.sessione_condivisa_finita("COSTE", [est["id"], ovest["id"]])
+        # tutti e due vedono lo stesso numero
+        assert leggi_progressi(est_h)["streak_amici"][0]["streak"] == attesa, momento
+        assert leggi_progressi(ovest_h)["streak_amici"][0]["streak"] == attesa, momento
+
+    # la streak personale invece segue l'orologio di ognuno
+    assert giorni_studiati(est_h) == ["2026-04-15", "2026-04-16"]
+    assert giorni_studiati(ovest_h) == ["2026-04-14", "2026-04-15"]
+
+
+def test_stanza_cambia_mese_a_mezzanotte_locale(orologio):
+    _, est_h = nuovo_utente("meseest")
+    _, ovest_h = nuovo_utente("meseovest")
+    cambia_fuso(ovest_h, LOS_ANGELES)
+
+    # la sera del 31 gennaio in UTC è già febbraio, ma per loro no
+    punta(orologio, "2026-01-31 20:00", NEW_YORK)
+    studia(orologio, est_h, 15)
+    studia(orologio, ovest_h, 15)
+    assert leggi_progressi(est_h)["stanza_mese"]["mese"] == "2026-01"
+
+    # mezzanotte e mezza a New York: qui la stanza è nuova, a Los Angeles è ancora quella di gennaio
+    punta(orologio, "2026-02-01 00:30", NEW_YORK)
+    stanza_est = leggi_progressi(est_h)["stanza_mese"]
+    assert [stanza_est["mese"], stanza_est["oggetti"]] == ["2026-02", []]
+    stanza_ovest = leggi_progressi(ovest_h)["stanza_mese"]
+    assert [stanza_ovest["mese"], stanza_ovest["oggetti"]] == ["2026-01", ["tappeto"]]
+
+
+def test_anno_nuovo(orologio):
+    _, intestazione = nuovo_utente("capodanno")
+    punta(orologio, "2026-12-31 20:00", NEW_YORK)
+    studia(orologio, intestazione, 15)
+    stanza = leggi_progressi(intestazione)["stanza_mese"]
+    assert [stanza["mese"], stanza["tema"]] == ["2026-12", "luci_inverno"]
+
+    punta(orologio, "2027-01-01 00:10", NEW_YORK)
+    assert studia(orologio, intestazione, 15)["streak"] == 2
+    stanza = leggi_progressi(intestazione)["stanza_mese"]
+    assert [stanza["mese"], stanza["tema"], stanza["oggetti"]] == ["2027-01", "neve", ["tappeto"]]
+
+    # la settimana a cavallo dell'anno ha un solo riposo: usato il 30 dicembre, non copre il 1 gennaio
+    giorni = {date(2026, 12, 29): "studiato", date(2026, 12, 30): "riposo", date(2026, 12, 31): "studiato"}
+    nuovi = progressi.copri_giorni_saltati(giorni, 0, date(2027, 1, 2))
+    assert nuovi == {date(2027, 1, 1): "perso"}
+
+
+def test_29_febbraio(orologio):
+    _, intestazione = nuovo_utente("bisestile")
+    for momento in ["2028-02-28 20:00", "2028-02-29 20:00"]:
+        punta(orologio, momento, NEW_YORK)
+        studia(orologio, intestazione, 15)
+    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto", "lampada"]
+
+    punta(orologio, "2028-03-01 20:00", NEW_YORK)
+    assert studia(orologio, intestazione, 15)["streak"] == 3
+    assert giorni_studiati(intestazione) == ["2028-02-28", "2028-02-29", "2028-03-01"]
+    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto"]
