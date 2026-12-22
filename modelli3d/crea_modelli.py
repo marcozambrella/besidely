@@ -679,7 +679,7 @@ def berretto():
     return [(cupola, lana), (giro_cappello(0.052, 0.045), risvolto), (fondi(pompon, 500, lisciate=2), risvolto)]
 
 
-def tocco_da_laurea():
+def cappello_da_laurea():
     stoffa = materiale("stoffa", "#27364F")
     nappa = materiale("nappa", "#E2A93B")
     pezzi = [(fondi([calotta(0.05)], 500, lisciate=4), stoffa)]
@@ -700,17 +700,23 @@ def cappello_da_mago():
     tesa = tornio([(0, 0.03), (0.3, 0.03), (0.47, 0.014), (0.51, -0.008), (0.47, -0.026), (0.3, -0.014), (0, -0.014)], 32, 2, 2.0)
     cono = tubo([(0, 0, 0.02), (0, 0, 0.14), (0.01, 0.01, 0.3), (0.05, 0.02, 0.45), (0.15, 0.03, 0.56), (0.25, 0.03, 0.54)],
                 [0.37, 0.33, 0.21, 0.125, 0.07, 0.035], 28, 4)
-    pezzi = [(fondi([sposta(tesa, inclinato), sposta(cono, inclinato), calotta(0.05)], 1000, lisciate=4), stoffa)]
+    # il tubo ha il fondo tondo: si appiattisce, altrimenti scende sulla fronte
+    piatti = []
+    for x, y, z in cono[0]:
+        piatti.append((x, y, max(z, 0.0)))
+    cono = (piatti, cono[1])
+    pezzi = [(fondi([sposta(tesa, inclinato), sposta(cono, inclinato), calotta(0.05)], 1300, lisciate=4), stoffa)]
     nastro = ciambella((0, 0, 0.07), 0.352, 0.352, 0.018, 32, 8, alto=2.0)
     pezzi.append((sposta(nastro, inclinato), fascia))
     return pezzi
 
 
-CAPPELLI = {"berretto": berretto, "tocco": tocco_da_laurea, "mago": cappello_da_mago}
+# i nomi sono gli id del catalogo (web/src/catalogo.json)
+CAPPELLI = {"berretto": berretto, "cappello_da_laurea": cappello_da_laurea, "cappello_da_mago": cappello_da_mago}
 
 
 def crea_cappello(nome, genitore=None):
-    return crea_oggetto("cappello_" + nome, CAPPELLI[nome](), genitore=genitore)
+    return crea_oggetto(nome, CAPPELLI[nome](), genitore=genitore)
 
 
 # ------------------------------------------------------------------ il personaggio
@@ -1275,7 +1281,7 @@ def esporta_tutto(cartella):
     for nome in CAPPELLI:
         svuota_scena()
         crea_cappello(nome)
-        esporta(os.path.join(cartella, "cappello_" + nome + ".glb"))
+        esporta(os.path.join(cartella, nome + ".glb"))
     svuota_scena()
     crea_oggetto("occhiali", occhiali(materiale("montatura", COLORI_BASE["montatura"])))
     esporta(os.path.join(cartella, "occhiali_tondi.glb"))
