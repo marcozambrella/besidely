@@ -478,3 +478,181 @@ def test_messaggi_enormi():
     assert ben.rifiutato("chat", testo="a" * 50_000) == "troppo_grande"
     assert ben.rifiutato("mostra", immagine="a" * 600_000) == "troppo_grande"
     assert ana.ricevuto("chat") is None
+
+
+# --- lavagna ---
+
+PNG = "data:image/png;base64,iVBORw0KGgo="
+
+
+def tratto(nome: str, punti: list, foglio: int = 1) -> dict:
+    """I campi di un tratto di penna normale."""
+    return {
+        "foglio": foglio,
+        "id": nome,
+        "strumento": "penna",
+        "colore": "#112233",
+        "spessore": 0.005,
+        "punti": punti,
+    }
+
+
+def disegno_di(codice: str, numero: int = 1) -> dict:
+    """id del tratto -> i suoi punti, come li ha il server."""
+    punti = {}
+    for nome, salvato in stanze.stanze_aperte[codice]["fogli"][numero - 1]["tratti"].items():
+        punti[nome] = salvato["punti"]
+    return punti
+
+
+def test_tratto_continuato_arriva_a_pezzi():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.2], [0.123456, 0.2, 0.5]]))
+    ana.fa("tratto", **tratto("a1", [[0.3, 0.4]]))
+    arrivati = ben.leggi()
+    assert arrivati[0]["punti"] == [[0.1, 0.2], [0.1235, 0.2, 0.5]]
+    assert arrivati[1]["punti"] == [[0.3, 0.4]]
+    assert arrivati[1]["da"] == ana.id
+    assert len(arrivati) == 2  # nessuno `stato`: i tratti non lo fanno partire
+    assert ana.ricevuto("tratto") is None
+    assert len(cleo.leggi()) == 2
+    assert len(disegno_di(codice)["a1"]) == 3
+
+
+def test_senza_permesso_non_si_scrive():
+    codice, ana, ben, cleo = in_tre()
+    assert ben.rifiutato("tratto", **tratto("b1", [[0.1, 0.1]])) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=2) == "permesso_negato"
+    assert ben.rifiutato("pulisci", foglio=1) == "permesso_negato"
+    assert disegno_di(codice) == {}
+
+    # revoca a metà di un tratto: resta quello che c'era, il resto è rifiutato
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="lavagna", concesso=True)
+    ben.fa("tratto", **tratto("b1", [[0.1, 0.1]]))
+    ana.fa("togli_permesso", id_utente=ben.id, cosa="lavagna")
+    ben.leggi()
+    assert ben.rifiutato("tratto", **tratto("b1", [[0.2, 0.2]])) == "permesso_negato"
+    assert ben.rifiutato("cancella_tratto", foglio=1, id="b1") == "permesso_negato"
+    assert disegno_di(codice) == {"b1": [[0.1, 0.1]]}
+
+
+def test_cancellare_e_pulire():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="lavagna", concesso=True)
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ben.fa("tratto", **tratto("b1", [[0.1, 0.1]]))
+    ben.fa("tratto", **tratto("b2", [[0.1, 0.1]]))
+    assert ben.rifiutato("tratto", **tratto("a1", [[0.2, 0.2]])) == "mossa_non_valida"
+    assert ben.rifiutato("cancella_tratto", foglio=1, id="a1") == "permesso_negato"
+    assert ben.rifiutato("pulisci", foglio=1) == "permesso_negato"
+
+    ben.fa("cancella_tratto", foglio=1, id="b2")
+    ana.fa("cancella_tratto", foglio=1, id="b1")  # l'host cancella anche quelli degli altri
+    ana.fa("cancella_tratto", foglio=1, id="b1")  # già cancellato: nessun errore
+    assert cleo.ricevuto("cancella_tratto") == {"tipo": "cancella_tratto", "da": ana.id, "foglio": 1, "id": "b1"}
+    assert list(disegno_di(codice)) == ["a1"]
+
+    ana.fa("foglio", foglio=1, sfondo=PNG)
+    ana.fa("pulisci", foglio=1)
+    assert cleo.ricevuto("pulisci") == {"tipo": "pulisci", "da": ana.id, "foglio": 1}
+    assert disegno_di(codice) == {}
+    assert stanze.stanze_aperte[codice]["fogli"][0]["sfondo"] == PNG
+    assert stanze.stanze_aperte[codice]["punti_lavagna"] == 0
+
+
+def test_fogli_e_sfondo(monkeypatch):
+    monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("foglio", foglio=2, sfondo=PNG)
+    assert ben.ricevuto("foglio") == {"tipo": "foglio", "foglio": 2, "sfondo": PNG, "tratti": []}
+    assert [stato_di(codice)["foglio"], stato_di(codice)["fogli"]] == [2, 2]
+    assert ana.rifiutato("foglio", foglio=4) == "mossa_non_valida"
+
+    # un tratto su un foglio che nessuno guarda si tiene, ma non si manda
+    ana.fa("tratto", **tratto("a1", [[0.2, 0.2]]))
+    assert ben.ricevuto("tratto") is None
+    assert ana.rifiutato("tratto", **tratto("a9", [[0.2, 0.2]], foglio=7)) == "mossa_non_valida"
+
+    ana.fa("foglio", foglio=1)
+    arrivato = cleo.ricevuto("foglio")
+    assert arrivato["sfondo"] is None
+    assert arrivato["tratti"][0]["punti"] == [[0.1, 0.1], [0.2, 0.2]]
+
+    ana.fa("foglio", foglio=2)  # senza `sfondo` resta com'è
+    assert cleo.ricevuto("foglio")["sfondo"] == PNG
+    ana.fa("foglio", foglio=2, sfondo=None)
+    assert cleo.ricevuto("foglio")["sfondo"] is None
+
+    svg = "data:image/svg+xml;base64,PHN2Zz4="
+    assert ana.rifiutato("foglio", foglio=1, sfondo=svg) == "immagine_non_valida"
+    assert ana.rifiutato("foglio", foglio=1, sfondo=PNG + "<script>") == "immagine_non_valida"
+    ana.canale.send_json({"tipo": "foglio", "foglio": 1, "sfondo": "a" * (stanze.MASSIMO_SFONDO + 1)})
+    assert ana.canale.receive_json()["codice"] == "messaggio_sbagliato"
+    assert stato_di(codice)["foglio"] == 2
+
+
+def test_chi_rientra_ritrova_la_lavagna():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("foglio", foglio=1, sfondo=PNG)
+    cleo.cade()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("tratto", **tratto("a1", [[0.2, 0.2]]))
+    cleo.entra(codice)
+    foglio = cleo.ricevuto("foglio")
+    assert foglio["sfondo"] == PNG
+    assert foglio["tratti"][0]["da"] == ana.id
+    assert foglio["tratti"][0]["punti"] == [[0.1, 0.1], [0.2, 0.2]]
+
+
+def test_limiti_della_lavagna(monkeypatch):
+    monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
+    codice, ana, ben, cleo = in_tre()
+    cinquecento = [[0.5, 0.5]] * 500
+    for _ in range(6):
+        ana.fa("tratto", **tratto("lungo", cinquecento))
+    assert ana.rifiutato("tratto", **tratto("lungo", [[0.5, 0.5]])) == "lavagna_piena"
+
+    monkeypatch.setattr(stanze, "MASSIMO_PUNTI_STANZA", 3001)
+    ana.fa("tratto", **tratto("corto", [[0.5, 0.5]]))
+    assert ana.rifiutato("tratto", **tratto("altro", [[0.5, 0.5]])) == "lavagna_piena"
+    ana.fa("cancella_tratto", foglio=1, id="lungo")  # cancellando torna il posto
+    monkeypatch.setattr(stanze, "MASSIMO_TRATTI_FOGLIO", 2)
+    ana.fa("tratto", **tratto("altro", [[0.5, 0.5]]))
+    assert ana.rifiutato("tratto", **tratto("terzo", [[0.5, 0.5]])) == "lavagna_piena"
+    ana.fa("tratto", **tratto("altro", [[0.6, 0.6]]))  # continuare un tratto già iniziato si può ancora
+    assert len(disegno_di(codice)["altro"]) == 2
+
+    monkeypatch.setattr(stanze, "MASSIMO_FOGLI", 2)
+    ana.fa("foglio", foglio=2)
+    assert ana.rifiutato("foglio", foglio=3) == "lavagna_piena"
+
+
+def test_tratti_sbagliati():
+    codice, ana, ben, cleo = in_tre()
+    sbagliati = [
+        {"punti": [[1.1, 0.5]]},
+        {"punti": [[-0.1, 0.5]]},
+        {"punti": [[float("nan"), 0.5]]},
+        {"punti": [[0.5, float("inf")]]},
+        {"punti": [[0.5]]},
+        {"punti": [[0.5, 0.5, 0.5, 0.5]]},
+        {"punti": []},
+        {"punti": [[0.5, 0.5]] * 501},
+        {"punti": "ciao"},
+        {"spessore": 0},
+        {"spessore": 0.2},
+        {"spessore": float("nan")},
+        {"colore": "red"},
+        {"strumento": "bomba"},
+        {"id": "a b"},
+        {"id": "a" * 41},
+        {"foglio": None},
+    ]
+    for campi in sbagliati:
+        messaggio = {"tipo": "tratto", **tratto("a1", [[0.5, 0.5]])}
+        messaggio.update(campi)
+        ana.canale.send_json(messaggio)
+        assert ana.canale.receive_json()["codice"] == "messaggio_sbagliato", campi
+    assert ana.rifiutato("tratto", **tratto("a1", [[0.5, 0.5]] * 9000)) == "troppo_grande"
+    assert disegno_di(codice) == {}
