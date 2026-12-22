@@ -13,6 +13,7 @@ os.environ["LIVEKIT_URL"] = ""
 
 import time  # noqa: E402
 
+import jwt  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
@@ -478,3 +479,58 @@ def test_messaggi_enormi():
     assert ben.rifiutato("chat", testo="a" * 50_000) == "troppo_grande"
     assert ben.rifiutato("mostra", immagine="a" * 600_000) == "troppo_grande"
     assert ana.ricevuto("chat") is None
+
+
+# --- chiamata ---
+
+
+@pytest.fixture
+def con_livekit(monkeypatch):
+    """Chiavi finte: bastano per creare i token, che nessuno spedisce davvero."""
+    monkeypatch.setattr(stanze, "LIVEKIT_URL", "wss://prova.example.com")
+    monkeypatch.setattr(stanze, "LIVEKIT_API_KEY", "chiave")
+    monkeypatch.setattr(stanze, "LIVEKIT_API_SECRET", "segreto-finto-lungo-almeno-32-caratteri")
+
+
+def apri_token(livekit: dict) -> dict:
+    """Il contenuto del token, controllando anche la firma."""
+    return jwt.decode(livekit["token"], stanze.LIVEKIT_API_SECRET, algorithms=["HS256"])
+
+
+SOLO_VOCE = ["microphone", "camera"]
+ANCHE_SCHERMO = ["microphone", "camera", "screen_share", "screen_share_audio"]
+
+
+def test_senza_chiavi_la_stanza_funziona_muta():
+    codice, ana, ben, cleo = in_tre()
+    ben.canale.send_json({"tipo": "voce"})
+    assert ben.ricevuto("voce") == {"tipo": "voce", "livekit": None}
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="schermo", concesso=True)
+    assert scheda(codice, ben)["permessi"] == ["schermo"]
+
+
+def test_il_token_dice_chi_sei_e_cosa_puoi_trasmettere(con_livekit):
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    codice = ana.crea()
+    livekit = ana.entra(codice)["livekit"]
+    assert livekit["indirizzo"] == "wss://prova.example.com"
+    assert apri_token(livekit)["video"]["canPublishSources"] == ANCHE_SCHERMO
+
+    dati = apri_token(ben.entra(codice)["livekit"])
+    assert dati["sub"] == ben.id
+    assert dati["name"] == "Ben"
+    assert dati["exp"] - dati["nbf"] == 120
+    # l'elenco intero: un diritto in più, per esempio da amministratore, farebbe fallire la prova
+    assert dati["video"] == {
+        "roomJoin": True,
+        "room": codice,
+        "canPublish": True,
+        "canSubscribe": True,
+        "canPublishData": False,
+        "canPublishSources": SOLO_VOCE,
+    }
+
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="schermo", concesso=True)
+    ben.canale.send_json({"tipo": "voce"})
+    assert apri_token(ben.ricevuto("voce")["livekit"])["video"]["canPublishSources"] == ANCHE_SCHERMO

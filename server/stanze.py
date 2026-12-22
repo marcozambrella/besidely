@@ -13,6 +13,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -20,6 +21,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from livekit import api
 from pydantic import BaseModel, Field, ValidationError
 
 import modalita
@@ -50,7 +52,7 @@ MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
 MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce": 1}
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -312,7 +314,8 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     posta = asyncio.Queue(maxsize=MASSIMO_POSTA)
     stanza["posta"][id_utente] = posta
     controlla_host(stanza)
-    manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": None})
+    livekit = accesso_chiamata(stanza, persona)
+    manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": livekit})
     for id_altro in stanza["foto"]:
         manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
     cambia(stanza)
@@ -637,6 +640,11 @@ def su_mostra(stanza: dict, persona: dict, messaggio: MessaggioMostra) -> None:
     cambia(stanza)
 
 
+def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """Un token fresco, che il sito chiede un attimo prima di collegarsi alla chiamata."""
+    manda(stanza, persona["id"], {"tipo": "voce", "livekit": accesso_chiamata(stanza, persona)})
+
+
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
     """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
     return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
@@ -667,7 +675,50 @@ AZIONI = {
     "sottotitolo": (MessaggioSottotitolo, su_sottotitolo),
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
+    "voce": (MessaggioVuoto, su_voce),
 }
+
+
+# --- la chiamata (LiveKit) ---
+
+# voce, video e schermo passano da LiveKit, non da qui. Senza queste tre chiavi la stanza funziona, ma è muta
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "")
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
+
+# il token serve solo a collegarsi: se dura poco, uno vecchio non ridà un permesso tolto
+DURATA_TOKEN = timedelta(minutes=2)
+
+
+def chiamata_accesa() -> bool:
+    return LIVEKIT_URL != "" and LIVEKIT_API_KEY != "" and LIVEKIT_API_SECRET != ""
+
+
+def sorgenti_di(stanza: dict, persona: dict) -> list[str]:
+    """Cosa può trasmettere. La "camera" serve a tutti: è anche il video della galleria mostrato dall'avatar."""
+    sorgenti = ["microphone", "camera"]
+    if "schermo" in permessi_di(stanza, persona):
+        sorgenti.append("screen_share")
+        sorgenti.append("screen_share_audio")
+    return sorgenti
+
+
+def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
+    """Indirizzo e token per collegarsi, oppure None se la chiamata non c'è."""
+    if not chiamata_accesa():
+        return None
+    diritti = api.VideoGrants(
+        room_join=True,
+        room=stanza["codice"],
+        can_publish_sources=sorgenti_di(stanza, persona),
+        can_publish_data=False,  # i messaggi passano dal nostro canale, che li controlla
+    )
+    token = api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+    token.with_identity(persona["id"])
+    token.with_name(persona["soprannome"])
+    token.with_grants(diritti)
+    token.with_ttl(DURATA_TOKEN)
+    return {"indirizzo": LIVEKIT_URL, "token": token.to_jwt()}
 
 
 # --- trovare le stanze e salvarle ---
