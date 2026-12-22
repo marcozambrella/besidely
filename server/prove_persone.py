@@ -8,7 +8,7 @@ import random
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
@@ -22,10 +22,12 @@ from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import limiti  # noqa: E402
+import negozio  # noqa: E402
 import progressi  # noqa: E402
 import utenti  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
+from utenti import CATALOGO  # noqa: E402
 
 client = TestClient(app)
 
@@ -106,6 +108,39 @@ def leggi_progressi(intestazione: dict) -> dict:
 def regala_monete(utente: dict, quante: int) -> None:
     with Database() as db:
         db.esegui("UPDATE utenti SET monete = ? WHERE id = ?", (quante, utente["id"]))
+
+
+# Ogni richiesta è un thread vero. Una barriera li fa partire nello stesso istante, come due dita su due telefoni.
+
+
+def corri(barriera, risultati: list, posto: int, funzione, argomenti: tuple) -> None:
+    """Il lavoro di un thread: aspetta gli altri, chiama la funzione e segna com'è andata."""
+    barriera.wait(timeout=10)
+    try:
+        risultati[posto] = funzione(*argomenti)
+    except Exception as problema:
+        risultati[posto] = problema
+
+
+def tutte_insieme(chiamate: list) -> list:
+    """Riceve coppie (funzione, argomenti), le fa partire insieme e restituisce i risultati nello stesso ordine."""
+    barriera = threading.Barrier(len(chiamate))
+    risultati = [None] * len(chiamate)
+    fili = []
+    for posto in range(len(chiamate)):
+        funzione, argomenti = chiamate[posto]
+        filo = threading.Thread(target=corri, args=(barriera, risultati, posto, funzione, argomenti), daemon=True)
+        fili.append(filo)
+        filo.start()
+    for filo in fili:
+        filo.join(timeout=40)
+        assert not filo.is_alive(), "una richiesta è rimasta bloccata"
+    return risultati
+
+
+def manda(metodo: str, indirizzo: str, intestazione: dict, dati: dict | None = None):
+    """Una richiesta alle rotte, da usare dentro tutte_insieme."""
+    return client.request(metodo, indirizzo, headers=intestazione, json=dati)
 
 
 # --- Account ---
@@ -644,6 +679,255 @@ def test_presenza_e_chi_si_nasconde(orologio):
 # --- Negozio e pesca ---
 
 
+def pescate_a_vuoto(utente: dict, quante: int) -> None:
+    """Fa finta che la persona abbia già pescato tante volte senza trovare un raro."""
+    with Database() as db:
+        db.esegui("UPDATE utenti SET pescate_senza_raro = ? WHERE id = ?", (quante, utente["id"]))
+
+
+def oggetti_da_pescare() -> list[dict]:
+    """Tutto il catalogo tranne gli oggetti gratis."""
+    trovati = []
+    for oggetto in CATALOGO:
+        if not oggetto["gratis"]:
+            trovati.append(oggetto)
+    return trovati
+
+
+def tutti_gli_id() -> list[str]:
+    identificativi = []
+    for oggetto in CATALOGO:
+        identificativi.append(oggetto["id"])
+    return identificativi
+
+
+def test_catalogo_coerente():
+    prezzi = {"comune": 300, "non_comune": 600, "raro": 1200, "epico": 2000, "leggendario": 3000}
+    posti = ["testa", "viso", "corpo", "mano", "schiena", "banner"]
+    for oggetto in CATALOGO:
+        assert set(oggetto) == {"id", "nome", "posto", "rarita", "prezzo", "gratis"}
+        assert oggetto["posto"] in posti
+        if oggetto["gratis"]:
+            assert oggetto["rarita"] == "comune"
+            assert oggetto["prezzo"] == 0
+        else:
+            assert oggetto["prezzo"] == prezzi[oggetto["rarita"]]
+
+    # nessun id ripetuto
+    assert len(set(tutti_gli_id())) == len(CATALOGO)
+
+    # la pesca deve trovare qualcosa per ogni rarità
+    quanti = Counter()
+    for oggetto in oggetti_da_pescare():
+        quanti[oggetto["rarita"]] += 1
+    assert quanti["comune"] >= 5
+    for rarita in prezzi:
+        assert quanti[rarita] >= 1
+
+
+def test_compra_un_oggetto():
+    utente, intestazione = nuovo_utente("compra")
+    regala_monete(utente, 1000)
+
+    prima = client.get("/api/negozio", headers=intestazione).json()
+    assert prima["oggetti"] == CATALOGO
+    assert prima["monete"] == 1000
+    assert "berretto" in prima["posseduti"]  # gratis, quindi già di tutti
+    assert "cappellino" not in prima["posseduti"]
+
+    risposta = client.post("/api/negozio/compra", json={"id_oggetto": "cappellino"}, headers=intestazione)
+    assert risposta.status_code == 200
+    assert risposta.json()["monete"] == 700
+    assert "cappellino" in risposta.json()["posseduti"]
+
+    # la seconda volta non si paga di nuovo, e un oggetto gratis non si compra
+    for id_oggetto in ["cappellino", "berretto"]:
+        risposta = client.post("/api/negozio/compra", json={"id_oggetto": id_oggetto}, headers=intestazione)
+        assert risposta.status_code == 409
+        assert risposta.json()["detail"]["codice"] == "gia_tuo"
+
+    dopo = client.get("/api/negozio", headers=intestazione).json()
+    assert dopo["monete"] == 700
+    assert "cappellino" in dopo["posseduti"]
+
+
+def test_compra_senza_monete():
+    utente, intestazione = nuovo_utente("compra_senza_monete")
+    regala_monete(utente, 299)
+    risposta = client.post("/api/negozio/compra", json={"id_oggetto": "cappellino"}, headers=intestazione)
+    assert risposta.status_code == 409
+    assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
+
+    negozio_dopo = client.get("/api/negozio", headers=intestazione).json()
+    assert negozio_dopo["monete"] == 299
+    assert "cappellino" not in negozio_dopo["posseduti"]
+
+
+def test_compra_oggetto_inventato():
+    utente, intestazione = nuovo_utente("compra_inventato")
+    risposta = client.post("/api/negozio/compra", json={"id_oggetto": "spada_laser"}, headers=intestazione)
+    assert risposta.status_code == 404
+    assert risposta.json()["detail"]["codice"] == "oggetto_sconosciuto"
+
+
+def test_pescata_pagata():
+    utente, intestazione = nuovo_utente("pesca_pagata")
+    regala_monete(utente, 250)
+
+    stato = client.get("/api/pesca", headers=intestazione).json()
+    assert stato["prezzo"] == 250
+    assert stato["probabilita"] == negozio.PROBABILITA
+    assert stato["gratis_disponibile"] is False  # oggi non ha ancora studiato
+    assert stato["mancano_alla_garanzia"] == 10
+
+    risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
+    assert risposta.status_code == 200
+    pescata = risposta.json()
+    # il conto era a zero dopo il pagamento: resta solo quello che è uscito
+    assert pescata["saldo"] == pescata["monete"]
+    assert pescata["doppione"] is False
+
+    negozio_dopo = client.get("/api/negozio", headers=intestazione).json()
+    assert negozio_dopo["monete"] == pescata["saldo"]
+    if pescata["tipo"] == "oggetto":
+        assert pescata["oggetto"]["id"] in negozio_dopo["posseduti"]
+        assert pescata["oggetto"]["rarita"] == pescata["rarita"]
+    else:
+        assert pescata["rarita"] is None
+        assert pescata["monete"] in negozio.MONETE_PESCATE
+
+
+def test_pesca_senza_monete():
+    utente, intestazione = nuovo_utente("pesca_senza_monete")
+    regala_monete(utente, 249)
+    pescate_a_vuoto(utente, 9)
+    risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
+    assert risposta.status_code == 409
+    assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
+
+    # non è cambiato niente, nemmeno il conto verso la garanzia
+    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 249
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
+
+
+def test_pescata_gratis_una_al_giorno_dopo_aver_studiato(orologio):
+    utente, intestazione = nuovo_utente("pesca_gratis")
+
+    # prima di studiare non c'è
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 409
+    assert risposta.json()["detail"]["codice"] == "pescata_gratis_usata"
+
+    studia(orologio, intestazione, 15)
+    monete_prima = client.get("/api/negozio", headers=intestazione).json()["monete"]
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is True
+
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 200
+    # non toglie niente: il saldo può solo salire, se sono uscite monete
+    saldo = monete_prima + risposta.json()["monete"]
+    assert risposta.json()["saldo"] == saldo
+
+    # la seconda viene rifiutata, anche studiando ancora nello stesso giorno
+    studia(orologio, intestazione, 15)
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 409
+
+    # il giorno dopo torna, ma solo dopo aver studiato
+    orologio.avanti(giorni=1)
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    studia(orologio, intestazione, 15)
+    assert client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200
+
+
+def test_decima_pescata_garantita():
+    utente, intestazione = nuovo_utente("pesca_garanzia")
+    regala_monete(utente, 250)
+    pescate_a_vuoto(utente, 9)
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
+
+    pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
+    assert pescata["rarita"] in ["raro", "epico", "leggendario"]
+    assert pescata["mancano_alla_garanzia"] == 10
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 10
+
+
+def test_doppione_restituisce_monete():
+    utente, intestazione = nuovo_utente("pesca_doppione")
+    with Database() as db:
+        for oggetto in oggetti_da_pescare():
+            negozio.dai_oggetto(db, utente["id"], oggetto["id"])
+    regala_monete(utente, 250)
+    # con la garanzia esce di sicuro un oggetto, e questa persona li ha già tutti
+    pescate_a_vuoto(utente, 9)
+
+    pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
+    rimborsi = {"raro": 240, "epico": 400, "leggendario": 600}
+    assert pescata["doppione"] is True
+    assert pescata["monete"] == rimborsi[pescata["rarita"]]
+    assert pescata["saldo"] == pescata["monete"]
+    # anche un doppione raro fa ripartire il conto
+    assert pescata["mancano_alla_garanzia"] == 10
+
+
+def test_probabilita_dichiarate():
+    """200.000 pescate senza garanzia: le frequenze vere devono essere quelle mostrate dal sito."""
+    assert sum(negozio.PROBABILITA.values()) == 100
+    assert sum(negozio.MONETE_PESCATE.values()) == 100
+
+    sorte = random.Random(2026)
+    pescate = 200_000
+    usciti = Counter()
+    oggetti_usciti = Counter()
+    for _ in range(pescate):
+        # il conto resta sempre a zero, quindi la garanzia non scatta mai
+        pescata = negozio.estrai_pescata(sorte, 0, [])
+        if pescata["tipo"] == "monete":
+            usciti["monete"] += 1
+        else:
+            usciti[pescata["rarita"]] += 1
+            oggetti_usciti[pescata["oggetto"]["id"]] += 1
+
+    for voce, dichiarata in negozio.PROBABILITA.items():
+        misurata = usciti[voce] / pescate * 100
+        print(voce, "dichiarata", dichiarata, "misurata", round(misurata, 2))
+        # al massimo mezzo punto di scarto, ma per gli eventi rari un decimo della loro probabilità
+        scarto_massimo = min(0.5, dichiarata * 0.1)
+        assert abs(misurata - dichiarata) <= scarto_massimo
+
+    # escono tutti gli oggetti da pescare, e mai uno gratis
+    attesi = set()
+    for oggetto in oggetti_da_pescare():
+        attesi.add(oggetto["id"])
+    assert set(oggetti_usciti) == attesi
+
+
+def test_mai_dieci_pescate_senza_raro():
+    """200.000 pescate con la garanzia, da parte di una persona che ha già tutto."""
+    sorte = random.Random(2026)
+    pescate = 200_000
+    posseduti = tutti_gli_id()
+    pescate_senza_raro = 0
+    serie_piu_lunga = 0
+    alte = 0
+    monete_tornate = 0
+    for _ in range(pescate):
+        pescata = negozio.estrai_pescata(sorte, pescate_senza_raro, posseduti)
+        pescate_senza_raro = negozio.conto_dopo(pescate_senza_raro, pescata)
+        serie_piu_lunga = max(serie_piu_lunga, pescate_senza_raro)
+        monete_tornate += pescata["monete"]
+        if pescata["rarita"] in negozio.RARITA_GARANTITE:
+            alte += 1
+
+    print("raro o meglio:", round(alte / pescate * 100, 2), "su 100")
+    print("monete tornate in media:", round(monete_tornate / pescate, 1))
+    # nove di fila capitano, dieci mai
+    assert serie_piu_lunga == 9
+    # la pesca non si ripaga da sola: anche chi ha già tutto riceve meno di metà di quello che spende
+    assert monete_tornate / pescate < negozio.PREZZO_PESCATA / 2
+
+
 # --- Limiti ---
 # Queste prove chiamano le funzioni di limiti.py direttamente, con richieste costruite qui.
 
@@ -738,18 +1022,6 @@ def usati_oggi(chi: str, funzione: str) -> int:
     return riga["usati"]
 
 
-def insieme(funzione, *valori) -> list[str]:
-    """Venti chiamate uguali nello stesso momento: restituisce i codici degli errori, "" per chi è passato."""
-    with ThreadPoolExecutor(max_workers=20) as gruppo:
-        lavori = []
-        for _ in range(20):
-            lavori.append(gruppo.submit(codice_errore, funzione, *valori))
-    codici = []
-    for lavoro in lavori:
-        codici.append(lavoro.result())
-    return codici
-
-
 CASA = richiesta_da("198.51.100.1")
 SAM = {"id": "sam"}
 
@@ -781,7 +1053,10 @@ def test_tetto_di_tutta_l_app(monkeypatch):
 
 
 def test_richieste_insieme_non_superano_il_tetto():
-    codici = insieme(limiti.controlla_limite, CASA, SAM, "domanda")
+    chiamate = []
+    for _ in range(20):
+        chiamate.append((codice_errore, (limiti.controlla_limite, CASA, SAM, "domanda")))
+    codici = tutte_insieme(chiamate)
     assert codici.count("") == limiti.TETTI_PERSONA["domanda"]
     assert codici.count("limite_raggiunto") == 20 - limiti.TETTI_PERSONA["domanda"]
     assert usati_oggi("app", "tutte") == limiti.TETTI_PERSONA["domanda"]
@@ -829,7 +1104,10 @@ def test_ospite_non_scavalca_il_limite_con_intestazioni_false(monkeypatch):
 
 
 def test_ospiti_insieme_passa_uno_solo():
-    codici = insieme(limiti.controlla_ospite, CASA, "schema", "", "")
+    chiamate = []
+    for _ in range(20):
+        chiamate.append((codice_errore, (limiti.controlla_ospite, CASA, "schema", "", "")))
+    codici = tutte_insieme(chiamate)
     assert codici.count("") == 1
     assert codici.count("limite_raggiunto") == 19
     assert usati_oggi("ospiti", "tutte") == 1
@@ -1009,37 +1287,6 @@ def test_se_proxycheck_non_va_si_passa(monkeypatch, caplog):
 
 
 # --- Richieste contemporanee ---
-# Ogni richiesta è un thread vero. Una barriera li fa partire nello stesso istante, come due dita su due telefoni.
-
-
-def corri(barriera, risultati: list, posto: int, funzione, argomenti: tuple) -> None:
-    """Il lavoro di un thread: aspetta gli altri, chiama la funzione e segna com'è andata."""
-    barriera.wait(timeout=10)
-    try:
-        risultati[posto] = funzione(*argomenti)
-    except Exception as problema:
-        risultati[posto] = problema
-
-
-def tutte_insieme(chiamate: list) -> list:
-    """Riceve coppie (funzione, argomenti), le fa partire insieme e restituisce i risultati nello stesso ordine."""
-    barriera = threading.Barrier(len(chiamate))
-    risultati = [None] * len(chiamate)
-    fili = []
-    for posto in range(len(chiamate)):
-        funzione, argomenti = chiamate[posto]
-        filo = threading.Thread(target=corri, args=(barriera, risultati, posto, funzione, argomenti), daemon=True)
-        fili.append(filo)
-        filo.start()
-    for filo in fili:
-        filo.join(timeout=40)
-        assert not filo.is_alive(), "una richiesta è rimasta bloccata"
-    return risultati
-
-
-def manda(metodo: str, indirizzo: str, intestazione: dict, dati: dict | None = None):
-    """Una richiesta alle rotte, da usare dentro tutte_insieme."""
-    return client.request(metodo, indirizzo, headers=intestazione, json=dati)
 
 
 def conta_stati(risposte: list) -> dict:
@@ -1338,3 +1585,58 @@ def test_venti_password_sbagliate_insieme():
     # le altre prove usano la stessa rete: si riparte da zero
     with Database() as db:
         db.esegui("DELETE FROM tentativi_accesso")
+
+
+def quanti_posseduti(id_utente: str) -> int:
+    with Database() as db:
+        return len(db.leggi_tutti("SELECT id_oggetto FROM posseduti WHERE id_utente = ?", (id_utente,)))
+
+
+def test_stesso_oggetto_comprato_piu_volte_insieme():
+    utente, intestazione = nuovo_utente("compradoppio")
+    oggetto = utenti.trova_oggetto("cappellino")
+    # monete per tutti: gli altri clic vanno fermati perché l'oggetto è già suo, non perché mancano le monete
+    regala_monete(utente, oggetto["prezzo"] * 8)
+
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/negozio/compra", intestazione, {"id_oggetto": "cappellino"})))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+    assert leggi_utente(utente["id"])["monete"] == oggetto["prezzo"] * 7
+    assert quanti_posseduti(utente["id"]) == 1
+
+
+def pescata_sempre_uguale(sorte, pescate_senza_raro: int, posseduti: list[str]) -> dict:
+    """Al posto della sorte: esce sempre lo stesso cappellino e i doppioni non ridanno monete."""
+    oggetto = utenti.trova_oggetto("cappellino")
+    doppione = "cappellino" in posseduti
+    return {"tipo": "oggetto", "rarita": "comune", "oggetto": oggetto, "doppione": doppione, "monete": 0}
+
+
+def test_dieci_pescate_insieme_con_monete_per_tre(monkeypatch):
+    monkeypatch.setattr(negozio, "estrai_pescata", pescata_sempre_uguale)
+    utente, intestazione = nuovo_utente("pescadieci")
+    regala_monete(utente, negozio.PREZZO_PESCATA * 3)
+
+    chiamate = []
+    for _ in range(10):
+        chiamate.append((manda, ("POST", "/api/pesca", intestazione, {"gratis": False})))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 3, 409: 7}
+    dopo = leggi_utente(utente["id"])
+    assert dopo["monete"] == 0
+    # il conto verso la garanzia deve salire di tre: se due pescate si sovrappongono ne perde una
+    assert dopo["pescate_senza_raro"] == 3
+    assert quanti_posseduti(utente["id"]) == 1
+
+
+def test_pescata_gratis_usata_piu_volte_insieme(lento, monkeypatch):
+    monkeypatch.setattr(negozio, "estrai_pescata", pescata_sempre_uguale)
+    utente, intestazione = nuovo_utente("pescagratis")
+    assert studia(lento, intestazione, 15)["pescata_gratis"] is True
+
+    lento.pausa = PAUSA
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/pesca", intestazione, {"gratis": True})))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+    assert leggi_utente(utente["id"])["pescate_senza_raro"] == 1

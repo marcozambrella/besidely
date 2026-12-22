@@ -891,7 +891,8 @@ def compra_protezione(utente: dict = Depends(utente_corrente)) -> dict:
         # prima si chiudono i conti con i giorni passati: la protezione vale solo da oggi in poi
         aggiorna_streak(db, utente)
         if utente["protezioni"] >= PROTEZIONI_MASSIME:
-            raise errore(409, "protezioni_massime", "You already have the maximum of 2 streak freezes.")
+            messaggio = f"You already have the maximum of {PROTEZIONI_MASSIME} streak freezes."
+            raise errore(409, "protezioni_massime", messaggio)
         togli_monete(db, utente["id"], PREZZO_PROTEZIONE)
         db.esegui("UPDATE utenti SET protezioni = protezioni + 1 WHERE id = ?", (utente["id"],))
     return {"protezioni": utente["protezioni"] + 1, "monete": utente["monete"] - PREZZO_PROTEZIONE}
@@ -907,7 +908,8 @@ def recupera_streak(utente: dict = Depends(utente_corrente)) -> dict:
         if len(da_riempire) == 0:
             raise errore(409, "niente_da_recuperare", "There is no streak to repair right now.")
         if secondi_del_giorno(db, utente["id"], oggi) < MINUTI_PER_RECUPERARE * 60:
-            raise errore(409, "minuti_insufficienti", "Study 30 minutes today to repair your streak.")
+            messaggio = f"Study {MINUTI_PER_RECUPERARE} minutes today to repair your streak."
+            raise errore(409, "minuti_insufficienti", messaggio)
         for giorno in da_riempire:
             segna_giorno(db, utente["id"], giorno, "recuperato")
             giorni[giorno] = "recuperato"
