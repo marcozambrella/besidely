@@ -1,27 +1,36 @@
-// La lavagna condivisa: un foglio su cui si scrive con dito, penna o mouse.
+// La lavagna condivisa: un foglio su cui si scrive con dito, penna o mouse. Lo stesso foglio, trasparente,
+// va anche sopra lo schermo che qualcuno condivide.
 // Non parla col server: riceve i tratti dalle proprietà e avvisa chi la usa quando se ne fa o se ne cancella uno.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { getStroke } from 'perfect-freehand'
-import type { Punto, Tratto } from './api.ts'
+import { FOGLIO_SCHERMO } from './api.ts'
+import type { Punto, StrumentoTratto, Tratto } from './api.ts'
 
 // Il foglio è largo 1000 unità su ogni schermo: così i tratti hanno la stessa forma per tutti
 const LARGHEZZA_FOGLIO = 1000
 const PROPORZIONI_FOGLIO = 4 / 3 // larghezza diviso altezza, quando non c'è uno sfondo
 const ZOOM_MASSIMO = 8
+const MASSIMO_FOGLI = 20 // quanti ne accetta il server
 const RAGGIO_GOMMA = 12 // pixel sullo schermo
 
 const PAUSA_INVII = 50 // millisecondi tra due gruppi di punti dello stesso tratto
 const ATTESA_SECONDO_DITO = 300 // entro questi millisecondi un secondo dito vuol dire "sposta", non "scrivi"
 const TEMPO_IN_CORSO = 1500 // per quanti millisecondi dopo l'ultimo punto si vede il nome di chi scrive
+const MASSIMO_PUNTI = 2900 // il server ne accetta 3000 per tratto: un po' prima si continua con un tratto nuovo
 
-type Strumento = 'penna' | 'evidenziatore' | 'gomma'
+type Strumento = StrumentoTratto | 'gomma'
 
 const STRUMENTI: { valore: Strumento; nome: string }[] = [
   { valore: 'penna', nome: 'Pen' },
   { valore: 'evidenziatore', nome: 'Highlighter' },
+  { valore: 'linea', nome: 'Line' },
+  { valore: 'rettangolo', nome: 'Rectangle' },
+  { valore: 'cerchio', nome: 'Circle' },
   { valore: 'gomma', nome: 'Eraser' },
 ]
+// Queste hanno solo due punti, da dove si preme a dove si lascia, e partono tutte intere alla fine
+const FIGURE = ['linea', 'rettangolo', 'cerchio']
 const COLORI = [
   { valore: '#1b1b1f', nome: 'Black' },
   { valore: '#d32f2f', nome: 'Red' },
@@ -38,13 +47,14 @@ const SPESSORI = [
 const INGROSSA_EVIDENZIATORE = 4
 
 interface Proprieta {
-  foglio: number // quello aperto, da 1
+  foglio: number // quello aperto, da 1; FOGLIO_SCHERMO insieme a `schermo`
   quantiFogli: number
   suFoglio?: (foglio: number) => void // se manca, chi guarda non può cambiare pagina
   tratti: Tratto[] // di tutti i fogli, aggiornati con aggiornaTratti di api.ts
   io: string // id di chi usa questo schermo
   nomi: Record<string, string> // id -> soprannome
   sfondo?: string | HTMLCanvasElement // indirizzo di un'immagine, o pagina PDF (un canvas nuovo per ogni pagina)
+  schermo?: MediaStream // lo schermo condiviso, al posto del foglio bianco
   puoScrivere: boolean
   motivo?: string // perché non può scrivere, in inglese
   suTratto: (pezzo: Tratto) => void // solo i punti nuovi: va aggiunto a `tratti` e mandato agli altri
@@ -146,13 +156,38 @@ function inUnita(punto: Punto, proporzioni: number): { x: number; y: number } {
   return { x: punto[0] * LARGHEZZA_FOGLIO, y: (punto[1] * LARGHEZZA_FOGLIO) / proporzioni }
 }
 
+/** I punti per cui passa la linea, in unità del foglio. Le figure ne hanno solo due: gli altri si calcolano qui. */
+function percorso(tratto: Tratto, proporzioni: number): { x: number; y: number }[] {
+  const punti = []
+  for (const punto of tratto.punti) {
+    punti.push(inUnita(punto, proporzioni))
+  }
+  const a = punti[0]
+  const b = punti[punti.length - 1]
+  if (tratto.strumento === 'rettangolo') {
+    return [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]
+  }
+  if (tratto.strumento === 'cerchio') {
+    const giro = []
+    for (let i = 0; i <= 64; i++) {
+      const angolo = (i / 64) * 2 * Math.PI
+      giro.push({
+        x: (a.x + b.x) / 2 + (Math.cos(angolo) * (b.x - a.x)) / 2,
+        y: (a.y + b.y) / 2 + (Math.sin(angolo) * (b.y - a.y)) / 2,
+      })
+    }
+    return giro
+  }
+  return punti
+}
+
 /** Dice se il tratto passa a meno di `raggio` dal punto (tutto in unità del foglio). */
 function toccaTratto(tratto: Tratto, x: number, y: number, raggio: number, proporzioni: number): boolean {
   const vicino = raggio + (tratto.spessore * LARGHEZZA_FOGLIO) / 2
-  let a = inUnita(tratto.punti[0], proporzioni)
-  for (const punto of tratto.punti) {
+  const punti = percorso(tratto, proporzioni)
+  let a = punti[0]
+  for (const b of punti) {
     // distanza dal segmento che va dal punto precedente (a) a questo (b)
-    const b = inUnita(punto, proporzioni)
     const lunghezza2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2
     let quota = 0
     if (lunghezza2 > 0) {
@@ -170,8 +205,17 @@ function toccaTratto(tratto: Tratto, x: number, y: number, raggio: number, propo
 
 // ---------- Disegno ----------
 
-/** La forma piena di un tratto, in unità del foglio: vale per qualsiasi ingrandimento. */
+/** La forma di un tratto, in unità del foglio: vale per qualsiasi ingrandimento. */
 function creaForma(tratto: Tratto, proporzioni: number): Path2D {
+  if (FIGURE.includes(tratto.strumento)) {
+    const contorno = new Path2D()
+    for (const { x, y } of percorso(tratto, proporzioni)) {
+      contorno.lineTo(x, y)
+    }
+    return contorno
+  }
+
+  // a mano libera la linea è più larga dove si preme: la forma è il suo bordo, da riempire
   const punti: number[][] = []
   for (const punto of tratto.punti) {
     const { x, y } = inUnita(punto, proporzioni)
@@ -198,6 +242,14 @@ function creaForma(tratto: Tratto, proporzioni: number): Path2D {
 }
 
 function coloraTratto(pennello: CanvasRenderingContext2D, tratto: Tratto, forma: Path2D) {
+  if (FIGURE.includes(tratto.strumento)) {
+    pennello.strokeStyle = tratto.colore
+    pennello.lineWidth = tratto.spessore * LARGHEZZA_FOGLIO
+    pennello.lineCap = 'round'
+    pennello.lineJoin = 'round'
+    pennello.stroke(forma)
+    return
+  }
   pennello.globalAlpha = tratto.strumento === 'evidenziatore' ? 0.35 : 1
   pennello.fillStyle = tratto.colore
   pennello.fill(forma)
@@ -228,8 +280,8 @@ function preparaTela(
 // ---------- Componente ----------
 
 export default function Lavagna(proprieta: Proprieta) {
-  const { foglio, quantiFogli, suFoglio, tratti, io, nomi, sfondo, puoScrivere, suTratto, suCancella } =
-    proprieta
+  const { foglio, quantiFogli, suFoglio, tratti, io, nomi, sfondo, schermo } = proprieta
+  const { puoScrivere, suTratto, suCancella } = proprieta
   const motivo = proprieta.motivo ?? 'You can look at the board, but you cannot write on it right now.'
 
   const [strumento, setStrumento] = useState<Strumento>('penna')
@@ -240,12 +292,14 @@ export default function Lavagna(proprieta: Proprieta) {
   const [area, setArea] = useState<Misura>({ larghezza: 0, altezza: 0 })
   const [vista, setVista] = useState<Vista>({ zoom: 1, centroX: 0.5, centroY: 0.5 })
   const [caricata, setCaricata] = useState<HTMLImageElement | null>(null) // l'ultima immagine di sfondo scaricata
+  const [proporzioniSchermo, setProporzioniSchermo] = useState(16 / 9) // si sa solo quando il video parte
   const [idMio, setIdMio] = useState('') // il tratto che sto facendo adesso
   const [adesso, setAdesso] = useState(0)
   const [, setGiro] = useState(0) // cambia solo per ridisegnare il tratto in corso
 
   const nomeGruppo = useId()
   const riquadro = useRef<HTMLDivElement>(null)
+  const video = useRef<HTMLVideoElement>(null)
   const telaFerma = useRef<HTMLCanvasElement>(null)
   const telaViva = useRef<HTMLCanvasElement>(null)
   const gesto = useRef<Gesto | null>(null)
@@ -260,7 +314,9 @@ export default function Lavagna(proprieta: Proprieta) {
     immagine = caricata // finché non arriva quella giusta il foglio resta bianco
   }
   let proporzioni = PROPORZIONI_FOGLIO
-  if (immagine !== null) {
+  if (schermo !== undefined) {
+    proporzioni = proporzioniSchermo
+  } else if (immagine !== null) {
     proporzioni = immagine.width / immagine.height
   }
   const rettangolo = rettangoloFoglio(vista, area, proporzioni)
@@ -330,6 +386,13 @@ export default function Lavagna(proprieta: Proprieta) {
     }
   }, [sfondo])
 
+  // React non sa dare un MediaStream a <video>: si mette a mano
+  useEffect(() => {
+    if (video.current !== null && schermo !== undefined) {
+      video.current.srcObject = schermo
+    }
+  }, [schermo])
+
   // Finché qualcuno scrive si ricontrolla ogni mezzo secondo se ha finito
   const qualcunoScrive = inCorso.length > 0
   useEffect(() => {
@@ -347,9 +410,11 @@ export default function Lavagna(proprieta: Proprieta) {
   useLayoutEffect(() => {
     const pennello = preparaTela(telaFerma.current!, area, rettangolo)
     const altezzaFoglio = LARGHEZZA_FOGLIO / proporzioni
-    pennello.fillStyle = '#ffffff' // sempre bianco: i colori dei tratti devono leggersi uguali per tutti
-    pennello.fillRect(0, 0, LARGHEZZA_FOGLIO, altezzaFoglio)
-    if (immagine !== null) {
+    if (schermo === undefined) {
+      pennello.fillStyle = '#ffffff' // sempre bianco: i colori dei tratti devono leggersi uguali per tutti
+      pennello.fillRect(0, 0, LARGHEZZA_FOGLIO, altezzaFoglio)
+    }
+    if (schermo === undefined && immagine !== null) {
       pennello.drawImage(immagine, 0, 0, LARGHEZZA_FOGLIO, altezzaFoglio)
     }
     for (const tratto of fermi) {
@@ -357,7 +422,7 @@ export default function Lavagna(proprieta: Proprieta) {
     }
     // `fermi` è un elenco nuovo a ogni giro: per sapere se è cambiato davvero si guarda `elencoFermi`
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [elencoFermi, foglio, area, vista, immagine])
+  }, [elencoFermi, foglio, area, vista, immagine, schermo, proporzioni])
 
   // Senza elenco di dipendenze: a ogni giro si rifà, ma qui ci sono solo pochi tratti
   useLayoutEffect(() => {
@@ -434,6 +499,11 @@ export default function Lavagna(proprieta: Proprieta) {
   }
 
   function continua(tratto: Tratto, evento: globalThis.PointerEvent) {
+    if (FIGURE.includes(tratto.strumento)) {
+      tratto.punti = [tratto.punti[0], puntoSulFoglio(evento)]
+      chiediFotogramma()
+      return
+    }
     // il browser dà un evento per fotogramma, ma dentro ci sono anche le posizioni intermedie (non sugli iPad vecchi)
     let campioni = [evento]
     if (evento.getCoalescedEvents !== undefined && evento.getCoalescedEvents().length > 0) {
@@ -466,6 +536,9 @@ export default function Lavagna(proprieta: Proprieta) {
     if (corrente.tratto === null || corrente.inviati === corrente.tratto.punti.length) {
       return
     }
+    if (FIGURE.includes(corrente.tratto.strumento) && gesto.current !== null) {
+      return // finché si trascina la figura cambia tutta: si manda quando è finita
+    }
     const nuovi = corrente.tratto.punti.slice(corrente.inviati)
     corrente.inviati = corrente.tratto.punti.length
     corrente.ultimoInvio = Date.now()
@@ -479,6 +552,10 @@ export default function Lavagna(proprieta: Proprieta) {
     setIdMio('')
     if (corrente === null || corrente.tratto === null) {
       return
+    }
+    const figura = FIGURE.includes(corrente.tratto.strumento)
+    if (figura && corrente.tratto.punti.length === 1) {
+      return // solo un tocco: non è una figura
     }
     if (!butta) {
       inviaPunti(corrente)
@@ -576,6 +653,10 @@ export default function Lavagna(proprieta: Proprieta) {
         cancellaSotto(corrente, evento)
       } else {
         continua(corrente.tratto, evento.nativeEvent)
+        if (corrente.tratto.punti.length >= MASSIMO_PUNTI) {
+          finisci(false)
+          inizia(evento)
+        }
       }
       return
     }
@@ -647,6 +728,8 @@ export default function Lavagna(proprieta: Proprieta) {
   }
 
   // ---------- Pagina ----------
+
+  const nomeFoglio = foglio === FOGLIO_SCHERMO ? 'Shared screen' : 'Page ' + foglio
 
   return (
     <section className="lavagna" aria-label="Whiteboard">
@@ -726,21 +809,28 @@ export default function Lavagna(proprieta: Proprieta) {
           </button>
         </div>
 
-        <div role="group" aria-label="Pages">
-          {suFoglio && (
-            <button type="button" onClick={() => suFoglio(foglio - 1)} disabled={foglio <= 1}>
-              Previous page
-            </button>
-          )}
-          <span>
-            Page {foglio} of {quantiFogli}
-          </span>
-          {suFoglio && (
-            <button type="button" onClick={() => suFoglio(foglio + 1)} disabled={foglio >= quantiFogli}>
-              Next page
-            </button>
-          )}
-        </div>
+        {foglio !== FOGLIO_SCHERMO && (
+          <div role="group" aria-label="Pages">
+            {suFoglio && (
+              <button type="button" onClick={() => suFoglio(foglio - 1)} disabled={foglio <= 1}>
+                Previous page
+              </button>
+            )}
+            <span>
+              Page {foglio} of {quantiFogli}
+            </span>
+            {suFoglio && foglio < quantiFogli && (
+              <button type="button" onClick={() => suFoglio(foglio + 1)}>
+                Next page
+              </button>
+            )}
+            {suFoglio && foglio === quantiFogli && (
+              <button type="button" onClick={() => suFoglio(foglio + 1)} disabled={foglio >= MASSIMO_FOGLI}>
+                New page
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <p className="lavagna-avviso" role="status">
@@ -753,13 +843,31 @@ export default function Lavagna(proprieta: Proprieta) {
         style={{ cursor: puoScrivere ? 'crosshair' : 'grab' }}
         tabIndex={0}
         role="group"
-        aria-label={`Page ${foglio}. Arrow keys move the page, plus and minus zoom.`}
+        aria-label={nomeFoglio + '. Arrow keys move it, plus and minus zoom.'}
         onPointerDown={suGiu}
         onPointerMove={suMuovi}
         onPointerUp={suFine}
         onPointerCancel={suFine}
         onKeyDown={suTasto}
       >
+        {schermo !== undefined && (
+          <video
+            ref={video}
+            autoPlay
+            muted
+            playsInline
+            onResize={(evento) => {
+              // anche a metà: chi condivide può allargare la finestra o passare a un'altra
+              setProporzioniSchermo(evento.currentTarget.videoWidth / evento.currentTarget.videoHeight)
+            }}
+            style={{
+              left: rettangolo.sinistra,
+              top: rettangolo.alto,
+              width: rettangolo.larghezza,
+              height: rettangolo.altezza,
+            }}
+          />
+        )}
         <canvas ref={telaFerma} />
         <canvas ref={telaViva} />
         {Object.values(chiScrive).map((tratto) => {
@@ -802,6 +910,7 @@ const STILE = `
 }
 .lavagna-area:focus-visible { outline: 3px solid var(--accento, #1565c0); }
 .lavagna-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lavagna-area video { position: absolute; }
 .lavagna-nome {
   position: absolute; margin: 10px 0 0 10px; padding: 1px 8px; border-radius: 10px; font-size: 14px;
   white-space: nowrap; pointer-events: none; color: #ffffff; background: #1b1b1f;
