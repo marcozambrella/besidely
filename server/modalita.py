@@ -57,6 +57,7 @@ SCELTA_MULTIPLA = "Section I: Multiple Choice"
 PARTE_A = "Section I, Part A: Multiple Choice"
 PARTE_B = "Section I, Part B: Short Answer"
 APERTE = "Section II: Free Response"
+SAGGI = "Section II: Document-Based Question and Long Essay"
 
 ESAMI = {
     "sat": {
@@ -109,11 +110,11 @@ ESAMI = {
     },
     "ap_us_history": {
         "nome": "AP U.S. History",
-        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (APERTE, 100)],
+        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (SAGGI, 100)],
     },
     "ap_world_history": {
         "nome": "AP World History: Modern",
-        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (APERTE, 100)],
+        "sezioni": [(PARTE_A, 55), (PARTE_B, 40), (RIPOSO, 10), (SAGGI, 100)],
     },
     "ap_us_government": {
         "nome": "AP U.S. Government",
@@ -458,6 +459,8 @@ def tappa_dopo(stanza: dict, quando: float) -> None:
             comincia_fase(stanza, tappa["fase"], tappa["secondi"], quando)
             timer["titolo"] = tappa["titolo"]
             timer["giro"] = tappa["giro"]
+            if timer["chi"] != tappa["chi"]:
+                stanza["turno"] = None  # la parola data durante la spiegazione di prima non vale più
             timer["chi"] = tappa["chi"]
             return
     comincia_fase(stanza, "fine", None, quando)

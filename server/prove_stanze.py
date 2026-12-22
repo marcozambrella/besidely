@@ -833,6 +833,7 @@ def test_teach_it_in_tre():
     ana.leggi()
     passano(1)
     assert [fase_di(codice), gioco_di(codice)["chi"]] == ["spiega", cleo.id]
+    assert stato_di(codice)["turno"] is None  # la parola data da Ben finisce con lui
     ana.fa("timer", azione="salta")
     ana.fa("timer", azione="salta")
     assert fase_di(codice) == "fine"
