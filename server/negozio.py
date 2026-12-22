@@ -10,11 +10,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from database import Database, adesso
-from limiti import errore
+from progressi import oggi_di, pescata_gratis
 from utenti import (
     CATALOGO,
     aggiungi_monete,
     blocca_utente,
+    errore,
     oggetti_posseduti,
     togli_monete,
     trova_oggetto,
@@ -163,3 +164,56 @@ def compra(dati: Acquisto, utente: dict = Depends(utente_corrente)) -> dict:
         posseduti = oggetti_posseduti(db, utente["id"])
         monete = leggi_monete(db, utente["id"])
     return {"posseduti": posseduti, "monete": monete}
+
+
+# --- Pesca ---
+
+
+@router.get("/pesca")
+def stato_pesca(utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        gratis_disponibile = pescata_gratis(db, utente)
+    return {
+        "probabilita": PROBABILITA,
+        "prezzo": PREZZO_PESCATA,
+        "gratis_disponibile": gratis_disponibile,
+        "mancano_alla_garanzia": mancano_alla_garanzia(utente["pescate_senza_raro"]),
+    }
+
+
+@router.post("/pesca")
+def pesca(dati: Pescata, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        # i dati freschi: un'altra pescata può essere finita un attimo fa
+        utente = blocca_utente(db, utente["id"])
+
+        # 1. si paga, con le monete o con la pescata gratis di oggi
+        if dati.gratis:
+            if not pescata_gratis(db, utente):
+                raise errore(409, "pescata_gratis_usata", "You get one free catch a day, after a study session.")
+            db.esegui(
+                "UPDATE utenti SET giorno_pesca_gratis = ? WHERE id = ?",
+                (oggi_di(utente).isoformat(), utente["id"]),
+            )
+        else:
+            togli_monete(db, utente["id"], PREZZO_PESCATA)
+
+        # 2. si tira a sorte
+        posseduti = oggetti_posseduti(db, utente["id"])
+        pescata = estrai_pescata(SORTE, utente["pescate_senza_raro"], posseduti)
+
+        # 3. si consegna quello che è uscito
+        if pescata["tipo"] == "oggetto" and not pescata["doppione"]:
+            dai_oggetto(db, utente["id"], pescata["oggetto"]["id"])
+        aggiungi_monete(db, utente["id"], pescata["monete"])
+
+        # 4. si aggiorna il conto verso la garanzia
+        pescate_senza_raro = conto_dopo(utente["pescate_senza_raro"], pescata)
+        db.esegui(
+            "UPDATE utenti SET pescate_senza_raro = ? WHERE id = ?",
+            (pescate_senza_raro, utente["id"]),
+        )
+        pescata["saldo"] = leggi_monete(db, utente["id"])
+
+    pescata["mancano_alla_garanzia"] = mancano_alla_garanzia(pescate_senza_raro)
+    return pescata

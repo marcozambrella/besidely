@@ -641,10 +641,10 @@ def test_presenza_e_chi_si_nasconde(orologio):
 # --- Negozio e pesca ---
 
 
-def cambia_utente(utente: dict, colonna: str, valore) -> None:
-    """Prepara una situazione di partenza scrivendo nel database (colonna la scelgono solo le prove)."""
+def pescate_a_vuoto(utente: dict, quante: int) -> None:
+    """Fa finta che la persona abbia già pescato tante volte senza trovare un raro."""
     with Database() as db:
-        db.esegui("UPDATE utenti SET " + colonna + " = ? WHERE id = ?", (valore, utente["id"]))
+        db.esegui("UPDATE utenti SET pescate_senza_raro = ? WHERE id = ?", (quante, utente["id"]))
 
 
 def oggetti_da_pescare() -> list[dict]:
@@ -689,7 +689,7 @@ def test_catalogo_coerente():
 
 def test_compra_un_oggetto():
     utente, intestazione = nuovo_utente("compra")
-    cambia_utente(utente, "monete", 1000)
+    regala_monete(utente, 1000)
 
     prima = client.get("/api/negozio", headers=intestazione).json()
     assert prima["oggetti"] == CATALOGO
@@ -715,7 +715,7 @@ def test_compra_un_oggetto():
 
 def test_compra_senza_monete():
     utente, intestazione = nuovo_utente("compra_senza_monete")
-    cambia_utente(utente, "monete", 299)
+    regala_monete(utente, 299)
     risposta = client.post("/api/negozio/compra", json={"id_oggetto": "cappellino"}, headers=intestazione)
     assert risposta.status_code == 409
     assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
@@ -730,6 +730,107 @@ def test_compra_oggetto_inventato():
     risposta = client.post("/api/negozio/compra", json={"id_oggetto": "spada_laser"}, headers=intestazione)
     assert risposta.status_code == 404
     assert risposta.json()["detail"]["codice"] == "oggetto_sconosciuto"
+
+
+def test_pescata_pagata():
+    utente, intestazione = nuovo_utente("pesca_pagata")
+    regala_monete(utente, 250)
+
+    stato = client.get("/api/pesca", headers=intestazione).json()
+    assert stato["prezzo"] == 250
+    assert stato["probabilita"] == negozio.PROBABILITA
+    assert stato["gratis_disponibile"] is False  # oggi non ha ancora studiato
+    assert stato["mancano_alla_garanzia"] == 10
+
+    risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
+    assert risposta.status_code == 200
+    pescata = risposta.json()
+    # il conto era a zero dopo il pagamento: resta solo quello che è uscito
+    assert pescata["saldo"] == pescata["monete"]
+    assert pescata["doppione"] is False
+
+    negozio_dopo = client.get("/api/negozio", headers=intestazione).json()
+    assert negozio_dopo["monete"] == pescata["saldo"]
+    if pescata["tipo"] == "oggetto":
+        assert pescata["oggetto"]["id"] in negozio_dopo["posseduti"]
+        assert pescata["oggetto"]["rarita"] == pescata["rarita"]
+    else:
+        assert pescata["rarita"] is None
+        assert pescata["monete"] in negozio.MONETE_PESCATE
+
+
+def test_pesca_senza_monete():
+    utente, intestazione = nuovo_utente("pesca_senza_monete")
+    regala_monete(utente, 249)
+    pescate_a_vuoto(utente, 9)
+    risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
+    assert risposta.status_code == 409
+    assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
+
+    # non è cambiato niente, nemmeno il conto verso la garanzia
+    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 249
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
+
+
+def test_pescata_gratis_una_al_giorno_dopo_aver_studiato(orologio):
+    utente, intestazione = nuovo_utente("pesca_gratis")
+
+    # prima di studiare non c'è
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 409
+    assert risposta.json()["detail"]["codice"] == "pescata_gratis_usata"
+
+    studia(orologio, intestazione, 15)
+    monete_prima = client.get("/api/negozio", headers=intestazione).json()["monete"]
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is True
+
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 200
+    # non toglie niente: il saldo può solo salire, se sono uscite monete
+    saldo = monete_prima + risposta.json()["monete"]
+    assert risposta.json()["saldo"] == saldo
+
+    # la seconda viene rifiutata, anche studiando ancora nello stesso giorno
+    studia(orologio, intestazione, 15)
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert risposta.status_code == 409
+
+    # il giorno dopo torna, ma solo dopo aver studiato
+    orologio.avanti(giorni=1)
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    studia(orologio, intestazione, 15)
+    assert client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200
+
+
+def test_decima_pescata_garantita():
+    utente, intestazione = nuovo_utente("pesca_garanzia")
+    regala_monete(utente, 250)
+    pescate_a_vuoto(utente, 9)
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
+
+    pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
+    assert pescata["rarita"] in ["raro", "epico", "leggendario"]
+    assert pescata["mancano_alla_garanzia"] == 10
+    assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 10
+
+
+def test_doppione_restituisce_monete():
+    utente, intestazione = nuovo_utente("pesca_doppione")
+    with Database() as db:
+        for oggetto in oggetti_da_pescare():
+            negozio.dai_oggetto(db, utente["id"], oggetto["id"])
+    regala_monete(utente, 250)
+    # con la garanzia esce di sicuro un oggetto, e questa persona li ha già tutti
+    pescate_a_vuoto(utente, 9)
+
+    pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
+    rimborsi = {"raro": 240, "epico": 400, "leggendario": 600}
+    assert pescata["doppione"] is True
+    assert pescata["monete"] == rimborsi[pescata["rarita"]]
+    assert pescata["saldo"] == pescata["monete"]
+    # anche un doppione raro fa ripartire il conto
+    assert pescata["mancano_alla_garanzia"] == 10
 
 
 def test_probabilita_dichiarate():
