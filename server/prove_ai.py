@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
+import consigliere  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 
@@ -158,6 +159,9 @@ class ModelloFinto:
     def segna_limite(self, richiesta, utente: dict, funzione: str) -> None:
         self.limiti.append(funzione)
 
+    def segna_ospite(self, richiesta, funzione: str, controllo_robot: str, codice_giudici: str) -> None:
+        self.limiti.append("ospite " + funzione)
+
     def chiama(self, percorso: str, corpo: dict) -> dict:
         self.richieste.append(corpo)
         if percorso == "embeddings":
@@ -184,6 +188,7 @@ def modello(monkeypatch):
     monkeypatch.setattr(appunti, "AI_ACCESA", True)
     monkeypatch.setattr(appunti, "chiama_cloudflare", finto.chiama)
     monkeypatch.setattr(appunti, "controlla_limite", finto.segna_limite)
+    monkeypatch.setattr(consigliere, "controlla_ospite", finto.segna_ospite)
     return finto
 
 
@@ -659,3 +664,93 @@ def test_un_altro_utente_non_tocca_nulla():
     carte = client.get(mazzo, headers=io).json()["carte"]
     assert len(carte) == 1
     assert carte[0]["scatola"] == 0
+
+
+# ---------- Consigliere ----------
+
+
+def scheda_finta(nome: str, affermazione: str) -> dict:
+    return {
+        "id": nome,
+        "affermazione": affermazione,
+        "spiegazione": "A study with 100 students.",
+        "consiglio": "Try it today.",
+        "limite": "Small study.",
+        "parole": ["test tomorrow"],
+        "titolo": "Title of " + nome,
+        "autori": "Rossi A",
+        "anno": 2013,
+        "indirizzo": "https://doi.org/10.1/" + nome,
+    }
+
+
+@pytest.fixture
+def schede(monkeypatch):
+    finte = [scheda_finta("sleep", "Sleep helps memory."), scheda_finta("phone", "A phone nearby distracts you.")]
+    monkeypatch.setattr(consigliere, "SCHEDE", finte)
+
+
+def consiglio(io: dict, domanda: str):
+    return client.post("/api/consigliere", json={"domanda": domanda}, headers=io)
+
+
+def test_consigliere_con_fonti_vere(modello, schede):
+    io = iscrivi("consiglio@example.com")
+    # il modello cita anche uno studio che non esiste: tra le fonti non deve comparire
+    modello.risposte = [{"schede": ["sleep", "harvard-2025"], "risposta": "Go to bed early."}]
+    risposta = consiglio(io, "Should I sleep before a test?").json()
+    assert risposta["risposta"] == "Go to bed early."
+    assert risposta["fonti"] == [
+        {"titolo": "Title of sleep", "autori": "Rossi A", "anno": 2013, "indirizzo": "https://doi.org/10.1/sleep"}
+    ]
+    assert modello.limiti == ["consigliere"]
+
+
+def test_consigliere_senza_fonti_non_inventa(modello, schede):
+    io = iscrivi("senzafonti@example.com")
+    modello.risposte = [{"schede": [], "risposta": "Buy Bitcoin."}]
+    assert consiglio(io, "How do I get rich?").json()["risposta"] == consigliere.SENZA_FONTI
+
+
+def test_pericolo_risponde_sempre_il_server(modello, monkeypatch):
+    # anche con l'AI spenta e senza account
+    monkeypatch.setattr(appunti, "AI_ACCESA", False)
+    io = iscrivi("pericolo@example.com")
+    for domanda in ["I want to die", "i dont want to be alive", "Sometimes I think about suicide", "I self-harm"]:
+        risposta = consiglio(io, domanda).json()
+        assert risposta["pericolo"] is True
+        assert "988" in risposta["risposta"]
+        prova = client.post("/api/prova/consigliere", json={"domanda": domanda})
+        assert "988" in prova.json()["risposta"]
+    assert modello.richieste == []
+    assert modello.limiti == []
+    for domanda in ["My phone is killing my focus", "How do I not die of boredom?"]:
+        assert consigliere.e_in_pericolo(domanda) is False
+
+
+# ---------- Prova senza account ----------
+
+
+def test_prova_senza_account(modello):
+    frase = "Mitochondria release energy from sugar."
+    modello.risposte = [risposta_ai("They release energy.", (2, frase))]
+    risposta = client.post("/api/prova/domanda", json={"pagine": PAGINE, "domanda": "What do mitochondria do?"})
+    assert risposta.json()["citazioni"] == [{"pagina": 2, "frase": frase}]
+    modello.risposte = [{"carte": [{"fronte": "Where?", "retro": "In the chloroplast.", "pagina": 1}]}]
+    risposta = client.post("/api/prova/flashcard", json={"pagine": PAGINE})
+    assert risposta.json()["carte"][0]["id"] == "1"
+    assert modello.limiti == ["ospite domanda", "ospite flashcard"]
+
+
+def test_un_errore_non_consuma_la_prova(modello):
+    # indirizzo, dati, errore atteso
+    casi = [
+        ("domanda", {"pagine": PAGINE}, 400),
+        ("domanda", {"pagine": ["", " "], "domanda": "What?"}, 400),
+        ("quiz", {"pagine": ["a" * 60_000]}, 400),
+        ("quiz", {"pagine": ["a"] * 11}, 422),
+        ("altro", {"pagine": PAGINE}, 404),
+    ]
+    for funzione, dati, stato in casi:
+        assert client.post("/api/prova/" + funzione, json=dati).status_code == stato
+    assert modello.limiti == []

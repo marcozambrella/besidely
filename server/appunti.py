@@ -430,6 +430,14 @@ def calcola_vettori(testi: list[str], per_domanda: bool) -> list[np.ndarray]:
     return vettori
 
 
+def aggiungi_vettori(pezzi: list[dict]) -> None:
+    testi = []
+    for pezzo in pezzi:
+        testi.append(pezzo["testo"])
+    for pezzo, vettore in zip(pezzi, calcola_vettori(testi, per_domanda=False)):
+        pezzo["vettore"] = vettore
+
+
 # ---------- Domande con la pagina citata ----------
 
 
@@ -789,16 +797,12 @@ def completa_vettori(id_documento: str, pezzi: list[dict]) -> None:
     """I vettori si calcolano alla prima domanda e si salvano: chi carica e non chiede non consuma quota."""
     if pezzi[0]["vettore"] is not None:
         return
-    testi = []
-    for pezzo in pezzi:
-        testi.append(pezzo["testo"])
-    vettori = calcola_vettori(testi, per_domanda=False)
+    aggiungi_vettori(pezzi)
     with Database() as db:
-        for pezzo, vettore in zip(pezzi, vettori):
-            pezzo["vettore"] = vettore
+        for pezzo in pezzi:
             db.esegui(
                 "UPDATE pezzi SET vettore = ? WHERE id_documento = ? AND posizione = ?",
-                (vettore.tobytes(), id_documento, pezzo["posizione"]),
+                (pezzo["vettore"].tobytes(), id_documento, pezzo["posizione"]),
             )
 
 
