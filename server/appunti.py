@@ -518,15 +518,13 @@ def pagina_della_frase(citazione: Citazione, pagine: list[dict]) -> int | None:
     if len(frase) < 10:
         # troppo corta per provare qualcosa: "the cell" sta ovunque
         return None
-    trovate = []
+    for pagina in pagine:
+        if pagina["numero"] == citazione.pagina and frase in lettere_di(pagina["testo"]):
+            return citazione.pagina
+    # se la frase sta in un'altra pagina, il modello ha sbagliato solo il numero: si corregge
     for pagina in pagine:
         if frase in lettere_di(pagina["testo"]):
-            trovate.append(pagina["numero"])
-    if citazione.pagina in trovate:
-        return citazione.pagina
-    if trovate:
-        # la frase è vera ma il modello ha sbagliato pagina: si corregge
-        return trovate[0]
+            return pagina["numero"]
     return None
 
 
