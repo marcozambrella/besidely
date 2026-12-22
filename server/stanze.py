@@ -142,6 +142,7 @@ def nuovo_foglio() -> dict:
     return {
         "sfondo": None,
         "tratti": {},  # id del tratto -> tratto, in ordine di disegno
+        "testi": {},  # id del tratto -> il tratto già in JSON, vedi `testo_dei_tratti`
         "cambiato": True,  # va scritto nel database: un foglio nuovo ancora non c'è
         "sfondo_cambiato": False,  # segnato a parte perché lo sfondo pesa e cambia poco
     }
@@ -794,6 +795,7 @@ def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
 
     foglio["tratti"][messaggio.id] = tratto
     tratto["punti"].extend(punti)
+    foglio["testi"].pop(messaggio.id, None)  # è cambiato: il suo testo va rifatto
     stanza["punti_lavagna"] = stanza["punti_lavagna"] + len(punti)
     segna_foglio(stanza, foglio)
     # agli altri bastano i punti nuovi
@@ -829,6 +831,7 @@ def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancella
     if tratto["da"] != persona["id"] and ruolo_di(stanza, persona) == "student":
         raise Rifiuto("permesso_negato", "You can only erase your own lines.")
     del foglio["tratti"][messaggio.id]
+    foglio["testi"].pop(messaggio.id, None)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] - len(tratto["punti"])
     segna_foglio(stanza, foglio)
     avviso = {"tipo": "cancella_tratto", "da": persona["id"], "foglio": messaggio.foglio, "id": messaggio.id}
@@ -841,6 +844,7 @@ def su_pulisci(stanza: dict, persona: dict, messaggio: MessaggioPulisci) -> None
     foglio = foglio_indicato(stanza, messaggio.foglio)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
     foglio["tratti"] = {}
+    foglio["testi"] = {}
     segna_foglio(stanza, foglio)
     avviso = {"tipo": "pulisci", "da": persona["id"], "foglio": messaggio.foglio}
     avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
@@ -943,7 +947,8 @@ def leggi_stanza(codice: str) -> dict | None:
     for riga_foglio in righe_fogli:
         foglio = nuovo_foglio()
         foglio["sfondo"] = riga_foglio["sfondo"]
-        foglio["tratti"] = json.loads(riga_foglio["tratti"])
+        for tratto in json.loads(riga_foglio["tratti"]):
+            foglio["tratti"][tratto["id"]] = tratto
         foglio["cambiato"] = False
         stanza["fogli"].append(foglio)
         stanza["punti_lavagna"] = stanza["punti_lavagna"] + conta_punti(foglio)
@@ -994,6 +999,20 @@ def testo_da_salvare(stanza: dict) -> str:
     return json.dumps(da_salvare)
 
 
+def testo_dei_tratti(foglio: dict) -> str:
+    """Tutti i tratti in JSON, per il database.
+
+    Il testo di ogni tratto si tiene da parte e si rifà solo se il tratto è cambiato: rifarli tutti a ogni
+    salvataggio, con la lavagna piena, fermava il server per secondi.
+    """
+    testi = []
+    for id_tratto, tratto in foglio["tratti"].items():
+        if id_tratto not in foglio["testi"]:
+            foglio["testi"][id_tratto] = json.dumps(tratto)
+        testi.append(foglio["testi"][id_tratto])
+    return "[" + ", ".join(testi) + "]"
+
+
 def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
     """Copia i fogli da salvare così come sono adesso, e azzera i loro segni."""
     fogli = []
@@ -1002,7 +1021,7 @@ def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
             fogli.append(
                 {
                     "numero": numero,
-                    "tratti": json.dumps(foglio["tratti"]),
+                    "tratti": testo_dei_tratti(foglio),
                     "sfondo": foglio["sfondo"],
                     "sfondo_cambiato": foglio["sfondo_cambiato"],
                 }

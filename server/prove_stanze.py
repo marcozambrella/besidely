@@ -780,6 +780,21 @@ def test_si_salvano_solo_i_fogli_cambiati(monkeypatch):
     assert foglio["tratti"][0]["punti"] == [[0.1, 0.1]]
 
 
+def test_ogni_salvataggio_ha_i_tratti_di_adesso():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("tratto", **tratto("a2", [[0.2, 0.2]]))
+    ana.fa("tratto", **tratto("a3", [[0.3, 0.3]]))
+    passano(1)
+    # dopo il primo salvataggio uno continua, uno si cancella e uno resta uguale
+    ana.fa("tratto", **tratto("a1", [[0.4, 0.4]]))
+    ana.fa("cancella_tratto", foglio=1, id="a2")
+    passano(1)
+    stanze.stanze_aperte.clear()
+    ben.entra(codice)
+    assert disegno_di(codice) == {"a1": [[0.1, 0.1], [0.4, 0.4]], "a3": [[0.3, 0.3]]}
+
+
 def test_stanza_chiusa_cancella_i_fogli():
     codice, ana, ben, cleo = in_tre()
     ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
