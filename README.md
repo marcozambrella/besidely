@@ -11,7 +11,7 @@ Middle/High School division. Work in progress.
 
 ```bash
 # server
-cd server && uv run uvicorn app:app --reload
+cd server && uv run uvicorn app:app --reload --ws-max-size 600000
 
 # tests (in server/)
 uv run pytest -n 4
