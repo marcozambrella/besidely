@@ -1,11 +1,20 @@
-// Tutto quello che succede in una stanza aperta: chi c'è, lavagna, chat, foto e chiamata.
-// Qui non si disegna niente: le schermate chiamano useStanza e mostrano quello che restituisce.
+// Tutto quello che succede in una stanza aperta: chi c'è, lavagna, chat, foto, chiamata e tempo di studio.
+// Qui non si disegna niente: le schermate chiamano useStanza e useSessione e mostrano quello che restituiscono.
 import { useEffect, useRef, useState } from 'react'
 import { createAudioAnalyser, DisconnectReason, Room, RoomEvent, Track, VideoPresets } from 'livekit-client'
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client'
-import { aggiornaTratti, Canale, FOGLIO_SCHERMO } from './api.ts'
+import {
+  aggiornaTratti,
+  battitoSessione,
+  Canale,
+  ErroreServer,
+  finisciSessione,
+  FOGLIO_SCHERMO,
+  iniziaSessione,
+} from './api.ts'
 import type {
   AccessoChiamata,
+  EsitoSessione,
   MessaggiSito,
   Permesso,
   PersonaStanza,
@@ -20,6 +29,8 @@ const DURATA_SOTTOTITOLO = 6000
 const ATTESA_PERMESSO = 3000 // quanto si aspetta che LiveKit sappia di un permesso appena dato
 const FOTOGRAMMI_GALLERIA = 20 // al secondo, per i video presi dalla galleria
 const LATO_VIDEO = 640
+const PAUSA_BATTITO = 30_000 // ogni quanto si dice al server "sto ancora studiando"
+const ATTESA_BONUS = 5000 // se `sessione_finita` non arriva, dopo un po' si chiude lo stesso
 
 // ---------- Foto ----------
 
@@ -425,7 +436,9 @@ export function useStanza(codice: string, io: string) {
       })
     })
     nuovo.ascolta('tratto', (messaggio) => setTratti((attuali) => aggiornaTratti(attuali, messaggio)))
-    nuovo.ascolta('cancella_tratto', (messaggio) => setTratti((attuali) => aggiornaTratti(attuali, messaggio)))
+    nuovo.ascolta('cancella_tratto', (messaggio) =>
+      setTratti((attuali) => aggiornaTratti(attuali, messaggio)),
+    )
     nuovo.ascolta('pulisci', (messaggio) => setTratti((attuali) => aggiornaTratti(attuali, messaggio)))
     nuovo.ascolta('chat', (messaggio) => {
       const riga = { numero: numeroNuovo(), da: messaggio.da, testo: messaggio.testo }
@@ -611,4 +624,99 @@ function chiCondivide(stato: StatoStanza): string | null {
     }
   }
   return null
+}
+
+// ---------- Tempo di studio ----------
+
+/** Conta lo studio di chi è nella stanza: comincia col timer, manda il battito, alla fine riscuote le monete. */
+export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) {
+  const [minuti, setMinuti] = useState(0) // di questa sessione
+  const [minutiOggi, setMinutiOggi] = useState<number | null>(null) // null = il server non l'ha ancora detto
+  const [esito, setEsito] = useState<EsitoSessione | null>(null)
+  const [aspettato, setAspettato] = useState(false)
+  const idSessione = useRef<string | null>(null)
+  const haSpiegato = useRef(false)
+
+  const stato = stanza.stato
+  const fase = stato === null ? 'attesa' : stato.timer.fase
+  const finita = fase === 'fine'
+  const conta = stato !== null && fase !== 'attesa' && !finita && !stato.timer.in_pausa
+
+  useEffect(() => {
+    if (!conta) {
+      return
+    }
+    async function batti() {
+      try {
+        if (idSessione.current === null) {
+          const { codice, modalita, impostazioni } = stato!
+          const previsti = (impostazioni.minuti ?? 25) * (impostazioni.giri ?? 1)
+          const nuova = await iniziaSessione({
+            modalita,
+            minuti_previsti: Math.min(Math.max(previsti, 1), 600),
+            codice_stanza: codice,
+            id_corso: idCorso,
+          })
+          idSessione.current = nuova.id_sessione
+          setMinuti(0)
+          setEsito(null)
+          return
+        }
+        const conto = await battitoSessione(idSessione.current)
+        setMinuti(conto.minuti)
+        setMinutiOggi(conto.minuti_oggi)
+      } catch (guasto) {
+        if (guasto instanceof ErroreServer && guasto.codice === 'sessione_finita') {
+          idSessione.current = null // l'ha chiusa un'altra scheda: al prossimo battito se ne apre una nuova
+        }
+        // se invece manca la rete si riprova tra 30 secondi: i buchi sotto i 2 minuti contano lo stesso
+      }
+    }
+    batti()
+    const orologio = setInterval(batti, PAUSA_BATTITO)
+    return () => clearInterval(orologio)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [conta])
+
+  useEffect(() => {
+    if (!finita) {
+      return
+    }
+    const attesa = setTimeout(() => setAspettato(true), ATTESA_BONUS)
+    return () => {
+      clearTimeout(attesa)
+      setAspettato(false)
+    }
+  }, [finita])
+
+  let risposteGiuste = 0
+  if (stato !== null && 'giuste' in stato.gioco) {
+    risposteGiuste = stato.gioco.giuste[io] ?? 0
+  }
+  const spiegoIo = stato !== null && 'chi' in stato.gioco && stato.gioco.chi === io
+  useEffect(() => {
+    if (spiegoIo) {
+      haSpiegato.current = true
+    }
+  }, [spiegoIo])
+
+  /** Chiude la sessione e restituisce il riepilogo, anche prima della fine se si esce. Lancia ErroreServer. */
+  async function concludi(nota = '') {
+    if (idSessione.current === null) {
+      return null
+    }
+    const riepilogo = await finisciSessione(idSessione.current, {
+      nota,
+      risposte_giuste: risposteGiuste,
+      ha_spiegato: haSpiegato.current,
+    })
+    idSessione.current = null
+    haSpiegato.current = false
+    setEsito(riepilogo)
+    return riepilogo
+  }
+
+  // prima di riscuotere si aspetta che il server abbia segnato il bonus di gruppo
+  const pronta = finita && (stanza.finita || aspettato)
+  return { minuti, minutiOggi, esito, pronta, concludi }
 }

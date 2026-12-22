@@ -217,7 +217,12 @@ function adatta(immagine: Texture | null, larghezza: number, altezza: number): [
   if (immagine === null) {
     return [larghezza, altezza]
   }
-  const originale = immagine.image as { width: number; height: number; videoWidth?: number; videoHeight?: number }
+  const originale = immagine.image as {
+    width: number
+    height: number
+    videoWidth?: number
+    videoHeight?: number
+  }
   const proporzioni = (originale.videoWidth ?? originale.width) / (originale.videoHeight ?? originale.height)
   if (proporzioni > larghezza / altezza) {
     return [larghezza, larghezza / proporzioni]
@@ -225,13 +230,25 @@ function adatta(immagine: Texture | null, larghezza: number, altezza: number): [
   return [altezza * proporzioni, altezza]
 }
 
-function Riquadro({ immagine, larghezza, altezza }: { immagine: Texture | null; larghezza: number; altezza: number }) {
+function Riquadro({
+  immagine,
+  larghezza,
+  altezza,
+}: {
+  immagine: Texture | null
+  larghezza: number
+  altezza: number
+}) {
   const [largo, alto] = adatta(immagine, larghezza, altezza)
   return (
     <mesh position={[0, 0, 0.013]} key={immagine === null ? 'spento' : 'acceso'}>
       <planeGeometry args={[largo, alto]} />
       {/* senza luci né toni: la foto deve avere i colori della foto */}
-      <meshBasicMaterial map={immagine} color={immagine === null ? '#2b2f36' : '#ffffff'} toneMapped={false} />
+      <meshBasicMaterial
+        map={immagine}
+        color={immagine === null ? '#2b2f36' : '#ffffff'}
+        toneMapped={false}
+      />
     </mesh>
   )
 }

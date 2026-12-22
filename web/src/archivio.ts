@@ -67,7 +67,7 @@ function concludi(operazione: IDBTransaction): Promise<void> {
   })
 }
 
-function apri_archivio(): Promise<IDBDatabase> {
+function apriArchivio(): Promise<IDBDatabase> {
   const richiesta = indexedDB.open('besidely-libri', 1)
   // Gira solo la prima volta. I file stanno a parte: l'elenco si legge senza caricarli
   richiesta.onupgradeneeded = () => {
@@ -80,16 +80,16 @@ function apri_archivio(): Promise<IDBDatabase> {
   return aspetta(richiesta)
 }
 
-export async function elenca_libri(): Promise<Libro[]> {
-  const archivio = await apri_archivio()
+export async function elencaLibri(): Promise<Libro[]> {
+  const archivio = await apriArchivio()
   const libri: Libro[] = await aspetta(archivio.transaction('libri').objectStore('libri').getAll())
   archivio.close()
   libri.sort((a, b) => b.aperto - a.aperto)
   return libri
 }
 
-export async function leggi_file(id: string): Promise<Blob> {
-  const archivio = await apri_archivio()
+export async function leggiFile(id: string): Promise<Blob> {
+  const archivio = await apriArchivio()
   const file: Blob | undefined = await aspetta(archivio.transaction('file').objectStore('file').get(id))
   archivio.close()
   if (file === undefined) {
@@ -98,8 +98,8 @@ export async function leggi_file(id: string): Promise<Blob> {
   return file
 }
 
-export async function salva_libro(libro: Libro, file?: Blob) {
-  const archivio = await apri_archivio()
+export async function salvaLibro(libro: Libro, file?: Blob) {
+  const archivio = await apriArchivio()
   const operazione = archivio.transaction(['libri', 'file'], 'readwrite')
   operazione.objectStore('libri').put(libro)
   if (file) {
@@ -109,9 +109,9 @@ export async function salva_libro(libro: Libro, file?: Blob) {
   archivio.close()
 }
 
-export async function elimina_libro(id: string) {
-  const evidenziazioni = await elenca_evidenziazioni(id)
-  const archivio = await apri_archivio()
+export async function eliminaLibro(id: string) {
+  const evidenziazioni = await elencaEvidenziazioni(id)
+  const archivio = await apriArchivio()
   const operazione = archivio.transaction(['libri', 'file', 'evidenziazioni'], 'readwrite')
   operazione.objectStore('libri').delete(id)
   operazione.objectStore('file').delete(id)
@@ -122,24 +122,24 @@ export async function elimina_libro(id: string) {
   archivio.close()
 }
 
-export async function elenca_evidenziazioni(id_libro: string): Promise<Evidenziazione[]> {
-  const archivio = await apri_archivio()
+export async function elencaEvidenziazioni(id_libro: string): Promise<Evidenziazione[]> {
+  const archivio = await apriArchivio()
   const indice = archivio.transaction('evidenziazioni').objectStore('evidenziazioni').index('per_libro')
   const evidenziazioni: Evidenziazione[] = await aspetta(indice.getAll(id_libro))
   archivio.close()
   return evidenziazioni
 }
 
-export async function salva_evidenziazione(evidenziazione: Evidenziazione) {
-  const archivio = await apri_archivio()
+export async function salvaEvidenziazione(evidenziazione: Evidenziazione) {
+  const archivio = await apriArchivio()
   const operazione = archivio.transaction('evidenziazioni', 'readwrite')
   operazione.objectStore('evidenziazioni').put(evidenziazione)
   await concludi(operazione)
   archivio.close()
 }
 
-export async function elimina_evidenziazione(id: string) {
-  const archivio = await apri_archivio()
+export async function eliminaEvidenziazione(id: string) {
+  const archivio = await apriArchivio()
   const operazione = archivio.transaction('evidenziazioni', 'readwrite')
   operazione.objectStore('evidenziazioni').delete(id)
   await concludi(operazione)
@@ -194,7 +194,7 @@ const ROVINATO = 'This file is damaged or is not really a PDF. Try downloading i
 
 // Chi la usa chiude il documento con documento.loadingTask.destroy().
 // Gli errori hanno già il messaggio in inglese da mostrare allo studente.
-export async function apri_pdf(file: Blob): Promise<PDFDocumentProxy> {
+export async function apriPdf(file: Blob): Promise<PDFDocumentProxy> {
   if (file.size === 0) {
     throw new Error(ROVINATO)
   }
@@ -224,8 +224,8 @@ export async function apri_pdf(file: Blob): Promise<PDFDocumentProxy> {
   }
 }
 
-export async function aggiungi_libro(file: File): Promise<Libro> {
-  const documento = await apri_pdf(file)
+export async function aggiungiLibro(file: File): Promise<Libro> {
+  const documento = await apriPdf(file)
   try {
     const libro: Libro = {
       id: crypto.randomUUID(),
@@ -233,10 +233,10 @@ export async function aggiungi_libro(file: File): Promise<Libro> {
       pagine: documento.numPages,
       pagina: 1,
       peso: file.size,
-      copertina: await fotografa_pagina(await documento.getPage(1), LATO_COPERTINA),
+      copertina: await fotografaPagina(await documento.getPage(1), LATO_COPERTINA),
       aperto: Date.now(),
     }
-    await salva_libro(libro, file)
+    await salvaLibro(libro, file)
     return libro
   } finally {
     documento.loadingTask.destroy()
@@ -246,7 +246,7 @@ export async function aggiungi_libro(file: File): Promise<Libro> {
 // ---------- Leggere una pagina ----------
 
 // Disegna la pagina in JPEG, scritta come "data:image/jpeg;base64,..."
-async function fotografa_pagina(pagina: PDFPageProxy, lato: number): Promise<string> {
+async function fotografaPagina(pagina: PDFPageProxy, lato: number): Promise<string> {
   const naturale = pagina.getViewport({ scale: 1 })
   const scala = lato / Math.max(naturale.width, naturale.height)
   const vista = pagina.getViewport({ scale: scala })
@@ -260,14 +260,14 @@ async function fotografa_pagina(pagina: PDFPageProxy, lato: number): Promise<str
 }
 
 // Il PDF conosce solo pezzi di riga: qui li uniamo in paragrafi separati da una riga vuota
-export async function leggi_testo(documento: PDFDocumentProxy, numero: number): Promise<TestoPagina> {
+export async function leggiTesto(documento: PDFDocumentProxy, numero: number): Promise<TestoPagina> {
   const pagina = await documento.getPage(numero)
   const vista = pagina.getViewport({ scale: 1 })
   const contenuto = await pagina.getTextContent()
 
   let testo = ''
   const pezzi: Pezzo[] = []
-  let a_capo = false
+  let aCapo = false
   let riga = { x: 0, y: 0, altezza: 0 } // inizio dell'ultima riga letta
 
   for (const parte of contenuto.items) {
@@ -282,14 +282,14 @@ export async function leggi_testo(documento: PDFDocumentProxy, numero: number): 
     if (parte.str.trim() !== '') {
       if (testo === '') {
         riga = { x, y, altezza }
-      } else if (a_capo) {
+      } else if (aCapo) {
         const distanza = y - riga.y
-        const riga_lontana = distanza > altezza * 1.8
-        const altro_corpo = Math.abs(altezza - riga.altezza) > altezza * 0.15
+        const rigaLontana = distanza > altezza * 1.8
+        const altroCorpo = Math.abs(altezza - riga.altezza) > altezza * 0.15
         const rientro = x > riga.x + altezza * 0.8 && /[.!?:"”]\s*$/.test(testo)
-        const punto_elenco = /^(•|◦|▪|\d+[.)]\s)/.test(parte.str)
+        const puntoElenco = /^(•|◦|▪|\d+[.)]\s)/.test(parte.str)
 
-        if (riga_lontana || altro_corpo || rientro || punto_elenco) {
+        if (rigaLontana || altroCorpo || rientro || puntoElenco) {
           testo = testo.trimEnd() + '\n\n'
         } else if (/[a-z]-$/.test(testo) && /^[a-z]/.test(parte.str)) {
           testo = testo.slice(0, -1) // parola spezzata a fine riga: "photo-" + "synthesis"
@@ -298,7 +298,7 @@ export async function leggi_testo(documento: PDFDocumentProxy, numero: number): 
         }
         riga = { x, y, altezza }
       }
-      a_capo = false
+      aCapo = false
       pezzi.push({
         inizio: testo.length,
         fine: testo.length + parte.str.length,
@@ -314,7 +314,7 @@ export async function leggi_testo(documento: PDFDocumentProxy, numero: number): 
     }
 
     if (parte.hasEOL) {
-      a_capo = true
+      aCapo = true
     }
   }
   return { testo, pezzi }
@@ -324,7 +324,7 @@ const metro = document.createElement('canvas').getContext('2d')!
 
 // Dove sta sulla pagina il testo da una lettera a un'altra (per la ricerca e la vista testo).
 // Il PDF dà solo la larghezza del pezzo intero: quella delle lettere la stimiamo con un carattere simile.
-export function trova_rettangoli(pagina: TestoPagina, inizio: number, fine: number): Rettangolo[] {
+export function trovaRettangoli(pagina: TestoPagina, inizio: number, fine: number): Rettangolo[] {
   const rettangoli: Rettangolo[] = []
   for (const pezzo of pagina.pezzi) {
     const da = Math.max(inizio, pezzo.inizio)
@@ -347,8 +347,8 @@ export function trova_rettangoli(pagina: TestoPagina, inizio: number, fine: numb
 }
 
 // Per la schermata Appunti: il testo della pagina, oppure la sua foto se è una scansione
-export async function estrai_pagina(documento: PDFDocumentProxy, numero: number): Promise<PaginaEstratta> {
-  const { testo } = await leggi_testo(documento, numero)
+export async function estraiPagina(documento: PDFDocumentProxy, numero: number): Promise<PaginaEstratta> {
+  const { testo } = await leggiTesto(documento, numero)
   if (testo.length >= POCHE_LETTERE) {
     return { testo }
   }
@@ -363,7 +363,7 @@ export async function estrai_pagina(documento: PDFDocumentProxy, numero: number)
   ]
   for (const comando of comandi.fnArray) {
     if (disegni.includes(comando)) {
-      return { immagine: await fotografa_pagina(pagina, LATO_IMMAGINE) }
+      return { immagine: await fotografaPagina(pagina, LATO_IMMAGINE) }
     }
   }
   return { testo }

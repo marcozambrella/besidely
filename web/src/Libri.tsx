@@ -4,19 +4,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TextLayer } from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import {
-  aggiungi_libro,
-  apri_pdf,
-  elenca_evidenziazioni,
-  elenca_libri,
-  elimina_evidenziazione,
-  elimina_libro,
-  leggi_file,
-  leggi_testo,
-  salva_evidenziazione,
-  salva_libro,
-  trova_rettangoli,
-} from './archivio'
-import type { Evidenziazione, Libro, Rettangolo, TestoPagina, TipoEvidenziazione } from './archivio'
+  aggiungiLibro,
+  apriPdf,
+  elencaEvidenziazioni,
+  elencaLibri,
+  eliminaEvidenziazione,
+  eliminaLibro,
+  leggiFile,
+  leggiTesto,
+  salvaEvidenziazione,
+  salvaLibro,
+  trovaRettangoli,
+} from './archivio.ts'
+import type { Evidenziazione, Libro, Rettangolo, TestoPagina, TipoEvidenziazione } from './archivio.ts'
 
 // Ogni tipo ha un nome, un'etichetta corta e un motivo diverso: si distinguono anche senza colore
 const TIPI: { id: TipoEvidenziazione; nome: string; etichetta: string }[] = [
@@ -26,7 +26,7 @@ const TIPI: { id: TipoEvidenziazione; nome: string; etichetta: string }[] = [
   { id: 'esempio', nome: 'Example', etichetta: 'Ex' },
 ]
 
-function trova_tipo(id: TipoEvidenziazione) {
+function trovaTipo(id: TipoEvidenziazione) {
   for (const tipo of TIPI) {
     if (tipo.id === id) {
       return tipo
@@ -89,7 +89,7 @@ const SFONDI = {
   scuro: { nome: 'Dark', fondo: '#1b1c20', testo: '#e4dfd3' },
 }
 
-function leggi_preferenze(): Preferenze {
+function leggiPreferenze(): Preferenze {
   const salvate = localStorage.getItem('besidely-lettura')
   if (salvate === null) {
     return PREFERENZE_INIZIALI
@@ -97,7 +97,7 @@ function leggi_preferenze(): Preferenze {
   return { ...PREFERENZE_INIZIALI, ...JSON.parse(salvate) }
 }
 
-function messaggio_di(errore: unknown): string {
+function messaggioDi(errore: unknown): string {
   if (errore instanceof DOMException && errore.name === 'QuotaExceededError') {
     return 'There is not enough space left in this browser. Remove a book and try again.'
   }
@@ -112,41 +112,41 @@ function messaggio_di(errore: unknown): string {
 export default function Libri() {
   const [libri, setLibri] = useState<Libro[] | null>(null) // null = li sto ancora leggendo
   const [aperto, setAperto] = useState<Libro | null>(null)
-  const [da_eliminare, setDaEliminare] = useState<Libro | null>(null)
+  const [daEliminare, setDaEliminare] = useState<Libro | null>(null)
   const [stato, setStato] = useState('')
   const [errori, setErrori] = useState<string[]>([])
   const [trascina, setTrascina] = useState(false)
-  const scelta_file = useRef<HTMLInputElement>(null)
+  const sceltaFile = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    function archivio_chiuso() {
+    function archivioChiuso() {
       setErrori(['This browser does not let us store books. A private window can cause this.'])
     }
-    elenca_libri().then(setLibri, archivio_chiuso)
+    elencaLibri().then(setLibri, archivioChiuso)
   }, [])
 
   async function ricarica() {
-    setLibri(await elenca_libri())
+    setLibri(await elencaLibri())
   }
 
-  async function aggiungi(file_scelti: File[]) {
+  async function aggiungi(fileScelti: File[]) {
     const problemi: string[] = []
     setErrori([])
     // Chiede al browser di non cancellare i libri quando lo spazio è poco
     navigator.storage?.persist?.()
-    for (const file of file_scelti) {
+    for (const file of fileScelti) {
       setStato('Adding ' + file.name + '...')
-      const gia_presente = libri?.some(
+      const giaPresente = libri?.some(
         (libro) => libro.peso === file.size && file.name.startsWith(libro.titolo),
       )
-      if (gia_presente) {
+      if (giaPresente) {
         problemi.push(file.name + ': this book is already in your library.')
         continue
       }
       try {
-        await aggiungi_libro(file)
+        await aggiungiLibro(file)
       } catch (errore) {
-        problemi.push(file.name + ': ' + messaggio_di(errore))
+        problemi.push(file.name + ': ' + messaggioDi(errore))
       }
     }
     setStato('')
@@ -156,12 +156,12 @@ export default function Libri() {
 
   async function elimina(libro: Libro) {
     setDaEliminare(null)
-    await elimina_libro(libro.id)
+    await eliminaLibro(libro.id)
     setStato(libro.titolo + ' was deleted.')
     await ricarica()
   }
 
-  async function chiudi_lettore() {
+  async function chiudiLettore() {
     await ricarica()
     setAperto(null)
   }
@@ -170,7 +170,7 @@ export default function Libri() {
     return (
       <div className="libri">
         <style>{STILE}</style>
-        <Lettore libro={aperto} suChiudi={chiudi_lettore} />
+        <Lettore libro={aperto} suChiudi={chiudiLettore} />
       </div>
     )
   }
@@ -197,12 +197,12 @@ export default function Libri() {
           they are gone, so keep the originals. On a shared computer, delete them when you finish.
         </p>
         <div className="aggiungi">
-          <button className="principale" onClick={() => scelta_file.current?.click()}>
+          <button className="principale" onClick={() => sceltaFile.current?.click()}>
             Add a PDF
           </button>
           <span>or drop it anywhere on this page</span>
           <input
-            ref={scelta_file}
+            ref={sceltaFile}
             type="file"
             accept="application/pdf,.pdf"
             multiple
@@ -244,7 +244,7 @@ export default function Libri() {
         </ul>
       </main>
 
-      {da_eliminare && (
+      {daEliminare && (
         <dialog
           ref={(finestra) => {
             // showModal tiene il focus dentro la finestra e la chiude con Esc
@@ -257,12 +257,12 @@ export default function Libri() {
         >
           <h2 id="titolo-elimina">Delete this book?</h2>
           <p>
-            "{da_eliminare.titolo}" and its highlights will be removed from this browser. This cannot be
+            "{daEliminare.titolo}" and its highlights will be removed from this browser. This cannot be
             undone.
           </p>
           <div className="scelte">
             <button onClick={() => setDaEliminare(null)}>Keep it</button>
-            <button className="principale" onClick={() => elimina(da_eliminare)}>
+            <button className="principale" onClick={() => elimina(daEliminare)}>
               Delete
             </button>
           </div>
@@ -280,9 +280,9 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   const [pagina, setPagina] = useState(libro.pagina)
   const [punto, setPunto] = useState<Punto>({ pagina: libro.pagina, y: 0 }) // dove portare la vista
   const [zoom, setZoom] = useState(1)
-  const [vista_testo, setVistaTesto] = useState(false)
+  const [vistaTesto, setVistaTesto] = useState(false)
   const [pannello, setPannello] = useState<NomePannello | null>(null)
-  const [preferenze, setPreferenze] = useState(leggi_preferenze)
+  const [preferenze, setPreferenze] = useState(leggiPreferenze)
   const [evidenziazioni, setEvidenziazioni] = useState<Evidenziazione[]>([])
   const [bozza, setBozza] = useState<Bozza | null>(null)
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
@@ -292,31 +292,31 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   // Apre il file e lo chiude quando si esce
   useEffect(() => {
     let uscito = false
-    let da_chiudere: PDFDocumentProxy | null = null
+    let daChiudere: PDFDocumentProxy | null = null
     async function apri() {
       try {
-        const aperto = await apri_pdf(await leggi_file(libro.id))
+        const aperto = await apriPdf(await leggiFile(libro.id))
         if (uscito) {
           aperto.loadingTask.destroy()
           return
         }
-        da_chiudere = aperto
+        daChiudere = aperto
         setDocumento(aperto)
-        setEvidenziazioni(await elenca_evidenziazioni(libro.id))
+        setEvidenziazioni(await elencaEvidenziazioni(libro.id))
       } catch (problema) {
-        setErrore(messaggio_di(problema))
+        setErrore(messaggioDi(problema))
       }
     }
     apri()
     return () => {
       uscito = true
-      da_chiudere?.loadingTask.destroy()
+      daChiudere?.loadingTask.destroy()
     }
   }, [libro.id])
 
   // Ricorda la pagina, ma non a ogni scatto mentre si scorre veloce
   useEffect(() => {
-    const attesa = setTimeout(() => salva_libro({ ...libro, pagina, aperto: Date.now() }), 400)
+    const attesa = setTimeout(() => salvaLibro({ ...libro, pagina, aperto: Date.now() }), 400)
     return () => clearTimeout(attesa)
   }, [libro, pagina])
 
@@ -325,29 +325,29 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   }, [preferenze])
 
   async function chiudi() {
-    await salva_libro({ ...libro, pagina, aperto: Date.now() })
+    await salvaLibro({ ...libro, pagina, aperto: Date.now() })
     suChiudi()
   }
 
-  function vai_a(numero: number, y = 0) {
+  function vaiA(numero: number, y = 0) {
     const giusta = Math.min(Math.max(Math.round(numero), 1), libro.pagine)
     setPagina(giusta)
     setPunto({ pagina: giusta, y })
   }
 
   // L'altra vista si apre sulla pagina che si sta leggendo
-  function cambia_vista() {
+  function cambiaVista() {
     setBozza(null)
     setPunto({ pagina, y: 0 })
-    setVistaTesto(!vista_testo)
+    setVistaTesto(!vistaTesto)
   }
 
-  function cambia_zoom(passo: number) {
+  function cambiaZoom(passo: number) {
     const nuovo = Math.round((zoom + passo) * 100) / 100
     setZoom(Math.min(Math.max(nuovo, 0.5), 3))
   }
 
-  function apri_pannello(nome: NomePannello) {
+  function apriPannello(nome: NomePannello) {
     if (pannello === nome) {
       setPannello(null)
     } else {
@@ -355,7 +355,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     }
   }
 
-  function chiudi_pannello() {
+  function chiudiPannello() {
     document.getElementById('apri-' + pannello)?.focus()
     setPannello(null)
   }
@@ -368,38 +368,38 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     setBozza(null)
     window.getSelection()?.removeAllRanges()
     try {
-      await salva_evidenziazione(nuova)
+      await salvaEvidenziazione(nuova)
       setEvidenziazioni([...evidenziazioni, nuova])
-      setAvviso('Saved as ' + trova_tipo(tipo).nome + '.')
+      setAvviso('Saved as ' + trovaTipo(tipo).nome + '.')
     } catch (problema) {
-      setAvviso(messaggio_di(problema))
+      setAvviso(messaggioDi(problema))
     }
   }
 
   async function modifica(cambiata: Evidenziazione) {
-    await salva_evidenziazione(cambiata)
+    await salvaEvidenziazione(cambiata)
     setEvidenziazioni(evidenziazioni.map((altra) => (altra.id === cambiata.id ? cambiata : altra)))
   }
 
   async function cancella(id: string) {
-    await elimina_evidenziazione(id)
+    await eliminaEvidenziazione(id)
     setEvidenziazioni(evidenziazioni.filter((altra) => altra.id !== id))
     setAvviso('Highlight deleted.')
   }
 
   // Tasti: frecce per le pagine, + e - per lo zoom, 1-4 per evidenziare, Esc per chiudere
-  function premi_tasto(evento: KeyboardEvent) {
+  function premiTasto(evento: KeyboardEvent) {
     const bersaglio = evento.target as HTMLElement
     if (evento.key === 'Escape') {
       if (bozza) {
         setBozza(null)
       } else if (pannello) {
-        chiudi_pannello()
+        chiudiPannello()
       }
       return
     }
-    const sta_scrivendo = bersaglio.closest('input, textarea, select') !== null
-    if (sta_scrivendo || evento.ctrlKey || evento.altKey || evento.metaKey) {
+    const staScrivendo = bersaglio.closest('input, textarea, select') !== null
+    if (staScrivendo || evento.ctrlKey || evento.altKey || evento.metaKey) {
       return
     }
     if (evento.shiftKey && evento.key.startsWith('Arrow')) {
@@ -407,16 +407,16 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     }
     // Pagina ingrandita più dello schermo: le frecce la spostano di lato, come fa già il browser
     const area = document.querySelector('.pagine')
-    const da_spostare = area !== null && area.scrollWidth > area.clientWidth + 1
+    const daSpostare = area !== null && area.scrollWidth > area.clientWidth + 1
 
-    if (evento.key === 'ArrowRight' && !da_spostare) {
-      vai_a(pagina + 1)
-    } else if (evento.key === 'ArrowLeft' && !da_spostare) {
-      vai_a(pagina - 1)
+    if (evento.key === 'ArrowRight' && !daSpostare) {
+      vaiA(pagina + 1)
+    } else if (evento.key === 'ArrowLeft' && !daSpostare) {
+      vaiA(pagina - 1)
     } else if (evento.key === '+' || evento.key === '=') {
-      cambia_zoom(0.25)
+      cambiaZoom(0.25)
     } else if (evento.key === '-') {
-      cambia_zoom(-0.25)
+      cambiaZoom(-0.25)
     } else if (bozza && ['1', '2', '3', '4'].includes(evento.key)) {
       evidenzia(TIPI[Number(evento.key) - 1].id, '')
     }
@@ -424,8 +424,8 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
 
   // Senza elenco di dipendenze: a ogni disegno il tasto usa i valori più recenti
   useEffect(() => {
-    window.addEventListener('keydown', premi_tasto)
-    return () => window.removeEventListener('keydown', premi_tasto)
+    window.addEventListener('keydown', premiTasto)
+    return () => window.removeEventListener('keydown', premiTasto)
   })
 
   if (errore) {
@@ -444,47 +444,47 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
       <header className="barra">
         <button onClick={chiudi}>Back</button>
         <h1>{libro.titolo}</h1>
-        <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vai_a} />
-        {!vista_testo && (
+        <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vaiA} />
+        {!vistaTesto && (
           <div className="gruppo" role="group" aria-label="Zoom">
-            <button onClick={() => cambia_zoom(-0.25)} disabled={zoom <= 0.5} aria-label="Zoom out">
+            <button onClick={() => cambiaZoom(-0.25)} disabled={zoom <= 0.5} aria-label="Zoom out">
               −
             </button>
             <output>{Math.round(zoom * 100)}%</output>
-            <button onClick={() => cambia_zoom(0.25)} disabled={zoom >= 3} aria-label="Zoom in">
+            <button onClick={() => cambiaZoom(0.25)} disabled={zoom >= 3} aria-label="Zoom in">
               +
             </button>
           </div>
         )}
         <div className="gruppo">
-          <button aria-pressed={vista_testo} onClick={cambia_vista}>
+          <button aria-pressed={vistaTesto} onClick={cambiaVista}>
             Text view
           </button>
           <button
             id="apri-lettura"
             aria-expanded={pannello === 'lettura'}
-            onClick={() => apri_pannello('lettura')}
+            onClick={() => apriPannello('lettura')}
           >
             Reading
           </button>
           <button
             id="apri-indice"
             aria-expanded={pannello === 'indice'}
-            onClick={() => apri_pannello('indice')}
+            onClick={() => apriPannello('indice')}
           >
             Contents
           </button>
           <button
             id="apri-evidenziazioni"
             aria-expanded={pannello === 'evidenziazioni'}
-            onClick={() => apri_pannello('evidenziazioni')}
+            onClick={() => apriPannello('evidenziazioni')}
           >
             Highlights
           </button>
           <button
             id="apri-ricerca"
             aria-expanded={pannello === 'ricerca'}
-            onClick={() => apri_pannello('ricerca')}
+            onClick={() => apriPannello('ricerca')}
           >
             Search
           </button>
@@ -497,13 +497,13 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
       {documento === null && <p className="attesa">Opening the book...</p>}
       {documento !== null && (
         <div className="corpo">
-          {vista_testo ? (
+          {vistaTesto ? (
             <VistaTesto
               documento={documento}
               pagina={pagina}
               preferenze={preferenze}
               evidenziazioni={evidenziazioni}
-              suPagina={vai_a}
+              suPagina={vaiA}
               suBozza={setBozza}
             />
           ) : (
@@ -526,16 +526,16 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
 
           {pannello !== null && (
             <aside className="pannello" aria-label="Side panel">
-              <button className="chiudi" onClick={chiudi_pannello}>
+              <button className="chiudi" onClick={chiudiPannello}>
                 Close
               </button>
-              {pannello === 'indice' && <Indice documento={documento} suVai={vai_a} />}
+              {pannello === 'indice' && <Indice documento={documento} suVai={vaiA} />}
               {pannello === 'ricerca' && (
                 <Ricerca
                   documento={documento}
                   suVai={(trovato) => {
                     setRisultato(trovato)
-                    vai_a(trovato.pagina, trovato.rettangoli[0]?.y)
+                    vaiA(trovato.pagina, trovato.rettangoli[0]?.y)
                   }}
                 />
               )}
@@ -543,7 +543,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
                 <ElencoEvidenziazioni
                   evidenziazioni={evidenziazioni}
                   scelta={scelta}
-                  suVai={(una) => vai_a(una.pagina, una.rettangoli[0]?.y)}
+                  suVai={(una) => vaiA(una.pagina, una.rettangoli[0]?.y)}
                   suModifica={modifica}
                   suCancella={cancella}
                 />
@@ -618,7 +618,7 @@ function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
 type Parte = { elemento: HTMLElement; nodo: Node; da: number; a: number }
 
 // Le parti di testo selezionate dentro gli elementi che contengono un solo nodo di testo
-function leggi_selezione(selettore: string): Parte[] {
+function leggiSelezione(selettore: string): Parte[] {
   const parti: Parte[] = []
   const selezione = window.getSelection()
   if (selezione === null || selezione.isCollapsed) {
@@ -646,14 +646,14 @@ function leggi_selezione(selettore: string): Parte[] {
 }
 
 // Vale per mouse, tastiera e dito: aspetta che la selezione sia ferma e la trasforma in bozza
-function ascolta_selezione(crea_bozza: () => Bozza | null, suBozza: (bozza: Bozza | null) => void) {
+function ascoltaSelezione(creaBozza: () => Bozza | null, suBozza: (bozza: Bozza | null) => void) {
   let attesa = 0
   function cambia() {
     clearTimeout(attesa)
     attesa = window.setTimeout(() => {
-      const nuova = crea_bozza()
-      const scrive_nota = document.activeElement?.closest('.barra-evidenzia')
-      if (nuova !== null || !scrive_nota) {
+      const nuova = creaBozza()
+      const scriveNota = document.activeElement?.closest('.barra-evidenzia')
+      if (nuova !== null || !scriveNota) {
         suBozza(nuova)
       }
     }, 250)
@@ -666,8 +666,8 @@ function ascolta_selezione(crea_bozza: () => Bozza | null, suBozza: (bozza: Bozz
 }
 
 // Una selezione su due pagine tiene solo la prima: ogni evidenziazione sta su una pagina
-function bozza_dalla_pagina(): Bozza | null {
-  const parti = leggi_selezione('.testo-pdf span[role="presentation"]')
+function bozzaDallaPagina(): Bozza | null {
+  const parti = leggiSelezione('.testo-pdf span[role="presentation"]')
   if (parti.length === 0) {
     return null
   }
@@ -757,7 +757,7 @@ function BarraEvidenzia({ bozza, suSalva, suChiudi }: DatiBarra) {
 const LARGHEZZA_PAGINA = 860 // al 100% la pagina riempie lo schermo, ma non oltre questi punti
 const MASSIMO_PUNTI = 12_000_000 // per tela: oltre, telefoni e PC con poca memoria si bloccano
 
-function in_percento(rettangolo: Rettangolo) {
+function inPercento(rettangolo: Rettangolo) {
   return {
     left: rettangolo.x * 100 + '%',
     top: rettangolo.y * 100 + '%',
@@ -789,17 +789,17 @@ function VistaPagine(dati: DatiVistaPagine) {
   const pronto = larghezza > 0 && proporzioni[1] !== undefined
 
   // Finché una pagina non è disegnata le diamo la forma della prima
-  function ricorda_forma(numero: number, proporzione: number) {
+  function ricordaForma(numero: number, proporzione: number) {
     setProporzioni((prima) => ({ ...prima, [numero]: proporzione }))
   }
 
   useEffect(() => {
-    async function misura_prima_pagina() {
+    async function misuraPrimaPagina() {
       const prima = await documento.getPage(1)
       const vista = prima.getViewport({ scale: 1 })
-      ricorda_forma(1, vista.height / vista.width)
+      ricordaForma(1, vista.height / vista.width)
     }
-    misura_prima_pagina()
+    misuraPrimaPagina()
   }, [documento])
 
   // Misura lo spazio, aspettando che la finestra abbia finito di cambiare
@@ -820,7 +820,7 @@ function VistaPagine(dati: DatiVistaPagine) {
     }
   }, [])
 
-  function porta_a(dove: Punto, margine: number) {
+  function portaA(dove: Punto, margine: number) {
     const foglio = area.current?.querySelector<HTMLElement>(`[data-numero="${dove.pagina}"]`)
     if (foglio) {
       area.current!.scrollTop = foglio.offsetTop + dove.y * foglio.offsetHeight - margine
@@ -829,20 +829,20 @@ function VistaPagine(dati: DatiVistaPagine) {
 
   // Dopo zoom o cambio di larghezza si resta sullo stesso punto del libro
   useLayoutEffect(() => {
-    porta_a(posizione.current, 0)
+    portaA(posizione.current, 0)
   }, [larghezza, pronto])
 
   // Salto a una pagina: con un margine sopra, così la riga cercata non è attaccata al bordo
   useLayoutEffect(() => {
     posizione.current = punto
     if (punto.y > 0) {
-      porta_a(punto, 100)
+      portaA(punto, 100)
     } else {
-      porta_a(punto, 8)
+      portaA(punto, 8)
     }
   }, [punto])
 
-  function ricorda_posizione() {
+  function ricordaPosizione() {
     const foglio = area.current?.querySelector<HTMLElement>(`[data-numero="${pagina}"]`)
     if (foglio) {
       const y = (area.current!.scrollTop - foglio.offsetTop) / foglio.offsetHeight
@@ -871,7 +871,7 @@ function VistaPagine(dati: DatiVistaPagine) {
     return () => osservatore.disconnect()
   }, [pronto, suPagina])
 
-  useEffect(() => ascolta_selezione(bozza_dalla_pagina, suBozza), [suBozza])
+  useEffect(() => ascoltaSelezione(bozzaDallaPagina, suBozza), [suBozza])
 
   // Il focus va sulle pagine: le frecce su e giù scorrono subito
   useEffect(() => {
@@ -896,7 +896,7 @@ function VistaPagine(dati: DatiVistaPagine) {
         style={{ width: larghezza, height: larghezza * proporzione }}
       >
         {Math.abs(numero - pagina) <= vicine && (
-          <Pagina {...dati} numero={numero} larghezza={larghezza} suForma={ricorda_forma} />
+          <Pagina {...dati} numero={numero} larghezza={larghezza} suForma={ricordaForma} />
         )}
       </div>,
     )
@@ -909,7 +909,7 @@ function VistaPagine(dati: DatiVistaPagine) {
       tabIndex={0}
       role="region"
       aria-label="Book pages"
-      onScroll={ricorda_posizione}
+      onScroll={ricordaPosizione}
     >
       {fogli}
     </div>
@@ -932,8 +932,8 @@ function Pagina({
   suScelta,
   suForma,
 }: DatiPagina) {
-  const posto_tela = useRef<HTMLDivElement>(null)
-  const posto_testo = useRef<HTMLDivElement>(null)
+  const postoTela = useRef<HTMLDivElement>(null)
+  const postoTesto = useRef<HTMLDivElement>(null)
   const [scala, setScala] = useState(1)
   const [scansione, setScansione] = useState(false)
   const [errore, setErrore] = useState('')
@@ -966,7 +966,7 @@ function Pagina({
       if (uscito) {
         return
       }
-      posto_tela.current!.replaceChildren(tela)
+      postoTela.current!.replaceChildren(tela)
 
       // Testo trasparente sopra il disegno: serve per selezionare e per i lettori di schermo
       const contenuto = await pagina.getTextContent()
@@ -974,17 +974,17 @@ function Pagina({
         return
       }
       setScansione(contenuto.items.length === 0)
-      posto_testo.current!.replaceChildren()
+      postoTesto.current!.replaceChildren()
       testo = new TextLayer({
         textContentSource: contenuto,
-        container: posto_testo.current!,
+        container: postoTesto.current!,
         viewport: vista,
       })
       await testo.render()
       // Tiene ferma la selezione quando il mouse passa sul bianco (vedi .fine in STILE)
       const fine = document.createElement('div')
       fine.className = 'fine'
-      posto_testo.current?.append(fine)
+      postoTesto.current?.append(fine)
     }
 
     disegna().catch((problema) => {
@@ -1004,25 +1004,25 @@ function Pagina({
   const mie = evidenziazioni.filter((una) => una.pagina === numero)
   return (
     <>
-      <div className="tela" ref={posto_tela} aria-hidden="true" />
+      <div className="tela" ref={postoTela} aria-hidden="true" />
       <div className="segni" aria-hidden="true">
         {mie.map((una) =>
           una.rettangoli.map((rettangolo, posto) => (
-            <span key={una.id + posto} className={'segno ' + una.tipo} style={in_percento(rettangolo)} />
+            <span key={una.id + posto} className={'segno ' + una.tipo} style={inPercento(rettangolo)} />
           )),
         )}
         {bozza?.pagina === numero &&
           bozza.rettangoli.map((rettangolo, posto) => (
-            <span key={posto} className="segno bozza" style={in_percento(rettangolo)} />
+            <span key={posto} className="segno bozza" style={inPercento(rettangolo)} />
           ))}
         {risultato?.pagina === numero &&
           risultato.rettangoli.map((rettangolo, posto) => (
-            <span key={posto} className="segno trovato" style={in_percento(rettangolo)} />
+            <span key={posto} className="segno trovato" style={inPercento(rettangolo)} />
           ))}
       </div>
       <div
         className="testo-pdf"
-        ref={posto_testo}
+        ref={postoTesto}
         style={
           { '--total-scale-factor': scala, '--scale-round-x': '1px', '--scale-round-y': '1px' } as object
         }
@@ -1033,9 +1033,9 @@ function Pagina({
           className={'linguetta tipo ' + una.tipo}
           style={{ top: una.rettangoli[0].y * 100 + '%' }}
           onClick={() => suScelta(una.id)}
-          aria-label={trova_tipo(una.tipo).nome + ': ' + una.testo}
+          aria-label={trovaTipo(una.tipo).nome + ': ' + una.testo}
         >
-          {trova_tipo(una.tipo).etichetta}
+          {trovaTipo(una.tipo).etichetta}
         </button>
       ))}
       {scansione && <p className="nascosto">This page is a scanned image without text.</p>}
@@ -1053,7 +1053,7 @@ function Pagina({
 type Frase = { inizio: number; fine: number; testo: string }
 
 // Paragrafi del testo, ognuno diviso in frasi. Inizio e fine contano dalla prima lettera della pagina
-function dividi_in_frasi(testo: string): Frase[][] {
+function dividiInFrasi(testo: string): Frase[][] {
   const divisore = new Intl.Segmenter('en', { granularity: 'sentence' })
   const paragrafi: Frase[][] = []
   let inizio = 0
@@ -1070,7 +1070,7 @@ function dividi_in_frasi(testo: string): Frase[][] {
 }
 
 // L'evidenziazione che copre una frase, se c'è: confronta le parole, senza badare agli spazi
-function evidenziazione_di(frase: Frase, pagina: number, evidenziazioni: Evidenziazione[]) {
+function evidenziazioneDi(frase: Frase, pagina: number, evidenziazioni: Evidenziazione[]) {
   const cercata = frase.testo.replace(/\s/g, '')
   for (const una of evidenziazioni) {
     const testo = una.testo.replace(/\s/g, '')
@@ -1082,7 +1082,7 @@ function evidenziazione_di(frase: Frase, pagina: number, evidenziazioni: Evidenz
 }
 
 // Voce scelta dallo studente, altrimenti una inglese che funziona senza mandare il testo in rete
-function trova_voce(nome: string): SpeechSynthesisVoice | null {
+function trovaVoce(nome: string): SpeechSynthesisVoice | null {
   let riserva: SpeechSynthesisVoice | null = null
   for (const voce of speechSynthesis.getVoices()) {
     if (voce.voiceURI === nome) {
@@ -1116,7 +1116,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
   useEffect(() => {
     let uscito = false
     async function carica() {
-      const letto = await leggi_testo(documento, pagina)
+      const letto = await leggiTesto(documento, pagina)
       if (!uscito) {
         setContenuto({ ...letto, pagina })
         setAttuale(0)
@@ -1132,7 +1132,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
   const caricato = contenuto !== null && contenuto.pagina === pagina
   let paragrafi: Frase[][] = []
   if (caricato && contenuto.testo.trim() !== '') {
-    paragrafi = dividi_in_frasi(contenuto.testo)
+    paragrafi = dividiInFrasi(contenuto.testo)
   }
   const frasi = paragrafi.flat()
   const frase = frasi[attuale]
@@ -1158,7 +1158,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
     }
     document.querySelector('.frase.attuale')?.scrollIntoView({ block: 'nearest' })
     const detta = new SpeechSynthesisUtterance(frase.testo)
-    const voce = trova_voce(preferenze.voce)
+    const voce = trovaVoce(preferenze.voce)
     if (voce !== null) {
       detta.voice = voce
       detta.lang = voce.lang
@@ -1187,8 +1187,8 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
     if (contenuto === null) {
       return
     }
-    function bozza_dal_testo(): Bozza | null {
-      const parti = leggi_selezione('.frase')
+    function bozzaDalTesto(): Bozza | null {
+      const parti = leggiSelezione('.frase')
       if (parti.length === 0) {
         return null
       }
@@ -1196,21 +1196,21 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
       const ultima = parti[parti.length - 1]
       const inizio = Number(prima.elemento.dataset.inizio) + prima.da
       const fine = Number(ultima.elemento.dataset.inizio) + ultima.a
-      return crea_bozza(contenuto!, inizio, fine)
+      return creaBozza(contenuto!, inizio, fine)
     }
-    return ascolta_selezione(bozza_dal_testo, suBozza)
+    return ascoltaSelezione(bozzaDalTesto, suBozza)
   }, [contenuto, suBozza])
 
-  function crea_bozza(letto: TestoPagina & { pagina: number }, inizio: number, fine: number): Bozza | null {
+  function creaBozza(letto: TestoPagina & { pagina: number }, inizio: number, fine: number): Bozza | null {
     const testo = letto.testo.slice(inizio, fine).replace(/\s+/g, ' ').trim()
-    const rettangoli = trova_rettangoli(letto, inizio, fine)
+    const rettangoli = trovaRettangoli(letto, inizio, fine)
     if (testo === '' || rettangoli.length === 0) {
       return null
     }
     return { pagina: letto.pagina, testo, rettangoli }
   }
 
-  function leggi_o_ferma() {
+  function leggiOFerma() {
     setErrore('')
     if (!('speechSynthesis' in window) || speechSynthesis.getVoices().length === 0) {
       setErrore('This browser has no voices installed, so it cannot read aloud.')
@@ -1219,20 +1219,20 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
     setLegge(!legge)
   }
 
-  const altezza_riga = preferenze.dimensione * preferenze.interlinea
+  const altezzaRiga = preferenze.dimensione * preferenze.interlinea
   const sfondo = SFONDI[preferenze.sfondo]
 
-  function muovi_righello(evento: React.KeyboardEvent) {
+  function muoviRighello(evento: React.KeyboardEvent) {
     let passo = 0
     if (evento.key === 'ArrowDown') {
-      passo = altezza_riga
+      passo = altezzaRiga
     } else if (evento.key === 'ArrowUp') {
-      passo = -altezza_riga
+      passo = -altezzaRiga
     }
     if (preferenze.righello && passo !== 0) {
       evento.preventDefault()
-      const ultima_riga = foglio.current!.offsetHeight - altezza_riga
-      setRiga(Math.min(Math.max(riga + passo, altezza_riga), ultima_riga))
+      const ultimaRiga = foglio.current!.offsetHeight - altezzaRiga
+      setRiga(Math.min(Math.max(riga + passo, altezzaRiga), ultimaRiga))
       area.current!.scrollTop += passo
     }
   }
@@ -1245,7 +1245,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
         tabIndex={0}
         role="region"
         aria-label={'Text of page ' + pagina}
-        onKeyDown={muovi_righello}
+        onKeyDown={muoviRighello}
       >
         <div
           className="testo-pagina"
@@ -1269,7 +1269,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
             {paragrafi.map((paragrafo) => (
               <p key={paragrafo[0]?.inizio}>
                 {paragrafo.map((una) => {
-                  const evidenziata = evidenziazione_di(una, pagina, evidenziazioni)
+                  const evidenziata = evidenziazioneDi(una, pagina, evidenziazioni)
                   let classe = 'frase'
                   if (evidenziata) {
                     classe += ' segno ' + evidenziata.tipo
@@ -1292,7 +1292,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
             ))}
           </div>
           {preferenze.righello && (
-            <div className="righello" style={{ top: riga - altezza_riga, height: altezza_riga * 2 }} />
+            <div className="righello" style={{ top: riga - altezzaRiga, height: altezzaRiga * 2 }} />
           )}
         </div>
       </div>
@@ -1306,7 +1306,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
         <button onClick={() => setAttuale(attuale - 1)} disabled={attuale === 0}>
           Previous sentence
         </button>
-        <button className="principale" onClick={leggi_o_ferma}>
+        <button className="principale" onClick={leggiOFerma}>
           {legge ? 'Pause' : 'Read aloud'}
         </button>
         <button onClick={() => setAttuale(attuale + 1)} disabled={attuale + 1 >= frasi.length}>
@@ -1316,7 +1316,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
           disabled={frase === undefined}
           onClick={() => {
             setLegge(false)
-            suBozza(crea_bozza(contenuto!, frase.inizio, frase.fine))
+            suBozza(creaBozza(contenuto!, frase.inizio, frase.fine))
           }}
         >
           Highlight sentence
@@ -1407,7 +1407,7 @@ function Ricerca({
     ultima.current = questa
     const trovati: Risultato[] = []
     for (let numero = 1; numero <= documento.numPages && trovati.length < MASSIMO_RISULTATI; numero++) {
-      const letta = await leggi_testo(documento, numero)
+      const letta = await leggiTesto(documento, numero)
       if (ultima.current !== questa) {
         return
       }
@@ -1420,7 +1420,7 @@ function Ricerca({
           prima: letta.testo.slice(Math.max(0, inizio - 40), inizio),
           parola: letta.testo.slice(inizio, fine),
           dopo: letta.testo.slice(fine, fine + 40),
-          rettangoli: trova_rettangoli(letta, inizio, fine),
+          rettangoli: trovaRettangoli(letta, inizio, fine),
         })
         inizio = minuscolo.indexOf(cercata, fine)
       }
