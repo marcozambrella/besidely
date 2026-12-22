@@ -81,6 +81,14 @@ TABELLE = [
         stato TEXT NOT NULL,
         aggiornata TEXT NOT NULL
     )""",
+    # la lavagna sta a parte perché pesa: così si riscrivono solo i fogli cambiati. `tratti` è in JSON
+    """CREATE TABLE IF NOT EXISTS stanze_fogli (
+        codice TEXT NOT NULL REFERENCES stanze(codice) ON DELETE CASCADE,
+        foglio INTEGER NOT NULL,
+        sfondo TEXT,
+        tratti TEXT NOT NULL,
+        PRIMARY KEY (codice, foglio)
+    )""",
 ]
 
 # codice -> stanza. Vedi in cima al file perché può stare in memoria
@@ -131,7 +139,12 @@ SOLO_IN_MEMORIA = ["posta", "foto", "fogli", "punti_lavagna", "da_salvare", "sal
 
 
 def nuovo_foglio() -> dict:
-    return {"sfondo": None, "tratti": {}}  # tratti: id del tratto -> tratto, in ordine di disegno
+    return {
+        "sfondo": None,
+        "tratti": {},  # id del tratto -> tratto, in ordine di disegno
+        "cambiato": True,  # va scritto nel database: un foglio nuovo ancora non c'è
+        "sfondo_cambiato": False,  # segnato a parte perché lo sfondo pesa e cambia poco
+    }
 
 
 def nuova_persona(utente: dict) -> dict:
@@ -719,7 +732,10 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
     if messaggio.foglio > len(stanza["fogli"]):
         stanza["fogli"].append(nuovo_foglio())
     if sfondo_indicato:
-        stanza["fogli"][messaggio.foglio - 1]["sfondo"] = messaggio.sfondo
+        foglio = stanza["fogli"][messaggio.foglio - 1]
+        foglio["sfondo"] = messaggio.sfondo
+        foglio["sfondo_cambiato"] = True
+        segna_foglio(stanza, foglio)
     stanza["foglio"] = messaggio.foglio
     manda_a_tutti(stanza, messaggio_foglio(stanza))
     cambia(stanza)
@@ -730,6 +746,12 @@ def messaggio_foglio(stanza: dict) -> dict:
     foglio = stanza["fogli"][stanza["foglio"] - 1]
     tratti = list(foglio["tratti"].values())
     return {"tipo": "foglio", "foglio": stanza["foglio"], "sfondo": foglio["sfondo"], "tratti": tratti}
+
+
+def segna_foglio(stanza: dict, foglio: dict) -> None:
+    """Il foglio andrà nel database al prossimo salvataggio."""
+    foglio["cambiato"] = True
+    stanza["da_salvare"] = True
 
 
 def foglio_indicato(stanza: dict, numero: int) -> dict:
@@ -771,6 +793,7 @@ def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
     foglio["tratti"][messaggio.id] = tratto
     tratto["punti"].extend(punti)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] + len(punti)
+    segna_foglio(stanza, foglio)
     pezzo = dict(tratto)
     pezzo["punti"] = punti  # agli altri bastano i punti nuovi
     avvisa_del_foglio(stanza, persona, messaggio.foglio, {"tipo": "tratto", "foglio": messaggio.foglio, **pezzo})
@@ -802,6 +825,7 @@ def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancella
         raise Rifiuto("permesso_negato", "You can only erase your own lines.")
     del foglio["tratti"][messaggio.id]
     stanza["punti_lavagna"] = stanza["punti_lavagna"] - len(tratto["punti"])
+    segna_foglio(stanza, foglio)
     avviso = {"tipo": "cancella_tratto", "da": persona["id"], "foglio": messaggio.foglio, "id": messaggio.id}
     avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
 
@@ -812,6 +836,7 @@ def su_pulisci(stanza: dict, persona: dict, messaggio: MessaggioPulisci) -> None
     foglio = foglio_indicato(stanza, messaggio.foglio)
     stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
     foglio["tratti"] = {}
+    segna_foglio(stanza, foglio)
     avviso = {"tipo": "pulisci", "da": persona["id"], "foglio": messaggio.foglio}
     avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
 
@@ -855,13 +880,25 @@ def pulisci_codice(codice: str) -> str:
     return lettere + "-" + cifre
 
 
-def scrivi_stanza(codice: str, id_creatore: str, stato: str) -> None:
+def scrivi_stanza(codice: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
+    """Stanza e fogli cambiati insieme: o si salva tutto o niente."""
     with Database() as db:
         db.esegui(
             """INSERT INTO stanze (codice, id_creatore, stato, aggiornata) VALUES (?, ?, ?, ?)
                ON CONFLICT (codice) DO UPDATE SET stato = excluded.stato, aggiornata = excluded.aggiornata""",
             (codice, id_creatore, stato, adesso()),
         )
+        for foglio in fogli:
+            db.esegui(
+                """INSERT INTO stanze_fogli (codice, foglio, tratti) VALUES (?, ?, ?)
+                   ON CONFLICT (codice, foglio) DO UPDATE SET tratti = excluded.tratti""",
+                (codice, foglio["numero"], foglio["tratti"]),
+            )
+            if foglio["sfondo_cambiato"]:
+                db.esegui(
+                    "UPDATE stanze_fogli SET sfondo = ? WHERE codice = ? AND foglio = ?",
+                    (foglio["sfondo"], codice, foglio["numero"]),
+                )
 
 
 def cancella_stanza(codice: str) -> None:
@@ -880,6 +917,9 @@ def leggi_stanza(codice: str) -> dict | None:
         riga = db.leggi_uno(
             "SELECT stato FROM stanze WHERE codice = ? AND aggiornata > ?", (codice, limite_abbandono())
         )
+        righe_fogli = db.leggi_tutti(
+            "SELECT sfondo, tratti FROM stanze_fogli WHERE codice = ? ORDER BY foglio", (codice,)
+        )
     if riga is None:
         return None
     stanza = json.loads(riga["stato"])
@@ -894,9 +934,18 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["posta"] = {}
     stanza["foto"] = {}
     stanza["fogli"] = []
-    while len(stanza["fogli"]) < stanza["foglio"]:
-        stanza["fogli"].append(nuovo_foglio())  # il foglio che tutti guardano deve esserci sempre
     stanza["punti_lavagna"] = 0
+    for riga_foglio in righe_fogli:
+        foglio = nuovo_foglio()
+        foglio["sfondo"] = riga_foglio["sfondo"]
+        foglio["tratti"] = json.loads(riga_foglio["tratti"])
+        foglio["cambiato"] = False
+        stanza["fogli"].append(foglio)
+        stanza["punti_lavagna"] = stanza["punti_lavagna"] + conta_punti(foglio)
+    while len(stanza["fogli"]) < stanza["foglio"]:
+        # raro: qualcuno è entrato nell'istante in cui la stanza vuota si cancellava. Meglio un foglio
+        # bianco che una stanza in cui non si entra più
+        stanza["fogli"].append(nuovo_foglio())
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -940,13 +989,39 @@ def testo_da_salvare(stanza: dict) -> str:
     return json.dumps(da_salvare)
 
 
+def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
+    """Copia i fogli da salvare così come sono adesso, e azzera i loro segni."""
+    fogli = []
+    for numero, foglio in enumerate(stanza["fogli"], start=1):
+        if foglio["cambiato"]:
+            fogli.append(
+                {
+                    "numero": numero,
+                    "tratti": json.dumps(foglio["tratti"]),
+                    "sfondo": foglio["sfondo"],
+                    "sfondo_cambiato": foglio["sfondo_cambiato"],
+                }
+            )
+            foglio["cambiato"] = False
+            foglio["sfondo_cambiato"] = False
+    return fogli
+
+
 async def salva(stanza: dict) -> None:
     # si azzera prima di aspettare il database: quello che cambia intanto si salva al giro dopo
     stanza["da_salvare"] = False
+    fogli = prendi_fogli_cambiati(stanza)
+    stato = testo_da_salvare(stanza)
     try:
-        await asyncio.to_thread(scrivi_stanza, stanza["codice"], stanza["id_creatore"], testo_da_salvare(stanza))
+        await asyncio.to_thread(scrivi_stanza, stanza["codice"], stanza["id_creatore"], stato, fogli)
     except Exception:
+        # non è stato salvato niente: si rimettono i segni e si riprova al giro dopo
         stanza["da_salvare"] = True
+        for salvato in fogli:
+            foglio = stanza["fogli"][salvato["numero"] - 1]
+            foglio["cambiato"] = True
+            if salvato["sfondo_cambiato"]:
+                foglio["sfondo_cambiato"] = True
         raise
     stanza["salvata_alle"] = ora_adesso()
 
@@ -1037,7 +1112,7 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
 
     scelte = dati.impostazioni.model_dump()
     stanza = nuova_stanza(codice, utente["id"], dati.nome, dati.modalita, dati.id_corso, scelte)
-    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza))
+    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
     return {"codice": codice}
 
 

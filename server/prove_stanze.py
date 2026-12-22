@@ -656,3 +656,76 @@ def test_tratti_sbagliati():
         assert ana.canale.receive_json()["codice"] == "messaggio_sbagliato", campi
     assert ana.rifiutato("tratto", **tratto("a1", [[0.5, 0.5]] * 9000)) == "troppo_grande"
     assert disegno_di(codice) == {}
+
+
+# --- lavagna nel database ---
+
+
+def test_riavvio_con_la_lavagna(monkeypatch):
+    monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("foglio", foglio=2, sfondo=PNG)  # il foglio 1 resta vuoto
+    ana.fa("foglio", foglio=3)
+    ana.fa("tratto", **tratto("a3", [[0.1, 0.1], [0.2, 0.2, 0.7]], foglio=3))
+    ana.fa("foglio", foglio=2)
+    ana.fa("tratto", **tratto("a2", [[0.3, 0.3]], foglio=2))
+    passano(1)  # il salvataggio periodico
+    stanze.stanze_aperte.clear()  # come se il processo fosse morto di colpo
+
+    ben.entra(codice)
+    foglio = ben.ricevuto("foglio")
+    assert [foglio["foglio"], foglio["sfondo"]] == [2, PNG]
+    assert foglio["tratti"][0]["punti"] == [[0.3, 0.3]]
+    assert foglio["tratti"][0]["da"] == ana.id
+    assert disegno_di(codice, 1) == {}
+    assert disegno_di(codice, 3) == {"a3": [[0.1, 0.1], [0.2, 0.2, 0.7]]}
+    assert stato_di(codice)["fogli"] == 3
+    assert stanze.stanze_aperte[codice]["punti_lavagna"] == 3
+
+    # dopo la ripresa si continua: cancellare e pulire arrivano anche nel database
+    ana.entra(codice)
+    ana.fa("cancella_tratto", foglio=2, id="a2")
+    ana.fa("foglio", foglio=2, sfondo=None)
+    passano(1)
+    stanze.stanze_aperte.clear()
+    cleo.entra(codice)
+    foglio = cleo.ricevuto("foglio")
+    assert [foglio["sfondo"], foglio["tratti"]] == [None, []]
+
+
+def test_si_salvano_solo_i_fogli_cambiati(monkeypatch):
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("foglio", foglio=2, sfondo=PNG)
+    passano(1)
+    scritti = []
+
+    def database_rotto(codice_stanza: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
+        scritti.append(fogli)
+        raise OSError("database spento")
+
+    scrivi_davvero = stanze.scrivi_stanza
+    monkeypatch.setattr(stanze, "scrivi_stanza", database_rotto)
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]], foglio=2))
+    passano(1)
+    assert len(scritti[0]) == 1
+    assert [scritti[0][0]["numero"], scritti[0][0]["sfondo_cambiato"]] == [2, False]
+
+    # quello che il database non ha preso si riprova al giro dopo
+    monkeypatch.setattr(stanze, "scrivi_stanza", scrivi_davvero)
+    passano(1)
+    stanze.stanze_aperte.clear()
+    ben.entra(codice)
+    foglio = ben.ricevuto("foglio")
+    assert foglio["sfondo"] == PNG
+    assert foglio["tratti"][0]["punti"] == [[0.1, 0.1]]
+
+
+def test_stanza_chiusa_cancella_i_fogli():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    passano(1)
+    for amico in [ana, ben, cleo]:
+        amico.cade()
+    passano(stanze.SECONDI_STANZA_VUOTA + 1)
+    with Database() as db:
+        assert db.leggi_tutti("SELECT foglio FROM stanze_fogli WHERE codice = ?", (codice,)) == []
