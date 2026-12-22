@@ -998,7 +998,7 @@ def crea_mascotte(stato):
     tronco = sposta(fondi(forme, 1000, 0.011, 4), Matrix.Translation((0, 0, anche)))
     parti = [(tronco, corpo)]
     if atletico:
-        pantaloncini = tornio([(0, 0.1), (0.13, 0.1), (0.178, 0.085), (0.187, 0.02), (0.15, -0.055), (0, -0.07)], 28, 2, 2.3, 0.82)
+        pantaloncini = tornio([(0, 0.105), (0.13, 0.105), (0.178, 0.098), (0.186, 0.085), (0.188, 0.02), (0.15, -0.055), (0, -0.07)], 32, 2, 2.3, 0.84)
         parti.append((sposta(pantaloncini, Matrix.Translation((0, 0, anche))), sportivo))
     pezzi["busto"] = crea_oggetto("busto", parti, (0, 0, anche), radice)
 
@@ -1026,7 +1026,9 @@ def crea_mascotte(stato):
 
     if misure["fascia"]:
         # una fascetta da corsa sulla fronte, che segue la testa
-        fascia = ciambella((0, 0, centro + 0.082), 0.252, 0.239, 0.011, 36, 8, alto=2.6)
+        fascia = tornio([(0, 0.116), (0.21, 0.116), (0.243, 0.112), (0.258, 0.1), (0.279, 0.066), (0.281, 0.052), (0.25, 0.046),
+                         (0, 0.046)], 36, 2, 2.1, 0.95)
+        fascia = sposta(fascia, Matrix.Translation((0, 0, centro)))
         pezzi["fascia"] = crea_oggetto("fascia", [(fascia, sportivo)], genitore=testa)
 
     for lato, nome in ((1, "sx"), (-1, "dx")):
@@ -1076,7 +1078,7 @@ def braccio_mascotte(lato, nome, misure, altezza, busto, corpo, sportivo):
     linea = [spalla, spalla + Vector((lato * 0.05, 0, -0.085)), spalla + Vector((lato * 0.066, -0.006, -0.16)),
              spalla + Vector((lato * 0.07, -0.022, -0.235))]
     # bicipite e avambraccio: due pienezze con il gomito più stretto in mezzo
-    forma = tubo(linea, [grosso, grosso * 1.08, 0.05, 0.05 + (grosso - 0.05) * 0.6], 14, 2)
+    forma = tubo(linea, [grosso, grosso * 1.08, 0.05, 0.05 + (grosso - 0.05) * 0.6], 16, 3)
     parti = [(forma, corpo)]
     if misure["fascia"]:
         polsino = ciambella((0, 0, 0), 0.056, 0.056, 0.014, 16, 7, alto=2.2)
@@ -1101,7 +1103,8 @@ def gamba_mascotte(lato, nome, lunga, anche, radice, corpo, chiaro, sportivo):
     parti = [(gamba, corpo), (sposta(scarpa, in_fuori), chiaro), (sposta(suola, in_fuori @ Matrix.Translation((0, -0.036, 0.02))), chiaro)]
     if lunga > 0.3:
         # la gamba corta dei pantaloncini
-        parti.append((tubo([linea[0], linea[0] + Vector((lato * 0.006, 0, -0.075))], [0.094, 0.098], 16, 2), sportivo))
+        parti.append((tubo([linea[0], linea[0] + Vector((lato * 0.006, 0, -0.06))], [0.094, 0.096], 16, 2), sportivo))
+        parti.append((ciambella(linea[0] + Vector((lato * 0.008, 0, -0.105)), 0.082, 0.082, 0.021, 20, 8), sportivo))
     return crea_oggetto("gamba_" + nome, parti, anca, radice)
 
 
