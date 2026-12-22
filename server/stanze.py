@@ -244,6 +244,8 @@ def spedisci(stanza: dict, id_utente: str, testo: str) -> None:
         # rete troppo lenta: la stacchiamo, rientrando riceverà tutto da capo
         chiudi_canale(stanza, id_utente, CHIUSURA_RETE_LENTA)
         segna_caduta(stanza, id_utente)
+        # gli altri lo sapranno subito dopo questo messaggio, non in mezzo
+        asyncio.get_running_loop().call_soon(cambia, stanza)
         return
     posta.put_nowait(testo)
 

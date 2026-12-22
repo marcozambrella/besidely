@@ -11,6 +11,7 @@ os.environ["DATABASE_URL"] = ""
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 os.environ["LIVEKIT_URL"] = ""
 
+import asyncio  # noqa: E402
 import time  # noqa: E402
 
 import pytest  # noqa: E402
@@ -318,6 +319,15 @@ def test_stanza_vuota_si_chiude():
     passano(stanze.SECONDI_STANZA_VUOTA + 1)
     assert codice not in stanze.stanze_aperte
     assert ana.entra(codice)["codice"] == "stanza_non_trovata"
+
+
+def test_chi_ha_la_rete_lenta_risulta_caduto():
+    codice, ana, ben, cleo = in_tre()
+    posta_piena = asyncio.Queue(maxsize=1)
+    posta_piena.put_nowait("un messaggio mai consegnato")
+    stanze.stanze_aperte[codice]["posta"][ben.id] = posta_piena
+    ana.fa("chat", testo="hi!")  # la chat non fa partire uno `stato`: deve partire per la caduta
+    assert cleo.ricevuto("stato")["stato"]["persone"][1]["collegato"] is False
 
 
 # --- ruoli, mani e permessi ---
