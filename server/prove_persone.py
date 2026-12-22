@@ -81,7 +81,7 @@ def test_dopo_uscita_il_token_non_vale():
 
 
 def niente_rete(*valori, **opzioni):
-    raise AssertionError("le prove non devono andare in rete")
+    pytest.fail("le prove non devono andare in rete")
 
 
 @pytest.fixture(autouse=True)
@@ -92,10 +92,13 @@ def limiti_puliti(monkeypatch):
     monkeypatch.setenv("AI_ACCESA", "1")
     monkeypatch.setenv("TURNSTILE_SECRET", "")
     monkeypatch.setenv("CODICE_GIUDICI", "")
+    monkeypatch.setenv("PROXYCHECK_KEY", "")
     monkeypatch.setattr(limiti.httpx2, "post", niente_rete)
+    monkeypatch.setattr(limiti.httpx2, "get", niente_rete)
     with Database() as db:
         db.esegui("DELETE FROM uso_giornaliero")
         db.esegui("DELETE FROM prove_ospiti")
+        db.esegui("DELETE FROM reti_controllate")
 
 
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
@@ -349,6 +352,89 @@ def test_codice_dei_giudici(monkeypatch):
     assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == "robot"
     monkeypatch.setenv("AI_ACCESA", "0")
     assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == "ai_spenta"
+
+
+def scheda_proxycheck(tipo_rete: str, trovati: list[str], sicurezza: int | None) -> dict:
+    """La parte che ci serve di una risposta vera di proxycheck.io, con i nomi della loro documentazione."""
+    campi = {"confidence": sicurezza}
+    for nome in ["anonymous", "proxy", "vpn", "tor", "hosting", "scraper", "compromised"]:
+        campi[nome] = nome in trovati
+    return {"network": {"type": tipo_rete}, "detections": campi}
+
+
+def test_quali_reti_sono_proxy():
+    vpn = scheda_proxycheck("Hosting", ["anonymous", "vpn", "hosting"], 95)
+    assert limiti.scheda_dice_proxy(vpn)
+    assert limiti.scheda_dice_proxy(scheda_proxycheck("Residential", ["anonymous", "proxy"], 100))
+    assert limiti.scheda_dice_proxy(scheda_proxycheck("Hosting", ["anonymous", "tor"], 100))
+
+    # operatore mobile, rete di scuola filtrata, computer infetto a scuola, sospetto vecchio, casa normale
+    assert not limiti.scheda_dice_proxy(scheda_proxycheck("Wireless", ["anonymous", "proxy"], 100))
+    assert not limiti.scheda_dice_proxy(scheda_proxycheck("Hosting", ["hosting"], None))
+    assert not limiti.scheda_dice_proxy(scheda_proxycheck("Business", ["scraper", "compromised"], 100))
+    assert not limiti.scheda_dice_proxy(scheda_proxycheck("Business", ["anonymous", "proxy"], 60))
+    assert not limiti.scheda_dice_proxy(scheda_proxycheck("Residential", [], None))
+
+
+# gli indirizzi chiesti a proxycheck.io dalle funzioni finte qui sotto
+INDIRIZZI_CHIESTI = []
+
+
+def proxycheck_dice_vpn(indirizzo, chiave) -> dict:
+    INDIRIZZI_CHIESTI.append(indirizzo)
+    return {"status": "ok", indirizzo: scheda_proxycheck("Hosting", ["anonymous", "vpn"], 95)}
+
+
+def proxycheck_ha_finito_la_quota(indirizzo, chiave) -> dict:
+    return {"status": "denied", "message": "1,000 Free queries exhausted."}
+
+
+def proxycheck_risponde_a_meta(indirizzo, chiave) -> dict:
+    return {"status": "ok"}
+
+
+def test_ospite_con_proxy(monkeypatch):
+    INDIRIZZI_CHIESTI.clear()
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_vpn)
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == "proxy"
+    # la seconda volta la risposta arriva dal database, dove c'è solo l'impronta
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == "proxy"
+    assert INDIRIZZI_CHIESTI == ["198.51.100.1"]
+    with Database() as db:
+        righe = db.leggi_tutti("SELECT * FROM reti_controllate")
+        assert len(righe) == 1
+        assert "198.51.100.1" not in str(righe)
+    # il giudice passa anche con la VPN, e un proxy non consuma né la prova né i tetti
+    assert usati_oggi("ospiti", "tutte") == 0
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == ""
+
+    # passata l'ora la risposta vecchia sparisce e si chiede di nuovo
+    due_ore_fa = datetime.now(timezone.utc) - timedelta(hours=2)
+    with Database() as db:
+        db.esegui("UPDATE reti_controllate SET quando = ?", (due_ore_fa.isoformat(timespec="seconds"),))
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == "proxy"
+    assert len(INDIRIZZI_CHIESTI) == 2
+
+
+def test_se_proxycheck_non_va_si_passa(monkeypatch, caplog):
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", servizio_guasto)
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_ha_finito_la_quota)
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", "", "") == ""
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_risponde_a_meta)
+    assert codice_errore(limiti.controlla_ospite, CASA, "schema", "", "") == ""
+
+    # i guasti sono annotati, senza indirizzo e senza chiave
+    assert "ConnectTimeout" in caplog.text
+    assert "denied" in caplog.text
+    assert "198.51.100.1" not in caplog.text
+    assert "chiave-di-prova" not in caplog.text
+    # un guasto non si ricorda: la prossima volta si riprova
+    with Database() as db:
+        assert db.leggi_tutti("SELECT * FROM reti_controllate") == []
 
 
 # --- Richieste contemporanee ---

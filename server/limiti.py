@@ -18,6 +18,9 @@ from database import Database, adesso
 
 router = APIRouter(prefix="/api")
 
+# httpx2 annota gli indirizzi che chiama, e in quello di proxycheck.io ci sono la chiave e la rete della persona
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+
 # Render imposta da solo questa variabile: serve a capire se siamo online o sul computer di sviluppo
 SU_RENDER = os.environ.get("RENDER", "") == "true"
 
@@ -46,6 +49,12 @@ TETTO_OSPITI = 60
 # dopo quanti giorni la stessa rete può riprovare: fino ad allora si conserva la sua impronta, poi si cancella
 GIORNI_PROVA = 30
 
+# per quante ore si ricorda se una rete usa un proxy: proxycheck.io consiglia al massimo una
+ORE_CONTROLLO_PROXY = 1
+
+# quanto dev'essere sicuro proxycheck.io, da 0 a 100: consiglia più di 85 a chi non vuole bloccare innocenti
+SICUREZZA_PROXY = 85
+
 # secondi di attesa per i servizi esterni, prima di considerarli guasti
 ATTESA_SERVIZI = 4
 
@@ -69,6 +78,12 @@ TABELLE = [
         funzione TEXT NOT NULL,
         quando TEXT NOT NULL,
         PRIMARY KEY (rete, funzione)
+    )""",
+    # la risposta di proxycheck.io per ogni rete, 1 se usa un proxy: evita di richiederla a ogni prova
+    """CREATE TABLE IF NOT EXISTS reti_controllate (
+        rete TEXT PRIMARY KEY,
+        proxy INTEGER NOT NULL,
+        quando TEXT NOT NULL
     )""",
 ]
 
@@ -172,10 +187,13 @@ def togli_richiesta(db: Database, chi: str, funzione: str) -> None:
 
 def cancella_vecchi() -> None:
     """Toglie le righe che non servono più. Si fa a ogni chiamata, così non serve un processo a parte."""
-    inizio_prove = datetime.now(timezone.utc) - timedelta(days=GIORNI_PROVA)
+    ora = datetime.now(timezone.utc)
+    inizio_prove = ora - timedelta(days=GIORNI_PROVA)
+    inizio_controlli = ora - timedelta(hours=ORE_CONTROLLO_PROXY)
     with Database() as db:
         db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (adesso()[:10],))
         db.esegui("DELETE FROM prove_ospiti WHERE quando < ?", (inizio_prove.isoformat(timespec="seconds"),))
+        db.esegui("DELETE FROM reti_controllate WHERE quando < ?", (inizio_controlli.isoformat(timespec="seconds"),))
 
 
 # --- Controlli per chi non ha un account ---
@@ -212,6 +230,68 @@ def e_una_persona(richiesta: Request, gettone: str | None) -> bool:
     # i codici dicono se il problema è il gettone o la nostra chiave
     logging.warning("Turnstile ha detto no: %s", risposta.get("error-codes"))
     return False
+
+
+def chiedi_proxycheck(indirizzo: str, chiave: str) -> dict:
+    """Chiede a proxycheck.io che cosa sa di un indirizzo. Documentazione: https://proxycheck.io/api/"""
+    # tag 0: proxycheck.io non deve salvare l'indirizzo nel registro del nostro account
+    parametri = {"key": chiave, "tag": 0}
+    risposta = httpx2.get("https://proxycheck.io/v3/" + indirizzo, params=parametri, timeout=ATTESA_SERVIZI)
+    return risposta.json()
+
+
+def scheda_dice_proxy(scheda: dict) -> bool:
+    """Decide se bloccare, leggendo la scheda che proxycheck.io dà di un indirizzo.
+
+    Dei campi di "detections" contano solo proxy, vpn e tor: servono a cambiare indirizzo e riprovare. Gli altri no:
+    - hosting: anche la rete filtrata di una scuola può uscire da un centro dati
+    - scraper e compromised: basta un computer infetto per bloccare tutta la scuola, e ai robot pensa Turnstile
+    - anonymous: è il riassunto degli altri
+    """
+    if scheda["network"]["type"] == "Wireless":
+        # operatore mobile: migliaia di persone escono con lo stesso indirizzo
+        return False
+    trovato = scheda["detections"]
+    if trovato["proxy"] or trovato["vpn"] or trovato["tor"]:
+        # "confidence" scende col tempo: un vecchio sospetto non basta
+        return trovato["confidence"] >= SICUREZZA_PROXY
+    return False
+
+
+def usa_un_proxy(richiesta: Request) -> bool:
+    """Se il controllo non riesce si lascia passare: meglio un proxy in più che una persona vera bloccata."""
+    chiave = os.environ.get("PROXYCHECK_KEY", "")
+    if chiave == "":
+        return False
+
+    rete = impronta_rete(richiesta)
+    with Database() as db:
+        # le righe scadute le ha già tolte cancella_vecchi
+        riga = db.leggi_uno("SELECT proxy FROM reti_controllate WHERE rete = ?", (rete,))
+    if riga is not None:
+        return riga["proxy"] == 1
+
+    # qui il database è chiuso: la risposta può farsi aspettare
+    indirizzo = indirizzo_vero(richiesta)
+    try:
+        risposta = chiedi_proxycheck(indirizzo, chiave)
+        if risposta["status"] not in ("ok", "warning"):
+            # "denied" vuol dire quota finita o chiave spenta, "error" indirizzo non valido
+            logging.warning("proxycheck.io non ha controllato: %s", risposta["status"])
+            return False
+        proxy = scheda_dice_proxy(risposta[indirizzo])
+    except Exception as guasto:
+        # qualunque guasto: servizio spento o risposta diversa dal solito. Nel registro va solo il tipo,
+        # perché il messaggio può contenere l'indirizzo e la chiave
+        logging.warning("proxycheck.io non funziona: %s", type(guasto).__name__)
+        return False
+
+    with Database() as db:
+        db.esegui(
+            "INSERT INTO reti_controllate (rete, proxy, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (rete, int(proxy), adesso()),
+        )
+    return proxy
 
 
 def codice_giudici_giusto(codice: str | None) -> bool:
@@ -258,6 +338,9 @@ def controlla_ospite(
     cancella_vecchi()
 
     giudice = codice_giudici_giusto(codice_giudici)
+    if not giudice and usa_un_proxy(richiesta):
+        raise errore(403, "proxy", "Turn off your VPN or proxy to try this. The ready-made examples still work.")
+
     # un errore dentro "with" annulla tutto: chi viene fermato da un tetto non perde la sua prova
     with Database() as db:
         if not giudice:
