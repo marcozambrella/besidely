@@ -9,7 +9,9 @@ import hmac
 import ipaddress
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 
+import httpx2
 from fastapi import APIRouter, HTTPException, Request
 
 from database import Database, adesso
@@ -41,6 +43,12 @@ TETTO_APP = 250
 # È sotto il tetto dell'app, così resta qualcosa per chi ha un account
 TETTO_OSPITI = 60
 
+# dopo quanti giorni la stessa rete può riprovare: fino ad allora si conserva la sua impronta, poi si cancella
+GIORNI_PROVA = 30
+
+# secondi di attesa per i servizi esterni, prima di considerarli guasti
+ATTESA_SERVIZI = 4
+
 QUOTA_FINITA = (
     "This demo runs on free API keys and today's visitors used them all. "
     "Back at 00:00 UTC. Coming soon: the full app without limits."
@@ -54,6 +62,13 @@ TABELLE = [
         funzione TEXT NOT NULL,
         usati INTEGER NOT NULL,
         PRIMARY KEY (giorno, chi, funzione)
+    )""",
+    # ogni rete ha al massimo una riga per funzione: è la chiave a impedire due prove
+    """CREATE TABLE IF NOT EXISTS prove_ospiti (
+        rete TEXT NOT NULL,
+        funzione TEXT NOT NULL,
+        quando TEXT NOT NULL,
+        PRIMARY KEY (rete, funzione)
     )""",
 ]
 
@@ -157,8 +172,54 @@ def togli_richiesta(db: Database, chi: str, funzione: str) -> None:
 
 def cancella_vecchi() -> None:
     """Toglie le righe che non servono più. Si fa a ogni chiamata, così non serve un processo a parte."""
+    inizio_prove = datetime.now(timezone.utc) - timedelta(days=GIORNI_PROVA)
     with Database() as db:
         db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (adesso()[:10],))
+        db.esegui("DELETE FROM prove_ospiti WHERE quando < ?", (inizio_prove.isoformat(timespec="seconds"),))
+
+
+# --- Controlli per chi non ha un account ---
+
+
+def chiedi_turnstile(gettone: str, indirizzo: str, chiave: str) -> dict:
+    """Chiede a Cloudflare se il gettone del controllo anti-robot è buono. Ogni gettone vale una volta sola."""
+    dati = {"secret": chiave, "response": gettone, "remoteip": indirizzo}
+    risposta = httpx2.post(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify", data=dati, timeout=ATTESA_SERVIZI
+    )
+    return risposta.json()
+
+
+def e_una_persona(richiesta: Request, gettone: str | None) -> bool:
+    chiave = os.environ.get("TURNSTILE_SECRET", "")
+    if chiave == "":
+        if SU_RENDER:
+            logging.warning("Manca TURNSTILE_SECRET: gli ospiti vengono rifiutati")
+            return False
+        # sul computer di sviluppo si può lavorare senza chiave
+        return True
+    if not gettone:
+        return False
+    try:
+        risposta = chiedi_turnstile(gettone, indirizzo_vero(richiesta), chiave)
+    except (httpx2.HTTPError, ValueError) as guasto:
+        # se Cloudflare non risponde si rifiuta: è l'unica difesa dai robot, e la persona non perde la sua prova.
+        # Nel registro va solo il tipo di guasto
+        logging.warning("Turnstile non risponde: %s", type(guasto).__name__)
+        return False
+    if risposta.get("success") is True:
+        return True
+    # i codici dicono se il problema è il gettone o la nostra chiave
+    logging.warning("Turnstile ha detto no: %s", risposta.get("error-codes"))
+    return False
+
+
+def codice_giudici_giusto(codice: str | None) -> bool:
+    segreto = os.environ.get("CODICE_GIUDICI", "")
+    # senza un codice impostato non deve passare nessuno, nemmeno chi manda un testo vuoto
+    if segreto == "" or not codice:
+        return False
+    return hmac.compare_digest(codice.strip().encode(), segreto.encode())
 
 
 # --- Funzioni per gli altri moduli ---
@@ -183,8 +244,51 @@ def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
             raise errore(429, "quota_finita", QUOTA_FINITA)
 
 
-def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
-    """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più."""
+def controlla_ospite(
+    richiesta: Request, funzione: str, controllo_robot: str | None, codice_giudici: str | None
+) -> None:
+    """Per chi prova senza account: una volta per funzione, per ogni rete di casa.
+
+    Se non lancia errori, la prova è già stata contata. L'ordine conta: la prova si segna per ultima,
+    così chi viene fermato prima non la perde.
+    """
+    controlla_interruttore()
+    if not e_una_persona(richiesta, controllo_robot):
+        raise errore(403, "robot", "We couldn't check that you're human. Please try again.")
+    cancella_vecchi()
+
+    giudice = codice_giudici_giusto(codice_giudici)
+    # un errore dentro "with" annulla tutto: chi viene fermato da un tetto non perde la sua prova
     with Database() as db:
-        togli_richiesta(db, utente["id"], funzione)
+        if not giudice:
+            comando = db.esegui(
+                "INSERT INTO prove_ospiti (rete, funzione, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                (impronta_rete(richiesta), funzione, adesso()),
+            )
+            if comando.rowcount == 0:
+                # la riga c'era già
+                raise errore(
+                    429,
+                    "limite_raggiunto",
+                    "This feature was already tried from your network. Create a free account to keep going.",
+                )
+        if not conta_richiesta(db, "ospiti", "tutte", TETTO_OSPITI):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+        if not conta_richiesta(db, "app", "tutte", TETTO_APP):
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+
+
+def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
+    """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più.
+
+    Per gli ospiti "utente" è None e la loro rete può riprovare.
+    """
+    with Database() as db:
+        if utente is None:
+            db.esegui(
+                "DELETE FROM prove_ospiti WHERE rete = ? AND funzione = ?", (impronta_rete(richiesta), funzione)
+            )
+            togli_richiesta(db, "ospiti", "tutte")
+        else:
+            togli_richiesta(db, utente["id"], funzione)
         togli_richiesta(db, "app", "tutte")

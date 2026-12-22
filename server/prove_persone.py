@@ -6,12 +6,14 @@ Per lanciarle: uv run pytest prove_persone.py
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
 # con DATABASE_PROVE le stesse prove girano su un PostgreSQL di prova
 os.environ["DATABASE_URL"] = os.environ.get("DATABASE_PROVE", "")
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
+import httpx2  # noqa: E402
 import pytest  # noqa: E402
 from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -78,14 +80,22 @@ def test_dopo_uscita_il_token_non_vale():
 # Queste prove chiamano le funzioni di limiti.py direttamente, con richieste costruite qui.
 
 
+def niente_rete(*valori, **opzioni):
+    raise AssertionError("le prove non devono andare in rete")
+
+
 @pytest.fixture(autouse=True)
 def limiti_puliti(monkeypatch):
-    """Prima di ogni prova: AI accesa, nessuna chiave vera e conti a zero."""
+    """Prima di ogni prova: AI accesa, nessuna chiave vera, conti a zero e rete chiusa."""
     monkeypatch.setattr(limiti, "SU_RENDER", False)
     monkeypatch.setattr(limiti, "SEGRETO_INDIRIZZI", "segreto-di-prova")
     monkeypatch.setenv("AI_ACCESA", "1")
+    monkeypatch.setenv("TURNSTILE_SECRET", "")
+    monkeypatch.setenv("CODICE_GIUDICI", "")
+    monkeypatch.setattr(limiti.httpx2, "post", niente_rete)
     with Database() as db:
         db.esegui("DELETE FROM uso_giornaliero")
+        db.esegui("DELETE FROM prove_ospiti")
 
 
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
@@ -220,8 +230,125 @@ def test_il_giorno_dopo_si_riparte():
     with Database() as db:
         db.esegui("INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES ('2026-01-01', 'sam', 'quiz', 99)")
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
-    # la riga di ieri è stata cancellata, resta solo quella di oggi
+    # la riga vecchia è stata cancellata, resta solo quella di oggi
     assert usati_oggi("sam", "quiz") == 1
+
+
+def test_ospite_una_prova_per_funzione_per_rete():
+    casa = richiesta_da("2001:db8:5:5::1")
+    stessa_casa = richiesta_da("2001:db8:5:5::2")
+    altra_casa = richiesta_da("2001:db8:5:6::1")
+    assert codice_errore(limiti.controlla_ospite, casa, "quiz", "", "") == ""
+    assert codice_errore(limiti.controlla_ospite, stessa_casa, "quiz", "", "") == "limite_raggiunto"
+    assert codice_errore(limiti.controlla_ospite, stessa_casa, "mappa", "", "") == ""
+    assert codice_errore(limiti.controlla_ospite, altra_casa, "quiz", "", "") == ""
+
+
+def test_ospite_non_scavalca_il_limite_con_intestazioni_false(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setenv("TURNSTILE_SECRET", "chiave-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_turnstile", turnstile_dice_si)
+    prima = richiesta_da("10.0.0.1", {"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "1.1.1.1"})
+    seconda = richiesta_da("10.0.0.2", {"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "2.2.2.2"})
+    assert codice_errore(limiti.controlla_ospite, prima, "quiz", "gettone", "") == ""
+    assert codice_errore(limiti.controlla_ospite, seconda, "quiz", "gettone", "") == "limite_raggiunto"
+
+
+def test_ospiti_insieme_passa_uno_solo():
+    codici = insieme(limiti.controlla_ospite, CASA, "schema", "", "")
+    assert codici.count("") == 1
+    assert codici.count("limite_raggiunto") == 19
+    assert usati_oggi("ospiti", "tutte") == 1
+
+
+def test_tetto_degli_ospiti_non_consuma_la_prova(monkeypatch):
+    monkeypatch.setattr(limiti, "TETTO_OSPITI", 0)
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == "quota_finita"
+    # chi ha un account può ancora usare l'AI
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+    # quando c'è di nuovo posto, la prova dell'ospite è ancora lì
+    monkeypatch.setattr(limiti, "TETTO_OSPITI", 5)
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
+
+
+def test_prova_restituita_all_ospite():
+    limiti.controlla_ospite(CASA, "quiz", "", "")
+    limiti.restituisci_prova(CASA, None, "quiz")
+    assert usati_oggi("ospiti", "tutte") == 0
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
+
+
+def test_dopo_30_giorni_la_rete_viene_dimenticata():
+    limiti.controlla_ospite(CASA, "quiz", "", "")
+    with Database() as db:
+        righe = db.leggi_tutti("SELECT * FROM prove_ospiti")
+        # nel database c'è l'impronta, mai l'indirizzo
+        assert "198.51.100.1" not in str(righe)
+        trentuno_giorni_fa = datetime.now(timezone.utc) - timedelta(days=31)
+        db.esegui("UPDATE prove_ospiti SET quando = ?", (trentuno_giorni_fa.isoformat(timespec="seconds"),))
+    # basta la richiesta di chiunque altro per cancellare le righe scadute
+    limiti.controlla_limite(CASA, SAM, "domanda")
+    with Database() as db:
+        assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
+
+
+def turnstile_dice_si(gettone, indirizzo, chiave) -> dict:
+    return {"success": True, "error-codes": []}
+
+
+def turnstile_dice_no(gettone, indirizzo, chiave) -> dict:
+    return {"success": False, "error-codes": ["timeout-or-duplicate"]}
+
+
+def servizio_guasto(*valori) -> dict:
+    # un messaggio con dentro dei segreti, per controllare che non finisca nel registro
+    raise httpx2.ConnectTimeout("https://servizio.example/198.51.100.1?key=chiave-di-prova")
+
+
+def test_controllo_robot(monkeypatch, caplog):
+    # senza chiave: in locale si salta, su Render si rifiuta
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    assert codice_errore(limiti.controlla_ospite, richiesta_online("203.0.113.1"), "mappa", "", "") == "robot"
+    monkeypatch.setattr(limiti, "SU_RENDER", False)
+
+    monkeypatch.setenv("TURNSTILE_SECRET", "chiave-di-prova")
+    # senza gettone non si chiama nemmeno Cloudflare (niente_rete farebbe fallire la prova)
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", "", "") == "robot"
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", None, None) == "robot"
+    monkeypatch.setattr(limiti, "chiedi_turnstile", turnstile_dice_no)
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", "gettone", "") == "robot"
+    monkeypatch.setattr(limiti, "chiedi_turnstile", servizio_guasto)
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", "gettone", "") == "robot"
+    assert "ConnectTimeout" in caplog.text
+    assert "chiave-di-prova" not in caplog.text
+    assert "198.51.100.1" not in caplog.text
+    # i rifiuti non hanno consumato la prova
+    monkeypatch.setattr(limiti, "chiedi_turnstile", turnstile_dice_si)
+    assert codice_errore(limiti.controlla_ospite, CASA, "mappa", "gettone", "") == ""
+
+
+def test_codice_dei_giudici(monkeypatch):
+    # se il codice non è impostato non lo indovina nessuno, nemmeno col testo vuoto
+    assert not limiti.codice_giudici_giusto("")
+    assert not limiti.codice_giudici_giusto(None)
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    assert not limiti.codice_giudici_giusto("")
+    assert not limiti.codice_giudici_giusto("sbagliato é")
+    assert limiti.codice_giudici_giusto("codice-di-prova ")
+
+    # il giudice ripete la stessa funzione quante volte vuole
+    for _ in range(3):
+        assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == ""
+    assert usati_oggi("ospiti", "tutte") == 3
+    # ma interruttore, robot e tetti valgono anche per lui
+    monkeypatch.setattr(limiti, "TETTO_OSPITI", 3)
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == "quota_finita"
+    monkeypatch.setenv("TURNSTILE_SECRET", "chiave-di-prova")
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == "robot"
+    monkeypatch.setenv("AI_ACCESA", "0")
+    assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "codice-di-prova") == "ai_spenta"
 
 
 # --- Richieste contemporanee ---
