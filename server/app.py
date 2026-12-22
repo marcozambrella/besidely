@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import appunti
 import consigliere
+import limiti
 import negozio
 import progressi
 import stanze
@@ -17,7 +18,7 @@ import utenti
 from database import crea_tabelle
 
 # l'ordine conta: le altre tabelle si collegano a quella degli utenti
-MODULI = [utenti, progressi, negozio, stanze, appunti, consigliere]
+MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
 
 app = FastAPI(title="Besidely")
 
