@@ -1,7 +1,1548 @@
-"""Stanze di studio in diretta: ruoli, turni, lavagna, timer e chiamata."""
+"""Stanze di studio in diretta: persone, ruoli, turni, lavagna e chiamata. Le modalità stanno in modalita.py.
 
-from fastapi import APIRouter
+Come funziona, in breve:
+- ogni stanza aperta è un dizionario dentro `stanze_aperte`, nella memoria del server. Va bene perché gira un
+  solo processo: con due, ognuno avrebbe le sue stanze e gli amici non si vedrebbero;
+- ogni persona è collegata con un WebSocket, un canale sempre aperto. Il primo messaggio è `entra`, con il token;
+- decide tutto il server: il sito chiede, il server controlla i permessi e poi avvisa tutti;
+- le funzioni che cambiano una stanza non hanno `await`: finché una lavora nessun'altra la interrompe;
+- una volta al secondo `orologio` guarda i timer e chi è caduto; ogni dieci secondi `archivista` salva nel
+  database le stanze cambiate, così si riprendono anche se il server si riavvia;
+- voce, video e schermo non passano da qui ma da LiveKit: noi gli diciamo solo chi può trasmettere cosa.
+"""
 
-router = APIRouter(prefix="/api")
+import asyncio
+import base64
+import json
+import logging
+import os
+import re
+import secrets
+import time
+from collections.abc import Coroutine
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
-TABELLE = []
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from livekit import api
+from pydantic import BaseModel, Field, ValidationError
+
+import modalita
+import progressi
+from database import Database, adesso
+from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
+from utenti import errore, utente_corrente, utente_da_token
+
+registro = logging.getLogger("stanze")
+
+MASSIMO_PERSONE = 6
+MASSIMO_STANZE_A_TESTA = 5
+MASSIMO_CODICI_SBAGLIATI = 20  # in dieci minuti: impedisce di trovare stanze altrui tirando a caso
+
+PASSO_OROLOGIO = 1
+SECONDI_PER_PRESENTARSI = 10  # tempo per mandare `entra` dopo aver aperto il canale
+SECONDI_SENZA_HOST = 15  # dopo quanto comanda un sostituto
+SECONDI_PER_RIENTRARE = 180  # per quanto si tiene il posto a chi è caduto
+SECONDI_STANZA_VUOTA = 300  # dopo quanto si chiude una stanza vuota
+SECONDI_TRA_SALVATAGGI = 10
+SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
+MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
+
+MASSIMO_CARATTERI = 40_000  # per un messaggio normale
+MASSIMO_CARATTERI_PESANTI = 500_000  # per i messaggi che possono contenere un'immagine o un mazzo
+MESSAGGI_PESANTI = ["foglio", "mostra", "gioco"]
+MESSAGGI_AL_SECONDO = 40  # oltre, il server legge più piano
+MASSIMO_FOTO = 200_000  # caratteri: circa 150 KB, la foto la rimpicciolisce il sito
+# la lavagna: i limiti tengono la memoria sotto controllo, perché il server gratuito ha solo 512 MB
+MASSIMO_FOGLI = 20
+FOGLIO_SCHERMO = 0  # foglio trasparente sopra lo schermo condiviso: si svuota quando la condivisione finisce
+MASSIMO_SFONDO = 400_000  # caratteri: circa 300 KB, una pagina di PDF rimpicciolita dal sito
+MASSIMO_PUNTI_MESSAGGIO = 500
+MASSIMO_PUNTI_TRATTO = 3_000
+MASSIMO_TRATTI_FOGLIO = 1_500
+MASSIMO_PUNTI_STANZA = 100_000
+MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
+# pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
+PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
+
+# numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
+CHIUSURA_DEFINITIVA = 4000
+CHIUSURA_RETE_LENTA = 4001
+
+STANZA_NON_TROVATA = "We can't find this room. Check the code, or it may have closed."
+
+# parole corte che al telefono non si confondono tra loro
+PAROLE_CODICE = [
+    "APPLE", "BANJO", "CACTUS", "CASTLE", "COMET", "COOKIE", "DESERT", "DRAGON", "EAGLE", "FOREST",
+    "GALAXY", "GARDEN", "GUITAR", "HAMMER", "HONEY", "ISLAND", "JUNGLE", "KOALA", "LEMON", "MAGNET",
+    "MARBLE", "MONKEY", "NOODLE", "OCEAN", "ORANGE", "OTTER", "PANDA", "PEPPER", "PIANO", "PILOT",
+    "PIRATE", "PLANET", "PUZZLE", "RABBIT", "ROBOT", "ROCKET", "SALMON", "SPIDER", "TIGER", "TOMATO",
+    "TURTLE", "UMBRELLA", "VIOLIN", "VOLCANO", "WAFFLE", "WALNUT", "WINDOW", "WIZARD", "YOGURT", "ZEBRA",
+]  # fmt: skip
+
+TABELLE = [
+    # `stato` è la stanza intera in JSON. Serve solo a riprenderla se il server si riavvia, poi si cancella
+    """CREATE TABLE IF NOT EXISTS stanze (
+        codice TEXT PRIMARY KEY,
+        id_creatore TEXT NOT NULL,
+        stato TEXT NOT NULL,
+        aggiornata TEXT NOT NULL
+    )""",
+    # la lavagna sta a parte perché pesa: così si riscrivono solo i fogli cambiati. `tratti` è in JSON
+    """CREATE TABLE IF NOT EXISTS stanze_fogli (
+        codice TEXT NOT NULL REFERENCES stanze(codice) ON DELETE CASCADE,
+        foglio INTEGER NOT NULL,
+        sfondo TEXT,
+        tratti TEXT NOT NULL,
+        PRIMARY KEY (codice, foglio)
+    )""",
+]
+
+# codice -> stanza. Vedi in cima al file perché può stare in memoria
+stanze_aperte: dict[str, dict] = {}
+
+# compiti partiti in sottofondo e non ancora finiti
+compiti_in_corso: set[asyncio.Task] = set()
+
+# id utente -> orari dei codici sbagliati
+codici_sbagliati: dict[str, list[float]] = {}
+
+
+# --- la stanza e le persone ---
+
+
+def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: str | None, scelte: dict) -> dict:
+    return {
+        "codice": codice,
+        "id_creatore": id_creatore,
+        "nome": nome,
+        "modalita": tipo,
+        "id_corso": id_corso,
+        "impostazioni": scelte,
+        "host": id_creatore,
+        "supplente": None,  # chi comanda mentre l'host è caduto
+        "persone": {},  # id utente -> persona, in ordine di arrivo
+        "coda_mani": [],
+        "turno": None,
+        "richieste": [],  # permessi chiesti e non ancora decisi
+        "allontanati": [],
+        "timer": modalita.nuovo_timer(),
+        "gioco": modalita.nuovo_gioco(tipo),
+        "fine_annunciata": False,
+        "foglio": 1,  # il foglio della lavagna che tutti stanno guardando
+        "vuota_da": ora_adesso(),
+        "senza_host_da": ora_adesso(),
+        # da qui in giù resta solo in memoria: vedi SOLO_IN_MEMORIA
+        "posta": {},  # id utente -> messaggi da consegnare. C'è solo chi è collegato adesso
+        "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
+        "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
+        "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
+        "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
+        "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
+        "da_salvare": False,
+        "salvata_alle": ora_adesso(),
+    }
+
+
+SOLO_IN_MEMORIA = [
+    "posta",
+    "foto",
+    "sorgenti",
+    "fogli",
+    "foglio_schermo",
+    "punti_lavagna",
+    "da_salvare",
+    "salvata_alle",
+]
+
+
+def nuovo_foglio() -> dict:
+    return {
+        "sfondo": None,
+        "tratti": {},  # id del tratto -> tratto, in ordine di disegno
+        "testi": {},  # id del tratto -> il tratto già in JSON, vedi `testo_dei_tratti`
+        "cambiato": True,  # va scritto nel database: un foglio nuovo ancora non c'è
+        "sfondo_cambiato": False,  # segnato a parte perché lo sfondo pesa e cambia poco
+    }
+
+
+def nuova_persona(utente: dict) -> dict:
+    return {
+        "id": utente["id"],
+        "soprannome": utente["soprannome"],
+        "avatar": avatar_di(utente),
+        "ruolo": "student",
+        "permessi_dati": [],
+        "mostra": None,
+        "caduta_alle": None,
+    }
+
+
+def avatar_di(utente: dict) -> dict:
+    """L'avatar è salvato come testo JSON; un account appena creato può non averlo."""
+    testo = utente.get("avatar")
+    if not testo:
+        return {}
+    return json.loads(testo)
+
+
+def chi_comanda(stanza: dict) -> str | None:
+    if stanza["supplente"] is not None:
+        return stanza["supplente"]
+    return stanza["host"]
+
+
+def ruolo_di(stanza: dict, persona: dict) -> str:
+    if persona["id"] == chi_comanda(stanza):
+        return "host"
+    return persona["ruolo"]
+
+
+def permessi_di(stanza: dict, persona: dict) -> list[str]:
+    """Host, teacher e chi spiega in Teach It possono scrivere e condividere; uno student solo se glielo danno."""
+    permessi = list(persona["permessi_dati"])
+    guida = ruolo_di(stanza, persona) != "student" or modalita.chi_spiega(stanza) == persona["id"]
+    if guida:
+        for cosa in ["lavagna", "schermo"]:
+            if cosa not in permessi:
+                permessi.append(cosa)
+    if schermo_di(stanza) == persona["id"]:
+        permessi.append("scrivi_su_schermo")  # sul proprio schermo si scrive sempre
+    return permessi
+
+
+def schermo_di(stanza: dict) -> str | None:
+    """Chi sta condividendo lo schermo: al massimo uno per volta."""
+    for persona in stanza["persone"].values():
+        if persona["mostra"] is not None and persona["mostra"]["cosa"] == "schermo":
+            return persona["id"]
+    return None
+
+
+def stato_pubblico(stanza: dict) -> dict:
+    """Quello che vede il sito. È uguale per tutti, quindi non deve mai contenere le risposte del quiz."""
+    persone = []
+    for persona in stanza["persone"].values():
+        persone.append(
+            {
+                "id": persona["id"],
+                "soprannome": persona["soprannome"],
+                "avatar": persona["avatar"],
+                "ruolo": ruolo_di(stanza, persona),
+                "mano_alzata": persona["id"] in stanza["coda_mani"],
+                "permessi": permessi_di(stanza, persona),
+                "mostra": persona["mostra"],
+                "collegato": persona["id"] in stanza["posta"],
+            }
+        )
+    return {
+        "codice": stanza["codice"],
+        "nome": stanza["nome"],
+        "modalita": stanza["modalita"],
+        "id_corso": stanza["id_corso"],
+        "impostazioni": stanza["impostazioni"],
+        "ora": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "persone": persone,
+        "coda_mani": stanza["coda_mani"],
+        "turno": stanza["turno"],
+        "foglio": stanza["foglio"],
+        "fogli": len(stanza["fogli"]),
+        "richieste": stanza["richieste"],
+        "timer": modalita.timer_pubblico(stanza),
+        "gioco": modalita.gioco_pubblico(stanza),
+    }
+
+
+# --- mandare messaggi ---
+
+
+def spedisci(stanza: dict, id_utente: str, testo: str) -> None:
+    """Mette il messaggio nella posta della persona: lo consegna `consegna_posta`, senza far aspettare gli altri."""
+    posta = stanza["posta"].get(id_utente)
+    if posta is None:
+        return
+    if posta.full():
+        # rete troppo lenta: la stacchiamo, rientrando riceverà tutto da capo
+        chiudi_canale(stanza, id_utente, CHIUSURA_RETE_LENTA)
+        segna_caduta(stanza, id_utente)
+        # gli altri lo sapranno subito dopo questo messaggio, non in mezzo
+        asyncio.get_running_loop().call_soon(cambia, stanza)
+        return
+    posta.put_nowait(testo)
+
+
+def manda(stanza: dict, id_utente: str, messaggio: dict) -> None:
+    spedisci(stanza, id_utente, json.dumps(messaggio))
+
+
+def manda_a_tutti(stanza: dict, messaggio: dict, tranne: str | None = None) -> None:
+    spedisci_a_tutti(stanza, json.dumps(messaggio), tranne)
+
+
+def spedisci_a_tutti(stanza: dict, testo: str, tranne: str | None = None) -> None:
+    for id_utente in list(stanza["posta"]):
+        if id_utente != tranne:
+            spedisci(stanza, id_utente, testo)
+
+
+def cambia(stanza: dict) -> None:
+    """Da chiamare dopo ogni modifica alla stanza: sistema le conseguenze, segna da salvare e avvisa tutti."""
+    ferma_schermo_senza_permesso(stanza)
+    controlla_fine(stanza)
+    aggiorna_chiamata(stanza)
+    stanza["da_salvare"] = True
+    manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
+
+
+def controlla_fine(stanza: dict) -> None:
+    """Quando il timer arriva alla fine, fa partire una volta sola `annuncia_fine`."""
+    finita = stanza["timer"]["fase"] == "fine"
+    if finita and not stanza["fine_annunciata"]:
+        compito = asyncio.create_task(annuncia_fine(stanza, collegati(stanza)))
+        # asyncio dimentica i compiti che nessuno tiene da parte
+        compiti_in_corso.add(compito)
+        compito.add_done_callback(compiti_in_corso.discard)
+    stanza["fine_annunciata"] = finita
+
+
+async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
+    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni.
+
+    È l'unico punto in cui le stanze parlano con progressi.py.
+    """
+    try:
+        await asyncio.to_thread(progressi.sessione_condivisa_finita, stanza["codice"], presenti)
+    except Exception:
+        # senza database si perde il bonus, ma il gruppo deve poter chiudere lo stesso
+        registro.exception("fine della sessione, stanza %s", stanza["codice"])
+    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
+
+
+def ferma_schermo_senza_permesso(stanza: dict) -> None:
+    """Chi perde il permesso smette di condividere, e con lo schermo finisce il permesso di scriverci sopra."""
+    id_schermo = schermo_di(stanza)
+    if id_schermo is not None:
+        persona = stanza["persone"][id_schermo]
+        if "schermo" not in permessi_di(stanza, persona):
+            persona["mostra"] = None
+            id_schermo = None
+
+    if id_schermo is None:
+        svuota_foglio(stanza, stanza["foglio_schermo"])
+        for persona in stanza["persone"].values():
+            if "scrivi_su_schermo" in persona["permessi_dati"]:
+                persona["permessi_dati"].remove("scrivi_su_schermo")
+        restano = []
+        for richiesta in stanza["richieste"]:
+            if richiesta["cosa"] != "scrivi_su_schermo":
+                restano.append(richiesta)
+        stanza["richieste"] = restano
+
+
+# --- entrare, cadere, uscire ---
+
+
+def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
+    """Fa entrare una persona nuova o fa rientrare chi era caduto. Restituisce la sua posta."""
+    id_utente = utente["id"]
+    if id_utente in stanza["allontanati"]:
+        raise Rifiuto("allontanato", "The host removed you from this room.")
+
+    persona = stanza["persone"].get(id_utente)
+    if persona is None:
+        if len(stanza["persone"]) >= MASSIMO_PERSONE:
+            raise Rifiuto("stanza_piena", "This room is full.")
+        persona = nuova_persona(utente)
+        if id_utente == stanza["host"]:
+            persona["ruolo"] = "teacher"  # quello che resterà se passa ad altri il ruolo di host
+        stanza["persone"][id_utente] = persona
+
+    if id_utente in stanza["posta"]:
+        # stesso account in un'altra scheda, oppure è rientrato prima che ci accorgessimo della caduta
+        congeda(stanza, id_utente, "altro_dispositivo", "You joined this room from another tab or device.")
+
+    # soprannome e avatar possono essere cambiati dall'ultima volta
+    persona["soprannome"] = utente["soprannome"]
+    persona["avatar"] = avatar_di(utente)
+    persona["caduta_alle"] = None
+    stanza["vuota_da"] = None
+
+    posta = asyncio.Queue(maxsize=MASSIMO_POSTA)
+    stanza["posta"][id_utente] = posta
+    controlla_host(stanza)
+    livekit = accesso_chiamata(stanza, persona)
+    manda(stanza, id_utente, {"tipo": "benvenuto", "stato": stato_pubblico(stanza), "livekit": livekit})
+    for id_altro in stanza["foto"]:
+        manda(stanza, id_utente, messaggio_foto(stanza, id_altro))
+    spedisci(stanza, id_utente, testo_del_foglio(stanza, stanza["foglio"]))
+    if schermo_di(stanza) is not None:
+        spedisci(stanza, id_utente, testo_del_foglio(stanza, FOGLIO_SCHERMO))
+    cambia(stanza)
+    return posta
+
+
+def chiudi_canale(stanza: dict, id_utente: str, numero: int) -> None:
+    """Un numero nella posta dice a `consegna_posta` di chiudere il canale."""
+    posta = stanza["posta"].pop(id_utente, None)
+    if posta is None:
+        return
+    if posta.full():
+        while not posta.empty():
+            posta.get_nowait()
+    posta.put_nowait(numero)
+
+
+def congeda(stanza: dict, id_utente: str, codice: str, messaggio: str) -> None:
+    """Chiude il canale di una persona spiegandole il motivo."""
+    manda(stanza, id_utente, {"tipo": "errore", "codice": codice, "messaggio": messaggio})
+    chiudi_canale(stanza, id_utente, CHIUSURA_DEFINITIVA)
+
+
+def segna_caduta(stanza: dict, id_utente: str) -> None:
+    """La persona non è più collegata, ma le teniamo posto, ruolo e permessi per qualche minuto."""
+    stanza["posta"].pop(id_utente, None)
+    persona = stanza["persone"].get(id_utente)
+    if persona is not None:
+        persona["caduta_alle"] = ora_adesso()
+        if schermo_di(stanza) == id_utente:
+            persona["mostra"] = None  # altrimenti per 3 minuti nessun altro potrebbe condividere
+    segna_se_vuota(stanza)
+
+
+def segna_se_vuota(stanza: dict) -> None:
+    if not stanza["posta"] and stanza["vuota_da"] is None:
+        stanza["vuota_da"] = ora_adesso()
+
+
+def togli_persona(stanza: dict, id_utente: str) -> None:
+    """Uscita vera: il posto si libera e di quella persona non resta niente."""
+    stanza["persone"].pop(id_utente, None)
+    stanza["posta"].pop(id_utente, None)
+    stanza["foto"].pop(id_utente, None)
+    if id_utente in stanza["coda_mani"]:
+        stanza["coda_mani"].remove(id_utente)
+    if stanza["turno"] == id_utente:
+        stanza["turno"] = None
+    restano = []
+    for richiesta in stanza["richieste"]:
+        if richiesta["id_utente"] != id_utente:
+            restano.append(richiesta)
+    stanza["richieste"] = restano
+    segna_se_vuota(stanza)
+    if stanza["host"] == id_utente:
+        cambia_host(stanza)
+
+
+def scegli_sostituto(stanza: dict) -> str | None:
+    """Il primo teacher collegato, altrimenti chi è in stanza da più tempo."""
+    presenti = collegati(stanza)
+    for id_utente in presenti:
+        if stanza["persone"][id_utente]["ruolo"] == "teacher":
+            return id_utente
+    if presenti:
+        return presenti[0]
+    return None
+
+
+def cambia_host(stanza: dict) -> None:
+    """L'host se n'è andato davvero: il sostituto prende il suo posto."""
+    nuovo = stanza["supplente"]
+    if nuovo not in stanza["posta"]:
+        nuovo = scegli_sostituto(stanza)
+    if nuovo is None:
+        # non c'è più nessuno: se entra qualcuno prima della chiusura, lo sceglie `controlla_host`
+        stanza["host"] = None
+        stanza["supplente"] = None
+    else:
+        diventa_host(stanza, nuovo)
+
+
+def diventa_host(stanza: dict, id_utente: str) -> None:
+    stanza["host"] = id_utente
+    stanza["supplente"] = None
+    stanza["persone"][id_utente]["ruolo"] = "teacher"  # quello che resterà quando passerà il ruolo ad altri
+
+
+def controlla_host(stanza: dict) -> bool:
+    """La regola quando l'host cade. Restituisce True se è cambiato chi comanda.
+
+    Se l'host manca per 15 secondi comanda un sostituto. Se torna entro 3 minuti riprende il suo ruolo,
+    altrimenti il suo posto si libera e il sostituto diventa host (lo fa `togli_persona`).
+    """
+    prima = chi_comanda(stanza)
+    if stanza["host"] is None:
+        nuovo = scegli_sostituto(stanza)
+        if nuovo is not None:
+            diventa_host(stanza, nuovo)
+    elif stanza["host"] in stanza["posta"]:
+        stanza["supplente"] = None
+        stanza["senza_host_da"] = None
+    elif stanza["senza_host_da"] is None:
+        stanza["senza_host_da"] = ora_adesso()
+    elif ora_adesso() - stanza["senza_host_da"] >= SECONDI_SENZA_HOST:
+        if stanza["supplente"] not in stanza["posta"]:
+            stanza["supplente"] = scegli_sostituto(stanza)
+    return chi_comanda(stanza) != prima
+
+
+# --- messaggi dal sito: ogni tipo ha un modello, che controlla i campi, e una funzione che lo esegue ---
+
+
+class MessaggioEntra(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class MessaggioVuoto(BaseModel):
+    """Per i messaggi che hanno solo il tipo."""
+
+
+class MessaggioMano(BaseModel):
+    alzata: bool
+
+
+class MessaggioPassaTurno(BaseModel):
+    id_utente: str | None  # None: il turno finisce e non parla nessuno in particolare
+
+
+class MessaggioRuolo(BaseModel):
+    id_utente: str
+    ruolo: str = Field(pattern="^(host|teacher|student)$")
+
+
+class MessaggioAllontana(BaseModel):
+    id_utente: str
+
+
+class MessaggioChiediPermesso(BaseModel):
+    cosa: str = Field(pattern="^(lavagna|schermo|scrivi_su_schermo)$")
+
+
+class MessaggioTogliPermesso(MessaggioChiediPermesso):
+    id_utente: str
+
+
+class MessaggioRispondiPermesso(MessaggioTogliPermesso):
+    concesso: bool
+
+
+class MessaggioChat(BaseModel):
+    testo: str = Field(min_length=1, max_length=500)
+
+
+class MessaggioSottotitolo(BaseModel):
+    testo: str = Field(max_length=300)
+
+
+class MessaggioReazione(BaseModel):
+    nome: str = Field(pattern="^[a-z_]{1,20}$")
+
+
+class MessaggioMostra(BaseModel):
+    cosa: str = Field(pattern="^(foto|video|cartello|schermo|niente)$")
+    immagine: str = Field(default="", max_length=MASSIMO_FOTO)
+    testo: str = Field(default="", max_length=140)
+    dal_vivo: bool = False
+
+
+def pretendi_guida(stanza: dict, persona: dict) -> None:
+    if ruolo_di(stanza, persona) == "student":
+        raise Rifiuto("permesso_negato", "Only the host or a teacher can do this.")
+
+
+def pretendi_host(stanza: dict, persona: dict) -> None:
+    if ruolo_di(stanza, persona) != "host":
+        raise Rifiuto("permesso_negato", "Only the host can do this.")
+
+
+def persona_indicata(stanza: dict, id_utente: str) -> dict:
+    persona = stanza["persone"].get(id_utente)
+    if persona is None:
+        raise Rifiuto("persona_assente", "This person is no longer in the room.")
+    return persona
+
+
+def su_esci(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    chiudi_canale(stanza, persona["id"], CHIUSURA_DEFINITIVA)
+    togli_persona(stanza, persona["id"])
+    cambia(stanza)
+
+
+def su_mano(stanza: dict, persona: dict, messaggio: MessaggioMano) -> None:
+    coda = stanza["coda_mani"]
+    if messaggio.alzata and persona["id"] not in coda:
+        coda.append(persona["id"])
+    if not messaggio.alzata and persona["id"] in coda:
+        coda.remove(persona["id"])
+    cambia(stanza)
+
+
+def su_passa_turno(stanza: dict, persona: dict, messaggio: MessaggioPassaTurno) -> None:
+    ha_il_turno = stanza["turno"] == persona["id"]
+    spiega = modalita.chi_spiega(stanza) == persona["id"]
+    if messaggio.id_utente is None and ha_il_turno:
+        stanza["turno"] = None  # chi ha finito di parlare può chiudere il proprio turno
+        cambia(stanza)
+        return
+    if not spiega:
+        pretendi_guida(stanza, persona)
+    if messaggio.id_utente is not None:
+        persona_indicata(stanza, messaggio.id_utente)
+        if messaggio.id_utente in stanza["coda_mani"]:
+            stanza["coda_mani"].remove(messaggio.id_utente)
+    stanza["turno"] = messaggio.id_utente
+    cambia(stanza)
+
+
+def su_ruolo(stanza: dict, persona: dict, messaggio: MessaggioRuolo) -> None:
+    pretendi_host(stanza, persona)
+    altra = persona_indicata(stanza, messaggio.id_utente)
+    if altra["id"] == persona["id"]:
+        raise Rifiuto("mossa_non_valida", "To change your role, make someone else the host first.")
+    if altra["id"] == stanza["host"]:
+        raise Rifiuto("mossa_non_valida", "The host is only away for a moment.")
+    if messaggio.ruolo == "host":
+        if stanza["supplente"] is not None:
+            raise Rifiuto("mossa_non_valida", "You are only filling in for the host.")
+        diventa_host(stanza, altra["id"])
+    else:
+        altra["ruolo"] = messaggio.ruolo
+        # il ruolo decide da capo cosa può fare: i permessi dati prima non valgono più
+        altra["permessi_dati"] = []
+    cambia(stanza)
+
+
+def su_allontana(stanza: dict, persona: dict, messaggio: MessaggioAllontana) -> None:
+    pretendi_host(stanza, persona)
+    altra = persona_indicata(stanza, messaggio.id_utente)
+    if altra["id"] in [persona["id"], stanza["host"]]:
+        raise Rifiuto("mossa_non_valida", "The host can't be removed.")
+    stanza["allontanati"].append(altra["id"])
+    congeda(stanza, altra["id"], "allontanato", "The host removed you from this room.")
+    togli_persona(stanza, altra["id"])
+    cambia(stanza)
+
+
+def pretendi_di_decidere(stanza: dict, persona: dict, cosa: str) -> None:
+    """Sullo schermo di qualcuno decide solo lui; per il resto host e teacher."""
+    if cosa == "scrivi_su_schermo":
+        if schermo_di(stanza) != persona["id"]:
+            raise Rifiuto("permesso_negato", "Only the person sharing the screen can decide this.")
+    else:
+        pretendi_guida(stanza, persona)
+
+
+def togli_richiesta(stanza: dict, id_utente: str, cosa: str) -> None:
+    richiesta = {"id_utente": id_utente, "cosa": cosa}
+    if richiesta in stanza["richieste"]:
+        stanza["richieste"].remove(richiesta)
+
+
+def su_chiedi_permesso(stanza: dict, persona: dict, messaggio: MessaggioChiediPermesso) -> None:
+    if messaggio.cosa in permessi_di(stanza, persona):
+        return
+    if messaggio.cosa == "scrivi_su_schermo" and schermo_di(stanza) is None:
+        raise Rifiuto("mossa_non_valida", "Nobody is sharing a screen.")
+    richiesta = {"id_utente": persona["id"], "cosa": messaggio.cosa}
+    if richiesta not in stanza["richieste"]:
+        stanza["richieste"].append(richiesta)
+    cambia(stanza)
+
+
+def su_rispondi_permesso(stanza: dict, persona: dict, messaggio: MessaggioRispondiPermesso) -> None:
+    """Vale anche senza richiesta: un teacher può dare la penna di sua iniziativa."""
+    pretendi_di_decidere(stanza, persona, messaggio.cosa)
+    altra = persona_indicata(stanza, messaggio.id_utente)
+    togli_richiesta(stanza, altra["id"], messaggio.cosa)
+    if messaggio.concesso and messaggio.cosa not in altra["permessi_dati"]:
+        altra["permessi_dati"].append(messaggio.cosa)
+    cambia(stanza)
+
+
+def su_togli_permesso(stanza: dict, persona: dict, messaggio: MessaggioTogliPermesso) -> None:
+    pretendi_di_decidere(stanza, persona, messaggio.cosa)
+    altra = persona_indicata(stanza, messaggio.id_utente)
+    togli_richiesta(stanza, altra["id"], messaggio.cosa)
+    if messaggio.cosa in altra["permessi_dati"]:
+        altra["permessi_dati"].remove(messaggio.cosa)
+    cambia(stanza)
+
+
+def su_chat(stanza: dict, persona: dict, messaggio: MessaggioChat) -> None:
+    if modalita.silenzio(stanza):
+        raise Rifiuto("silenzio", "Chat opens again at the next break.")
+    manda_a_tutti(stanza, {"tipo": "chat", "da": persona["id"], "testo": messaggio.testo}, tranne=persona["id"])
+
+
+def su_sottotitolo(stanza: dict, persona: dict, messaggio: MessaggioSottotitolo) -> None:
+    rimando = {"tipo": "sottotitolo", "da": persona["id"], "testo": messaggio.testo}
+    manda_a_tutti(stanza, rimando, tranne=persona["id"])
+
+
+def su_reazione(stanza: dict, persona: dict, messaggio: MessaggioReazione) -> None:
+    manda_a_tutti(stanza, {"tipo": "reazione", "da": persona["id"], "nome": messaggio.nome}, tranne=persona["id"])
+
+
+def su_mostra(stanza: dict, persona: dict, messaggio: MessaggioMostra) -> None:
+    """L'avatar tira fuori qualcosa. Le immagini di video e schermo viaggiano su LiveKit: qui si annunciano."""
+    if messaggio.cosa == "foto":
+        controlla_immagine(messaggio.immagine)
+    if messaggio.cosa == "schermo":
+        if "schermo" not in permessi_di(stanza, persona):
+            raise Rifiuto("permesso_negato", "Ask the host or a teacher to share your screen.")
+        if schermo_di(stanza) not in [None, persona["id"]]:
+            raise Rifiuto("schermo_occupato", "Someone else is sharing their screen.")
+
+    stanza["foto"].pop(persona["id"], None)
+    if messaggio.cosa == "niente":
+        persona["mostra"] = None
+    else:
+        persona["mostra"] = {"cosa": messaggio.cosa, "testo": messaggio.testo, "dal_vivo": messaggio.dal_vivo}
+    if messaggio.cosa == "foto":
+        stanza["foto"][persona["id"]] = messaggio.immagine
+        manda_a_tutti(stanza, messaggio_foto(stanza, persona["id"]), tranne=persona["id"])
+    cambia(stanza)
+
+
+def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """Un token fresco, che il sito chiede un attimo prima di collegarsi alla chiamata."""
+    manda(stanza, persona["id"], {"tipo": "voce", "livekit": accesso_chiamata(stanza, persona)})
+
+
+def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """I permessi possono essere cambiati tra la creazione del token e il collegamento."""
+    avvisa_livekit(stanza["codice"])
+
+
+def messaggio_foto(stanza: dict, id_utente: str) -> dict:
+    """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
+    return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
+
+
+def controlla_immagine(immagine: str) -> None:
+    """Solo foto vere: un SVG può contenere codice."""
+    trovato = re.match("data:image/(jpeg|png|webp);base64,", immagine)
+    if trovato is None:
+        raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
+    try:
+        base64.b64decode(immagine[trovato.end() :], validate=True)
+    except ValueError:
+        raise Rifiuto("immagine_non_valida", "This image can't be shown. Try a JPG or PNG.")
+
+
+# --- timer e giochi: le regole stanno in modalita.py ---
+
+
+class MessaggioTimer(BaseModel):
+    azione: str = Field(pattern="^(avvia|pausa|salta)$")
+
+
+def su_timer(stanza: dict, persona: dict, messaggio: MessaggioTimer) -> None:
+    pretendi_guida(stanza, persona)
+    if modalita.controlla_tempo(stanza):
+        cambia(stanza)  # il tempo era appena scaduto: il comando vale per la fase nuova
+    modalita.comanda_timer(stanza, messaggio.azione)
+    cambia(stanza)
+
+
+class MessaggioGioco(BaseModel, extra="allow"):
+    """Gli altri campi dipendono dall'azione: li controlla il modello scritto in modalita.AZIONI_GIOCO."""
+
+    azione: str
+
+
+def su_gioco(stanza: dict, persona: dict, messaggio: MessaggioGioco) -> None:
+    if messaggio.azione not in modalita.AZIONI_GIOCO:
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+    modello, funzione, dove_vale = modalita.AZIONI_GIOCO[messaggio.azione]
+    if stanza["modalita"] not in dove_vale:
+        raise Rifiuto("mossa_non_valida", "This doesn't work in this study mode.")
+    if messaggio.azione in modalita.AZIONI_DELLA_GUIDA:
+        pretendi_guida(stanza, persona)
+    mossa = controlla_campi(modello, messaggio.model_dump())
+    if modalita.controlla_tempo(stanza):
+        cambia(stanza)  # il tempo era appena scaduto: la mossa vale per la fase nuova
+    funzione(stanza, persona["id"], mossa)
+    modalita.controlla_tempo(stanza)  # se era l'ultima risposta che mancava si va subito avanti
+    cambia(stanza)
+
+
+# --- la lavagna ---
+# Ognuno ha sul suo schermo solo il foglio di adesso. Lo riceve intero quando entra e quando si cambia pagina,
+# poi riceve solo i pezzi nuovi. Per questo i tratti non passano da `cambia`: lo stato non li contiene.
+
+# x, y e pressione della penna vanno da 0 a 1: così il disegno è uguale su schermi di ogni misura
+Frazione = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Punto = Annotated[list[Frazione], Field(min_length=2, max_length=3)]
+
+
+class MessaggioFoglio(BaseModel):
+    foglio: int = Field(ge=1)
+    sfondo: str | None = Field(default=None, max_length=MASSIMO_SFONDO)
+
+
+class MessaggioTratto(BaseModel):
+    foglio: int
+    id: str = Field(pattern="^[A-Za-z0-9-]{1,40}$")
+    strumento: str = Field(pattern="^(penna|evidenziatore|linea|rettangolo|cerchio)$")
+    colore: str = Field(pattern="^#[0-9a-fA-F]{6}$")
+    spessore: float = Field(gt=0, le=0.1, allow_inf_nan=False)  # rispetto alla larghezza della pagina
+    punti: list[Punto] = Field(min_length=1, max_length=MASSIMO_PUNTI_MESSAGGIO)
+
+
+class MessaggioCancellaTratto(BaseModel):
+    foglio: int
+    id: str = Field(max_length=40)
+
+
+class MessaggioPulisci(BaseModel):
+    foglio: int
+
+
+def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
+    """Cambia pagina o sfondo per tutti. Il numero dopo l'ultimo crea un foglio nuovo."""
+    if modalita.chi_spiega(stanza) != persona["id"]:
+        pretendi_guida(stanza, persona)
+    if messaggio.foglio > MASSIMO_FOGLI:
+        raise Rifiuto("lavagna_piena", "This board has no room for more pages.")
+    if messaggio.foglio > len(stanza["fogli"]) + 1:
+        raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
+    # `sfondo` assente vuol dire "lascialo com'è", null vuol dire "toglilo"
+    sfondo_indicato = "sfondo" in messaggio.model_fields_set
+    if messaggio.sfondo is not None:
+        controlla_immagine(messaggio.sfondo)
+
+    if messaggio.foglio > len(stanza["fogli"]):
+        stanza["fogli"].append(nuovo_foglio())
+    if sfondo_indicato:
+        foglio = stanza["fogli"][messaggio.foglio - 1]
+        foglio["sfondo"] = messaggio.sfondo
+        foglio["sfondo_cambiato"] = True
+        segna_foglio(stanza, foglio)
+    stanza["foglio"] = messaggio.foglio
+    spedisci_a_tutti(stanza, testo_del_foglio(stanza, messaggio.foglio))
+    cambia(stanza)
+
+
+def testo_del_foglio(stanza: dict, numero: int) -> str:
+    """Il messaggio `foglio`, con tutto quello che c'è sopra, già scritto in JSON."""
+    foglio = foglio_indicato(stanza, numero)
+    inizio = json.dumps({"tipo": "foglio", "foglio": numero, "sfondo": foglio["sfondo"]})
+    # i tratti si aggiungono prima della graffa finale: vedi perché in `testo_dei_tratti`
+    return inizio[:-1] + ', "tratti": ' + testo_dei_tratti(foglio) + "}"
+
+
+def testo_dei_tratti(foglio: dict) -> str:
+    """Tutti i tratti in JSON, per il sito e per il database.
+
+    Il testo di ogni tratto si tiene da parte e si rifà solo se il tratto è cambiato: rifarli tutti ogni volta,
+    con la lavagna piena, fermava il server per secondi.
+    """
+    testi = []
+    for id_tratto, tratto in foglio["tratti"].items():
+        if id_tratto not in foglio["testi"]:
+            foglio["testi"][id_tratto] = json.dumps(tratto)
+        testi.append(foglio["testi"][id_tratto])
+    return "[" + ", ".join(testi) + "]"
+
+
+def segna_foglio(stanza: dict, foglio: dict) -> None:
+    """Il foglio andrà nel database al prossimo salvataggio."""
+    foglio["cambiato"] = True
+    stanza["da_salvare"] = True
+
+
+def foglio_indicato(stanza: dict, numero: int) -> dict:
+    if numero == FOGLIO_SCHERMO:
+        return stanza["foglio_schermo"]
+    if numero < 1 or numero > len(stanza["fogli"]):
+        raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
+    return stanza["fogli"][numero - 1]
+
+
+def permesso_del_foglio(numero: int) -> str:
+    if numero == FOGLIO_SCHERMO:
+        return "scrivi_su_schermo"
+    return "lavagna"
+
+
+def pretendi_penna(stanza: dict, persona: dict, numero: int) -> None:
+    if permesso_del_foglio(numero) not in permessi_di(stanza, persona):
+        raise Rifiuto("permesso_negato", "Ask for the pen first.")
+
+
+def su_tratto(stanza: dict, persona: dict, messaggio: MessaggioTratto) -> None:
+    """Un tratto nuovo, oppure altri punti per un tratto che la stessa persona sta ancora disegnando."""
+    pretendi_penna(stanza, persona, messaggio.foglio)
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    punti = []
+    for punto in messaggio.punti:
+        arrotondato = []
+        for numero in punto:
+            arrotondato.append(round(numero, 4))
+        punti.append(arrotondato)
+
+    tratto = foglio["tratti"].get(messaggio.id)
+    if tratto is None:
+        tratto = {
+            "id": messaggio.id,
+            "da": persona["id"],
+            "strumento": messaggio.strumento,
+            "colore": messaggio.colore,
+            "spessore": messaggio.spessore,
+            "punti": [],
+        }
+    if tratto["da"] != persona["id"]:
+        raise Rifiuto("mossa_non_valida", "This line belongs to someone else.")
+    controlla_spazio(stanza, foglio, tratto, len(punti))
+
+    foglio["tratti"][messaggio.id] = tratto
+    tratto["punti"].extend(punti)
+    foglio["testi"].pop(messaggio.id, None)  # è cambiato: il suo testo va rifatto
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] + len(punti)
+    segna_foglio(stanza, foglio)
+    # agli altri bastano i punti nuovi
+    pezzo = dict(tratto)
+    pezzo["punti"] = punti
+    pezzo["tipo"] = "tratto"
+    pezzo["foglio"] = messaggio.foglio
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, pezzo)
+
+
+def controlla_spazio(stanza: dict, foglio: dict, tratto: dict, quanti: int) -> None:
+    """Rifiuta altri `quanti` punti se la lavagna diventerebbe troppo pesante."""
+    if len(tratto["punti"]) + quanti > MASSIMO_PUNTI_TRATTO:
+        raise Rifiuto("lavagna_piena", "This line is too long. Lift the pen and start a new one.")
+    if tratto["id"] not in foglio["tratti"] and len(foglio["tratti"]) >= MASSIMO_TRATTI_FOGLIO:
+        raise Rifiuto("lavagna_piena", "This page is full. Try a new one.")
+    if stanza["punti_lavagna"] + quanti > MASSIMO_PUNTI_STANZA:
+        raise Rifiuto("lavagna_piena", "The board is full. Erase something first.")
+
+
+def avvisa_del_foglio(stanza: dict, persona: dict, numero: int, messaggio: dict) -> None:
+    """Manda la modifica agli altri, ma solo se è su un foglio che hanno davanti."""
+    if numero in [stanza["foglio"], FOGLIO_SCHERMO]:
+        manda_a_tutti(stanza, messaggio, tranne=persona["id"])
+
+
+def su_cancella_tratto(stanza: dict, persona: dict, messaggio: MessaggioCancellaTratto) -> None:
+    pretendi_penna(stanza, persona, messaggio.foglio)
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    tratto = foglio["tratti"].get(messaggio.id)
+    if tratto is None:
+        return  # l'ha appena cancellato un altro
+    if tratto["da"] != persona["id"]:
+        # i tratti degli altri li toglie solo chi decide su quel foglio
+        pretendi_di_decidere(stanza, persona, permesso_del_foglio(messaggio.foglio))
+    del foglio["tratti"][messaggio.id]
+    foglio["testi"].pop(messaggio.id, None)
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] - len(tratto["punti"])
+    segna_foglio(stanza, foglio)
+    avviso = {"tipo": "cancella_tratto", "da": persona["id"], "foglio": messaggio.foglio, "id": messaggio.id}
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
+
+
+def su_pulisci(stanza: dict, persona: dict, messaggio: MessaggioPulisci) -> None:
+    """Toglie tutti i tratti e lascia lo sfondo."""
+    pretendi_di_decidere(stanza, persona, permesso_del_foglio(messaggio.foglio))
+    foglio = foglio_indicato(stanza, messaggio.foglio)
+    svuota_foglio(stanza, foglio)
+    segna_foglio(stanza, foglio)
+    avviso = {"tipo": "pulisci", "da": persona["id"], "foglio": messaggio.foglio}
+    avvisa_del_foglio(stanza, persona, messaggio.foglio, avviso)
+
+
+def svuota_foglio(stanza: dict, foglio: dict) -> None:
+    stanza["punti_lavagna"] = stanza["punti_lavagna"] - conta_punti(foglio)
+    foglio["tratti"] = {}
+    foglio["testi"] = {}
+
+
+def conta_punti(foglio: dict) -> int:
+    quanti = 0
+    for tratto in foglio["tratti"].values():
+        quanti = quanti + len(tratto["punti"])
+    return quanti
+
+
+# tipo del messaggio -> (modello che lo controlla, funzione che lo esegue)
+AZIONI = {
+    "esci": (MessaggioVuoto, su_esci),
+    "mano": (MessaggioMano, su_mano),
+    "passa_turno": (MessaggioPassaTurno, su_passa_turno),
+    "ruolo": (MessaggioRuolo, su_ruolo),
+    "allontana": (MessaggioAllontana, su_allontana),
+    "chiedi_permesso": (MessaggioChiediPermesso, su_chiedi_permesso),
+    "rispondi_permesso": (MessaggioRispondiPermesso, su_rispondi_permesso),
+    "togli_permesso": (MessaggioTogliPermesso, su_togli_permesso),
+    "chat": (MessaggioChat, su_chat),
+    "sottotitolo": (MessaggioSottotitolo, su_sottotitolo),
+    "reazione": (MessaggioReazione, su_reazione),
+    "mostra": (MessaggioMostra, su_mostra),
+    "timer": (MessaggioTimer, su_timer),
+    "gioco": (MessaggioGioco, su_gioco),
+    "voce": (MessaggioVuoto, su_voce),
+    "voce_collegata": (MessaggioVuoto, su_voce_collegata),
+    "foglio": (MessaggioFoglio, su_foglio),
+    "tratto": (MessaggioTratto, su_tratto),
+    "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
+    "pulisci": (MessaggioPulisci, su_pulisci),
+}
+
+
+# --- la chiamata (LiveKit) ---
+
+# voce, video e schermo passano da LiveKit, non da qui. Senza queste tre chiavi la stanza funziona, ma è muta
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "")
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
+
+# il token serve solo a collegarsi: se dura poco, uno vecchio non ridà un permesso tolto
+DURATA_TOKEN = timedelta(minutes=2)
+SECONDI_PER_LIVEKIT = 5  # poi si lascia perdere: si riprova con `ricontrolla_chiamate`
+
+# codici delle stanze da allineare su LiveKit. Le svuota un compito solo, in ordine
+coda_chiamata: asyncio.Queue = asyncio.Queue()
+
+
+def chiamata_accesa() -> bool:
+    return LIVEKIT_URL != "" and LIVEKIT_API_KEY != "" and LIVEKIT_API_SECRET != ""
+
+
+def sorgenti_di(stanza: dict, persona: dict) -> list[str]:
+    """Cosa può trasmettere. La "camera" serve a tutti: è anche il video della galleria mostrato dall'avatar.
+
+    LiveKit si fida del nome che il sito dà alla traccia: uno schermo spacciato per "camera" passerebbe.
+    """
+    sorgenti = ["microphone", "camera"]
+    if "schermo" in permessi_di(stanza, persona):
+        sorgenti.append("screen_share")
+        sorgenti.append("screen_share_audio")
+    return sorgenti
+
+
+def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
+    """Indirizzo e token per collegarsi, oppure None se la chiamata non c'è."""
+    if not chiamata_accesa():
+        return None
+    diritti = api.VideoGrants(
+        room_join=True,
+        room=stanza["codice"],
+        can_publish_sources=sorgenti_di(stanza, persona),
+        can_publish_data=False,  # i messaggi passano dal nostro canale, che li controlla
+    )
+    token = api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+    token.with_identity(persona["id"])
+    token.with_name(persona["soprannome"])
+    token.with_grants(diritti)
+    token.with_ttl(DURATA_TOKEN)
+    return {"indirizzo": LIVEKIT_URL, "token": token.to_jwt()}
+
+
+def avvisa_livekit(codice: str) -> None:
+    """Prenota `allinea_chiamata` per questa stanza. Non aspetta la rete, quindi si può usare ovunque."""
+    if chiamata_accesa():
+        coda_chiamata.put_nowait(codice)
+
+
+def aggiorna_chiamata(stanza: dict) -> None:
+    """Se è cambiato chi c'è o cosa può trasmettere, per qualunque motivo, LiveKit va avvisato."""
+    sorgenti = {}
+    for persona in stanza["persone"].values():
+        sorgenti[persona["id"]] = sorgenti_di(stanza, persona)
+    if sorgenti != stanza["sorgenti"]:
+        stanza["sorgenti"] = sorgenti
+        avvisa_livekit(stanza["codice"])
+
+
+def ricontrolla_chiamate() -> None:
+    """Ogni dieci secondi: rimedia ai guasti di rete e a chi, allontanato, si ricollega con un token rimasto valido."""
+    if coda_chiamata.empty():
+        for codice in stanze_aperte:
+            avvisa_livekit(codice)
+
+
+async def segui_coda_chiamata() -> None:
+    """Gira finché il server è acceso. È uno solo: così due cambi vicini non arrivano a LiveKit al contrario."""
+    async with api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) as livekit:
+        while True:
+            codice = await coda_chiamata.get()
+            try:
+                await asyncio.wait_for(allinea_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
+            except Exception as guasto:
+                # senza LiveKit manca la voce, ma la stanza deve continuare
+                registro.warning("chiamata, stanza %s: %r", codice, guasto)
+
+
+async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
+    """Confronta chi è in chiamata con chi è nella stanza in questo momento, e corregge le differenze."""
+    stanza = stanze_aperte.get(codice)
+    if stanza is None:
+        await se_esiste(livekit.room.delete_room(api.DeleteRoomRequest(room=codice)))
+        return
+    elenco = await se_esiste(livekit.room.list_participants(api.ListParticipantsRequest(room=codice)))
+    if elenco is None:
+        return
+    for partecipante in elenco.participants:
+        id_utente = partecipante.identity
+        persona = stanza["persone"].get(id_utente)
+        if persona is None:
+            # LiveKit rinnova da solo i token, per 10 minuti alla volta: `revoke_token_ts` annulla quelli dati finora
+            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=int(time.time()))
+            await se_esiste(livekit.room.remove_participant(uscita))
+            continue
+        giuste = []
+        for sorgente in sorgenti_di(stanza, persona):
+            giuste.append(api.TrackSource.Value(sorgente.upper()))
+        if sorted(partecipante.permission.can_publish_sources) != sorted(giuste):
+            permesso = api.ParticipantPermission(can_subscribe=True, can_publish=True, can_publish_sources=giuste)
+            cambio = api.UpdateParticipantRequest(room=codice, identity=id_utente, permission=permesso)
+            await se_esiste(livekit.room.update_participant(cambio))
+
+
+async def se_esiste(richiesta: Coroutine):
+    """Il risultato della richiesta, oppure None se la persona è appena uscita o nessuno si era mai collegato."""
+    try:
+        return await richiesta
+    except api.ServerError as guasto:
+        if guasto.code != "not_found":
+            raise
+    return None
+
+
+# --- trovare le stanze e salvarle ---
+
+
+def pulisci_codice(codice: str) -> str:
+    """Accetta il codice scritto in tutti i modi: "otter 4821", "Otter4821", "OTTER-4821"."""
+    codice = codice.upper()
+    lettere = re.sub("[^A-Z]", "", codice)
+    cifre = re.sub("[^0-9]", "", codice)
+    return lettere + "-" + cifre
+
+
+def scrivi_stanza(codice: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
+    """Stanza e fogli cambiati insieme: o si salva tutto o niente."""
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO stanze (codice, id_creatore, stato, aggiornata) VALUES (?, ?, ?, ?)
+               ON CONFLICT (codice) DO UPDATE SET stato = excluded.stato, aggiornata = excluded.aggiornata""",
+            (codice, id_creatore, stato, adesso()),
+        )
+        for foglio in fogli:
+            db.esegui(
+                """INSERT INTO stanze_fogli (codice, foglio, tratti) VALUES (?, ?, ?)
+                   ON CONFLICT (codice, foglio) DO UPDATE SET tratti = excluded.tratti""",
+                (codice, foglio["numero"], foglio["tratti"]),
+            )
+            if foglio["sfondo_cambiato"]:
+                db.esegui(
+                    "UPDATE stanze_fogli SET sfondo = ? WHERE codice = ? AND foglio = ?",
+                    (foglio["sfondo"], codice, foglio["numero"]),
+                )
+
+
+def cancella_stanza(codice: str) -> None:
+    with Database() as db:
+        db.esegui("DELETE FROM stanze WHERE codice = ?", (codice,))
+
+
+def limite_abbandono() -> str:
+    limite = datetime.now(timezone.utc) - timedelta(minutes=MINUTI_STANZA_ABBANDONATA)
+    return limite.isoformat(timespec="seconds")
+
+
+def leggi_stanza(codice: str) -> dict | None:
+    """Ricostruisce una stanza dal database: appena creata, oppure rimasta lì dopo un riavvio del server."""
+    with Database() as db:
+        riga = db.leggi_uno(
+            "SELECT stato FROM stanze WHERE codice = ? AND aggiornata > ?", (codice, limite_abbandono())
+        )
+        righe_fogli = db.leggi_tutti(
+            "SELECT sfondo, tratti FROM stanze_fogli WHERE codice = ? ORDER BY foglio", (codice,)
+        )
+    if riga is None:
+        return None
+    stanza = json.loads(riga["stato"])
+    # nessuno è collegato: da adesso tutti hanno il solito tempo per rientrare
+    for persona in stanza["persone"].values():
+        persona["caduta_alle"] = ora_adesso()
+        if persona["mostra"] is not None and persona["mostra"]["cosa"] in ["foto", "schermo"]:
+            persona["mostra"] = None  # le foto non si salvano mai, lo schermo va annunciato di nuovo
+    stanza["supplente"] = None
+    stanza["senza_host_da"] = ora_adesso()
+    stanza["vuota_da"] = ora_adesso()
+    stanza["posta"] = {}
+    stanza["foto"] = {}
+    stanza["sorgenti"] = {}
+    stanza["fogli"] = []
+    stanza["foglio_schermo"] = nuovo_foglio()
+    stanza["punti_lavagna"] = 0
+    for riga_foglio in righe_fogli:
+        foglio = nuovo_foglio()
+        foglio["sfondo"] = riga_foglio["sfondo"]
+        for tratto in json.loads(riga_foglio["tratti"]):
+            foglio["tratti"][tratto["id"]] = tratto
+        foglio["cambiato"] = False
+        stanza["fogli"].append(foglio)
+        stanza["punti_lavagna"] = stanza["punti_lavagna"] + conta_punti(foglio)
+    while len(stanza["fogli"]) < stanza["foglio"]:
+        # raro: qualcuno è entrato nell'istante in cui la stanza vuota si cancellava. Meglio un foglio
+        # bianco che una stanza in cui non si entra più
+        stanza["fogli"].append(nuovo_foglio())
+    stanza["da_salvare"] = False
+    stanza["salvata_alle"] = ora_adesso()
+    return stanza
+
+
+def chi_lo_ha_bloccato(id_utente: str) -> list[str]:
+    with Database() as db:
+        righe = db.leggi_tutti("SELECT da FROM blocchi WHERE a = ?", (id_utente,))
+    chi = []
+    for riga in righe:
+        chi.append(riga["da"])
+    return chi
+
+
+async def stanza_per(codice: str, id_utente: str) -> dict:
+    """La stanza con questo codice, se il suo host non ha bloccato questa persona."""
+    # i blocchi si leggono prima: dopo `prendi_stanza` non si aspetta più niente, o la stanza potrebbe chiudersi
+    bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, id_utente)
+    stanza = await prendi_stanza(codice, id_utente)
+    if stanza["host"] in bloccato_da:
+        # la stessa risposta di un codice sbagliato: chi è bloccato non deve accorgersene
+        raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+    return stanza
+
+
+async def prendi_stanza(codice: str, id_utente: str) -> dict:
+    """La stanza dalla memoria, oppure dal database."""
+    if codice in stanze_aperte:
+        return stanze_aperte[codice]
+    if troppi_codici_sbagliati(id_utente):
+        raise Rifiuto("troppi_tentativi", "Too many wrong codes. Try again in a few minutes.")
+    stanza = await asyncio.to_thread(leggi_stanza, codice)
+    if codice in stanze_aperte:
+        # mentre aspettavamo il database l'ha già aperta un altro: deve essercene una sola
+        return stanze_aperte[codice]
+    if stanza is None:
+        segna_codice_sbagliato(id_utente)
+        raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+    stanze_aperte[codice] = stanza
+    return stanza
+
+
+def troppi_codici_sbagliati(id_utente: str) -> bool:
+    recenti = []
+    for orario in codici_sbagliati.get(id_utente, []):
+        if ora_adesso() - orario < 600:
+            recenti.append(orario)
+    codici_sbagliati[id_utente] = recenti
+    return len(recenti) >= MASSIMO_CODICI_SBAGLIATI
+
+
+def segna_codice_sbagliato(id_utente: str) -> None:
+    codici_sbagliati[id_utente].append(ora_adesso())
+
+
+def testo_da_salvare(stanza: dict) -> str:
+    da_salvare = {}
+    for campo, valore in stanza.items():
+        if campo not in SOLO_IN_MEMORIA:
+            da_salvare[campo] = valore
+    return json.dumps(da_salvare)
+
+
+def prendi_fogli_cambiati(stanza: dict) -> list[dict]:
+    """Copia i fogli da salvare così come sono adesso, e azzera i loro segni."""
+    fogli = []
+    for numero, foglio in enumerate(stanza["fogli"], start=1):
+        if foglio["cambiato"]:
+            fogli.append(
+                {
+                    "numero": numero,
+                    "tratti": testo_dei_tratti(foglio),
+                    "sfondo": foglio["sfondo"],
+                    "sfondo_cambiato": foglio["sfondo_cambiato"],
+                }
+            )
+            foglio["cambiato"] = False
+            foglio["sfondo_cambiato"] = False
+    return fogli
+
+
+async def salva(stanza: dict) -> None:
+    # si azzera prima di aspettare il database: quello che cambia intanto si salva al giro dopo
+    stanza["da_salvare"] = False
+    fogli = prendi_fogli_cambiati(stanza)
+    stato = testo_da_salvare(stanza)
+    try:
+        await asyncio.to_thread(scrivi_stanza, stanza["codice"], stanza["id_creatore"], stato, fogli)
+    except Exception:
+        # non è stato salvato niente: si rimettono i segni e si riprova al giro dopo
+        stanza["da_salvare"] = True
+        for salvato in fogli:
+            foglio = stanza["fogli"][salvato["numero"] - 1]
+            foglio["cambiato"] = True
+            if salvato["sfondo_cambiato"]:
+                foglio["sfondo_cambiato"] = True
+        raise
+    stanza["salvata_alle"] = ora_adesso()
+
+
+# --- quello che succede da solo, con il passare del tempo ---
+
+
+def controlla_stanza(stanza: dict) -> None:
+    """Un giro di orologio: chi è caduto da troppo, chi comanda, a che punto è il timer."""
+    cambiata = controlla_host(stanza)
+    for persona in list(stanza["persone"].values()):
+        if persona["caduta_alle"] is not None:
+            if ora_adesso() - persona["caduta_alle"] >= SECONDI_PER_RIENTRARE:
+                togli_persona(stanza, persona["id"])
+                cambiata = True
+    if modalita.controlla_tempo(stanza):
+        cambiata = True
+    if cambiata:
+        cambia(stanza)
+
+
+async def orologio() -> None:
+    """Gira finché il server è acceso."""
+    while True:
+        await asyncio.sleep(PASSO_OROLOGIO)
+        for stanza in list(stanze_aperte.values()):
+            try:
+                controlla_stanza(stanza)
+            except Exception:
+                # un guasto in una stanza non deve fermare il tempo in tutte le altre
+                registro.exception("orologio, stanza %s", stanza["codice"])
+
+
+async def sistema_archivio() -> None:
+    """Chiude le stanze rimaste vuote e salva quelle cambiate."""
+    for stanza in list(stanze_aperte.values()):
+        vuota_da = stanza["vuota_da"]
+        try:
+            if vuota_da is not None and ora_adesso() - vuota_da >= SECONDI_STANZA_VUOTA:
+                del stanze_aperte[stanza["codice"]]
+                avvisa_livekit(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
+                await asyncio.to_thread(cancella_stanza, stanza["codice"])
+            elif stanza["da_salvare"] or ora_adesso() - stanza["salvata_alle"] >= SECONDI_TRA_BATTITI:
+                await salva(stanza)
+        except Exception:
+            registro.exception("archivio, stanza %s", stanza["codice"])
+
+
+async def archivista() -> None:
+    """Separato dall'orologio, perché il database può farsi aspettare e il timer no."""
+    while True:
+        await asyncio.sleep(SECONDI_TRA_SALVATAGGI)
+        ricontrolla_chiamate()
+        await sistema_archivio()
+
+
+@asynccontextmanager
+async def vita_del_server(app):
+    """FastAPI esegue la parte prima di `yield` quando si accende e quella dopo quando si spegne."""
+    compiti = [asyncio.create_task(orologio()), asyncio.create_task(archivista())]
+    if chiamata_accesa():
+        compiti.append(asyncio.create_task(segui_coda_chiamata()))
+    yield
+    for compito in compiti:
+        compito.cancel()
+    await sistema_archivio()  # un riavvio non deve far perdere gli ultimi secondi
+    stanze_aperte.clear()
+
+
+# --- rotte normali ---
+
+router = APIRouter(prefix="/api", lifespan=vita_del_server)
+
+
+class DatiStanza(BaseModel):
+    nome: str = Field(min_length=1, max_length=60)
+    modalita: str = Field(pattern="^(" + MODALITA + ")$")
+    id_corso: str | None = Field(default=None, max_length=40)
+    impostazioni: Impostazioni = Impostazioni()
+
+
+@router.post("/stanze")
+def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (limite_abbandono(),))
+        aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
+        if aperte["quante"] >= MASSIMO_STANZE_A_TESTA:
+            raise errore(429, "troppe_stanze", "You have too many rooms open. Try again in a few minutes.")
+        codice = nuovo_codice()
+        while db.leggi_uno("SELECT codice FROM stanze WHERE codice = ?", (codice,)) is not None:
+            codice = nuovo_codice()
+
+    scelte = dati.impostazioni.model_dump()
+    stanza = nuova_stanza(codice, utente["id"], dati.nome, dati.modalita, dati.id_corso, scelte)
+    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
+    return {"codice": codice}
+
+
+def nuovo_codice() -> str:
+    """Per esempio OTTER-4821: si detta a voce senza sbagliare."""
+    return secrets.choice(PAROLE_CODICE) + "-" + str(1000 + secrets.randbelow(9000))
+
+
+@router.get("/stanze/{codice}")
+async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Quello che si vede prima di entrare."""
+    try:
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
+    except Rifiuto as rifiuto:
+        raise errore(404, rifiuto.codice, rifiuto.messaggio)
+    presenti = []
+    for id_utente in collegati(stanza):
+        persona = stanza["persone"][id_utente]
+        ruolo = ruolo_di(stanza, persona)
+        presenti.append({"soprannome": persona["soprannome"], "avatar": persona["avatar"], "ruolo": ruolo})
+    posti_occupati = len(stanza["persone"])
+    if utente["id"] in stanza["persone"]:
+        posti_occupati = posti_occupati - 1  # il suo posto è ancora tenuto per lui
+    return {
+        "codice": stanza["codice"],
+        "nome": stanza["nome"],
+        "modalita": stanza["modalita"],
+        "id_corso": stanza["id_corso"],
+        "impostazioni": stanza["impostazioni"],
+        "persone": presenti,
+        "posti_liberi": MASSIMO_PERSONE - posti_occupati,
+    }
+
+
+@router.get("/esami")
+def esami(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    """Quelli che si possono simulare in Exam Sim, con i tempi veri."""
+    return modalita.elenco_esami()
+
+
+# --- il canale ---
+
+
+async def ricevi(websocket: WebSocket) -> dict:
+    """Aspetta un messaggio e controlla che sia un oggetto JSON con un `tipo` e di peso ragionevole."""
+    evento = await websocket.receive()
+    if evento["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(evento.get("code", 1000))
+    testo = evento.get("text")
+    if testo is None:
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+    if len(testo) > MASSIMO_CARATTERI_PESANTI:
+        raise Rifiuto("troppo_grande", "This message is too big.")
+    try:
+        dati = json.loads(testo)
+    except (ValueError, RecursionError):
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+    if not isinstance(dati, dict) or not isinstance(dati.get("tipo"), str):
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+    if len(testo) > MASSIMO_CARATTERI and dati["tipo"] not in MESSAGGI_PESANTI:
+        raise Rifiuto("troppo_grande", "This message is too big.")
+    return dati
+
+
+def controlla_campi(modello: type[BaseModel], dati: dict) -> BaseModel:
+    try:
+        return modello.model_validate(dati)
+    except ValidationError:
+        raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+
+
+async def riconosci(websocket: WebSocket) -> dict:
+    """Il primo messaggio deve essere `entra` con un token valido."""
+    try:
+        dati = await asyncio.wait_for(ricevi(websocket), SECONDI_PER_PRESENTARSI)
+    except TimeoutError:
+        raise Rifiuto("accesso_scaduto", "Please log in again.")
+    if dati["tipo"] != "entra":
+        raise Rifiuto("messaggio_sbagliato", "The first message must be `entra`.")
+    messaggio = controlla_campi(MessaggioEntra, dati)
+    utente = await asyncio.to_thread(utente_da_token, messaggio.token)
+    if utente is None:
+        raise Rifiuto("accesso_scaduto", "Please log in again.")
+    return utente
+
+
+async def consegna_posta(websocket: WebSocket, posta: asyncio.Queue) -> None:
+    """Un compito per ogni persona collegata: manda uno alla volta i messaggi della sua posta."""
+    try:
+        while True:
+            cosa = await posta.get()
+            if isinstance(cosa, int):
+                await websocket.close(cosa)
+                return
+            await websocket.send_text(cosa)
+    except (WebSocketDisconnect, RuntimeError):
+        return  # il canale si è chiuso mentre scrivevamo: se ne accorge anche `ascolta`
+
+
+async def rallenta(ritmo: dict) -> None:
+    """Chi manda troppi messaggi non perde niente: il server li legge solo più piano."""
+    adesso_preciso = time.monotonic()
+    if adesso_preciso - ritmo["inizio"] >= 1:
+        ritmo["inizio"] = adesso_preciso
+        ritmo["quanti"] = 0
+    ritmo["quanti"] = ritmo["quanti"] + 1
+    if ritmo["quanti"] > MESSAGGI_AL_SECONDO:
+        await asyncio.sleep(ritmo["inizio"] + 1 - adesso_preciso)
+
+
+def controlla_pausa(ritmo: dict, tipo: str) -> None:
+    if tipo not in PAUSE:
+        return
+    adesso_preciso = time.monotonic()
+    if adesso_preciso - ritmo["ultimi"].get(tipo, 0) < PAUSE[tipo]:
+        raise Rifiuto("troppo_veloce", "Slow down a little.")
+    ritmo["ultimi"][tipo] = adesso_preciso
+
+
+async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asyncio.Queue) -> None:
+    """Legge ed esegue i messaggi di una persona finché resta collegata."""
+    ritmo = {"inizio": time.monotonic(), "quanti": 0, "ultimi": {}}
+    while True:
+        await rallenta(ritmo)  # prima di leggere: così vale anche per i messaggi rotti
+        try:
+            dati = await ricevi(websocket)
+            if stanza["posta"].get(id_utente) is not posta:
+                return  # nel frattempo è uscita, è stata allontanata o è entrata da un altro dispositivo
+            controlla_pausa(ritmo, dati["tipo"])
+            if dati["tipo"] not in AZIONI:
+                raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
+            modello, funzione = AZIONI[dati["tipo"]]
+            funzione(stanza, stanza["persone"][id_utente], controlla_campi(modello, dati))
+        except Rifiuto as rifiuto:
+            avviso = {"tipo": "errore", "codice": rifiuto.codice, "messaggio": rifiuto.messaggio}
+            manda(stanza, id_utente, avviso)
+
+
+@router.websocket("/stanze/{codice}/canale")
+async def canale(websocket: WebSocket, codice: str) -> None:
+    await websocket.accept()
+    try:
+        utente = await riconosci(websocket)
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
+        posta = fai_entrare(stanza, utente)
+    except Rifiuto as rifiuto:
+        avviso = {"tipo": "errore", "codice": rifiuto.codice, "messaggio": rifiuto.messaggio}
+        await websocket.send_text(json.dumps(avviso))
+        await websocket.close(CHIUSURA_DEFINITIVA)
+        return
+    except WebSocketDisconnect:
+        return
+
+    postino = asyncio.create_task(consegna_posta(websocket, posta))
+    try:
+        await ascolta(websocket, stanza, utente["id"], posta)
+        # congedata dal server: diamo al postino il tempo di dirle perché
+        await asyncio.wait([postino], timeout=5)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        postino.cancel()
+        if stanza["posta"].get(utente["id"]) is posta:
+            segna_caduta(stanza, utente["id"])
+            cambia(stanza)
