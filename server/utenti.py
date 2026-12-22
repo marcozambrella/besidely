@@ -1,19 +1,44 @@
-"""Account: iscrizione, accesso e riconoscimento di chi fa la richiesta."""
+"""Account e amici: iscrizione, accesso, profilo, cosmetici posseduti, corsi, richieste di amicizia e blocchi."""
 
+import base64
+import binascii
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated
+from zoneinfo import available_timezones
 
-from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, Request
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
+from limiti import cancella_vecchi, errore, impronta_rete
 
 router = APIRouter(prefix="/api")
 
 ETA_MINIMA = 16
 GIORNI_ACCESSO = 30
+
+# password sbagliate negli ultimi 15 minuti, prima di dover aspettare
+MINUTI_DI_ATTESA = 15
+TENTATIVI_PER_PERSONA = 5  # stessa email dalla stessa rete
+TENTATIVI_PER_RETE = 50  # tante email dalla stessa rete: alto, perché una scuola intera ha una rete sola
+TENTATIVI_PER_EMAIL = 50  # stessa email da tante reti
+
+CORSI_MASSIMI = 20
+LUNGHEZZA_PREFERENZE = 4000
+LUNGHEZZA_BANNER = 400_000  # caratteri: circa 300 KB di immagine
+BANNER_CARICATO = "caricato"
+SECONDI_TRA_SEGNI = 60
+
+SOPRANNOME = r"^\S.*\S$"  # almeno due caratteri, senza spazi all'inizio e alla fine
+LIVELLI = "^(high_school|college)$"
+ANNI = "^(freshman|sophomore|junior|senior|graduate)$"
+VOCE_AVATAR = "^[#a-zA-Z0-9_]{1,40}$"
+POSTI_AVATAR = ["corpo", "testa", "viso", "mano", "schiena"]
 
 TABELLE = [
     """CREATE TABLE IF NOT EXISTS utenti (
@@ -27,7 +52,15 @@ TABELLE = [
         fuso TEXT NOT NULL,
         codice_amico TEXT UNIQUE NOT NULL,
         visibile INTEGER NOT NULL DEFAULT 1,
+        obiettivo_minuti INTEGER NOT NULL DEFAULT 30,
+        avatar TEXT NOT NULL DEFAULT '{}',
+        banner TEXT NOT NULL DEFAULT '',
+        preferenze TEXT NOT NULL DEFAULT '{}',
         monete INTEGER NOT NULL DEFAULT 0,
+        protezioni INTEGER NOT NULL DEFAULT 0,
+        pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
+        giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
+        ultimo_segno TEXT NOT NULL DEFAULT '',
         creato TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS accessi (
@@ -35,27 +68,135 @@ TABELLE = [
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         scade TEXT NOT NULL
     )""",
+    # le password sbagliate di recente, per fermare chi prova a indovinare
+    """CREATE TABLE IF NOT EXISTS tentativi_accesso (
+        email TEXT NOT NULL,
+        rete TEXT NOT NULL,
+        quando TEXT NOT NULL
+    )""",
+    # solo gli oggetti comprati o pescati: quelli gratis del catalogo sono di tutti
+    """CREATE TABLE IF NOT EXISTS posseduti (
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        id_oggetto TEXT NOT NULL,
+        avuto TEXT NOT NULL,
+        PRIMARY KEY (id_utente, id_oggetto)
+    )""",
+    # l'immagine caricata dalla persona sta a parte: è pesante e serve solo quando si guarda un profilo
+    """CREATE TABLE IF NOT EXISTS banner_caricati (
+        id_utente TEXT PRIMARY KEY REFERENCES utenti(id) ON DELETE CASCADE,
+        immagine TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS corsi (
+        id TEXT PRIMARY KEY,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        nome TEXT NOT NULL,
+        materia TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        data_esame TEXT,
+        creato TEXT NOT NULL
+    )""",
+    # una riga sola per ogni coppia: "primo" è sempre l'id che viene prima in ordine alfabetico.
+    # stato: richiesta | amici. La streak insieme la fa crescere progressi.py
+    """CREATE TABLE IF NOT EXISTS amicizie (
+        primo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        secondo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        stato TEXT NOT NULL,
+        chiesta_da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        creata TEXT NOT NULL,
+        streak INTEGER NOT NULL DEFAULT 0,
+        ultimo_giorno TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (primo, secondo)
+    )""",
+    """CREATE TABLE IF NOT EXISTS blocchi (
+        da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        PRIMARY KEY (da, a)
+    )""",
+    """CREATE TABLE IF NOT EXISTS segnalazioni (
+        id TEXT PRIMARY KEY,
+        da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        motivo TEXT NOT NULL,
+        creata TEXT NOT NULL
+    )""",
 ]
+
+
+# l'elenco si legge dal disco: una volta sola, all'avvio
+FUSI = available_timezones()
+
+
+def controlla_fuso(fuso: str) -> str:
+    """Un fuso inventato romperebbe il calcolo dei giorni."""
+    if fuso not in FUSI:
+        raise ValueError("unknown time zone")
+    return fuso
+
+
+Fuso = Annotated[str, AfterValidator(controlla_fuso)]
 
 
 class Iscrizione(BaseModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=200)
     password: str = Field(min_length=8, max_length=200)
-    soprannome: str = Field(min_length=2, max_length=24)
+    soprannome: str = Field(pattern=SOPRANNOME, max_length=24)
     nascita: date
-    livello: str = Field(pattern="^(high_school|college)$")
-    anno: str = Field(pattern="^(freshman|sophomore|junior|senior|graduate)$")
-    fuso: str = Field(default="America/New_York", max_length=60)
+    livello: str = Field(pattern=LIVELLI)
+    anno: str = Field(pattern=ANNI)
+    fuso: Fuso = "America/New_York"
 
 
 class Credenziali(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=200)
 
 
-def errore(stato: int, codice: str, messaggio: str) -> HTTPException:
-    """Tutti gli errori dell'app hanno questa forma: un codice per il sito e una frase per la persona."""
-    return HTTPException(stato, {"codice": codice, "messaggio": messaggio})
+class Avatar(BaseModel):
+    """Ogni voce è un id del catalogo, un nome deciso dal sito o un colore come #ffcc00."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pelle: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    capelli: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    colore_capelli: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    corpo: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    testa: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    mano: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    schiena: str | None = Field(default=None, pattern=VOCE_AVATAR)
+
+
+class ModificaProfilo(BaseModel):
+    soprannome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=24)
+    livello: str | None = Field(default=None, pattern=LIVELLI)
+    anno: str | None = Field(default=None, pattern=ANNI)
+    fuso: Fuso | None = None
+    visibile: bool | None = None
+    obiettivo_minuti: int | None = Field(default=None, ge=15, le=600)
+    avatar: Avatar | None = None
+    banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
+    preferenze: dict | None = None
+
+
+class NuovoCorso(BaseModel):
+    nome: str = Field(min_length=1, max_length=60)
+    materia: str = Field(min_length=1, max_length=40)
+    tipo: str = Field(pattern="^(regular|honors|ap|college)$")
+    data_esame: date | None = None
+
+
+class CodiceAmico(BaseModel):
+    codice_amico: str = Field(max_length=20)
+
+
+class Segnalazione(BaseModel):
+    motivo: str = Field(min_length=1, max_length=500)
+
+
+def momento_fa(secondi: int) -> str:
+    """L'ora di qualche secondo fa, nello stesso formato di adesso()."""
+    momento = datetime.now(timezone.utc) - timedelta(seconds=secondi)
+    return momento.isoformat(timespec="seconds")
 
 
 def anni_compiuti(nascita: date) -> int:
@@ -96,11 +237,15 @@ def crea_accesso(db: Database, id_utente: str) -> str:
 def utente_da_token(token: str) -> dict | None:
     """Serve anche alle stanze, che ricevono il token nel primo messaggio."""
     with Database() as db:
-        return db.leggi_uno(
+        utente = db.leggi_uno(
             """SELECT utenti.* FROM utenti JOIN accessi ON accessi.id_utente = utenti.id
                WHERE accessi.impronta = ? AND accessi.scade > ?""",
             (impronta_token(token), adesso()),
         )
+        if utente is not None and utente["ultimo_segno"] < momento_fa(SECONDI_TRA_SEGNI):
+            # dice agli amici che è online, scrivendo al massimo una volta al minuto
+            db.esegui("UPDATE utenti SET ultimo_segno = ? WHERE id = ?", (adesso(), utente["id"]))
+    return utente
 
 
 def utente_corrente(authorization: str = Header(default="")) -> dict:
@@ -123,14 +268,76 @@ def scheda_utente(utente: dict) -> dict:
         "fuso": utente["fuso"],
         "codice_amico": utente["codice_amico"],
         "visibile": bool(utente["visibile"]),
+        "obiettivo_minuti": utente["obiettivo_minuti"],
+        "avatar": json.loads(utente["avatar"]),
+        "banner": utente["banner"],
+        "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
     }
+
+
+# --- Monete e oggetti ---
+# Tutte le funzioni di questa parte si usano dentro un "with Database() as db".
+
+
+def blocca_utente(db: Database, id_utente: str) -> dict:
+    """Mette in fila le richieste della stessa persona e restituisce i suoi dati freschi.
+
+    Va chiamata per prima quando si leggono dati per poi cambiarli. La scrittura finta fa aspettare qui
+    un'altra richiesta uguale finché la prima non ha finito: così le monete non si spendono due volte.
+    """
+    db.esegui("UPDATE utenti SET monete = monete WHERE id = ?", (id_utente,))
+    return db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
+
+
+def aggiungi_monete(db: Database, id_utente: str, quante: int) -> None:
+    db.esegui("UPDATE utenti SET monete = monete + ? WHERE id = ?", (quante, id_utente))
+
+
+def togli_monete(db: Database, id_utente: str, quante: int) -> None:
+    """Il controllo sta dentro lo stesso comando che toglie: il conto non può andare sotto zero."""
+    comando = db.esegui(
+        "UPDATE utenti SET monete = monete - ? WHERE id = ? AND monete >= ?",
+        (quante, id_utente, quante),
+    )
+    if comando.rowcount == 0:
+        raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
+
+
+def leggi_catalogo() -> list[dict]:
+    """I cosmetici stanno in un solo file, letto sia dal sito sia dal server."""
+    file_catalogo = Path(__file__).parent.parent / "web" / "src" / "catalogo.json"
+    return json.loads(file_catalogo.read_text(encoding="utf-8"))
+
+
+CATALOGO = leggi_catalogo()
+
+
+def trova_oggetto(id_oggetto: str) -> dict | None:
+    for oggetto in CATALOGO:
+        if oggetto["id"] == id_oggetto:
+            return oggetto
+    return None
+
+
+def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
+    """Gli id di tutto quello che la persona può indossare: gli oggetti gratis e i suoi."""
+    posseduti = []
+    for oggetto in CATALOGO:
+        if oggetto["gratis"]:
+            posseduti.append(oggetto["id"])
+    for riga in db.leggi_tutti("SELECT id_oggetto FROM posseduti WHERE id_utente = ?", (id_utente,)):
+        posseduti.append(riga["id_oggetto"])
+    return posseduti
+
+
+# --- Iscrizione e accesso ---
 
 
 @router.post("/registrati")
 def registrati(dati: Iscrizione) -> dict:
     if anni_compiuti(dati.nascita) < ETA_MINIMA:
-        raise errore(403, "eta_minima", "You must be 16 or older to use Besidely.")
+        raise errore(403, "eta_minima", f"You must be {ETA_MINIMA} or older to use Besidely.")
 
     email = dati.email.strip().lower()
     with Database() as db:
@@ -141,10 +348,11 @@ def registrati(dati: Iscrizione) -> dict:
         id_utente = nuovo_id()
         password = cifra_password(dati.password, secrets.token_hex(16))
         codice_amico = secrets.token_hex(4).upper()
-        db.esegui(
+        comando = db.esegui(
             """INSERT INTO utenti
                (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, creato)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (email) DO NOTHING""",
             (
                 id_utente,
                 email,
@@ -158,18 +366,58 @@ def registrati(dati: Iscrizione) -> dict:
                 adesso(),
             ),
         )
+        if comando.rowcount == 0:
+            # la stessa email si è iscritta mentre preparavamo la password
+            raise errore(409, "email_usata", "This email already has an account. Try logging in.")
         token = crea_accesso(db, id_utente)
         utente = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
     return {"token": token, "utente": scheda_utente(utente)}
 
 
-@router.post("/accedi")
-def accedi(dati: Credenziali) -> dict:
+def frena_tentativi(email: str, rete: str) -> None:
+    """Ferma chi prova tante password.
+
+    Il tentativo si salva prima di contare: così anche venti richieste nello stesso istante si vedono tra loro.
+    """
     with Database() as db:
-        utente = db.leggi_uno("SELECT * FROM utenti WHERE email = ?", (dati.email.strip().lower(),))
+        db.esegui("DELETE FROM tentativi_accesso WHERE quando < ?", (momento_fa(MINUTI_DI_ATTESA * 60),))
+        db.esegui(
+            "INSERT INTO tentativi_accesso (email, rete, quando) VALUES (?, ?, ?)",
+            (email, rete, adesso()),
+        )
+
+    di_persona = 0
+    di_rete = 0
+    di_email = 0
+    with Database() as db:
+        tentativi = db.leggi_tutti(
+            "SELECT email, rete FROM tentativi_accesso WHERE email = ? OR rete = ?",
+            (email, rete),
+        )
+    for tentativo in tentativi:
+        if tentativo["email"] == email:
+            di_email = di_email + 1
+        if tentativo["rete"] == rete:
+            di_rete = di_rete + 1
+        if tentativo["email"] == email and tentativo["rete"] == rete:
+            di_persona = di_persona + 1
+    if di_persona > TENTATIVI_PER_PERSONA or di_rete > TENTATIVI_PER_RETE or di_email > TENTATIVI_PER_EMAIL:
+        raise errore(429, "troppi_tentativi", f"Too many attempts. Wait {MINUTI_DI_ATTESA} minutes, then try again.")
+
+
+@router.post("/accedi")
+def accedi(dati: Credenziali, richiesta: Request) -> dict:
+    email = dati.email.strip().lower()
+    rete = impronta_rete(richiesta)
+    frena_tentativi(email, rete)
+    # le impronte delle reti vanno tolte dopo 30 giorni anche se nessuno usa l'AI: qui si passa ogni giorno
+    cancella_vecchi()
+    with Database() as db:
+        utente = db.leggi_uno("SELECT * FROM utenti WHERE email = ?", (email,))
         # stessa frase nei due casi: non si deve capire quali email sono iscritte
         if utente is None or not password_giusta(dati.password, utente["password"]):
             raise errore(401, "credenziali", "Wrong email or password.")
+        db.esegui("DELETE FROM tentativi_accesso WHERE email = ? AND rete = ?", (email, rete))
         token = crea_accesso(db, utente["id"])
     return {"token": token, "utente": scheda_utente(utente)}
 
@@ -185,3 +433,276 @@ def esci(authorization: str = Header(default="")) -> dict:
 @router.get("/io")
 def io(utente: dict = Depends(utente_corrente)) -> dict:
     return scheda_utente(utente)
+
+
+# --- Profilo ---
+
+
+def controlla_avatar(db: Database, id_utente: str, avatar: dict) -> None:
+    """Si possono indossare solo gli oggetti gratis e quelli comprati o pescati."""
+    posseduti = oggetti_posseduti(db, id_utente)
+    for posto in POSTI_AVATAR:
+        scelta = avatar.get(posto)
+        if scelta is None or scelta.startswith("#"):
+            # niente in quel posto, oppure solo un colore
+            continue
+        oggetto = trova_oggetto(scelta)
+        if oggetto is None or oggetto["posto"] != posto or scelta not in posseduti:
+            raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
+
+
+def controlla_immagine(immagine: str) -> None:
+    """Solo foto vere: niente SVG, che può contenere codice."""
+    tipo, _, contenuto = immagine.partition(",")
+    if tipo not in ("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64"):
+        raise errore(400, "immagine_non_valida", "Use a JPG, PNG or WebP picture.")
+    try:
+        base64.b64decode(contenuto, validate=True)
+    except binascii.Error:
+        raise errore(400, "immagine_non_valida", "This picture looks broken. Try another one.")
+
+
+def salva_banner(db: Database, id_utente: str, banner: str) -> str:
+    """Restituisce cosa scrivere nella colonna banner: vuoto, un id del catalogo oppure "caricato"."""
+    if banner.startswith("data:"):
+        controlla_immagine(banner)
+        db.esegui(
+            """INSERT INTO banner_caricati (id_utente, immagine) VALUES (?, ?)
+               ON CONFLICT (id_utente) DO UPDATE SET immagine = excluded.immagine""",
+            (id_utente, banner),
+        )
+        return BANNER_CARICATO
+
+    # torna a un banner pronto: l'immagine di prima non serve più
+    db.esegui("DELETE FROM banner_caricati WHERE id_utente = ?", (id_utente,))
+    if banner == "":
+        return banner
+    oggetto = trova_oggetto(banner)
+    if oggetto is None or oggetto["posto"] != "banner" or banner not in oggetti_posseduti(db, id_utente):
+        raise errore(403, "oggetto_non_tuo", "You don't own this banner yet.")
+    return banner
+
+
+def immagine_banner(db: Database, utente: dict) -> str | None:
+    """L'immagine caricata dalla persona, oppure None se usa un banner del catalogo."""
+    if utente["banner"] != BANNER_CARICATO:
+        return None
+    riga = db.leggi_uno("SELECT immagine FROM banner_caricati WHERE id_utente = ?", (utente["id"],))
+    return riga["immagine"]
+
+
+@router.patch("/io")
+def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
+    """Cambia solo i campi mandati dal sito."""
+    # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
+    modifiche = dati.model_dump(exclude_none=True)
+    with Database() as db:
+        if "avatar" in modifiche:
+            controlla_avatar(db, utente["id"], modifiche["avatar"])
+            modifiche["avatar"] = json.dumps(modifiche["avatar"])
+        if "banner" in modifiche:
+            modifiche["banner"] = salva_banner(db, utente["id"], modifiche["banner"])
+        if "preferenze" in modifiche:
+            modifiche["preferenze"] = json.dumps(modifiche["preferenze"])
+            if len(modifiche["preferenze"]) > LUNGHEZZA_PREFERENZE:
+                raise errore(413, "preferenze_troppo_lunghe", "These settings are too large to save.")
+        if "visibile" in modifiche:
+            modifiche["visibile"] = int(modifiche["visibile"])
+        for colonna in modifiche:
+            db.esegui(f"UPDATE utenti SET {colonna} = ? WHERE id = ?", (modifiche[colonna], utente["id"]))
+        aggiornato = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (utente["id"],))
+    return scheda_utente(aggiornato)
+
+
+@router.delete("/io")
+def cancella_account(utente: dict = Depends(utente_corrente)) -> dict:
+    """Le altre tabelle si svuotano da sole, perché sono collegate con ON DELETE CASCADE."""
+    with Database() as db:
+        db.esegui("DELETE FROM utenti WHERE id = ?", (utente["id"],))
+    return {"ok": True}
+
+
+# --- Corsi ---
+
+
+@router.get("/corsi")
+def corsi(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    with Database() as db:
+        return db.leggi_tutti(
+            "SELECT id, nome, materia, tipo, data_esame FROM corsi WHERE id_utente = ? ORDER BY creato",
+            (utente["id"],),
+        )
+
+
+@router.post("/corsi")
+def aggiungi_corso(dati: NuovoCorso, utente: dict = Depends(utente_corrente)) -> dict:
+    corso = {
+        "id": nuovo_id(),
+        "nome": dati.nome.strip(),
+        "materia": dati.materia.strip(),
+        "tipo": dati.tipo,
+        "data_esame": None,
+    }
+    if dati.data_esame is not None:
+        corso["data_esame"] = dati.data_esame.isoformat()
+    with Database() as db:
+        if len(db.leggi_tutti("SELECT id FROM corsi WHERE id_utente = ?", (utente["id"],))) >= CORSI_MASSIMI:
+            raise errore(409, "troppi_corsi", f"You can have up to {CORSI_MASSIMI} classes. Delete one to add another.")
+        db.esegui(
+            """INSERT INTO corsi (id, id_utente, nome, materia, tipo, data_esame, creato)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                corso["id"],
+                utente["id"],
+                corso["nome"],
+                corso["materia"],
+                corso["tipo"],
+                corso["data_esame"],
+                adesso(),
+            ),
+        )
+    return corso
+
+
+@router.delete("/corsi/{id_corso}")
+def cancella_corso(id_corso: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        db.esegui("DELETE FROM corsi WHERE id = ? AND id_utente = ?", (id_corso, utente["id"]))
+    return {"ok": True}
+
+
+# --- Amici ---
+
+
+def coppia(uno: str, altro: str) -> tuple[str, str]:
+    """I due id sempre nello stesso ordine, così ogni coppia ha una riga sola."""
+    if uno < altro:
+        return uno, altro
+    return altro, uno
+
+
+def sono_amici(db: Database, uno: str, altro: str) -> bool:
+    primo, secondo = coppia(uno, altro)
+    amicizia = db.leggi_uno(
+        "SELECT primo FROM amicizie WHERE primo = ? AND secondo = ? AND stato = 'amici'",
+        (primo, secondo),
+    )
+    return amicizia is not None
+
+
+def controlla_persona(db: Database, id_utente: str) -> None:
+    if db.leggi_uno("SELECT id FROM utenti WHERE id = ?", (id_utente,)) is None:
+        raise errore(404, "persona_sconosciuta", "We can't find this student.")
+
+
+def togli_amicizia(db: Database, uno: str, altro: str) -> None:
+    primo, secondo = coppia(uno, altro)
+    db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
+
+
+@router.post("/amici")
+def chiedi_amicizia(dati: CodiceAmico, utente: dict = Depends(utente_corrente)) -> dict:
+    """Manda una richiesta. Se l'altra persona l'aveva già mandata, diventano subito amici."""
+    with Database() as db:
+        amico = db.leggi_uno(
+            """SELECT id FROM utenti WHERE codice_amico = ?
+               AND id NOT IN (SELECT da FROM blocchi WHERE a = ?)""",
+            (dati.codice_amico.strip().upper(), utente["id"]),
+        )
+        if amico is None:
+            # stessa risposta se il codice è sbagliato o se quella persona mi ha bloccato
+            raise errore(404, "codice_sconosciuto", "No student has this friend code.")
+        if amico["id"] == utente["id"]:
+            raise errore(409, "sei_tu", "That's your own code. Share it with a friend!")
+
+        # se ero stato io a bloccare questa persona, chiederle l'amicizia toglie il blocco
+        db.esegui("DELETE FROM blocchi WHERE da = ? AND a = ?", (utente["id"], amico["id"]))
+
+        primo, secondo = coppia(utente["id"], amico["id"])
+        comando = db.esegui(
+            """INSERT INTO amicizie (primo, secondo, stato, chiesta_da, creata)
+               VALUES (?, ?, 'richiesta', ?, ?) ON CONFLICT (primo, secondo) DO NOTHING""",
+            (primo, secondo, utente["id"], adesso()),
+        )
+        if comando.rowcount == 0:
+            # c'era già una riga: se l'aveva chiesta l'altra persona, questa vale come un sì
+            db.esegui(
+                """UPDATE amicizie SET stato = 'amici'
+                   WHERE primo = ? AND secondo = ? AND chiesta_da = ?""",
+                (primo, secondo, amico["id"]),
+            )
+        amicizia = db.leggi_uno(
+            "SELECT stato FROM amicizie WHERE primo = ? AND secondo = ?",
+            (primo, secondo),
+        )
+    return {"stato": amicizia["stato"]}
+
+
+@router.get("/amici/richieste")
+def richieste(utente: dict = Depends(utente_corrente)) -> dict:
+    ricevute = []
+    inviate = []
+    with Database() as db:
+        # l'altra persona della coppia è quella che non sono io
+        righe = db.leggi_tutti(
+            """SELECT utenti.id, utenti.soprannome, utenti.avatar, amicizie.chiesta_da FROM amicizie
+               JOIN utenti ON utenti.id IN (amicizie.primo, amicizie.secondo) AND utenti.id <> ?
+               WHERE amicizie.stato = 'richiesta' AND (amicizie.primo = ? OR amicizie.secondo = ?)
+               ORDER BY amicizie.creata""",
+            (utente["id"], utente["id"], utente["id"]),
+        )
+    for riga in righe:
+        persona = {
+            "id": riga["id"],
+            "soprannome": riga["soprannome"],
+            "avatar": json.loads(riga["avatar"]),
+        }
+        if riga["chiesta_da"] == utente["id"]:
+            inviate.append(persona)
+        else:
+            ricevute.append(persona)
+    return {"ricevute": ricevute, "inviate": inviate}
+
+
+@router.post("/amici/{id_utente}/accetta")
+def accetta_amicizia(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
+    primo, secondo = coppia(utente["id"], id_utente)
+    with Database() as db:
+        # "chiesta_da" impedisce di accettare da soli la propria richiesta
+        comando = db.esegui(
+            """UPDATE amicizie SET stato = 'amici'
+               WHERE primo = ? AND secondo = ? AND stato = 'richiesta' AND chiesta_da = ?""",
+            (primo, secondo, id_utente),
+        )
+        if comando.rowcount == 0:
+            raise errore(404, "richiesta_sconosciuta", "This friend request is no longer there.")
+    return {"stato": "amici"}
+
+
+@router.delete("/amici/{id_utente}")
+def cancella_amicizia(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Vale per togliere un amico, rifiutare una richiesta o ritirare la propria."""
+    with Database() as db:
+        togli_amicizia(db, utente["id"], id_utente)
+    return {"ok": True}
+
+
+@router.post("/amici/{id_utente}/blocca")
+def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Toglie l'amicizia e impedisce nuove richieste. L'altra persona non viene avvisata."""
+    with Database() as db:
+        controlla_persona(db, id_utente)
+        togli_amicizia(db, utente["id"], id_utente)
+        db.esegui("INSERT INTO blocchi (da, a) VALUES (?, ?) ON CONFLICT DO NOTHING", (utente["id"], id_utente))
+    return {"ok": True}
+
+
+@router.post("/amici/{id_utente}/segnala")
+def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        controlla_persona(db, id_utente)
+        db.esegui(
+            "INSERT INTO segnalazioni (id, da, a, motivo, creata) VALUES (?, ?, ?, ?, ?)",
+            (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),
+        )
+    return {"ok": True}
