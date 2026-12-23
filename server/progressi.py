@@ -20,7 +20,7 @@ from utenti import (
     blocca_gruppo,
     blocca_utente,
     controlla_immagine,
-    controlla_nome,
+    controlla_nome_di,
     errore,
     immagine_banner,
     lascia_gruppo,
@@ -904,7 +904,7 @@ def controlla_mascotte(id_mascotte: str) -> None:
 
 @router.post("/gruppi")
 def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
-    controlla_nome(dati.nome)
+    controlla_nome_di(utente, dati.nome)
     controlla_mascotte(dati.mascotte)
     id_gruppo = nuovo_id()
     codice = secrets.token_hex(4).upper()
@@ -987,7 +987,7 @@ def foto_del_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> 
 def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
     if dati.nome is not None:
-        controlla_nome(dati.nome)
+        controlla_nome_di(utente, dati.nome)
     if dati.mascotte is not None:
         controlla_mascotte(dati.mascotte)
     if dati.foto:

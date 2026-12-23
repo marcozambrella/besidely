@@ -269,6 +269,41 @@ def test_soprannome_e_gruppo_passano_dal_filtro():
     assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
 
 
+def test_nome_segnalato_da_cambiare():
+    furbo, furbo_h = nuovo_utente("furbo")
+    onesto, onesto_h = nuovo_utente("onesto")
+    # la parolaccia è nascosta dentro una parola più lunga: il primo controllo non la vede
+    assert client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h).status_code == 200
+    _, amico_h = nuovo_utente("chisegnala")
+    for persona in (furbo, onesto):
+        risposta = client.post(f"/api/amici/{persona['id']}/segnala", json={"motivo": "Rude name"}, headers=amico_h)
+        assert risposta.json() == {"ok": True}
+    # il nome innocuo resta, quello brutto va cambiato
+    assert not client.get("/api/io", headers=onesto_h).json()["nome_da_cambiare"]
+    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
+    # cambiare altro non basta, e il nome vecchio adesso è rifiutato
+    assert client.patch("/api/io", json={"obiettivo_minuti": 45}, headers=furbo_h).json()["nome_da_cambiare"]
+    vecchio = client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h)
+    assert codice_di(vecchio) == "nome_non_adatto"
+    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
+    nuovo = client.patch("/api/io", json={"soprannome": "Leo"}, headers=furbo_h).json()
+    assert nuovo["soprannome"] == "Leo"
+    assert not nuovo["nome_da_cambiare"]
+
+
+def test_chi_mette_parolacce_viene_ricordato():
+    recidivo, recidivo_h = nuovo_utente("recidivo")
+    # "Hancock" è un cognome vero: va bene a chi non ha mai provato a mettere parolacce
+    assert client.patch("/api/io", json={"soprannome": "Hancock"}, headers=recidivo_h).status_code == 200
+    assert codice_di(client.patch("/api/io", json={"soprannome": "sh1t"}, headers=recidivo_h)) == "nome_non_adatto"
+    assert codice_di(client.post("/api/gruppi", json={"nome": "fu9ck"}, headers=recidivo_h)) == "nome_non_adatto"
+    with Database() as db:
+        riga = db.leggi_uno("SELECT nomi_vietati FROM utenti WHERE id = ?", (recidivo["id"],))
+    assert riga["nomi_vietati"] == 2
+    assert codice_di(client.patch("/api/io", json={"soprannome": "Hancock"}, headers=recidivo_h)) == "nome_non_adatto"
+    assert client.patch("/api/io", json={"soprannome": "Nina"}, headers=recidivo_h).status_code == 200
+
+
 def test_non_si_indossa_quello_che_non_si_ha():
     _, intestazione = nuovo_utente("vanitoso")
     # la corona non è gratis, il berretto non va in mano, l'ultimo non esiste

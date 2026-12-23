@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import available_timezones
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
 from limiti import cancella_vecchi, controlla_iscrizione, errore, impronta_rete, occupa_posto
-from nomi import nome_adatto
+from nomi import nome_adatto, nome_sospetto
 
 router = APIRouter(prefix="/api")
 
@@ -61,6 +61,8 @@ TABELLE = [
         pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
         giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
         ultimo_segno TEXT NOT NULL DEFAULT '',
+        nome_da_cambiare INTEGER NOT NULL DEFAULT 0,
+        nomi_vietati INTEGER NOT NULL DEFAULT 0,
         creato TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS accessi (
@@ -237,10 +239,27 @@ def anni_compiuti(nascita: date) -> int:
     return anni
 
 
+def nome_rifiutato() -> HTTPException:
+    return errore(400, "nome_non_adatto", "This name isn't allowed here. Please pick a different one.")
+
+
 def controlla_nome(nome: str) -> None:
-    """Per i nomi che vedono gli altri: soprannomi e gruppi."""
+    """Per i nomi che vedono gli altri, quando chi scrive non ha ancora un account."""
     if not nome_adatto(nome):
-        raise errore(400, "nome_non_adatto", "This name isn't allowed here. Please pick a different one.")
+        raise nome_rifiutato()
+
+
+def controlla_nome_di(utente: dict, nome: str) -> None:
+    """Come controlla_nome, ma ricorda chi prova a mettere parolacce: con lui il controllo diventa più severo.
+
+    Va chiamata prima di aprire il database, perché salva il tentativo per conto suo.
+    """
+    if nome_adatto(nome):
+        if utente["nomi_vietati"] == 0 or not nome_sospetto(nome):
+            return
+    with Database() as db:
+        db.esegui("UPDATE utenti SET nomi_vietati = nomi_vietati + 1 WHERE id = ?", (utente["id"],))
+    raise nome_rifiutato()
 
 
 def cifra_password(password: str, sale: str) -> str:
@@ -307,6 +326,7 @@ def scheda_utente(utente: dict) -> dict:
         "banner": utente["banner"],
         "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
+        "nome_da_cambiare": utente["nome_da_cambiare"] == 1,
     }
 
 
@@ -537,7 +557,8 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
     modifiche = dati.model_dump(exclude_none=True)
     if "soprannome" in modifiche:
-        controlla_nome(modifiche["soprannome"])
+        controlla_nome_di(utente, modifiche["soprannome"])
+        modifiche["nome_da_cambiare"] = 0
     with Database() as db:
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
@@ -744,8 +765,18 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
 
 @router.post("/amici/{id_utente}/segnala")
 def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(utente_corrente)) -> dict:
+    """Se il nome della persona segnalata contiene una parolaccia, alla prossima apertura il sito glielo fa cambiare.
+
+    A chi segnala non si dice com'è andata.
+    """
     with Database() as db:
         controlla_persona(db, id_utente)
+        segnalato = blocca_utente(db, id_utente)
+        if segnalato["nome_da_cambiare"] == 0 and nome_sospetto(segnalato["soprannome"]):
+            db.esegui(
+                "UPDATE utenti SET nome_da_cambiare = 1, nomi_vietati = nomi_vietati + 1 WHERE id = ?",
+                (id_utente,),
+            )
         db.esegui(
             "INSERT INTO segnalazioni (id, da, a, motivo, creata) VALUES (?, ?, ?, ?, ?)",
             (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),

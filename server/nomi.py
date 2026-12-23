@@ -97,7 +97,10 @@ def contiene_vietata(parola: str) -> bool:
 
 
 def censura_vietata(pezzo: str) -> bool:
-    """ "f*ck": ogni asterisco sta per una lettera qualsiasi. Sotto le quattro lettere no: "K9s" sono i cani poliziotto."""
+    """ "f*ck": ogni asterisco sta per una lettera qualsiasi.
+
+    Sotto le quattro lettere non si guarda: "K9s" sono i cani poliziotto.
+    """
     pezzo = pezzo.strip("*")
     if "*" not in pezzo or len(pezzo) < 4:
         return False
@@ -105,6 +108,22 @@ def censura_vietata(pezzo: str) -> bool:
     for vietata in VIETATE_OVUNQUE + list(VIETATE_DA_SOLE):
         if re.fullmatch(modello, vietata):
             return True
+    return False
+
+
+def nome_sospetto(nome: str) -> bool:
+    """Controllo più severo: le parole vietate da quattro lettere in su contano anche dentro una parola più lunga.
+
+    Prende "bigdickenergy", ma anche cognomi veri come "Hancock": per questo si usa solo sui nomi segnalati
+    e su chi ha già provato a mettere parolacce.
+    """
+    if not nome_adatto(nome):
+        return True
+    for lettura in letture(nome):
+        for parola in dividi_in_parole(lettura):
+            for vietata in VIETATE_DA_SOLE:
+                if len(vietata) >= 4 and vietata in parola:
+                    return True
     return False
 
 
