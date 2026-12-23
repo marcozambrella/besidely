@@ -233,11 +233,16 @@ def test_modifica_profilo():
 
 def test_nomi_vietati_e_nomi_innocui():
     vietati = ["fuck", "xXfuckerXx", "Shit Squad", "sh1t", "$hit", "f u c k", "f.u.c.k", "fück", "dick69", "b1tches"]
+    # cifre e segni infilati in mezzo per mascherare
+    vietati.extend(["fu9ck", "s-h-1-t", "s9h1t", "f u 9 c k", "f4ck", "ni99er", "f*ck", "fu-ck", "fuuuck"])
+    # altre lingue
+    vietati.extend(["cabrón", "m1erda", "pend3jo", "c4zzo"])
     for nome in vietati:
         assert not nome_adatto(nome), nome
     # parole normali che ne contengono una vietata, anche a cavallo di due parole
     innocui = ["Class of 2027", "Therapist Club", "Yoshito", "Nazir", "Summa Cum Laude", "Hancock", "Rabbit Chess"]
     innocui.extend(["Scunthorpe", "Niger", "Orbit Chem", "J.J.", "José", "李雷", "2027"])
+    innocui.extend(["Math 455", "CS 101", "K9s", "R2D2", "J4ck", "Sam_07", "Rabbit-Chess", "*** Stars"])
     for nome in innocui:
         assert nome_adatto(nome), nome
 
