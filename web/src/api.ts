@@ -95,6 +95,8 @@ export interface Avatar {
   pelle?: string
   capelli?: string
   colore_capelli?: string
+  maniche?: string // colore
+  pantaloni?: string // colore
   corpo?: string
   testa?: string
   viso?: string
@@ -113,7 +115,6 @@ export interface Utente {
   anno: Anno
   fuso: string
   codice_amico: string
-  visibile: boolean
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
@@ -129,6 +130,7 @@ export interface Iscrizione {
   livello: Livello
   anno: Anno
   fuso: string // es. America/New_York
+  codice_giudici?: string // salta il limite di account per rete e il controllo delle VPN; se è sbagliato si ignora
 }
 
 export interface ModificheUtente {
@@ -136,7 +138,6 @@ export interface ModificheUtente {
   livello?: Livello
   anno?: Anno
   fuso?: string
-  visibile?: boolean
   obiettivo_minuti?: number
   avatar?: Avatar
   banner?: string
@@ -148,6 +149,7 @@ interface Accesso {
   utente: Utente
 }
 
+/** Errori: eta_minima, email_usata, nome_non_adatto, proxy (VPN accesa), troppi_account (4 per rete di casa). */
 export async function registrati(dati: Iscrizione): Promise<Utente> {
   const accesso = await chiama<Accesso>('POST', '/registrati', dati)
   salvaToken(accesso.token)
@@ -173,6 +175,7 @@ export function leggiUtente() {
   return chiama<Utente>('GET', '/io')
 }
 
+/** Può rispondere `nome_non_adatto`: allora si chiede un altro soprannome. */
 export function cambiaUtente(modifiche: ModificheUtente) {
   return chiama<Utente>('PATCH', '/io', modifiche)
 }
@@ -280,6 +283,98 @@ export function segnalaAmico(id: string, motivo: string) {
 
 export function leggiProfilo(id: string) {
   return chiama<Profilo>('GET', '/profilo/' + id)
+}
+
+// ---------- Gruppi ----------
+
+export interface PersonaGruppo {
+  id: string
+  soprannome: string
+  avatar: Avatar
+  stato: StatoGruppo
+  ruolo: RuoloGruppo
+}
+
+export type StatoGruppo = 'membro' | 'invitato' | 'richiesta' // richiesta = aspetta il sì di un amministratore
+export type RuoloGruppo = 'creatore' | 'amministratore' | 'membro'
+
+export interface Gruppo {
+  id: string
+  nome: string
+  codice: string // per chiedere di entrare; vuoto per chi non è membro
+  mascotte: string // un id di mascotte_gruppi.json: il modello è gruppo_<id>.glb
+  foto: string // vuota, oppure un codice che cambia a ogni foto nuova: l'immagine la dà leggiFotoGruppo
+  id_creatore: string
+  mio_stato: StatoGruppo
+  mio_ruolo: RuoloGruppo
+  persone: PersonaGruppo[] // vuoto per chi ha solo chiesto di entrare
+  attivo: boolean // almeno 3 membri: senza, la streak non cresce
+  streak: number
+  fatta_oggi: boolean
+}
+
+export interface NuovoGruppo {
+  nome: string // da 2 a 30 caratteri
+  mascotte?: string
+  invitati?: string[] // id di amici, al massimo 5
+}
+
+/** I miei gruppi, quelli in cui sono invitato e quelli a cui ho chiesto di entrare. */
+export function leggiGruppi() {
+  return chiama<Gruppo[]>('GET', '/gruppi')
+}
+
+/** Errori: nome_non_adatto, troppi_gruppi, non_amici, mascotte_sconosciuta. */
+export function creaGruppo(gruppo: NuovoGruppo) {
+  return chiama<Gruppo>('POST', '/gruppi', gruppo)
+}
+
+/** Con il codice si chiede di entrare: poi decide un amministratore. Chi era già invitato entra subito. */
+export function chiediGruppo(codice: string) {
+  return chiama<Gruppo>('POST', '/gruppi/entra', { codice })
+}
+
+export function accettaInvitoGruppo(id: string) {
+  return chiama<Gruppo>('POST', '/gruppi/' + id + '/accetta')
+}
+
+/** Per uscire, per rifiutare un invito o per ritirare la propria richiesta. */
+export function esciDalGruppo(id: string) {
+  return chiama('POST', '/gruppi/' + id + '/esci')
+}
+
+export function leggiFotoGruppo(id: string) {
+  return chiama<{ immagine: string }>('GET', '/gruppi/' + id + '/foto')
+}
+
+// Da qui in giù solo per gli amministratori: agli altri il server risponde `solo_amministratori`
+
+export function invitaNelGruppo(id: string, idAmico: string) {
+  return chiama<Gruppo>('POST', '/gruppi/' + id + '/invita', { id_utente: idAmico })
+}
+
+export function accettaNelGruppo(id: string, idPersona: string) {
+  return chiama<Gruppo>('POST', '/gruppi/' + id + '/persone/' + idPersona + '/accetta')
+}
+
+/** Toglie una persona, ritira un invito o rifiuta una richiesta. */
+export function togliDalGruppo(id: string, idPersona: string) {
+  return chiama<Gruppo>('DELETE', '/gruppi/' + id + '/persone/' + idPersona)
+}
+
+/** `foto`: data:image/jpeg fino a 100.000 caratteri, quadrata, circa 256 pixel; vuota la toglie. */
+export function cambiaGruppo(id: string, modifiche: { nome?: string; mascotte?: string; foto?: string }) {
+  return chiama<Gruppo>('PATCH', '/gruppi/' + id, modifiche)
+}
+
+// Solo per il creatore: agli altri il server risponde `solo_creatore`
+
+export function nominaAmministratore(id: string, idPersona: string, amministratore: boolean) {
+  return chiama<Gruppo>('PATCH', '/gruppi/' + id + '/persone/' + idPersona, { amministratore })
+}
+
+export function eliminaGruppo(id: string) {
+  return chiama('DELETE', '/gruppi/' + id)
 }
 
 // ---------- Sessioni e progressi ----------
@@ -628,6 +723,7 @@ export interface NuovaStanza {
   nome: string
   modalita: Modalita
   id_corso?: string
+  id_gruppo?: string // stanza del gruppo: solo lì cresce la sua streak. Non si può aggiungere dopo
   impostazioni?: ImpostazioniStanza
 }
 
@@ -681,9 +777,11 @@ export interface StatoStanza {
   nome: string
   modalita: Modalita
   id_corso: string | null
+  id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
   persone: PersonaStanza[]
+  inviti: PersonaVicina[] // a chi sta squillando. Se uno sparisce e non entra, non risponde o ha rifiutato
   coda_mani: string[]
   turno: string | null
   richieste: { id_utente: string; cosa: Permesso }[] // permessi chiesti e non ancora decisi
@@ -734,11 +832,13 @@ export interface RiassuntoStanza {
   nome: string
   modalita: Modalita
   id_corso: string | null
+  id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
   posti_liberi: number
 }
 
+/** Errori: nome_non_adatto, gruppo_sconosciuto. */
 export function creaStanza(stanza: NuovaStanza) {
   return chiama<{ codice: string }>('POST', '/stanze', stanza)
 }
@@ -746,6 +846,33 @@ export function creaStanza(stanza: NuovaStanza) {
 /** Il riassunto da mostrare prima di entrare. */
 export function leggiStanza(codice: string) {
   return chiama<RiassuntoStanza>('GET', '/stanze/' + encodeURIComponent(codice))
+}
+
+// Una chiamata a un amico è una stanza normale: si crea, si entra e poi si invita
+export interface Invito {
+  codice: string
+  nome: string
+  modalita: Modalita
+  da: PersonaVicina
+  persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
+  scade_tra: number // secondi
+}
+
+/**
+ * Fa squillare fino a 5 amici, o chiunque sia nel gruppo se la stanza è di un gruppo. Solo da dentro la stanza.
+ * Errori: permesso_negato, non_amici, allontanato, stanza_piena, troppo_veloce (stessa persona entro 5 secondi).
+ */
+export function invitaInStanza(codice: string, idAmici: string[]) {
+  return chiama('POST', '/stanze/' + codice + '/invita', { id_amici: idAmici })
+}
+
+/** Le chiamate che squillano per me. Per accettarne una basta entrare nella stanza. */
+export function leggiInviti() {
+  return chiama<Invito[]>('GET', '/inviti')
+}
+
+export function rifiutaInvito(codice: string) {
+  return chiama('DELETE', '/inviti/' + codice)
 }
 
 /** Gli esami con i tempi ufficiali tra cui scegliere in Exam Sim. */
@@ -834,7 +961,6 @@ export interface MessaggiSito {
   esci: object
   chat: { testo: string }
   reazione: { nome: string }
-  sottotitolo: { testo: string }
   mano: { alzata: boolean }
   passa_turno: { id_utente: string | null }
   ruolo: { id_utente: string; ruolo: Ruolo }
@@ -847,6 +973,7 @@ export interface MessaggiSito {
   cancella_tratto: { foglio: number; id: string }
   pulisci: { foglio: number }
   timer: { azione: 'avvia' | 'pausa' | 'salta' }
+  modalita: { modalita: Modalita; impostazioni?: ImpostazioniStanza } // solo l'host, in `attesa` o a `fine`
   mostra: { cosa: CosaMostrata['cosa'] | 'niente'; immagine?: string; testo?: string; dal_vivo?: boolean }
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
@@ -868,7 +995,6 @@ export interface MessaggiServer {
   pulisci: { tipo: 'pulisci'; foglio: number; da: string }
   chat: { da: string; testo: string }
   reazione: { da: string; nome: string }
-  sottotitolo: { da: string; testo: string }
   mostra: { da: string; cosa: 'foto'; immagine: string } // solo le foto: il resto è in stato.persone
   voce: { livekit: AccessoChiamata }
   sessione_finita: { presenti: string[] } // da qui in poi si può chiamare finisciSessione
@@ -886,7 +1012,7 @@ export type StatoCanale =
 // Secondi tra un tentativo e l'altro, poi sempre 3: il posto in stanza resta nostro per 3 minuti
 const ATTESE = [1, 2, 3]
 const CHIUSURA_DEFINITIVA = 4000 // numero con cui il server dice "non riprovare"
-// Mano, reazioni e sottotitoli dopo una caduta non hanno più senso. La chat torna indietro a chi l'ha scritta:
+// Mano e reazioni dopo una caduta non hanno più senso. La chat torna indietro a chi l'ha scritta:
 // il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare
 const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci']
 const MASSIMO_CODA = 1000
