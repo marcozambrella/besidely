@@ -537,13 +537,18 @@ def test_pagina_scansionata(modello):
     id_documento = client.post("/api/documenti", json={"titolo": "Scan"}, headers=io).json()["id"]
     indirizzo = f"/api/documenti/{id_documento}/pagine/1"
     modello.risposte = ["The Moon has no atmosphere."]
-    assert client.put(indirizzo, json={"immagine": foto_di_prova(1000, 1400)}, headers=io).status_code == 200
-    # il modello riceve i quattro quarti, un po' più grandi di metà pagina, e poi le istruzioni
+    pagina = foto_di_prova(1000, 1400)
+    assert client.put(indirizzo, json={"immagine": pagina}, headers=io).status_code == 200
+    # il modello riceve la pagina intera, quattro strisce che si sovrappongono un po' e le istruzioni
     contenuto = modello.richieste[0]["messages"][0]["content"]
-    assert len(contenuto) == 5
-    for parte in contenuto[:4]:
-        quarto = Image.open(BytesIO(base64.b64decode(parte["image_url"]["url"].split(",")[1])))
-        assert quarto.size == (540, 740)
+    assert len(contenuto) == 6
+    assert contenuto[0]["image_url"]["url"] == pagina
+    altezze = []
+    for parte in contenuto[1:5]:
+        striscia = Image.open(BytesIO(base64.b64decode(parte["image_url"]["url"].split(",")[1])))
+        assert striscia.width == 1000
+        altezze.append(striscia.height)
+    assert altezze == [390, 430, 430, 390]
     assert tentativi_contati() == {"pagina": 1}
     with Database() as db:
         assert appunti.leggi_pagine(db, id_documento)[0]["testo"] == "The Moon has no atmosphere."
