@@ -14,6 +14,7 @@ from io import BytesIO
 os.environ["DATABASE_URL"] = ""
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
+import httpx2  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
@@ -274,6 +275,7 @@ class RispostaFinta:
 
 
 def test_errori_di_cloudflare(monkeypatch):
+    monkeypatch.setattr(appunti, "ATTESE_SENZA_POSTO", [0, 0])
     # stato, testo della risposta, codice che arriva al sito
     casi = [
         (429, '{"errors": [{"code": 3036, "message": "daily free allocation"}]}', "quota_finita"),
@@ -287,6 +289,20 @@ def test_errori_di_cloudflare(monkeypatch):
         assert lanciato.value.detail["codice"] == codice
     # dopo il primo caso il sito sa che per oggi è finita
     assert client.get("/api/ai/stato").json()["quota_finita"] is True
+
+
+def test_se_non_c_e_posto_si_riprova(monkeypatch):
+    piena = httpx2.Response(429, text='{"errors": [{"code": 3040}]}')
+    buona = httpx2.Response(200, text='{"choices": []}')
+    risposte = [piena, piena, buona]
+
+    def rispondi_a_turno(*valori, **opzioni):
+        return risposte.pop(0)
+
+    monkeypatch.setattr(appunti, "ATTESE_SENZA_POSTO", [0, 0])
+    monkeypatch.setattr(appunti.httpx2, "post", rispondi_a_turno)
+    assert appunti.chiama_cloudflare("v1/chat/completions", {}) == {"choices": []}
+    assert risposte == []
 
 
 # ---------- Domande con la pagina citata ----------

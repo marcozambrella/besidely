@@ -9,6 +9,7 @@ import os
 import random
 import re
 import secrets
+import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -53,6 +54,8 @@ NEURONI_AL_GIORNO = 9500
 TOKEN_IMMAGINE = 1500
 # con meno di così non si riesce più a fare neanche una domanda
 NEURONI_MINIMI = 50
+# a volte Cloudflare non ha posto per qualche istante: quanti secondi aspettare prima di ogni nuovo tentativo
+ATTESE_SENZA_POSTO = [2, 5]
 
 TABELLE = [
     """CREATE TABLE IF NOT EXISTS documenti (
@@ -347,13 +350,23 @@ def stato_ai() -> dict:
 # ---------- Modello: qui e solo qui si parla con Cloudflare ----------
 
 
-def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
-    """L'unica funzione che esce su internet. Nelle prove si sostituisce con una finta."""
+def manda_a_cloudflare(percorso: str, corpo: dict) -> httpx2.Response:
+    """L'unica funzione che esce su internet."""
     intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
     try:
-        risposta = httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=180)
+        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=180)
     except httpx2.HTTPError:
         raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
+
+
+def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
+    """Manda la richiesta e capisce gli errori. Nelle prove si sostituisce con una finta."""
+    risposta = manda_a_cloudflare(percorso, corpo)
+    for attesa in ATTESE_SENZA_POSTO:
+        # 3040 è il codice di Cloudflare per "in questo momento non c'è posto, riprova"
+        if risposta.status_code == 429 and "3040" in risposta.text:
+            time.sleep(attesa)
+            risposta = manda_a_cloudflare(percorso, corpo)
 
     if risposta.status_code == 200:
         dati = risposta.json()
