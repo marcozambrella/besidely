@@ -3,6 +3,7 @@
 Per lanciarle: uv run pytest prove_persone.py
 """
 
+import json
 import os
 import random
 import tempfile
@@ -233,11 +234,16 @@ def test_modifica_profilo():
 
 def test_nomi_vietati_e_nomi_innocui():
     vietati = ["fuck", "xXfuckerXx", "Shit Squad", "sh1t", "$hit", "f u c k", "f.u.c.k", "fück", "dick69", "b1tches"]
+    # cifre e segni infilati in mezzo per mascherare
+    vietati.extend(["fu9ck", "s-h-1-t", "s9h1t", "f u 9 c k", "f4ck", "ni99er", "f*ck", "fu-ck", "fuuuck"])
+    # altre lingue
+    vietati.extend(["cabrón", "m1erda", "pend3jo", "c4zzo"])
     for nome in vietati:
         assert not nome_adatto(nome), nome
     # parole normali che ne contengono una vietata, anche a cavallo di due parole
     innocui = ["Class of 2027", "Therapist Club", "Yoshito", "Nazir", "Summa Cum Laude", "Hancock", "Rabbit Chess"]
     innocui.extend(["Scunthorpe", "Niger", "Orbit Chem", "J.J.", "José", "李雷", "2027"])
+    innocui.extend(["Math 455", "CS 101", "K9s", "R2D2", "J4ck", "Sam_07", "Rabbit-Chess", "*** Stars"])
     for nome in innocui:
         assert nome_adatto(nome), nome
 
@@ -262,6 +268,41 @@ def test_soprannome_e_gruppo_passano_dal_filtro():
     gruppo = {"nome": "Bullshit Club", "invitati": ["uno", "due"]}
     risposta = client.post("/api/gruppi", json=gruppo, headers=intestazione)
     assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+
+
+def test_nome_segnalato_da_cambiare():
+    furbo, furbo_h = nuovo_utente("nomefurbo")
+    onesto, onesto_h = nuovo_utente("onesto")
+    # la parolaccia è nascosta dentro una parola più lunga: il primo controllo non la vede
+    assert client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h).status_code == 200
+    _, amico_h = nuovo_utente("chisegnala")
+    for persona in (furbo, onesto):
+        risposta = client.post(f"/api/amici/{persona['id']}/segnala", json={"motivo": "Rude name"}, headers=amico_h)
+        assert risposta.json() == {"ok": True}
+    # il nome innocuo resta, quello brutto va cambiato
+    assert not client.get("/api/io", headers=onesto_h).json()["nome_da_cambiare"]
+    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
+    # cambiare altro non basta, e il nome vecchio adesso è rifiutato
+    assert client.patch("/api/io", json={"obiettivo_minuti": 45}, headers=furbo_h).json()["nome_da_cambiare"]
+    vecchio = client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h)
+    assert codice_di(vecchio) == "nome_non_adatto"
+    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
+    nuovo = client.patch("/api/io", json={"soprannome": "Leo"}, headers=furbo_h).json()
+    assert nuovo["soprannome"] == "Leo"
+    assert not nuovo["nome_da_cambiare"]
+
+
+def test_chi_mette_parolacce_viene_ricordato():
+    recidivo, recidivo_h = nuovo_utente("recidivo")
+    # "Hancock" è un cognome vero: va bene a chi non ha mai provato a mettere parolacce
+    assert client.patch("/api/io", json={"soprannome": "Hancock"}, headers=recidivo_h).status_code == 200
+    assert codice_di(client.patch("/api/io", json={"soprannome": "sh1t"}, headers=recidivo_h)) == "nome_non_adatto"
+    assert codice_di(client.post("/api/gruppi", json={"nome": "fu9ck"}, headers=recidivo_h)) == "nome_non_adatto"
+    with Database() as db:
+        riga = db.leggi_uno("SELECT nomi_vietati FROM utenti WHERE id = ?", (recidivo["id"],))
+    assert riga["nomi_vietati"] == 2
+    assert codice_di(client.patch("/api/io", json={"soprannome": "Hancock"}, headers=recidivo_h)) == "nome_non_adatto"
+    assert client.patch("/api/io", json={"soprannome": "Nina"}, headers=recidivo_h).status_code == 200
 
 
 def test_non_si_indossa_quello_che_non_si_ha():
@@ -482,108 +523,166 @@ def test_sessione_di_un_altro_non_si_tocca(orologio):
 # --- Streak ---
 
 
-def test_streak_riposo_protezione_e_rottura():
-    # lunedì studiato, poi più niente
-    lunedi = date(2026, 1, 12)
-    giorni = {lunedi: "studiato"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, lunedi + timedelta(days=2))
-    assert nuovi == {date(2026, 1, 13): "riposo"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, lunedi + timedelta(days=3))
-    assert nuovi == {date(2026, 1, 13): "riposo", date(2026, 1, 14): "perso"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 2, lunedi + timedelta(days=9))
-    assert nuovi == {
-        date(2026, 1, 13): "riposo",
-        date(2026, 1, 14): "protetto",
-        date(2026, 1, 15): "protetto",
-        date(2026, 1, 16): "perso",
-    }
-
-    # il riposo torna ogni lunedì: con sei giorni studiati a settimana la streak dura per sempre
-    giorni = {}
-    giorno = lunedi
-    for _ in range(60):
-        if giorno.weekday() != 6:
-            giorni[giorno] = "studiato"
-        giorni.update(progressi.copri_giorni_saltati(giorni, 0, giorno + timedelta(days=1)))
-        giorno = giorno + timedelta(days=1)
-    assert "perso" not in giorni.values()
+# lunedì 11 gennaio 2027: gennaio ha le domeniche 17, 24 e 31 dopo questo lunedì
+LUNEDI = date(2027, 1, 11)
 
 
-def test_streak_cresce_e_il_riposo_non_la_allunga(orologio):
-    _, intestazione = nuovo_utente("cresce")
+def giorni_dal_lunedi(*numeri: int) -> set[date]:
+    """giorni_dal_lunedi(0, 2, 7) sono lunedì, mercoledì e il lunedì dopo."""
+    giorni = set()
+    for numero in numeri:
+        giorni.add(LUNEDI + timedelta(days=numero))
+    return giorni
+
+
+def conto(studiati: set, dopo: int, obiettivi: dict | None = None, salva: int = 4) -> dict:
+    """Il conto visto "dopo" giorni dal lunedì, con obiettivo 3 se non si dice altro."""
+    if obiettivi is None:
+        obiettivi = {"2027-01-01": 3}
+    return progressi.conta_streak(studiati, obiettivi, salva, LUNEDI + timedelta(days=dopo))
+
+
+def test_streak_sale_sulla_fiducia_e_a_fine_settimana_si_fa_il_conto():
+    lunedi_e_mercoledi = giorni_dal_lunedi(0, 2)
+    # sale di uno al giorno, anche nei giorni senza studio
+    for dopo in range(7):
+        assert conto(giorni_dal_lunedi(0), dopo)["streak"] == dopo + 1
+    domenica = conto(lunedi_e_mercoledi, 6)
+    assert domenica["streak"] == 7
+    assert domenica["settimana"]["fatti"] == 2
+    assert domenica["settimana"]["salva_streak"] == 4
+
+    # il lunedì manca un giorno: un salva-streak lo copre e la streak continua
+    dopo = conto(lunedi_e_mercoledi, 7)
+    assert dopo["streak"] == 8
+    assert dopo["settimana"]["salva_streak"] == 3
+    # senza salva-streak si riparte da zero
+    assert conto(lunedi_e_mercoledi, 7, salva=0)["streak"] == 0
+    # studiare più del necessario non dà salva-streak in più
+    assert conto(giorni_dal_lunedi(0, 1, 2, 3, 4), 7)["settimana"]["salva_streak"] == 4
+
+
+def test_salva_streak_finiti_e_non_sprecati():
+    # obiettivo 6: la prima settimana ne mancano 3 su 4, la seconda ne mancano 2 e ne resta uno solo
+    studiati = giorni_dal_lunedi(0, 1, 2, 7, 8, 9, 10)
+    obiettivi = {"2027-01-01": 6}
+    assert conto(studiati, 13, obiettivi)["streak"] == 14
+    rotta = conto(studiati, 14, obiettivi)
+    assert rotta["streak"] == 0
+    # quello rimasto non si spreca: è lì per la streak nuova
+    assert rotta["settimana"]["salva_streak"] == 1
+
+    # riparte dal primo giorno studiato. Era un mercoledì: quella settimana non si conta
+    ripresa = studiati | giorni_dal_lunedi(16)
+    assert conto(ripresa, 16, obiettivi)["streak"] == 1
+    assert conto(ripresa, 16, obiettivi)["settimana"]["libera"]
+    assert conto(ripresa, 21, obiettivi)["streak"] == 6
+    # la settimana dopo, senza studiare, si conta: domenica 7 febbraio i salva-streak nuovi sono 4 e ne servono 6
+    assert conto(ripresa, 28, obiettivi)["streak"] == 0
+
+
+def test_chi_torna_dopo_settimane_trova_il_conto_giusto():
+    # obiettivo 2: la prima settimana va bene, poi più niente. Due settimane costano 4 salva-streak, la terza 2
+    obiettivi = {"2027-01-01": 2}
+    studiati = giorni_dal_lunedi(0, 1)
+    assert conto(studiati, 14, obiettivi)["settimana"]["salva_streak"] == 2
+    assert conto(studiati, 21, obiettivi)["settimana"]["salva_streak"] == 4  # è già febbraio
+    assert conto(studiati, 21, obiettivi)["streak"] == 22
+    # nessuno ha aperto l'app per due mesi: il conto viene come se l'avesse guardata ogni lunedì
+    assert conto(studiati, 60, obiettivi)["streak"] == 0
+
+
+def test_settimana_a_cavallo_di_due_mesi_e_di_due_anni():
+    # da lunedì 28 dicembre a domenica 3 gennaio: si paga con i salva-streak di gennaio
+    obiettivi = {"2026-12-01": 5}
+    studiati = {date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 28)}
+    # la settimana di Natale ne usa 3 di dicembre
+    a_san_silvestro = progressi.conta_streak(studiati, obiettivi, 4, date(2026, 12, 31))
+    assert a_san_silvestro["streak"] == 11
+    assert a_san_silvestro["settimana"]["salva_streak"] == 1
+    # il primo del mese tornano 4, e quello avanzato non si somma
+    a_capodanno = progressi.conta_streak(studiati, obiettivi, 4, date(2027, 1, 1))
+    assert a_capodanno["streak"] == 12
+    assert a_capodanno["settimana"]["salva_streak"] == 4
+    # ne mancano 3: con quello rimasto di dicembre non sarebbero bastati
+    studiati.add(date(2027, 1, 2))
+    lunedi_dopo = progressi.conta_streak(studiati, obiettivi, 4, date(2027, 1, 4))
+    assert lunedi_dopo["streak"] == 15
+    assert lunedi_dopo["settimana"]["salva_streak"] == 1
+
+    # se la domenica è l'ultimo del mese si usano quelli di quel mese: lunedì 1 febbraio sono di nuovo 4
+    febbraio = conto(giorni_dal_lunedi(14), 21)
+    assert febbraio["streak"] == 8
+    assert febbraio["settimana"]["salva_streak"] == 4
+
+
+def test_chi_comincia_a_meta_settimana_non_perde_niente():
+    # primo giorno giovedì, obiettivo 7 e nessun salva-streak: la settimana è libera
+    obiettivi = {"2027-01-01": 7}
+    giovedi = giorni_dal_lunedi(3)
+    assert conto(giovedi, 3, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giovedi, 7, obiettivi, 0)["streak"] == 5
+    assert not conto(giovedi, 7, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giovedi, 14, obiettivi, 0)["streak"] == 0
+    # chi comincia di lunedì ha tutta la settimana davanti: per lui conta
+    assert not conto(giorni_dal_lunedi(0), 0, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giorni_dal_lunedi(0), 7, obiettivi, 0)["streak"] == 0
+    # chi non ha mai studiato non ha niente da perdere
+    assert conto(set(), 40)["streak"] == 0
+
+
+def test_obiettivo_cambiato_vale_dalla_settimana_dopo(orologio):
+    _, intestazione = nuovo_utente("cambiaobiettivo")
+    assert leggi_progressi(intestazione)["settimana"]["obiettivo"] == progressi.OBIETTIVO_DI_PARTENZA
+    # appena iscritto sceglie: la streak è a zero e vale subito
+    scelto = client.patch("/api/streak", json={"giorni_settimana": 6}, headers=intestazione).json()
+    assert [scelto["settimana"]["obiettivo"], scelto["settimana"]["obiettivo_prossimo"]] == [6, 6]
+
     studia(orologio, intestazione, 15)
+    # domenica prova ad abbassarlo: per questa settimana resta 6
+    orologio.avanti(giorni=6)
+    furbo = client.patch("/api/streak", json={"giorni_settimana": 1}, headers=intestazione).json()
+    assert furbo["streak"] == 7
+    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 1]
+    # lunedì ne mancavano 5 su 6, e 4 salva-streak non bastano
     orologio.avanti(giorni=1)
-    assert leggi_progressi(intestazione)["streak"] == 1
-    assert studia(orologio, intestazione, 15)["streak"] == 2
+    dopo = leggi_progressi(intestazione)
+    assert dopo["streak"] == 0
+    assert dopo["settimana"] == {
+        "fatti": 0,
+        "obiettivo": 1,
+        "obiettivo_prossimo": 1,
+        "salva_streak": 4,
+        "libera": False,
+    }
+    for sbagliato in [0, 8]:
+        risposta = client.patch("/api/streak", json={"giorni_settimana": sbagliato}, headers=intestazione)
+        assert risposta.status_code == 422
+
+
+def test_cambi_di_obiettivo_nel_passato():
+    # le settimane già passate tengono l'obiettivo di allora
+    obiettivi = {"2027-01-01": 2, "2027-01-18": 5}
+    studiati = giorni_dal_lunedi(0, 1, 7, 8, 9)
+    dopo = conto(studiati, 14, obiettivi)
+    assert dopo["streak"] == 15
+    assert dopo["settimana"]["salva_streak"] == 2
+
+
+def test_streak_e_fiamma_nella_sessione(orologio):
+    _, intestazione = nuovo_utente("fiamma")
+    primo = studia(orologio, intestazione, 15)
+    assert [primo["streak"], primo["settimana"]["fatti"]] == [1, 1]
+    # una seconda sessione lo stesso giorno non allunga niente
+    secondo = studia(orologio, intestazione, 15)
+    assert [secondo["streak"], secondo["settimana"]["fatti"]] == [1, 1]
     orologio.avanti(giorni=2)
     progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 2
-    assert progresso["riposo_usato"] is True
-    assert studia(orologio, intestazione, 15)["streak"] == 3
-
-
-def test_protezione_comprata_e_consumata(orologio):
-    utente, intestazione = nuovo_utente("protezione")
-    assert client.post("/api/streak/protezione", headers=intestazione).status_code == 409
-    regala_monete(utente, 1000)
-    studia(orologio, intestazione, 15)
-    client.post("/api/streak/protezione", headers=intestazione)
-    risposta = client.post("/api/streak/protezione", headers=intestazione).json()
-    assert risposta == {"protezioni": 2, "monete": 1015 - 400}
-    terza = client.post("/api/streak/protezione", headers=intestazione)
-    assert terza.json()["detail"]["codice"] == "protezioni_massime"
-
-    # tre giorni saltati: un riposo e due protezioni
-    orologio.avanti(giorni=4)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 1
-    assert progresso["protezioni"] == 0
-
-
-def test_protezione_comprata_dopo_non_aggiusta(orologio):
-    utente, intestazione = nuovo_utente("tardi")
-    studia(orologio, intestazione, 15)
-    regala_monete(utente, 200)
-    orologio.avanti(giorni=3)
-    # nessuno ha guardato i progressi nel frattempo: comprare adesso non deve salvare i giorni passati
-    client.post("/api/streak/protezione", headers=intestazione)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 0
-    assert progresso["protezioni"] == 1
-
-
-def test_recupero_entro_due_giorni(orologio):
-    _, intestazione = nuovo_utente("recupera")
-    studia(orologio, intestazione, 15)
-    orologio.avanti(giorni=1)
-    studia(orologio, intestazione, 15)
-    # martedì studiato, mercoledì riposo, giovedì perso: venerdì e sabato si può ancora recuperare
-    orologio.avanti(giorni=4)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 0
-    assert progresso["mascotte"] == {"livello": 0, "umore": "assonnato"}
-    assert progresso["recupero"]["streak"] == 2
-
-    presto = client.post("/api/streak/recupera", headers=intestazione)
-    assert presto.json()["detail"]["codice"] == "minuti_insufficienti"
-    studia(orologio, intestazione, 30)
-    assert client.post("/api/streak/recupera", headers=intestazione).json() == {"streak": 3}
-    dopo = client.post("/api/streak/recupera", headers=intestazione)
-    assert dopo.json()["detail"]["codice"] == "niente_da_recuperare"
-
-
-def test_recupero_troppo_tardi(orologio):
-    _, intestazione = nuovo_utente("troppotardi")
-    studia(orologio, intestazione, 15)
-    # lunedì studiato, martedì riposo, mercoledì perso: sabato sono passati tre giorni
-    orologio.avanti(giorni=5)
-    studia(orologio, intestazione, 30)
-    risposta = client.post("/api/streak/recupera", headers=intestazione)
-    assert risposta.json()["detail"]["codice"] == "niente_da_recuperare"
-    assert leggi_progressi(intestazione)["streak"] == 1
+    assert [progresso["streak"], progresso["studiato_oggi"]] == [3, False]
+    assert progresso["mascotte"]["livello"] == 2
+    terzo = studia(orologio, intestazione, 15)
+    assert [terzo["streak"], terzo["settimana"]["fatti"]] == [3, 2]
+    assert leggi_progressi(intestazione)["studiato_oggi"] is True
 
 
 def test_mascotte_mai_triste():
@@ -638,12 +737,51 @@ def test_streak_insieme_solo_con_sessione_condivisa(orologio):
     assert insieme[0]["id"] == ben["id"]
     assert insieme[0]["streak"] == 1
     assert insieme[0]["fatta_oggi"] is True
+    assert insieme[0]["settimana"]["fatti"] == 1
 
-    # si può saltare un giorno in mezzo, non due
-    orologio.avanti(giorni=2)
-    assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 1
+    # era lunedì: domenica sono 7, poi mancano 2 giorni su 3 e i salva-streak degli amici sono 3
+    orologio.avanti(giorni=6)
+    assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 7
     orologio.avanti(giorni=1)
+    amico = client.get("/api/amici", headers=ada_h).json()[0]
+    assert amico["streak_insieme"] == 8
+    assert amico["settimana_insieme"]["salva_streak"] == 1
+    # una settimana senza studiare insieme ne chiede 3
+    orologio.avanti(giorni=7)
     assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 0
+
+
+def test_obiettivo_tra_amici_si_decide_in_due(orologio):
+    ivo, ivo_h = nuovo_utente("ivo")
+    gea, gea_h = nuovo_utente("gea")
+    diventa_amici(ivo, gea)
+    di_ivo = f"/api/amici/{gea['id']}/obiettivo"
+    di_gea = f"/api/amici/{ivo['id']}/obiettivo"
+
+    # Ivo propone 5: finché Gea non accetta resta quello di prima, e da solo non può accettare
+    for _ in range(2):
+        scheda = client.post(di_ivo, json={"giorni_settimana": 5}, headers=ivo_h).json()
+        assert scheda["proposta"] == {"giorni_settimana": 5, "mia": True}
+        assert scheda["settimana_insieme"]["obiettivo"] == progressi.OBIETTIVO_DI_PARTENZA
+    vista = client.get("/api/amici", headers=gea_h).json()[0]
+    assert vista["proposta"] == {"giorni_settimana": 5, "mia": False}
+    # Gea risponde con un altro numero: adesso tocca a Ivo
+    client.post(di_gea, json={"giorni_settimana": 2}, headers=gea_h)
+    accettato = client.post(di_ivo, json={"giorni_settimana": 2}, headers=ivo_h).json()
+    assert accettato["proposta"] is None
+    assert accettato["settimana_insieme"]["obiettivo"] == 2
+
+    # con la streak accesa il cambio vale dalla settimana dopo
+    studiano_insieme(orologio, [(ivo, ivo_h), (gea, gea_h)], "OBIETTIVO", None)
+    client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h)
+    settimana = client.post(di_gea, json={"giorni_settimana": 1}, headers=gea_h).json()["settimana_insieme"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 1]
+
+    # una proposta si può rifiutare, e chi non è amico non ne fa
+    client.post(di_ivo, json={"giorni_settimana": 7}, headers=ivo_h)
+    assert client.delete(di_gea, headers=gea_h).json()["proposta"] is None
+    _, estraneo_h = nuovo_utente("estraneobiettivo")
+    assert codice_di(client.post(di_ivo, json={"giorni_settimana": 3}, headers=estraneo_h)) == "non_amici"
 
 
 def test_da_soli_nella_stanza_niente_streak_insieme(orologio):
@@ -756,6 +894,14 @@ def codice_di(risposta) -> str:
     return risposta.json()["detail"]["codice"]
 
 
+def stati_nel_gruppo(gruppo: dict) -> dict:
+    """{id della persona: (stato, ruolo)}"""
+    stati = {}
+    for persona in gruppo["persone"]:
+        stati[persona["id"]] = (persona["stato"], persona["ruolo"])
+    return stati
+
+
 def test_gruppo_dall_invito_all_uscita():
     ann, ann_h = nuovo_utente("gruppoann")
     bob, bob_h = nuovo_utente("gruppobob")
@@ -767,15 +913,17 @@ def test_gruppo_dall_invito_all_uscita():
     gruppo = client.post("/api/gruppi", json=dati, headers=ann_h).json()
     assert gruppo["nome"] == "Bio Squad"
     assert gruppo["id_creatore"] == ann["id"]
-    assert gruppo["mio_stato"] == "membro"
-    assert len(gruppo["persone"]) == 3
+    assert (gruppo["mio_stato"], gruppo["mio_ruolo"]) == ("membro", "creatore")
+    assert stati_nel_gruppo(gruppo)[bob["id"]] == ("invitato", "membro")
     assert gruppo["attivo"] is False
 
-    # l'invitato lo vede, ma non è ancora del gruppo
-    assert leggi_gruppi(bob_h)[0]["mio_stato"] == "invitato"
+    # l'invitato vede il gruppo ma non il codice, e non è ancora dentro
+    invito = leggi_gruppi(bob_h)[0]
+    assert invito["mio_stato"] == "invitato"
+    assert invito["codice"] == ""
     assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is False
     indirizzo = f"/api/gruppi/{gruppo['id']}"
-    assert client.post(indirizzo + "/accetta", headers=bob_h).json()["attivo"] is False
+    assert client.post(indirizzo + "/accetta", headers=bob_h).json()["codice"] == gruppo["codice"]
     assert client.post(indirizzo + "/accetta", headers=cam_h).json()["attivo"] is True
     assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is True
     assert codice_di(client.post(indirizzo + "/accetta", headers=bob_h)) == "invito_sconosciuto"
@@ -784,8 +932,7 @@ def test_gruppo_dall_invito_all_uscita():
     assert leggi_gruppi(estraneo_h) == []
     assert codice_di(client.post(indirizzo + "/accetta", headers=estraneo_h)) == "invito_sconosciuto"
     assert codice_di(client.delete(indirizzo, headers=estraneo_h)) == "gruppo_sconosciuto"
-    assert codice_di(client.delete(indirizzo, headers=bob_h)) == "solo_creatore"
-    assert codice_di(client.post(indirizzo + "/esci", headers=ann_h)) == "sei_il_creatore"
+    assert codice_di(client.delete(indirizzo, headers=bob_h)) == "solo_amministratori"
 
     assert client.post(indirizzo + "/esci", headers=bob_h).status_code == 200
     assert leggi_gruppi(bob_h) == []
@@ -794,27 +941,88 @@ def test_gruppo_dall_invito_all_uscita():
     assert leggi_gruppi(cam_h) == []
 
 
-def test_chi_si_puo_invitare_in_un_gruppo():
-    id_gruppo, persone = nuovo_gruppo("inviti", 3)
+def test_entrare_con_il_codice():
+    id_gruppo, persone = nuovo_gruppo("colcodice", 3)
+    capo, capo_h = persone[0]
+    membro_h = persone[1][1]
+    codice = leggi_gruppi(membro_h)[0]["codice"]
+    dan, dan_h = nuovo_utente("colcodicedan")
+    assert codice_di(client.post("/api/gruppi/entra", json={"codice": "ZZZZ"}, headers=dan_h)) == "codice_sconosciuto"
+
+    # chi aspetta non vede le persone, e solo gli amministratori vedono chi aspetta
+    richiesta = client.post("/api/gruppi/entra", json={"codice": codice.lower() + " "}, headers=dan_h).json()
+    assert richiesta["mio_stato"] == "richiesta"
+    assert richiesta["persone"] == []
+    assert richiesta["codice"] == ""
+    assert progressi.fa_parte_del_gruppo(id_gruppo, dan["id"]) is False
+    assert dan["id"] not in stati_nel_gruppo(leggi_gruppi(membro_h)[0])
+    assert stati_nel_gruppo(leggi_gruppi(capo_h)[0])[dan["id"]] == ("richiesta", "membro")
+
+    # nessuno si fa entrare da solo, e un membro qualsiasi non basta
+    accetta = f"/api/gruppi/{id_gruppo}/persone/{dan['id']}/accetta"
+    assert codice_di(client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=dan_h)) == "invito_sconosciuto"
+    assert codice_di(client.post(accetta, headers=dan_h)) == "solo_amministratori"
+    assert codice_di(client.post(accetta, headers=membro_h)) == "solo_amministratori"
+    assert stati_nel_gruppo(client.post(accetta, headers=capo_h).json())[dan["id"]] == ("membro", "membro")
+    assert codice_di(client.post(accetta, headers=capo_h)) == "persona_non_nel_gruppo"
+    # chi è già dentro resta com'è
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=dan_h).json()["mio_stato"] == "membro"
+
+    # rifiutata una richiesta si può riprovare, ma non se un amministratore ha bloccato quella persona
+    eve, eve_h = nuovo_utente("colcodiceeve")
+    for _ in range(2):
+        client.post("/api/gruppi/entra", json={"codice": codice}, headers=eve_h)
+        client.delete(f"/api/gruppi/{id_gruppo}/persone/{eve['id']}", headers=capo_h)
+        assert leggi_gruppi(eve_h) == []
+    client.post(f"/api/amici/{eve['id']}/blocca", headers=capo_h)
+    assert codice_di(client.post("/api/gruppi/entra", json={"codice": codice}, headers=eve_h)) == "codice_sconosciuto"
+
+
+def test_invito_e_richiesta_si_incrociano():
+    id_gruppo, persone = nuovo_gruppo("incrocio", 2)
+    capo, capo_h = persone[0]
+    codice = leggi_gruppi(capo_h)[0]["codice"]
+    # prima l'invito, poi il codice
+    fay, fay_h = nuovo_utente("incrociofay")
+    diventa_amici(capo, fay)
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": fay["id"]}, headers=capo_h)
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=fay_h).json()["mio_stato"] == "membro"
+    # prima il codice, poi l'invito
+    gus, gus_h = nuovo_utente("incrociogus")
+    diventa_amici(capo, gus)
+    client.post("/api/gruppi/entra", json={"codice": codice}, headers=gus_h)
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": gus["id"]}, headers=capo_h)
+    assert leggi_gruppi(gus_h)[0]["mio_stato"] == "membro"
+
+
+def test_posti_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("posti", 3)
     capo, capo_h = persone[0]
     membro, membro_h = persone[1]
+    codice = leggi_gruppi(capo_h)[0]["codice"]
     indirizzo = f"/api/gruppi/{id_gruppo}/invita"
     amici = []
     for numero in range(4):
-        amico, _ = nuovo_utente(f"invitiamico{numero}")
+        amico, _ = nuovo_utente(f"postiamico{numero}")
         amici.append(amico)
 
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "non_amici"
     for amico in amici:
         diventa_amici(capo, amico)
-    # un membro non può invitare
-    assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=membro_h)) == "solo_creatore"
+    di_un_membro = client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=membro_h)
+    assert codice_di(di_un_membro) == "solo_amministratori"
     for numero in range(3):
         assert client.post(indirizzo, json={"id_utente": amici[numero]["id"]}, headers=capo_h).status_code == 200
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[3]["id"]}, headers=capo_h)) == "gruppo_pieno"
-    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=membro_h)
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "gia_nel_gruppo"
-    assert client.post(indirizzo, json={"id_utente": membro["id"]}, headers=capo_h).status_code == 200
+
+    # a gruppo pieno si può ancora chiedere, ma non accettare finché non si libera un posto
+    hal, hal_h = nuovo_utente("postihal")
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=hal_h).status_code == 200
+    accetta = f"/api/gruppi/{id_gruppo}/persone/{hal['id']}/accetta"
+    assert codice_di(client.post(accetta, headers=capo_h)) == "gruppo_pieno"
+    client.delete(f"/api/gruppi/{id_gruppo}/persone/{amici[0]['id']}", headers=capo_h)  # ritira un invito
+    assert client.post(accetta, headers=capo_h).status_code == 200
 
 
 def test_gruppo_non_creato_se_un_invito_non_va():
@@ -823,42 +1031,188 @@ def test_gruppo_non_creato_se_un_invito_non_va():
     tre, _ = nuovo_utente("nogruppo3")
     diventa_amici(uno, due)
     casi = [
-        ([due["id"]], "dati_sbagliati"),  # in due non è un gruppo
         ([due["id"], tre["id"]], "non_amici"),
         ([due["id"], uno["id"]], "non_amici"),
         ([due["id"], due["id"]], "gia_nel_gruppo"),
+        (["a", "b", "c", "d", "e", "f"], "dati_sbagliati"),
     ]
     for invitati, codice in casi:
         risposta = client.post("/api/gruppi", json={"nome": "Noi", "invitati": invitati}, headers=uno_h)
         assert codice_di(risposta) == codice
     assert leggi_gruppi(uno_h) == []
+    # si può anche partire da soli e dare in giro il codice
+    assert client.post("/api/gruppi", json={"nome": "Noi"}, headers=uno_h).status_code == 200
 
 
 def test_massimo_gruppi_creati(monkeypatch):
     monkeypatch.setattr(progressi, "GRUPPI_MASSIMI", 1)
     _, persone = nuovo_gruppo("tantigruppi", 3)
-    invitati = [persone[1][0]["id"], persone[2][0]["id"]]
-    risposta = client.post("/api/gruppi", json={"nome": "Ancora", "invitati": invitati}, headers=persone[0][1])
+    risposta = client.post("/api/gruppi", json={"nome": "Ancora"}, headers=persone[0][1])
     assert codice_di(risposta) == "troppi_gruppi"
 
 
-def test_chi_perde_l_amicizia_del_creatore_esce_dal_gruppo():
-    id_gruppo, persone = nuovo_gruppo("rottura", 4)
+def test_amministratori_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("capi", 4)
     capo, capo_h = persone[0]
-    client.delete(f"/api/amici/{persone[1][0]['id']}", headers=capo_h)
-    client.post(f"/api/amici/{capo['id']}/blocca", headers=persone[2][1])
-    assert leggi_gruppi(persone[1][1]) == []
-    assert leggi_gruppi(persone[2][1]) == []
-    rimasti = []
-    for persona in leggi_gruppi(capo_h)[0]["persone"]:
-        rimasti.append(persona["id"])
-    assert sorted(rimasti) == sorted([capo["id"], persone[3][0]["id"]])
+    vice, vice_h = persone[1]
+    membro, membro_h = persone[2]
+    altro, altro_h = persone[3]
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+
+    di_vice = f"{indirizzo}/persone/{vice['id']}"
+    assert codice_di(client.patch(di_vice, json={"amministratore": True}, headers=vice_h)) == "solo_amministratori"
+    nominato = client.patch(di_vice, json={"amministratore": True}, headers=capo_h).json()
+    assert stati_nel_gruppo(nominato)[vice["id"]] == ("membro", "amministratore")
+
+    # il vice fa tutto, tranne quello che spetta al creatore
+    zoe, _ = nuovo_utente("capizoe")
+    diventa_amici(vice, zoe)
+    assert client.post(indirizzo + "/invita", json={"id_utente": zoe["id"]}, headers=vice_h).status_code == 200
+    assert client.patch(indirizzo, json={"nome": "Chem Squad"}, headers=vice_h).json()["nome"] == "Chem Squad"
+    assert codice_di(client.patch(indirizzo, json={"nome": "Shit Squad"}, headers=vice_h)) == "nome_non_adatto"
+    assert codice_di(client.patch(indirizzo, json={"nome": "Mio"}, headers=membro_h)) == "solo_amministratori"
+    di_membro = f"{indirizzo}/persone/{membro['id']}"
+    assert codice_di(client.patch(di_membro, json={"amministratore": True}, headers=vice_h)) == "solo_creatore"
+    assert codice_di(client.delete(indirizzo, headers=vice_h)) == "solo_creatore"
+    assert codice_di(client.delete(f"{indirizzo}/persone/{capo['id']}", headers=vice_h)) == "solo_creatore"
+
+    # togliere una persona: lo può fare il vice, non un membro
+    assert codice_di(client.delete(di_membro, headers=altro_h)) == "solo_amministratori"
+    assert membro["id"] not in stati_nel_gruppo(client.delete(di_membro, headers=vice_h).json())
+    assert leggi_gruppi(membro_h) == []
+    assert codice_di(client.delete(di_membro, headers=vice_h)) == "persona_non_nel_gruppo"
+
+    # un invitato non può diventare amministratore, e la nomina si può togliere
+    di_zoe = f"{indirizzo}/persone/{zoe['id']}"
+    assert codice_di(client.patch(di_zoe, json={"amministratore": True}, headers=capo_h)) == "persona_non_nel_gruppo"
+    client.patch(di_vice, json={"amministratore": False}, headers=capo_h)
+    assert codice_di(client.patch(indirizzo, json={"nome": "Mio"}, headers=vice_h)) == "solo_amministratori"
 
 
-def test_se_il_creatore_cancella_l_account_sparisce_il_gruppo():
-    _, persone = nuovo_gruppo("sparisce", 3)
-    client.delete("/api/io", headers=persone[0][1])
-    assert leggi_gruppi(persone[1][1]) == []
+def test_a_chi_passa_il_gruppo_quando_il_creatore_esce(orologio):
+    id_gruppo, persone = nuovo_gruppo("eredi", 4)
+    # amministratori: prima il numero 3, il giorno dopo il numero 2. La seconda nomina del 3 non cambia la data
+    for numero in [3, 2, 3]:
+        indirizzo = f"/api/gruppi/{id_gruppo}/persone/{persone[numero][0]['id']}"
+        client.patch(indirizzo, json={"amministratore": True}, headers=persone[0][1])
+        orologio.avanti(giorni=1)
+
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[0][1])
+    assert leggi_gruppi(persone[1][1])[0]["id_creatore"] == persone[3][0]["id"]
+    # vale anche per chi cancella l'account
+    client.delete("/api/io", headers=persone[3][1])
+    gruppo = leggi_gruppi(persone[1][1])[0]
+    assert gruppo["id_creatore"] == persone[2][0]["id"]
+    assert len(gruppo["persone"]) == 2
+    # senza altri amministratori tocca a chi è rimasto, che lo diventa
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[2][1])
+    gruppo = leggi_gruppi(persone[1][1])[0]
+    assert gruppo["mio_ruolo"] == "creatore"
+    assert client.patch(f"/api/gruppi/{id_gruppo}", json={"nome": "Rimasti"}, headers=persone[1][1]).status_code == 200
+    # uscito l'ultimo, il gruppo sparisce
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[1][1])
+    with Database() as db:
+        assert db.leggi_uno("SELECT id FROM gruppi WHERE id = ?", (id_gruppo,)) is None
+
+
+def test_senza_amministratori_passa_a_chi_e_entrato_per_primo(orologio):
+    capo, capo_h = nuovo_utente("primocapo")
+    amici = []
+    invitati = []
+    for numero in range(3):
+        amico = nuovo_utente(f"primoamico{numero}")
+        diventa_amici(capo, amico[0])
+        amici.append(amico)
+        invitati.append(amico[0]["id"])
+    gruppo = client.post("/api/gruppi", json={"nome": "Noi", "invitati": invitati}, headers=capo_h).json()
+    # entra prima il numero 2, poi l'1. Il numero 0 non ha mai accettato
+    for numero in [2, 1]:
+        orologio.avanti(minuti=5)
+        client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=amici[numero][1])
+    client.post(f"/api/gruppi/{gruppo['id']}/esci", headers=capo_h)
+    assert leggi_gruppi(amici[1][1])[0]["id_creatore"] == amici[2][0]["id"]
+
+
+def test_perdere_un_amicizia_non_toglie_dal_gruppo():
+    id_gruppo, persone = nuovo_gruppo("rottura", 3)
+    client.delete(f"/api/amici/{persone[1][0]['id']}", headers=persone[0][1])
+    assert progressi.fa_parte_del_gruppo(id_gruppo, persone[1][0]["id"]) is True
+
+
+def test_mascotte_del_gruppo():
+    _, capo_h = nuovo_utente("mascottecapo")
+    gruppo = client.post("/api/gruppi", json={"nome": "Noi"}, headers=capo_h).json()
+    assert gruppo["mascotte"] == utenti.MASCOTTE_GRUPPI[0]["id"]
+    ultima = utenti.MASCOTTE_GRUPPI[-1]["id"]
+    indirizzo = f"/api/gruppi/{gruppo['id']}"
+    assert client.patch(indirizzo, json={"mascotte": ultima}, headers=capo_h).json()["mascotte"] == ultima
+    assert codice_di(client.patch(indirizzo, json={"mascotte": "unicorno"}, headers=capo_h)) == "mascotte_sconosciuta"
+    dati = {"nome": "Noi", "mascotte": "unicorno"}
+    assert codice_di(client.post("/api/gruppi", json=dati, headers=capo_h)) == "mascotte_sconosciuta"
+
+
+def scegli_luogo(id_gruppo: str, intestazione: dict, luogo: str, prezzo: int):
+    dati = {"luogo": luogo, "prezzo": prezzo}
+    return client.post(f"/api/gruppi/{id_gruppo}/luogo", json=dati, headers=intestazione)
+
+
+def test_luogo_del_gruppo(orologio):
+    id_gruppo, persone = nuovo_gruppo("luogo", 3)
+    capo, capo_h = persone[0]
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["luogo"], gruppo["prezzo_luogo"], gruppo["luogo_gia_cambiato"]] == ["", 0, False]
+    assert codice_di(scegli_luogo(id_gruppo, persone[1][1], "lofi", 0)) == "solo_amministratori"
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "luna", 0)) == "luogo_sconosciuto"
+
+    # la prima scelta è gratis e non conta come cambio del mese
+    risposta = scegli_luogo(id_gruppo, capo_h, "lofi", 0).json()
+    assert [risposta["gruppo"]["luogo"], risposta["gruppo"]["prezzo_luogo"], risposta["monete"]] == ["lofi", 500, 0]
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "lofi", 500)) == "stesso_luogo"
+    regala_monete(capo, 499)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "colosseo", 500)) == "monete_insufficienti"
+    # chi ha visto "gratis" un attimo prima non deve trovarsi a pagare
+    regala_monete(capo, 1200)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "colosseo", 0)) == "prezzo_cambiato"
+    assert leggi_utente(capo["id"])["monete"] == 1200
+
+    risposta = scegli_luogo(id_gruppo, capo_h, "colosseo", 500).json()
+    assert [risposta["gruppo"]["luogo"], risposta["monete"]] == ["colosseo", 700]
+    assert risposta["gruppo"]["luogo_gia_cambiato"]
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "parigi", 500)) == "luogo_gia_cambiato"
+    assert leggi_utente(capo["id"])["monete"] == 700
+
+    # il 31 gennaio alle 23:30 per il creatore è ancora gennaio, anche se in UTC è già febbraio
+    punta(orologio, "2026-01-31 23:30", NEW_YORK)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "parigi", 500)) == "luogo_gia_cambiato"
+    punta(orologio, "2026-02-01 00:10", NEW_YORK)
+    risposta = scegli_luogo(id_gruppo, capo_h, "parigi", 500).json()
+    assert [risposta["gruppo"]["luogo"], risposta["monete"]] == ["parigi", 200]
+    # tornare in un fuso dove è ancora gennaio non regala un altro cambio
+    regala_monete(capo, 500)
+    cambia_fuso(capo_h, LOS_ANGELES)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "spagna", 500)) == "luogo_gia_cambiato"
+
+
+def test_foto_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("foto", 2)
+    capo_h = persone[0][1]
+    _, estraneo_h = nuovo_utente("fotoestraneo")
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+    assert client.get(indirizzo + "/foto", headers=capo_h).status_code == 404
+
+    immagine = "data:image/png;base64,iVBORw0KGgo="
+    prima = client.patch(indirizzo, json={"foto": immagine}, headers=capo_h).json()["foto"]
+    assert client.get(indirizzo + "/foto", headers=persone[1][1]).json() == {"immagine": immagine}
+    assert client.get(indirizzo + "/foto", headers=estraneo_h).status_code == 404
+    # ogni foto nuova cambia il codice, così il sito sa di doverla riscaricare
+    seconda = client.patch(indirizzo, json={"foto": immagine}, headers=capo_h).json()["foto"]
+    assert prima != seconda
+    assert client.patch(indirizzo, json={"nome": "Foto Club"}, headers=capo_h).json()["foto"] == seconda
+
+    svg = "data:image/svg+xml;base64,PHN2Zz4="
+    assert codice_di(client.patch(indirizzo, json={"foto": svg}, headers=capo_h)) == "immagine_non_valida"
+    assert client.patch(indirizzo, json={"foto": ""}, headers=capo_h).json()["foto"] == ""
+    assert client.get(indirizzo + "/foto", headers=capo_h).status_code == 404
 
 
 def test_streak_di_gruppo_solo_nella_stanza_del_gruppo(orologio):
@@ -878,15 +1232,45 @@ def test_streak_di_gruppo_solo_nella_stanza_del_gruppo(orologio):
     studiano_insieme(orologio, persone, "GRUPPO2", id_gruppo)
     assert leggi_gruppi(capo_h)[0]["streak"] == 1
 
-    # si può saltare un giorno in mezzo, non due
     orologio.avanti(giorni=2)
     assert leggi_gruppi(capo_h)[0]["fatta_oggi"] is False
     studiano_insieme(orologio, persone, "GRUPPO3", id_gruppo)
-    assert leggi_gruppi(capo_h)[0]["streak"] == 2
-    orologio.avanti(giorni=3)
-    assert leggi_gruppi(capo_h)[0]["streak"] == 0
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["settimana"]["fatti"]] == [3, 2]
+    # la mascotte del gruppo segue la streak del gruppo
+    assert gruppo["umore_mascotte"] == progressi.mascotte(3)
+
+    # la settimana dopo manca un giorno: il gruppo ha i suoi 4 salva-streak
+    orologio.avanti(giorni=5)
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["settimana"]["salva_streak"]] == [8, 3]
+    # poi una settimana vuota li finisce. La seguente chiude il primo febbraio e usa quelli nuovi, la terza la rompe
+    orologio.avanti(giorni=7)
+    assert leggi_gruppi(capo_h)[0]["settimana"]["salva_streak"] == 0
+    orologio.avanti(giorni=7)
+    assert leggi_gruppi(capo_h)[0]["settimana"]["salva_streak"] == 1
+    orologio.avanti(giorni=7)
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["umore_mascotte"]["umore"]] == [0, "assonnato"]
     studiano_insieme(orologio, persone, "GRUPPO4", id_gruppo)
     assert leggi_gruppi(capo_h)[0]["streak"] == 1
+
+
+def test_obiettivo_del_gruppo_lo_decidono_gli_amministratori(orologio):
+    id_gruppo, persone = nuovo_gruppo("obiettivogruppo", 3)
+    capo_h = persone[0][1]
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+    cambio = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=persone[1][1])
+    assert codice_di(cambio) == "solo_amministratori"
+    # il gruppo non ha ancora studiato: vale subito
+    gruppo = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=capo_h).json()
+    assert gruppo["settimana"]["obiettivo"] == 4
+    studiano_insieme(orologio, persone, "OBGRUPPO", id_gruppo)
+    settimana = client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).json()["settimana"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 1]
+    # si può scegliere anche creando il gruppo
+    creato = client.post("/api/gruppi", json={"nome": "Noi", "giorni_settimana": 2}, headers=capo_h).json()
+    assert creato["settimana"]["obiettivo"] == 2
 
 
 def test_quante_persone_servono_per_la_streak_di_gruppo(orologio):
@@ -1186,7 +1570,6 @@ def limiti_puliti(monkeypatch):
         db.esegui("DELETE FROM uso_giornaliero")
         db.esegui("DELETE FROM prove_ospiti")
         db.esegui("DELETE FROM reti_controllate")
-        db.esegui("DELETE FROM posti_rete")
 
 
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
@@ -1250,6 +1633,16 @@ def codice_errore(funzione, *valori) -> str:
     return ""
 
 
+class OraFissa:
+    """Prende il posto di "adesso", che in limiti.py dà l'ora come testo."""
+
+    def __init__(self, momento: str):
+        self.momento = momento
+
+    def adesso(self) -> str:
+        return self.momento
+
+
 def usati_oggi(chi: str, funzione: str) -> int:
     with Database() as db:
         riga = db.leggi_uno("SELECT usati FROM uso_giornaliero WHERE chi = ? AND funzione = ?", (chi, funzione))
@@ -1259,7 +1652,8 @@ def usati_oggi(chi: str, funzione: str) -> int:
 
 
 CASA = richiesta_da("198.51.100.1")
-SAM = {"id": "sam"}
+SAM = {"id": "sam", "giudice": 0}
+ALEX = {"id": "alex", "giudice": 0}
 
 
 def test_interruttore_letto_ogni_volta(monkeypatch):
@@ -1277,13 +1671,13 @@ def test_tetto_della_persona():
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == "limite_raggiunto"
     # le altre funzioni e le altre persone hanno i loro conti
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "mappa") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "mappa") == ""
 
 
 def test_tetto_di_tutta_l_app(monkeypatch):
     monkeypatch.setattr(limiti, "TETTO_APP", 1)
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "domanda") == "quota_finita"
+    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "domanda") == "quota_finita"
     # Alex è stato fermato dal tetto dell'app: il suo conto personale non è cambiato
     assert usati_oggi("alex", "domanda") == 0
 
@@ -1314,6 +1708,80 @@ def test_il_giorno_dopo_si_riparte():
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
     # la riga vecchia è stata cancellata, resta solo quella di oggi
     assert usati_oggi("sam", "quiz") == 1
+
+
+def test_domande_sugli_appunti_a_settimana(monkeypatch):
+    # venerdì, poi domenica sera, poi lunedì mattina in UTC
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-15T12:00:00+00:00").adesso)
+    for _ in range(3):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-17T23:59:00+00:00").adesso)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    with pytest.raises(HTTPException) as fermato:
+        limiti.controlla_limite(CASA, SAM, "domanda")
+    # la persona deve capire che è una demo e quando si riparte
+    assert "demo" in fermato.value.detail["messaggio"]
+    assert "4 questions" in fermato.value.detail["messaggio"]
+    assert "Monday" in fermato.value.detail["messaggio"]
+    # se l'AI fallisce la domanda torna disponibile, anche se le altre sono dei giorni prima
+    limiti.restituisci_prova(CASA, SAM, "domanda")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    # le altre funzioni intanto sono ripartite ogni giorno
+    for _ in range(limiti.TETTI_PERSONA["mappa"]):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-18T00:01:00+00:00").adesso)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+
+
+def test_consigliere_diviso_per_rete():
+    # cinque account della stessa casa: insieme hanno la quota di quattro persone
+    a_testa = limiti.TETTI_PERSONA["consigliere"]
+    codici = []
+    for numero in range(5):
+        for _ in range(a_testa):
+            persona = {"id": f"casa{numero}", "giudice": 0}
+            codici.append(codice_errore(limiti.controlla_limite, CASA, persona, "consigliere"))
+    assert codici == [""] * 4 * a_testa + ["limite_raggiunto"] * a_testa
+    # chi è stato fermato dalla rete non ha perso le sue domande: da un'altra rete le ha ancora
+    altra_casa = richiesta_da("198.51.100.2")
+    ultimo = {"id": "casa4", "giudice": 0}
+    assert codice_errore(limiti.controlla_limite, altra_casa, ultimo, "consigliere") == ""
+    # una risposta mai arrivata si restituisce anche alla rete
+    limiti.restituisci_prova(CASA, {"id": "casa0", "giudice": 0}, "consigliere")
+    assert codice_errore(limiti.controlla_limite, CASA, {"id": "casa0", "giudice": 0}, "consigliere") == ""
+    # le altre funzioni non sono divise per rete
+    assert codice_errore(limiti.controlla_limite, CASA, ultimo, "quiz") == ""
+
+
+def test_consigliere_con_vpn(monkeypatch):
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_vpn)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == "proxy"
+    assert usati_oggi("sam", "consigliere") == 0
+    # le funzioni che si contano solo per account non guardano la rete
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+
+
+def test_i_giudici_non_hanno_limiti_personali(monkeypatch):
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    iscrivi_da("203.0.113.50", "giudiceiscritto", "codice-di-prova")
+    # questo si era iscritto senza codice e lo mette dopo
+    tardi, tardi_h = nuovo_utente("giudicetardi")
+    client.patch("/api/io", json={"codice_giudici": "indovino"}, headers=tardi_h)
+    assert leggi_utente(tardi["id"])["giudice"] == 0
+    client.patch("/api/io", json={"codice_giudici": "codice-di-prova"}, headers=tardi_h)
+    giudici = [leggi_utente(tardi["id"])]
+    with Database() as db:
+        giudici.append(db.leggi_uno("SELECT * FROM utenti WHERE email = 'giudiceiscritto@example.com'"))
+    for giudice in giudici:
+        for funzione in ["domanda", "consigliere"]:
+            for _ in range(limiti.TETTO_RETE_CONSIGLIERE + 1):
+                assert codice_errore(limiti.controlla_limite, CASA, giudice, funzione) == ""
+    # il tetto di tutta l'app invece vale anche per loro: la quota gratuita è quella
+    monkeypatch.setattr(limiti, "TETTO_APP", 1)
+    assert codice_errore(limiti.controlla_limite, CASA, giudici[0], "domanda") == "quota_finita"
 
 
 def test_ospite_una_prova_per_funzione_per_rete():
@@ -1473,10 +1941,6 @@ def proxycheck_dice_vpn(indirizzo, chiave) -> dict:
     return {"status": "ok", indirizzo: scheda_proxycheck("Hosting", ["anonymous", "vpn"], 95)}
 
 
-def proxycheck_dice_cellulare(indirizzo, chiave) -> dict:
-    return {"status": "ok", indirizzo: scheda_proxycheck("Wireless", [], None)}
-
-
 def proxycheck_ha_finito_la_quota(indirizzo, chiave) -> dict:
     return {"status": "denied", "message": "1,000 Free queries exhausted."}
 
@@ -1543,33 +2007,10 @@ def iscrivi_da(indirizzo: str, nome: str, codice_giudici: str = ""):
     return client.post("/api/registrati", json=dati, headers={"CF-Connecting-IP": indirizzo})
 
 
-def test_massimo_quattro_account_per_rete(monkeypatch):
+def test_account_liberi_dalla_stessa_rete(monkeypatch):
     monkeypatch.setattr(limiti, "SU_RENDER", True)
-    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
-    primo = iscrivi_da("203.0.113.10", "casa0")
-    for numero in range(1, 4):
+    for numero in range(6):
         assert iscrivi_da("203.0.113.10", f"casa{numero}").status_code == 200
-    # un'email già usata non occupa un posto e non nasconde il motivo vero
-    assert iscrivi_da("203.0.113.10", "casa1").json()["detail"]["codice"] == "email_usata"
-    quinto = iscrivi_da("203.0.113.10", "casa4")
-    assert quinto.status_code == 403
-    assert quinto.json()["detail"]["codice"] == "troppi_account"
-
-    # l'iscrizione rifiutata non lascia niente: dalla casa accanto la stessa email va bene
-    assert iscrivi_da("203.0.113.11", "casa4").status_code == 200
-    # il giudice passa sempre e di lui non si salva la rete
-    assert iscrivi_da("203.0.113.10", "giudice", "codice-di-prova").status_code == 200
-    assert iscrivi_da("203.0.113.10", "furbo", "indovino").status_code == 403
-    with Database() as db:
-        posti = db.leggi_tutti("SELECT * FROM posti_rete")
-    assert len(posti) == 5
-    assert "203.0.113" not in str(posti)
-
-    # cancellando un account sparisce anche l'impronta della sua rete, e il posto torna libero
-    client.delete("/api/io", headers={"Authorization": "Bearer " + primo.json()["token"]})
-    with Database() as db:
-        assert len(db.leggi_tutti("SELECT * FROM posti_rete")) == 4
-    assert iscrivi_da("203.0.113.10", "casa5").status_code == 200
 
 
 def test_iscrizione_con_vpn_rifiutata(monkeypatch):
@@ -1584,17 +2025,6 @@ def test_iscrizione_con_vpn_rifiutata(monkeypatch):
     # se proxycheck.io non risponde ci si iscrive lo stesso
     monkeypatch.setattr(limiti, "chiedi_proxycheck", servizio_guasto)
     assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
-
-
-def test_limite_sulle_reti_mobili(monkeypatch):
-    monkeypatch.setattr(limiti, "SU_RENDER", True)
-    monkeypatch.setattr(limiti, "ACCOUNT_PER_RETE", 1)
-    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
-    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_cellulare)
-    assert iscrivi_da("203.0.113.30", "cellulare0").status_code == 200
-    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 403
-    monkeypatch.setattr(limiti, "LIMITE_SULLE_RETI_MOBILI", False)
-    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 200
 
 
 # --- Richieste contemporanee ---
@@ -1667,12 +2097,16 @@ def test_stessa_email_iscritta_due_volte_insieme():
     assert conta_stati(risposte) == {200: 1, 409: 1}
 
 
-def test_dieci_iscrizioni_insieme_dalla_stessa_rete(monkeypatch):
-    monkeypatch.setattr(limiti, "SU_RENDER", True)
+def test_consigliere_chiesto_insieme_da_tutta_la_casa():
+    # 24 persone della stessa rete nello stesso istante: ne passano 20
     chiamate = []
-    for numero in range(10):
-        chiamate.append((iscrivi_da, ("203.0.113.40", f"insieme{numero}")))
-    assert conta_stati(tutte_insieme(chiamate)) == {200: 4, 403: 6}
+    for numero in range(limiti.TETTO_RETE_CONSIGLIERE + 4):
+        persona = {"id": f"insieme{numero}", "giudice": 0}
+        chiamate.append((codice_errore, (limiti.controlla_limite, CASA, persona, "consigliere")))
+    codici = tutte_insieme(chiamate)
+    assert codici.count("") == limiti.TETTO_RETE_CONSIGLIERE
+    assert codici.count("limite_raggiunto") == 4
+    assert usati_oggi("app", "tutte") == limiti.TETTO_RETE_CONSIGLIERE
 
 
 class OrologioLento(Orologio):
@@ -1784,39 +2218,35 @@ def test_sessioni_aperte_insieme_ne_resta_una(lento):
     assert leggi_utente(utente["id"])["monete"] == 15
 
 
-def test_protezioni_comprate_insieme_restano_due(lento):
-    utente, intestazione = nuovo_utente("protezioniinsieme")
-    regala_monete(utente, progressi.PREZZO_PROTEZIONE * 8)
-
+def test_obiettivi_cambiati_insieme(lento):
+    # otto cambi nello stesso istante: ne vale uno, e nessuno rovina gli altri dati
+    utente, intestazione = nuovo_utente("obiettiviinsieme")
     lento.pausa = PAUSA
     chiamate = []
-    for _ in range(8):
-        chiamate.append((manda, ("POST", "/api/streak/protezione", intestazione)))
-    assert conta_stati(tutte_insieme(chiamate)) == {200: 2, 409: 6}
-    dopo = leggi_utente(utente["id"])
-    assert dopo["protezioni"] == 2
-    assert dopo["monete"] == progressi.PREZZO_PROTEZIONE * 6
+    for numero in range(8):
+        dati = {"giorni_settimana": numero % 7 + 1}
+        chiamate.append((manda, ("PATCH", "/api/streak", intestazione, dati)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 8}
+    assert len(json.loads(leggi_utente(utente["id"])["obiettivi_giorni"])) == 1
 
 
-def test_giorni_saltati_guardati_insieme_usano_una_protezione(lento):
-    utente, intestazione = nuovo_utente("saltagiorni")
-    regala_monete(utente, 1000)
-    studia(lento, intestazione, 15)
-    for _ in range(2):
-        client.post("/api/streak/protezione", headers=intestazione)
-    # studia lunedì e torna giovedì: martedì è il riposo, mercoledì costa una protezione
-    lento.avanti(giorni=3)
-
-    lento.pausa = PAUSA
-    chiamate = []
-    for _ in range(8):
-        chiamate.append((manda, ("GET", "/api/progressi", intestazione)))
-    risposte = tutte_insieme(chiamate)
-    assert conta_stati(risposte) == {200: 8}
-    for risposta in risposte:
-        assert risposta.json()["streak"] == 1
-        assert risposta.json()["protezioni"] == 1
-    assert leggi_utente(utente["id"])["protezioni"] == 1
+def test_proposta_accettata_mentre_cambia(lento):
+    # Gea accetta 5 nell'istante in cui Ivo la cambia in 7: non deve ritrovarsi con 7
+    ivo, ivo_h = nuovo_utente("ivoinsieme")
+    gea, gea_h = nuovo_utente("geainsieme")
+    diventa_amici(ivo, gea)
+    di_ivo = f"/api/amici/{gea['id']}/obiettivo"
+    di_gea = f"/api/amici/{ivo['id']}/obiettivo"
+    for _ in range(5):
+        client.post(di_ivo, json={"giorni_settimana": 5}, headers=ivo_h)
+        chiamate = [
+            (manda, ("POST", di_ivo, ivo_h, {"giorni_settimana": 7})),
+            (manda, ("POST", di_gea, gea_h, {"giorni_settimana": 5})),
+        ]
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 2}
+        scheda = client.get("/api/amici", headers=gea_h).json()[0]
+        assert scheda["settimana_insieme"]["obiettivo"] in [3, 5]
+        assert scheda["proposta"] is not None
 
 
 def test_amicizie_incrociate_nello_stesso_istante():
@@ -1891,15 +2321,53 @@ def test_gruppo_chiuso_piu_volte_insieme_senza_stalli(lento):
 
 
 def test_inviti_insieme_non_superano_i_posti():
+    # due amministratori invitano ognuno i propri amici nello stesso istante: resta posto per tre
     id_gruppo, persone = nuovo_gruppo("postigruppo", 3)
-    capo, capo_h = persone[0]
+    di_vice = f"/api/gruppi/{id_gruppo}/persone/{persone[1][0]['id']}"
+    client.patch(di_vice, json={"amministratore": True}, headers=persone[0][1])
     chiamate = []
     for numero in range(8):
-        amico, _ = nuovo_utente(f"postiamico{numero}")
-        diventa_amici(capo, amico)
-        chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", capo_h, {"id_utente": amico["id"]})))
+        amministratore, intestazione = persone[numero % 2]
+        amico, _ = nuovo_utente(f"postinsieme{numero}")
+        diventa_amici(amministratore, amico)
+        dati = {"id_utente": amico["id"]}
+        chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", intestazione, dati)))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 3, 409: 5}
-    assert len(leggi_gruppi(capo_h)[0]["persone"]) == 6
+    assert len(leggi_gruppi(persone[0][1])[0]["persone"]) == 6
+
+
+def test_luogo_scelto_insieme_da_due_amministratori():
+    id_gruppo, persone = nuovo_gruppo("luogoinsieme", 3)
+    di_vice = f"/api/gruppi/{id_gruppo}/persone/{persone[1][0]['id']}"
+    client.patch(di_vice, json={"amministratore": True}, headers=persone[0][1])
+    for persona, _ in persone[:2]:
+        regala_monete(persona, 2000)
+    luoghi = ["gaming", "lofi", "salotto", "colosseo", "parigi", "spagna"]
+
+    # prima scelta: per uno è gratis, gli altri si fermano perché il prezzo non è più quello che hanno visto
+    # poi un cambio: uno solo paga
+    for prezzo, speso in [(0, 0), (500, 500)]:
+        chiamate = []
+        for numero in range(6):
+            luogo = luoghi[(numero + prezzo) % 6]
+            chiamate.append((scegli_luogo, (id_gruppo, persone[numero % 2][1], luogo, prezzo)))
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 5}
+        insieme = leggi_utente(persone[0][0]["id"])["monete"] + leggi_utente(persone[1][0]["id"])["monete"]
+        assert insieme == 4000 - speso
+
+
+def test_tutti_escono_insieme():
+    for giro in range(3):
+        id_gruppo, persone = nuovo_gruppo(f"fuga{giro}x", 5)
+        chiamate = []
+        for numero in range(4):
+            chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/esci", persone[numero][1])))
+        # il creatore cancella l'account mentre gli altri escono
+        chiamate[0] = (manda, ("DELETE", "/api/io", persone[0][1]))
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 4}
+        gruppo = leggi_gruppi(persone[4][1])[0]
+        assert gruppo["mio_ruolo"] == "creatore"
+        assert len(gruppo["persone"]) == 1
 
 
 def test_gruppo_finito_in_due_stanze_insieme_conta_una_volta(lento):
@@ -2039,7 +2507,7 @@ def test_streak_nelle_notti_del_cambio_dell_ora(orologio):
         assert riepilogo["streak"] == 3
         assert giorni_studiati(intestazione) == ["2026-03-07", "2026-03-08", "2026-03-09"]
 
-        # il giorno di 25 ore: la prima e l'ultima mezz'ora sono lo stesso giorno
+        # il giorno di 25 ore: la prima e l'ultima mezz'ora sono lo stesso giorno. La streak di marzo è finita da mesi
         for momento in ["2026-10-31 23:30", "2026-11-01 00:10", "2026-11-01 23:30"]:
             punta(orologio, momento, fuso)
             riepilogo = studia(orologio, intestazione, 15)
@@ -2076,18 +2544,38 @@ def test_chi_viaggia_non_perde_la_streak(orologio):
     studia(orologio, intestazione, 15)
     punta(orologio, "2026-04-16 00:10", NEW_YORK)
     studia(orologio, intestazione, 15)
-    # arriva a Los Angeles, dove è ancora il 15: può studiare anche quel giorno, che era coperto dal riposo
+    # arriva a Los Angeles, dove è ancora il 15: la streak non scende, e può studiare anche quel giorno
     cambia_fuso(intestazione, LOS_ANGELES)
-    assert leggi_progressi(intestazione)["streak"] == 2
+    assert leggi_progressi(intestazione)["streak"] == 3
     studia(orologio, intestazione, 15)
+    assert leggi_progressi(intestazione)["streak"] == 3
     assert giorni_studiati(intestazione) == ["2026-04-14", "2026-04-15", "2026-04-16"]
     punta(orologio, "2026-04-17 12:00", LOS_ANGELES)
     assert studia(orologio, intestazione, 15)["streak"] == 4
 
-    # verso est si salta quasi un giorno: lo copre il riposo della settimana
+    # verso est si salta quasi un giorno: il numero segue il calendario di dove si trova
     cambia_fuso(intestazione, "Asia/Tokyo")
     punta(orologio, "2026-04-19 09:00", "Asia/Tokyo")
-    assert studia(orologio, intestazione, 15)["streak"] == 5
+    assert studia(orologio, intestazione, 15)["streak"] == 6
+
+
+def test_domenica_di_qua_lunedi_di_la(orologio):
+    """Una settimana non deve chiudersi prima che la domenica sia finita nel fuso della persona."""
+    _, intestazione = nuovo_utente("domenicasera")
+    punta(orologio, "2026-04-06 20:00", NEW_YORK)
+    client.patch("/api/streak", json={"giorni_settimana": 7}, headers=intestazione)
+    studia(orologio, intestazione, 15)
+    # domenica alle 23:30 in UTC è già lunedì, ma qui la settimana è ancora aperta
+    punta(orologio, "2026-04-12 23:30", NEW_YORK)
+    assert leggi_progressi(intestazione)["streak"] == 7
+    punta(orologio, "2026-04-13 00:05", NEW_YORK)
+    assert leggi_progressi(intestazione)["streak"] == 0
+
+    # chi ha già studiato il lunedì e vola dove è ancora domenica resta nella settimana nuova
+    studia(orologio, intestazione, 15)
+    cambia_fuso(intestazione, LOS_ANGELES)
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["streak"], progresso["settimana"]["fatti"]] == [1, 1]
 
 
 def test_amici_in_fusi_diversi(orologio):
@@ -2150,11 +2638,6 @@ def test_anno_nuovo(orologio):
     assert studia(orologio, intestazione, 15)["streak"] == 2
     stanza = leggi_progressi(intestazione)["stanza_mese"]
     assert [stanza["mese"], stanza["tema"], stanza["oggetti"]] == ["2027-01", "neve", ["tappeto"]]
-
-    # la settimana a cavallo dell'anno ha un solo riposo: usato il 30 dicembre, non copre il 1 gennaio
-    giorni = {date(2026, 12, 29): "studiato", date(2026, 12, 30): "riposo", date(2026, 12, 31): "studiato"}
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, date(2027, 1, 2))
-    assert nuovi == {date(2027, 1, 1): "perso"}
 
 
 def test_29_febbraio(orologio):

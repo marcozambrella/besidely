@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import available_timezones
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
-from limiti import cancella_vecchi, controlla_iscrizione, errore, impronta_rete, occupa_posto
-from nomi import nome_adatto
+from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
+from nomi import nome_adatto, nome_sospetto
 
 router = APIRouter(prefix="/api")
 
@@ -57,10 +57,13 @@ TABELLE = [
         banner TEXT NOT NULL DEFAULT '',
         preferenze TEXT NOT NULL DEFAULT '{}',
         monete INTEGER NOT NULL DEFAULT 0,
-        protezioni INTEGER NOT NULL DEFAULT 0,
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}',
         pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
         giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
         ultimo_segno TEXT NOT NULL DEFAULT '',
+        nome_da_cambiare INTEGER NOT NULL DEFAULT 0,
+        nomi_vietati INTEGER NOT NULL DEFAULT 0,
+        giudice INTEGER NOT NULL DEFAULT 0,
         creato TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS accessi (
@@ -96,31 +99,46 @@ TABELLE = [
         creato TEXT NOT NULL
     )""",
     # una riga sola per ogni coppia: "primo" è sempre l'id che viene prima in ordine alfabetico.
-    # stato: richiesta | amici. La streak insieme la fa crescere progressi.py
+    # stato: richiesta | amici. "obiettivi_giorni" serve alla streak, che calcola progressi.py. Le due colonne dopo
+    # sono la proposta di cambiarlo, che aspetta il sì dell'altra persona
     """CREATE TABLE IF NOT EXISTS amicizie (
         primo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         secondo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         stato TEXT NOT NULL,
         chiesta_da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creata TEXT NOT NULL,
-        streak INTEGER NOT NULL DEFAULT 0,
-        ultimo_giorno TEXT NOT NULL DEFAULT '',
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}',
+        giorni_proposti INTEGER NOT NULL DEFAULT 0,
+        proposti_da TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (primo, secondo)
     )""",
-    # un gruppo studia sempre con le stesse persone e ha una streak sua, che fa crescere progressi.py
+    # un gruppo studia sempre con le stesse persone e ha una streak sua, che calcola progressi.py.
+    # "codice" serve a chiedere di entrare. "foto" cambia a ogni foto nuova: così il sito sa quando riscaricarla.
+    # "luogo" è vuoto finché nessuno lo sceglie, "mese_luogo" è il mese dell'ultimo cambio pagato
     """CREATE TABLE IF NOT EXISTS gruppi (
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
+        codice TEXT UNIQUE NOT NULL,
+        mascotte TEXT NOT NULL,
+        luogo TEXT NOT NULL DEFAULT '',
+        mese_luogo TEXT NOT NULL DEFAULT '',
+        foto TEXT NOT NULL DEFAULT '',
         creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creato TEXT NOT NULL,
-        streak INTEGER NOT NULL DEFAULT 0,
-        ultimo_giorno TEXT NOT NULL DEFAULT ''
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}'
     )""",
-    # stato: invitato | membro. Il creatore è membro dall'inizio
+    """CREATE TABLE IF NOT EXISTS foto_gruppi (
+        id_gruppo TEXT PRIMARY KEY REFERENCES gruppi(id) ON DELETE CASCADE,
+        immagine TEXT NOT NULL
+    )""",
+    # stato: invitato | richiesta | membro. "amministratore_dal" è vuoto per chi non è amministratore:
+    # il creatore lo è dall'inizio. Le due date decidono a chi passa il gruppo quando il creatore esce
     """CREATE TABLE IF NOT EXISTS membri_gruppo (
         id_gruppo TEXT NOT NULL REFERENCES gruppi(id) ON DELETE CASCADE,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         stato TEXT NOT NULL,
+        entrato TEXT NOT NULL DEFAULT '',
+        amministratore_dal TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (id_gruppo, id_utente)
     )""",
     """CREATE TABLE IF NOT EXISTS blocchi (
@@ -194,6 +212,8 @@ class ModificaProfilo(BaseModel):
     avatar: Avatar | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
     preferenze: dict | None = None
+    # per il giudice che si era iscritto senza il codice. Uno sbagliato si ignora
+    codice_giudici: str = Field(default="", max_length=100)
 
 
 class NuovoCorso(BaseModel):
@@ -226,10 +246,27 @@ def anni_compiuti(nascita: date) -> int:
     return anni
 
 
+def nome_rifiutato() -> HTTPException:
+    return errore(400, "nome_non_adatto", "This name isn't allowed here. Please pick a different one.")
+
+
 def controlla_nome(nome: str) -> None:
-    """Per i nomi che vedono gli altri: soprannomi e gruppi."""
+    """Per i nomi che vedono gli altri, quando chi scrive non ha ancora un account."""
     if not nome_adatto(nome):
-        raise errore(400, "nome_non_adatto", "This name isn't allowed here. Please pick a different one.")
+        raise nome_rifiutato()
+
+
+def controlla_nome_di(utente: dict, nome: str) -> None:
+    """Come controlla_nome, ma ricorda chi prova a mettere parolacce: con lui il controllo diventa più severo.
+
+    Va chiamata prima di aprire il database, perché salva il tentativo per conto suo.
+    """
+    if nome_adatto(nome):
+        if utente["nomi_vietati"] == 0 or not nome_sospetto(nome):
+            return
+    with Database() as db:
+        db.esegui("UPDATE utenti SET nomi_vietati = nomi_vietati + 1 WHERE id = ?", (utente["id"],))
+    raise nome_rifiutato()
 
 
 def cifra_password(password: str, sale: str) -> str:
@@ -296,6 +333,7 @@ def scheda_utente(utente: dict) -> dict:
         "banner": utente["banner"],
         "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
+        "nome_da_cambiare": utente["nome_da_cambiare"] == 1,
     }
 
 
@@ -327,13 +365,15 @@ def togli_monete(db: Database, id_utente: str, quante: int) -> None:
         raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
 
 
-def leggi_catalogo() -> list[dict]:
-    """I cosmetici stanno in un solo file, letto sia dal sito sia dal server."""
-    file_catalogo = Path(__file__).parent.parent / "web" / "src" / "catalogo.json"
-    return json.loads(file_catalogo.read_text(encoding="utf-8"))
+def leggi_elenco(nome_file: str) -> list[dict]:
+    """Cosmetici, mascotte e luoghi dei gruppi stanno in tre file letti sia dal sito sia dal server."""
+    file_elenco = Path(__file__).parent.parent / "web" / "src" / nome_file
+    return json.loads(file_elenco.read_text(encoding="utf-8"))
 
 
-CATALOGO = leggi_catalogo()
+CATALOGO = leggi_elenco("catalogo.json")
+MASCOTTE_GRUPPI = leggi_elenco("mascotte_gruppi.json")
+LUOGHI = leggi_elenco("luoghi.json")
 
 
 def trova_oggetto(id_oggetto: str) -> dict | None:
@@ -364,7 +404,7 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
     controlla_nome(dati.soprannome)
 
     # può farsi aspettare, perché chiede a un altro servizio: va fatto prima di aprire il database
-    rete = controlla_iscrizione(richiesta, dati.codice_giudici)
+    controlla_iscrizione(richiesta, dati.codice_giudici)
     email = dati.email.strip().lower()
     with Database() as db:
         esistente = db.leggi_uno("SELECT id FROM utenti WHERE email = ?", (email,))
@@ -376,8 +416,8 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
         codice_amico = secrets.token_hex(4).upper()
         comando = db.esegui(
             """INSERT INTO utenti
-               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, creato)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, giudice, creato)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (email) DO NOTHING""",
             (
                 id_utente,
@@ -389,14 +429,13 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
                 dati.anno,
                 dati.fuso,
                 codice_amico,
+                int(codice_giudici_giusto(dati.codice_giudici)),
                 adesso(),
             ),
         )
         if comando.rowcount == 0:
             # la stessa email si è iscritta mentre preparavamo la password
             raise errore(409, "email_usata", "This email already has an account. Try logging in.")
-        if rete is not None:
-            occupa_posto(db, rete, id_utente)
         token = crea_accesso(db, id_utente)
         utente = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
     return {"token": token, "utente": scheda_utente(utente)}
@@ -523,9 +562,12 @@ def immagine_banner(db: Database, utente: dict) -> str | None:
 def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
-    modifiche = dati.model_dump(exclude_none=True)
+    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici"})
+    if codice_giudici_giusto(dati.codice_giudici):
+        modifiche["giudice"] = 1
     if "soprannome" in modifiche:
-        controlla_nome(modifiche["soprannome"])
+        controlla_nome_di(utente, modifiche["soprannome"])
+        modifiche["nome_da_cambiare"] = 0
     with Database() as db:
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
@@ -546,6 +588,11 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
 def cancella_account(utente: dict = Depends(utente_corrente)) -> dict:
     """Le altre tabelle si svuotano da sole, perché sono collegate con ON DELETE CASCADE."""
     with Database() as db:
+        blocca_utente(db, utente["id"])
+        # i gruppi che ha creato non devono sparire con lui: passano a qualcun altro
+        creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ? ORDER BY id", (utente["id"],))
+        for gruppo in creati:
+            lascia_gruppo(db, gruppo["id"], utente["id"])
         db.esegui("DELETE FROM utenti WHERE id = ?", (utente["id"],))
     return {"ok": True}
 
@@ -626,13 +673,6 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
-    # in un gruppo ci sono solo amici del creatore: ognuno dei due esce dai gruppi creati dall'altro
-    for creatore, persona in [(uno, altro), (altro, uno)]:
-        db.esegui(
-            """DELETE FROM membri_gruppo WHERE id_utente = ?
-               AND id_gruppo IN (SELECT id FROM gruppi WHERE creatore = ?)""",
-            (persona, creatore),
-        )
 
 
 @router.post("/amici")
@@ -734,10 +774,58 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
 
 @router.post("/amici/{id_utente}/segnala")
 def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(utente_corrente)) -> dict:
+    """Se il nome della persona segnalata contiene una parolaccia, alla prossima apertura il sito glielo fa cambiare.
+
+    A chi segnala non si dice com'è andata.
+    """
     with Database() as db:
         controlla_persona(db, id_utente)
+        segnalato = blocca_utente(db, id_utente)
+        if segnalato["nome_da_cambiare"] == 0 and nome_sospetto(segnalato["soprannome"]):
+            db.esegui(
+                "UPDATE utenti SET nome_da_cambiare = 1, nomi_vietati = nomi_vietati + 1 WHERE id = ?",
+                (id_utente,),
+            )
         db.esegui(
             "INSERT INTO segnalazioni (id, da, a, motivo, creata) VALUES (?, ?, ?, ?, ?)",
             (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),
         )
     return {"ok": True}
+
+
+# --- Gruppi ---
+# Le rotte stanno in progressi.py, perché leggono la streak. Qui c'è quello che serve anche a chi cancella l'account.
+
+
+def blocca_gruppo(db: Database, id_gruppo: str) -> dict | None:
+    """Come blocca_utente: mette in fila le modifiche allo stesso gruppo. None se il gruppo non esiste."""
+    db.esegui("UPDATE gruppi SET nome = nome WHERE id = ?", (id_gruppo,))
+    return db.leggi_uno("SELECT * FROM gruppi WHERE id = ?", (id_gruppo,))
+
+
+def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
+    """Toglie una persona dal gruppo. Va chiamata dopo blocca_gruppo o blocca_utente.
+
+    Se era il creatore, il gruppo passa all'amministratore che lo è da più tempo, altrimenti a chi è entrato
+    per primo. Se non resta nessuno il gruppo si cancella.
+    """
+    gruppo = blocca_gruppo(db, id_gruppo)
+    db.esegui("DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?", (id_gruppo, id_utente))
+    if gruppo is None or gruppo["creatore"] != id_utente:
+        return
+
+    erede = db.leggi_uno(
+        """SELECT id_utente, amministratore_dal FROM membri_gruppo WHERE id_gruppo = ? AND stato = 'membro'
+           ORDER BY CASE WHEN amministratore_dal = '' THEN 1 ELSE 0 END, amministratore_dal, entrato, id_utente
+           LIMIT 1""",
+        (id_gruppo,),
+    )
+    if erede is None:
+        db.esegui("DELETE FROM gruppi WHERE id = ?", (id_gruppo,))
+        return
+    db.esegui("UPDATE gruppi SET creatore = ? WHERE id = ?", (erede["id_utente"], id_gruppo))
+    if erede["amministratore_dal"] == "":
+        db.esegui(
+            "UPDATE membri_gruppo SET amministratore_dal = ? WHERE id_gruppo = ? AND id_utente = ?",
+            (adesso(), id_gruppo, erede["id_utente"]),
+        )
