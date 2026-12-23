@@ -113,14 +113,16 @@ codici_sbagliati: dict[str, list[float]] = {}
 # --- la stanza e le persone ---
 
 
-def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: str | None, scelte: dict) -> dict:
+def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
+    """`scelte` è il contenuto di DatiStanza."""
     return {
         "codice": codice,
         "id_creatore": id_creatore,
-        "nome": nome,
-        "modalita": tipo,
-        "id_corso": id_corso,
-        "impostazioni": scelte,
+        "nome": scelte["nome"],
+        "modalita": scelte["modalita"],
+        "id_corso": scelte["id_corso"],
+        "id_gruppo": scelte["id_gruppo"],  # None nelle chiamate libere: lì la streak di gruppo non cresce
+        "impostazioni": scelte["impostazioni"],
         "host": id_creatore,
         "supplente": None,  # chi comanda mentre l'host è caduto
         "persone": {},  # id utente -> persona, in ordine di arrivo
@@ -130,7 +132,7 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "allontanati": [],
         "inviti": {},  # id utente -> chiamata che sta ricevendo per entrare qui, vedi `invita`
         "timer": modalita.nuovo_timer(),
-        "gioco": modalita.nuovo_gioco(tipo),
+        "gioco": modalita.nuovo_gioco(scelte["modalita"]),
         "fine_annunciata": False,
         "foglio": 1,  # il foglio della lavagna che tutti stanno guardando
         "vuota_da": ora_adesso(),
@@ -247,6 +249,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
         "id_corso": stanza["id_corso"],
+        "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
         "ora": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "persone": persone,
@@ -319,7 +322,8 @@ async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
     È l'unico punto in cui le stanze parlano con progressi.py.
     """
     try:
-        await asyncio.to_thread(progressi.sessione_condivisa_finita, stanza["codice"], presenti)
+        finita = progressi.sessione_condivisa_finita
+        await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
     except Exception:
         # senza database si perde il bonus, ma il gruppo deve poter chiudere lo stesso
         registro.exception("fine della sessione, stanza %s", stanza["codice"])
@@ -1384,11 +1388,14 @@ class DatiStanza(BaseModel):
     nome: str = Field(min_length=1, max_length=60)
     modalita: str = Field(pattern="^(" + MODALITA + ")$")
     id_corso: str | None = Field(default=None, max_length=40)
+    id_gruppo: str | None = Field(default=None, max_length=40)
     impostazioni: Impostazioni = Impostazioni()
 
 
 @router.post("/stanze")
 def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
+    if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
+        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
     with Database() as db:
         db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (limite_abbandono(),))
         aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
@@ -1398,8 +1405,7 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
         while db.leggi_uno("SELECT codice FROM stanze WHERE codice = ?", (codice,)) is not None:
             codice = nuovo_codice()
 
-    scelte = dati.impostazioni.model_dump()
-    stanza = nuova_stanza(codice, utente["id"], dati.nome, dati.modalita, dati.id_corso, scelte)
+    stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
     scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
     return {"codice": codice}
 
@@ -1424,6 +1430,7 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
         "id_corso": stanza["id_corso"],
+        "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
         "persone": schede_presenti(stanza),
         "posti_liberi": MASSIMO_PERSONE - posti_occupati,

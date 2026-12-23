@@ -620,8 +620,8 @@ def test_uno_schermo_alla_volta_e_solo_col_permesso():
 def test_fine_della_sessione_condivisa(monkeypatch):
     chiamate = []
 
-    def finta(codice_stanza: str, id_presenti: list[str]) -> None:
-        chiamate.append((codice_stanza, id_presenti))
+    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
+        chiamate.append((codice_stanza, id_presenti, id_gruppo))
 
     monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
     codice, ana, ben, cleo = in_tre()
@@ -633,33 +633,77 @@ def test_fine_della_sessione_condivisa(monkeypatch):
     while finita["tipo"] != "sessione_finita":
         finita = ben.canale.receive_json()
     assert finita["presenti"] == [ana.id, ben.id]
-    assert chiamate == [(codice, [ana.id, ben.id])]  # una volta sola
+    assert chiamate == [(codice, [ana.id, ben.id], None)]  # una volta sola
+
+
+def apre_sessione(amico: Amico, codice: str, secondi: int) -> str:
+    """Una sessione personale in questa stanza, come se avesse già studiato per `secondi`."""
+    dati = {"modalita": "sprint", "minuti_previsti": 15, "codice_stanza": codice}
+    risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
+    id_sessione = risposta.json()["id_sessione"]
+    with Database() as db:
+        db.esegui("UPDATE sessioni SET secondi = ?, monete = 30 WHERE id = ?", (secondi, id_sessione))
+    return id_sessione
+
+
+def finiscono_insieme(host: Amico, amici: list[Amico]) -> None:
+    """L'host avvia e conclude la sessione, poi si aspetta che a tutti arrivi `sessione_finita`."""
+    host.fa("timer", azione="avvia")
+    host.canale.send_json({"tipo": "timer", "azione": "salta"})
+    for amico in amici:
+        messaggio = amico.canale.receive_json()
+        while messaggio["tipo"] != "sessione_finita":
+            messaggio = amico.canale.receive_json()
 
 
 def test_chi_finisce_insieme_riceve_il_bonus_di_gruppo():
     """Con il vero progressi.py: dalla fine del timer alle monete."""
     codice, ana, ben, cleo = in_tre()
     sessioni = {}
-    for amico in [ana, ben, cleo]:
-        dati = {"modalita": "sprint", "minuti_previsti": 15, "codice_stanza": codice}
-        risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
-        sessioni[amico.id] = risposta.json()["id_sessione"]
-    with Database() as db:
-        # Ana e Ben hanno studiato un blocco intero, Cleo solo un minuto
-        for amico, secondi in [(ana, 900), (ben, 900), (cleo, 60)]:
-            db.esegui("UPDATE sessioni SET secondi = ?, monete = 30 WHERE id = ?", (secondi, sessioni[amico.id]))
-
-    ana.fa("timer", azione="avvia")
-    passano(15 * 60)
+    # Ana e Ben hanno studiato un blocco intero, Cleo solo un minuto
+    for amico, secondi in [(ana, 900), (ben, 900), (cleo, 60)]:
+        sessioni[amico.id] = apre_sessione(amico, codice, secondi)
+    finiscono_insieme(ana, [ana, ben, cleo])
     bonus = {}
     for amico in [ana, ben, cleo]:
-        messaggio = amico.canale.receive_json()
-        while messaggio["tipo"] != "sessione_finita":
-            messaggio = amico.canale.receive_json()
         indirizzo = f"/api/sessioni/{sessioni[amico.id]}/fine"
         riepilogo = client.post(indirizzo, json={}, headers=amico.intestazione).json()
         bonus[amico.id] = riepilogo["dettaglio_monete"]["gruppo"]
     assert bonus == {ana.id: 3, ben.id: 3, cleo.id: 0}
+
+
+def test_la_streak_di_gruppo_cresce_solo_nella_stanza_del_gruppo():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    diventano_amici(ana, ben)
+    diventano_amici(ana, cleo)
+    dati = {"nome": "Bio Squad", "invitati": [ben.id, cleo.id]}
+    gruppo = client.post("/api/gruppi", json=dati, headers=ana.intestazione).json()
+
+    stanza_del_gruppo = {"nome": "Bio study", "modalita": "sprint", "id_gruppo": gruppo["id"]}
+
+    # chi non ha ancora accettato, o non c'entra niente, non può aprire la stanza del gruppo
+    for estraneo in [ben, Amico("Dario")]:
+        risposta = client.post("/api/stanze", json=stanza_del_gruppo, headers=estraneo.intestazione)
+        assert risposta.status_code == 404
+        assert risposta.json()["detail"]["codice"] == "gruppo_sconosciuto"
+    for amico in [ben, cleo]:
+        client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=amico.intestazione)
+
+    # le stesse tre persone, prima in una chiamata libera e poi nella stanza del gruppo
+    codice_libero = ana.crea()
+    risposta = client.post("/api/stanze", json=stanza_del_gruppo, headers=ana.intestazione)
+    codice_di_gruppo = risposta.json()["codice"]
+    for codice, streak in [(codice_libero, 0), (codice_di_gruppo, 1)]:
+        for amico in [ana, ben, cleo]:
+            amico.entra(codice)
+            apre_sessione(amico, codice, 900)
+        finiscono_insieme(ana, [ana, ben, cleo])
+        gruppi = client.get("/api/gruppi", headers=ana.intestazione).json()
+        assert gruppi[0]["streak"] == streak
+    assert stato_di(codice_libero)["id_gruppo"] is None
+    assert stato_di(codice_di_gruppo)["id_gruppo"] == gruppo["id"]
 
 
 # --- messaggi rotti o enormi ---
@@ -1178,7 +1222,7 @@ def test_ogni_modalita_parte_dopo_ogni_altra():
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
     chiamate = []
 
-    def finta(codice_stanza: str, id_presenti: list[str]) -> None:
+    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
         chiamate.append(id_presenti)
 
     monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
