@@ -586,6 +586,22 @@ def pagina_della_frase(citazione: Citazione, pagine: list[dict]) -> int | None:
     return None
 
 
+def citazioni_vere(citazioni: list[Citazione], pagine: list[dict]) -> list[dict]:
+    """Tiene solo le frasi che nel documento ci sono davvero, con la pagina giusta."""
+    vere = []
+    for citazione in citazioni:
+        frasi = [citazione.frase]
+        if pagina_della_frase(citazione, pagine) is None:
+            # a volte il modello cuce insieme frasi lontane: si controllano una per una
+            frasi = dividi_in_frasi(citazione.frase)
+        for frase in frasi:
+            pagina = pagina_della_frase(Citazione(page=citazione.pagina, sentence=frase), pagine)
+            vera = {"pagina": pagina, "frase": frase}
+            if pagina is not None and vera not in vere:
+                vere.append(vera)
+    return vere
+
+
 def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: list[dict]) -> dict:
     """Cerca i pezzi utili, chiede al modello e tiene solo le citazioni che esistono davvero."""
     da_cercare = domanda
@@ -604,17 +620,16 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
         richiesta += f"\n\nEarlier question: {scambio['domanda']}\nEarlier answer: {scambio['risposta']}"
     richiesta += "\n\nQuestion: " + domanda
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
-    risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
 
-    citazioni = []
-    for citazione in risposta.citazioni:
-        pagina = pagina_della_frase(citazione, pagine)
-        if pagina is not None:
-            citazioni.append({"pagina": pagina, "frase": citazione.frase})
-    # una risposta senza neanche una citazione vera non si mostra: potrebbe essere inventata
-    if not risposta.trovata or not citazioni:
-        return NON_TROVATA
-    return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True}
+    for tentativo in range(2):
+        risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
+        if not risposta.trovata:
+            return NON_TROVATA
+        citazioni = citazioni_vere(risposta.citazioni, pagine)
+        if citazioni:
+            return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True}
+    # due volte senza neanche una citazione vera: la risposta non si mostra, potrebbe essere inventata
+    return NON_TROVATA
 
 
 # ---------- Materiali: mappa, schema, flashcard e quiz su tutto il documento ----------
