@@ -65,7 +65,7 @@ MASSIMO_TRATTI_FOGLIO = 1_500
 MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "sottotitolo": 0.2, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -538,10 +538,6 @@ class MessaggioChat(BaseModel):
     testo: str = Field(min_length=1, max_length=500)
 
 
-class MessaggioSottotitolo(BaseModel):
-    testo: str = Field(max_length=300)
-
-
 class MessaggioReazione(BaseModel):
     nome: str = Field(pattern="^[a-z_]{1,20}$")
 
@@ -680,11 +676,6 @@ def su_chat(stanza: dict, persona: dict, messaggio: MessaggioChat) -> None:
     if modalita.silenzio(stanza):
         raise Rifiuto("silenzio", "Chat opens again at the next break.")
     manda_a_tutti(stanza, {"tipo": "chat", "da": persona["id"], "testo": messaggio.testo}, tranne=persona["id"])
-
-
-def su_sottotitolo(stanza: dict, persona: dict, messaggio: MessaggioSottotitolo) -> None:
-    rimando = {"tipo": "sottotitolo", "da": persona["id"], "testo": messaggio.testo}
-    manda_a_tutti(stanza, rimando, tranne=persona["id"])
 
 
 def su_reazione(stanza: dict, persona: dict, messaggio: MessaggioReazione) -> None:
@@ -1001,7 +992,6 @@ AZIONI = {
     "rispondi_permesso": (MessaggioRispondiPermesso, su_rispondi_permesso),
     "togli_permesso": (MessaggioTogliPermesso, su_togli_permesso),
     "chat": (MessaggioChat, su_chat),
-    "sottotitolo": (MessaggioSottotitolo, su_sottotitolo),
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
     "timer": (MessaggioTimer, su_timer),
