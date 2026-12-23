@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, useFrame } from '@react-three/fiber'
 import { RoundedBox, useGLTF } from '@react-three/drei'
-import { CanvasTexture, MathUtils, SRGBColorSpace, TextureLoader, VideoTexture } from 'three'
+import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
 import { CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
+import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
 
 // ---------- Colori ----------
 
@@ -14,6 +15,7 @@ import { CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
 const ACCESSORI_PRONTI = ['berretto', 'cappello_da_laurea', 'cappello_da_mago', 'occhiali_tondi']
 
 const FELPA = '#4F7390' // se il profilo non ha un colore
+const PANTALONI = '#3F5573'
 
 function coloreDi(
   tavola: Record<string, { colore: string }>,
@@ -32,10 +34,6 @@ function coloreDi(
 // ---------- Montaggio ----------
 
 type Pezzi = Record<string, Object3D>
-
-function indirizzoModello(nome: string): string {
-  return '/modelli/' + nome + '.glb'
-}
 
 /** I nomi dei file che servono per vestire questo avatar: il corpo per primo, poi i capelli, poi gli accessori. */
 function modelliDi(avatar: Avatar): string[] {
@@ -93,7 +91,8 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
     pelle: coloreDi(PELLI, avatar.pelle, PELLI.rosata.colore),
     capelli: capelliColore,
     maglia: felpa,
-    maniche: felpa,
+    maniche: coloreDi({}, avatar.maniche, felpa),
+    pantaloni: coloreDi({}, avatar.pantaloni, PANTALONI),
   }
 
   const corpo = copia(modelli[0], colori)
@@ -173,45 +172,6 @@ function salta(quota: number): number {
   return 1 + 2.7 * t * t * t + 1.7 * t * t
 }
 
-function useImmagine(indirizzo: string): Texture | null {
-  const [immagine, setImmagine] = useState<Texture | null>(null)
-  useEffect(() => {
-    let attuale = true
-    const nuova = new TextureLoader().load(indirizzo, () => {
-      nuova.colorSpace = SRGBColorSpace
-      if (attuale) {
-        setImmagine(nuova)
-      }
-    })
-    return () => {
-      attuale = false
-      nuova.dispose()
-    }
-  }, [indirizzo])
-  return immagine
-}
-
-function useVideo(flusso: MediaStream): VideoTexture | null {
-  const [immagine, setImmagine] = useState<VideoTexture | null>(null)
-  useEffect(() => {
-    const video = document.createElement('video')
-    video.srcObject = flusso
-    video.muted = true
-    video.playsInline = true
-    const nuova = new VideoTexture(video)
-    nuova.colorSpace = SRGBColorSpace
-    video.onloadeddata = () => setImmagine(nuova)
-    video.play().catch(() => {
-      // il video si è già fermato: resta lo schermo spento
-    })
-    return () => {
-      video.srcObject = null
-      nuova.dispose()
-    }
-  }, [flusso])
-  return immagine
-}
-
 /** Le misure per far stare un'immagine intera dentro uno spazio, senza deformarla. */
 function adatta(immagine: Texture | null, larghezza: number, altezza: number): [number, number] {
   if (immagine === null) {
@@ -230,7 +190,7 @@ function adatta(immagine: Texture | null, larghezza: number, altezza: number): [
   return [altezza * proporzioni, altezza]
 }
 
-function Riquadro({
+export function Riquadro({
   immagine,
   larghezza,
   altezza,
@@ -359,6 +319,9 @@ function avvicina(pezzi: Pezzi, posa: Posa, secondi: number, calma: boolean) {
   const rapidita = calma ? 1000 : 11
   for (const nome of GIUNTURE) {
     const nodo = pezzi[nome]
+    if (nodo === undefined) {
+      continue // non tutte le mascotte dei gruppi hanno braccia e gambe
+    }
     const angoli: Angoli = posa[nome] ?? {}
     const giri = nodo.rotation
     giri.x = MathUtils.damp(giri.x, MathUtils.degToRad(angoli.x ?? 0), rapidita, secondi)
@@ -398,7 +361,7 @@ function dondola(posa: Posa, nome: Giuntura, gradi: number): Posa {
 
 // ---------- L'avatar ----------
 
-interface ProprietaAvatar {
+export interface ProprietaAvatar {
   avatar: Avatar
   seduto?: boolean
   mano?: boolean // mano alzata
@@ -554,12 +517,16 @@ interface ProprietaMascotte {
   calma?: boolean
 }
 
-export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
-  const { scene } = useGLTF(modelloMascotte(livello), false)
-  const pezzi = useMemo(() => {
+function usePezzi(indirizzo: string): Pezzi {
+  const { scene } = useGLTF(indirizzo, false)
+  return useMemo(() => {
     const corpo = copia(scene, {})
     return { ...trovaPezzi(corpo), corpo } as Pezzi
   }, [scene])
+}
+
+export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
+  const pezzi = usePezzi(modelloMascotte(livello))
   const [fermo] = useState(() => vuoleCalma(calma))
   const dorme = livello === 0
 
@@ -603,6 +570,37 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
       )}
     </>
   )
+}
+
+interface ProprietaMascotteGruppo {
+  quale: string // id in mascotte_gruppi.json
+  gesto?: Gesto | null
+  calma?: boolean
+}
+
+/** La mascotte scelta da un gruppo: stessi nomi dei pezzi di Sid, quindi stesse pose. */
+export function MascotteGruppo3D({ quale, gesto, calma }: ProprietaMascotteGruppo) {
+  const pezzi = usePezzi(indirizzoModello('gruppo_' + quale))
+  const [fermo] = useState(() => vuoleCalma(calma))
+
+  useFrame(({ clock }, passati) => {
+    const tempo = clock.elapsedTime
+    let posa: Posa = POSE.in_piedi
+    if (gesto) {
+      posa = { ...posa, ...POSE[gesto] }
+    }
+    if (!fermo) {
+      posa = dondola(posa, 'busto', Math.sin(tempo * 2) * 1.6)
+      posa = dondola(posa, 'testa', Math.sin(tempo * 2 + 0.8) * 3)
+    }
+    avvicina(pezzi, posa, Math.min(passati, 0.1), fermo)
+    muoviBocca(pezzi, gesto ? 0.7 : 0)
+    if (!fermo) {
+      vivi(pezzi, tempo, Math.sin(tempo * 1.9) * 0.008, 0, gesto === 'festeggia')
+    }
+  })
+
+  return <primitive object={pezzi.corpo} dispose={null} />
 }
 
 useGLTF.preload(indirizzoModello('avatar_base'), false)

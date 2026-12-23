@@ -11,10 +11,13 @@ import {
   finisciSessione,
   FOGLIO_SCHERMO,
   iniziaSessione,
+  leggiInviti,
+  rifiutaInvito,
 } from './api.ts'
 import type {
   AccessoChiamata,
   EsitoSessione,
+  Invito,
   MessaggiSito,
   Permesso,
   PersonaStanza,
@@ -25,11 +28,12 @@ import type {
 } from './api.ts'
 
 const DURATA_REAZIONE = 4000 // millisecondi
-const DURATA_SOTTOTITOLO = 6000
 const ATTESA_PERMESSO = 3000 // quanto si aspetta che LiveKit sappia di un permesso appena dato
 const FOTOGRAMMI_GALLERIA = 20 // al secondo, per i video presi dalla galleria
 const LATO_VIDEO = 640
 const PAUSA_BATTITO = 30_000 // ogni quanto si dice al server "sto ancora studiando"
+const PAUSA_INVITI = 5000 // ogni quanto si chiede se qualcuno ci sta chiamando
+const PAUSA_INVITI_NASCOSTA = 15_000 // con la scheda in secondo piano: il server gratuito ha poco processore
 const ATTESA_BONUS = 5000 // se `sessione_finita` non arriva, dopo un po' si chiude lo stesso
 
 // ---------- Foto ----------
@@ -352,7 +356,6 @@ export function useStanza(codice: string, io: string) {
   const [foto, setFoto] = useState<Record<string, string>>({}) // id persona -> la foto sulla sua polaroid
   const [chat, setChat] = useState<MessaggioChat[]>([])
   const [reazioni, setReazioni] = useState<Reazione[]>([])
-  const [sottotitoli, setSottotitoli] = useState<Record<string, string>>({}) // id persona -> ultima frase
   const [avviso, setAvviso] = useState<Avviso | null>(null)
   const [finita, setFinita] = useState(false) // il gruppo ha finito e il server ha segnato i bonus
   const [chiamata, setChiamata] = useState<Chiamata | null>(null)
@@ -387,7 +390,6 @@ export function useStanza(codice: string, io: string) {
     )
     canale.current = nuovo
     setChiamata(voce)
-    const orologi: Record<string, number> = {} // id persona -> quando togliere il suo sottotitolo
 
     function riceviStato(arrivato: StatoStanza) {
       setStato(arrivato)
@@ -445,13 +447,6 @@ export function useStanza(codice: string, io: string) {
       setChat((attuale) => [...attuale, riga])
     })
     nuovo.ascolta('reazione', (messaggio) => aggiungiReazione(messaggio.da, messaggio.nome))
-    nuovo.ascolta('sottotitolo', (messaggio) => {
-      setSottotitoli((attuali) => ({ ...attuali, [messaggio.da]: messaggio.testo }))
-      clearTimeout(orologi[messaggio.da])
-      orologi[messaggio.da] = window.setTimeout(() => {
-        setSottotitoli((attuali) => ({ ...attuali, [messaggio.da]: '' }))
-      }, DURATA_SOTTOTITOLO)
-    })
     nuovo.ascolta('mostra', (messaggio) => {
       setFoto((attuali) => ({ ...attuali, [messaggio.da]: messaggio.immagine }))
     })
@@ -595,7 +590,6 @@ export function useStanza(codice: string, io: string) {
     foto,
     chat,
     reazioni,
-    sottotitoli,
     avviso,
     finita,
     chiamata,
@@ -624,6 +618,47 @@ function chiCondivide(stato: StatoStanza): string | null {
     }
   }
   return null
+}
+
+// ---------- Chiamate in arrivo ----------
+
+/** Le chiamate che squillano per me, ovunque io sia nel sito. Da usare una volta sola, nella pagina più esterna. */
+export function useInviti(collegato: boolean) {
+  const [inviti, setInviti] = useState<Invito[]>([])
+
+  useEffect(() => {
+    if (!collegato) {
+      return
+    }
+    let attuale = true
+    let sveglia = 0
+    async function chiedi() {
+      try {
+        const arrivati = await leggiInviti()
+        if (attuale) {
+          setInviti(arrivati)
+        }
+      } catch {
+        // manca la rete: si riprova al prossimo giro
+      }
+      if (attuale) {
+        sveglia = window.setTimeout(chiedi, document.hidden ? PAUSA_INVITI_NASCOSTA : PAUSA_INVITI)
+      }
+    }
+    chiedi()
+    return () => {
+      attuale = false
+      clearTimeout(sveglia)
+      setInviti([])
+    }
+  }, [collegato])
+
+  async function rifiuta(codice: string) {
+    setInviti((attuali) => attuali.filter((invito) => invito.codice !== codice))
+    await rifiutaInvito(codice)
+  }
+
+  return { inviti, rifiuta }
 }
 
 // ---------- Tempo di studio ----------
