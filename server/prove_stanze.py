@@ -341,14 +341,19 @@ def test_chiamata_senza_risposta_o_rifiutata():
     client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
     assert squilla(ben) == []
     assert ana.ricevuto("stato")["stato"]["inviti"] == []
-    # dopo un rifiuto non lo si può tempestare: solo quando quella chiamata sarebbe scaduta
-    chiama(codice, ana, ben)
-    assert squilla(ben) == []
-    passano(120)
-    chiama(codice, ana, ben)
-    assert len(squilla(ben)) == 1
-    # può comunque ripensarci ed entrare, e rifiutare due volte o un codice inventato non rompe niente
-    client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
+    # si può richiamare quante volte si vuole, ma non a raffica
+    assert chiama(codice, ana, ben) == "troppo_veloce"
+    for _ in range(4):
+        passano(stanze.SECONDI_TRA_CHIAMATE)
+        assert chiama(codice, ana, ben) == "ok"
+        assert len(squilla(ben)) == 1
+        client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
+        assert squilla(ben) == []
+    # aprire un'altra stanza non serve ad aggirare la pausa
+    altro_codice = ana.crea("flow")
+    ana.entra(altro_codice)
+    assert chiama(altro_codice, ana, ben) == "troppo_veloce"
+    # può comunque ripensarci ed entrare. Rifiutare due volte, o un codice inventato, non rompe niente
     client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
     assert client.delete("/api/inviti/OTTER-0000", headers=ben.intestazione).status_code == 200
     assert ben.entra(codice)["tipo"] == "benvenuto"

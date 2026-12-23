@@ -46,6 +46,7 @@ SECONDI_SENZA_HOST = 15  # dopo quanto comanda un sostituto
 SECONDI_PER_RIENTRARE = 180  # per quanto si tiene il posto a chi è caduto
 SECONDI_STANZA_VUOTA = 300  # dopo quanto si chiude una stanza vuota
 SECONDI_INVITO = 120  # per quanto suona una chiamata
+SECONDI_TRA_CHIAMATE = 5  # tra due chiamate alla stessa persona: contro le raffiche fatte da un programma
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
@@ -108,6 +109,9 @@ compiti_in_corso: set[asyncio.Task] = set()
 
 # id utente -> orari dei codici sbagliati
 codici_sbagliati: dict[str, list[float]] = {}
+
+# (chi chiama, chi è chiamato) -> quando l'ultima volta. Vale anche tra stanze diverse
+ultime_chiamate: dict[tuple[str, str], float] = {}
 
 
 # --- la stanza e le persone ---
@@ -241,8 +245,7 @@ def stato_pubblico(stanza: dict) -> dict:
             }
         )
     inviti = []
-    for id_utente in chi_sta_squillando(stanza):
-        invito = stanza["inviti"][id_utente]
+    for id_utente, invito in stanza["inviti"].items():
         inviti.append({"id": id_utente, "soprannome": invito["soprannome"], "avatar": invito["avatar"]})
     return {
         "codice": stanza["codice"],
@@ -1477,15 +1480,6 @@ def leggi_amici(id_utente: str) -> dict[str, dict]:
     return amici
 
 
-def chi_sta_squillando(stanza: dict) -> list[str]:
-    """Gli id di chi è stato chiamato e non ha ancora risposto né rifiutato."""
-    squillano = []
-    for id_utente, invito in stanza["inviti"].items():
-        if not invito["rifiutato"]:
-            squillano.append(id_utente)
-    return squillano
-
-
 @router.post("/stanze/{codice}/invita")
 async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_corrente)) -> dict:
     """Chiama uno o più amici. Chi è già dentro o è già stato chiamato si salta, senza errore."""
@@ -1499,9 +1493,12 @@ async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_co
             raise errore(403, "non_amici", "You can only invite your friends.")
         if id_amico in stanza["allontanati"]:
             raise errore(409, "allontanato", "The host removed this person from the room.")
-        if id_amico not in stanza["persone"] and id_amico not in stanza["inviti"] and id_amico not in da_chiamare:
-            da_chiamare.append(id_amico)
-    if len(stanza["persone"]) + len(chi_sta_squillando(stanza)) + len(da_chiamare) > MASSIMO_PERSONE:
+        if id_amico in stanza["persone"] or id_amico in stanza["inviti"] or id_amico in da_chiamare:
+            continue
+        if ora_adesso() - ultime_chiamate.get((utente["id"], id_amico), 0) < SECONDI_TRA_CHIAMATE:
+            raise errore(429, "troppo_veloce", "You just called them. Try again in a few seconds.")
+        da_chiamare.append(id_amico)
+    if len(stanza["persone"]) + len(stanza["inviti"]) + len(da_chiamare) > MASSIMO_PERSONE:
         raise errore(409, "stanza_piena", "This room doesn't have enough free seats.")
 
     for id_amico in da_chiamare:
@@ -1510,8 +1507,8 @@ async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_co
             "soprannome": amici[id_amico]["soprannome"],
             "avatar": amici[id_amico]["avatar"],
             "scade": ora_adesso() + SECONDI_INVITO,
-            "rifiutato": False,
         }
+        ultime_chiamate[(utente["id"], id_amico)] = ora_adesso()
     cambia(stanza)
     return {"ok": True}
 
@@ -1522,7 +1519,7 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
     chiamate = []
     for stanza in stanze_aperte.values():
         # se nella stanza non c'è più nessuno, chi chiamava ha riattaccato
-        if utente["id"] in chi_sta_squillando(stanza) and collegati(stanza):
+        if utente["id"] in stanza["inviti"] and collegati(stanza):
             chiamate.append((stanza, stanza["inviti"][utente["id"]]))
     if not chiamate:
         return []  # quasi sempre: inutile chiedere altro al database
@@ -1548,10 +1545,10 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
 
 @router.delete("/inviti/{codice}")
 async def rifiuta_invito(codice: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Smette di squillare. Lo si può richiamare: chi non vuole più chiamate da una persona la blocca."""
     stanza = stanze_aperte.get(pulisci_codice(codice))
     if stanza is not None and utente["id"] in stanza["inviti"]:
-        # non si cancella: finché non scade, da questa stanza non lo si può richiamare di continuo
-        stanza["inviti"][utente["id"]]["rifiutato"] = True
+        del stanza["inviti"][utente["id"]]
         cambia(stanza)
     return {"ok": True}
 
