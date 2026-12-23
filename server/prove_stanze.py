@@ -27,6 +27,7 @@ import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
+from utenti import LUOGHI  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
@@ -201,12 +202,53 @@ def test_riassunto_e_ingresso():
 
 def test_il_nome_della_stanza_passa_dal_filtro():
     ana = Amico("Ana")
-    for nome, stato in [("Bullsh1t Club", 400), ("AP Bio, class of 2027", 200), ("Call with Ana", 200)]:
+    # "Hancock" è un cognome vero, ma chi ha già provato una parolaccia passa da un controllo più severo
+    nomi = [("Hancock house", 200), ("Bullsh1t Club", 400), ("Hancock house", 400), ("Call with Ana", 200)]
+    for nome, stato in nomi:
         dati = {"nome": nome, "modalita": "flow"}
         risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
         assert risposta.status_code == stato, nome
         if stato == 400:
             assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+
+
+def test_luogo_della_stanza():
+    for luogo in LUOGHI:
+        ana = Amico("Ana")
+        dati = {"nome": "Bio study", "modalita": "libera", "luogo": luogo["id"]}
+        codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+        assert ana.entra(codice)["stato"]["luogo"] == luogo["id"]
+
+    # si vede anche nella chiamata che squilla e prima di entrare, pure dopo un riavvio
+    ben = Amico("Ben")
+    diventano_amici(ana, ben)
+    client.post(f"/api/stanze/{codice}/invita", json={"id_amici": [ben.id]}, headers=ana.intestazione)
+    assert client.get("/api/inviti", headers=ben.intestazione).json()[0]["luogo"] == luogo["id"]
+    passano(1)
+    stanze.stanze_aperte.clear()
+    riassunto = client.get(f"/api/stanze/{codice}", headers=ben.intestazione).json()
+    assert riassunto["luogo"] == luogo["id"]
+
+    dati["luogo"] = "luna"
+    risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
+    assert risposta.json()["detail"]["codice"] == "luogo_sconosciuto"
+    del dati["luogo"]
+    assert client.post("/api/stanze", json=dati, headers=ana.intestazione).status_code == 200
+
+
+def test_nella_stanza_di_un_gruppo_vale_il_luogo_del_gruppo():
+    ana = Amico("Ana")
+    gruppo = client.post("/api/gruppi", json={"nome": "Bio Squad"}, headers=ana.intestazione).json()
+    dati = {"nome": "Bio study", "modalita": "sprint", "luogo": "parigi", "id_gruppo": gruppo["id"]}
+    codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+    assert ana.entra(codice)["stato"]["luogo"] == "parigi"  # il gruppo non ha ancora scelto
+
+    scelta = {"luogo": "lofi", "prezzo": 0}
+    risposta = client.post(f"/api/gruppi/{gruppo['id']}/luogo", json=scelta, headers=ana.intestazione)
+    assert risposta.status_code == 200, risposta.text
+    assert stato_di(codice)["luogo"] == "parigi"  # la scena non cambia sotto gli occhi di chi sta studiando
+    codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+    assert ana.entra(codice)["stato"]["luogo"] == "lofi"
 
 
 def test_senza_token_valido_non_si_entra():
@@ -1288,12 +1330,43 @@ def test_ogni_modalita_parte_dopo_ogni_altra():
         for dopo in nomi:
             for nome in [prima, dopo]:
                 ana.fa("modalita", modalita=nome)
+                if nome == "libera":
+                    continue  # non ha niente da far partire
                 if nome in ["quiz_round", "team_battle", "flashcard_review"]:
                     ana.fa("gioco", azione="prepara", carte=carte)
                 ana.fa("timer", azione="avvia")
                 assert stato_di(codice)["timer"]["fase"] not in ["attesa", "fine"]
                 while stato_di(codice)["timer"]["fase"] != "fine":
                     ana.fa("timer", azione="salta")
+
+
+def test_modalita_libera():
+    codice, ana, ben, cleo = in_tre("libera")
+    for azione in ["avvia", "pausa", "salta"]:
+        assert ana.rifiutato("timer", azione=azione) == "mossa_non_valida"
+    assert ana.rifiutato("gioco", azione="prepara", domande=[]) == "mossa_non_valida"
+    assert ana.rifiutato("gioco", azione="gira") == "mossa_non_valida"
+    passano(3600)
+    assert stato_di(codice)["timer"]["fase"] == "attesa"
+    assert stato_di(codice)["gioco"] == {}
+
+    # lavagna e chat ci sono, e si può passare a studiare e tornare indietro
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("chat", testo="hi")
+    assert ben.ricevuto("chat")["testo"] == "hi"
+    ana.fa("modalita", modalita="sprint")
+    ana.fa("timer", azione="avvia")
+    assert ana.rifiutato("modalita", modalita="libera") == "mossa_non_valida"  # prima si finisce la sessione
+    ana.fa("timer", azione="salta")
+    ana.fa("modalita", modalita="libera")
+    assert stato_di(codice)["timer"]["fase"] == "attesa"
+    assert list(disegno_di(codice)) == ["a1"]
+
+
+def test_la_modalita_libera_non_conta_come_studio():
+    codice, ana, ben, cleo = in_tre("libera")
+    dati = {"modalita": "libera", "minuti_previsti": 15, "codice_stanza": codice}
+    assert client.post("/api/sessioni", json=dati, headers=ana.intestazione).status_code == 422
 
 
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
@@ -1325,6 +1398,7 @@ def con_livekit(monkeypatch):
     monkeypatch.setattr(stanze, "LIVEKIT_API_SECRET", "segreto-finto-lungo-almeno-32-caratteri")
     # la coda si lega al server della prova in cui è usata: ognuna deve avere la sua
     monkeypatch.setattr(stanze, "coda_chiamata", asyncio.Queue())
+    monkeypatch.setattr(stanze, "chiamate_aperte", set())
 
 
 class LiveKitFinto:
@@ -1332,8 +1406,11 @@ class LiveKitFinto:
 
     def __init__(self):
         self.room = self
+        self.codice = None  # l'unica stanza con una chiamata
         self.in_chiamata = {}  # id utente -> sorgenti permesse
+        self.revoche = {}  # id utente -> secondo: LiveKit rifiuta i token dati prima di allora
         self.richieste = []
+        self.cercate = []  # stanze di cui il nostro server ha chiesto chi c'è
         self.guasto = None
 
     def __call__(self, *chiavi):
@@ -1345,9 +1422,18 @@ class LiveKitFinto:
     async def __aexit__(self, *errore):
         return None
 
+    async def list_rooms(self, richiesta):
+        elenco = api.ListRoomsResponse()
+        if self.codice is not None:
+            elenco.rooms.append(api.Room(name=self.codice))
+        return elenco
+
     async def list_participants(self, richiesta):
+        self.cercate.append(richiesta.room)
         if self.guasto is not None:
             raise self.guasto
+        if richiesta.room != self.codice:
+            raise api.ServerError("not_found", "requested room does not exist", status=404)
         elenco = api.ListParticipantsResponse()
         for id_utente, sorgenti in self.in_chiamata.items():
             permesso = api.ParticipantPermission(can_publish_sources=sorgenti)
@@ -1361,16 +1447,19 @@ class LiveKitFinto:
 
     async def remove_participant(self, richiesta):
         self.richieste.append(("togli", richiesta.identity))
+        self.revoche[richiesta.identity] = richiesta.revoke_token_ts
         self.in_chiamata.pop(richiesta.identity)
         # come se fosse uscito da solo un attimo prima: per noi non deve essere un errore
         raise api.ServerError("not_found", "participant does not exist", status=404)
 
     async def delete_room(self, richiesta):
         self.richieste.append(("chiudi", richiesta.room))
+        self.codice = None
 
     def collega(self, livekit: dict) -> None:
         """Come farebbe il sito: entra in chiamata con le sorgenti scritte nel token."""
         dati = apri_token(livekit)
+        self.codice = dati["video"]["room"]
         self.in_chiamata[dati["sub"]] = numeri(dati["video"]["canPublishSources"])
 
 
@@ -1385,7 +1474,7 @@ def svuota_coda(finto: LiveKitFinto) -> list:
     """Fa adesso i lavori in attesa e restituisce le richieste partite."""
     finto.richieste = []
     while not stanze.coda_chiamata.empty():
-        client.portal.call(stanze.allinea_chiamata, finto, stanze.coda_chiamata.get_nowait())
+        client.portal.call(stanze.fai_lavoro_chiamata, finto, stanze.coda_chiamata.get_nowait())
     return finto.richieste
 
 
@@ -1395,6 +1484,7 @@ def in_tre_in_chiamata():
     for amico in [ana, ben, cleo]:
         amico.canale.send_json({"tipo": "voce"})
         finto.collega(amico.ricevuto("voce")["livekit"])
+        amico.fa("voce_collegata")
     assert svuota_coda(finto) == []  # i token erano già giusti
     return finto, codice, ana, ben, cleo
 
@@ -1503,13 +1593,64 @@ def test_chi_esce_o_viene_allontanato_lascia_la_chiamata(con_livekit):
     assert svuota_coda(finto) == [("chiudi", codice)]
 
 
+def test_quali_token_valgono_ancora_per_chi_esce(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    # allontanato: neanche il token preso in quello stesso secondo deve farlo rientrare
+    ben.canale.send_json({"tipo": "voce"})
+    ultimo = apri_token(ben.ricevuto("voce")["livekit"])
+    ana.fa("allontana", id_utente=ben.id)
+    svuota_coda(finto)
+    assert ultimo["nbf"] < finto.revoche[ben.id]
+
+    # uscito da solo: se torna subito, il suo token nuovo deve valere
+    cleo.canale.send_json({"tipo": "esci"})
+    with pytest.raises(WebSocketDisconnect):
+        while True:
+            cleo.canale.receive_json()
+    assert svuota_coda(finto) == [("togli", cleo.id)]
+    cleo.entra(codice)
+    cleo.canale.send_json({"tipo": "voce"})
+    nuovo = apri_token(cleo.ricevuto("voce")["livekit"])
+    assert nuovo["nbf"] >= finto.revoche[cleo.id]
+
+
 def test_dopo_un_riavvio_i_permessi_si_riallineano(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     passano(1)
     stanze.stanze_aperte.clear()
+    stanze.chiamate_aperte.clear()
     finto.in_chiamata[ben.id] = numeri(ANCHE_SCHERMO)
     ana.entra(codice)
+    stanze.ricontrolla_chiamate()
     assert svuota_coda(finto) == [("permessi", ben.id)]
+
+
+def test_livekit_non_viene_disturbato_per_le_stanze_senza_chiamata(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    silenziosa, altro_host, altro_student, altra = in_tre()
+    finto.cercate = []
+    altro_host.fa("rispondi_permesso", id_utente=altro_student.id, cosa="schermo", concesso=True)
+    stanze.ricontrolla_chiamate()
+    assert svuota_coda(finto) == []
+    assert finto.cercate == [codice]
+
+    # un sito manomesso si collega senza dirlo: la chiamata si trova lo stesso
+    stanze.chiamate_aperte.clear()
+    finto.in_chiamata[cleo.id] = numeri(ANCHE_SCHERMO)
+    stanze.ricontrolla_chiamate()
+    assert svuota_coda(finto) == [("permessi", cleo.id)]
+
+
+def test_una_chiamata_finita_si_dimentica(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    finto.codice = None  # sono usciti tutti dalla chiamata, ma restano nella stanza
+    stanze.ricontrolla_chiamate()
+    svuota_coda(finto)
+    finto.cercate = []
+    stanze.ricontrolla_chiamate()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    svuota_coda(finto)
+    assert finto.cercate == []
 
 
 def test_livekit_guasto_non_ferma_la_stanza(con_livekit, monkeypatch):

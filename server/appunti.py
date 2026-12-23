@@ -1191,11 +1191,11 @@ def genera_materiale(
         if salvato is not None:
             return salvato
 
-        controlla_limite(richiesta, utente, dati.tipo)
+        controlla_limite(richiesta, utente, "materiale", documento["id_gruppo"])
         try:
             materiale = genera(pezzi, dati.tipo)
         except Exception:
-            restituisci_prova(richiesta, utente, dati.tipo)
+            restituisci_prova(richiesta, utente, "materiale", documento["id_gruppo"])
             raise
         with Database() as db:
             # mentre il modello lavorava qualcuno del gruppo può aver tolto il documento: qui si ferma con 404

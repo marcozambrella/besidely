@@ -26,6 +26,7 @@ from pydantic import BaseModel  # noqa: E402
 import appunti  # noqa: E402
 import consigliere  # noqa: E402
 import crea_demo  # noqa: E402
+import limiti  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 from limiti import TETTI_PERSONA, errore  # noqa: E402
@@ -878,13 +879,33 @@ def test_il_materiale_si_crea_una_volta_per_tutto_il_gruppo(modello):
     assert genera(ann, id_documento, "flashcard").json()["carte"] == carte
     assert client.get(f"/api/documenti/{id_documento}/materiali", headers=ben).json()["flashcard"]["carte"] == carte
     assert len(modello.richieste) == 1
-    assert tentativi_contati() == {"flashcard": 1}
+    assert tentativi_contati() == {"materiale": 1}
 
     # la stessa domanda fatta da due persone si paga una volta
     modello.risposte = [risposta_ai("They release energy.", (2, "Mitochondria release energy from sugar."))]
     prima = chiedi(ann, id_documento, "What do mitochondria do?").json()
     assert chiedi(cleo, id_documento, "what do mitochondria do?").json() == prima
-    assert tentativi_contati() == {"flashcard": 1, "domanda": 1}
+    assert tentativi_contati() == {"materiale": 1, "domanda": 1}
+
+
+def test_il_limite_dei_materiali_vale_anche_per_il_gruppo(modello, monkeypatch):
+    monkeypatch.setattr(limiti, "MATERIALI_GRUPPO", 1)
+    id_gruppo, [ann, ben] = gruppo_di_prova("limite", 2)
+    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    flashcard = {"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}
+
+    # se l'AI si guasta il gruppo non perde il suo posto
+    modello.risposte = [errore(502, "ai_non_risponde", "...")]
+    assert genera(ann, id_documento, "flashcard").status_code == 502
+    modello.risposte = [flashcard]
+    assert genera(ann, id_documento, "flashcard").status_code == 200
+
+    # Ben non ha ancora creato niente, ma il gruppo ha finito. I suoi documenti personali non c'entrano
+    risposta = genera(ben, id_documento, "quiz").json()["detail"]
+    assert risposta["codice"] == "limite_raggiunto"
+    assert "Your group" in risposta["messaggio"]
+    modello.risposte = [flashcard]
+    assert genera(ben, carica(ben, PAGINE), "flashcard").status_code == 200
 
 
 def test_stesse_carte_progressi_propri(modello, orologio):

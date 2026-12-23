@@ -1665,12 +1665,12 @@ def test_interruttore_letto_ogni_volta(monkeypatch):
 
 
 def test_tetto_della_persona():
-    for _ in range(limiti.TETTI_PERSONA["mappa"]):
-        assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == "limite_raggiunto"
+    for _ in range(limiti.TETTI_PERSONA["consigliere"]):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == "limite_raggiunto"
     # le altre funzioni e le altre persone hanno i loro conti
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "mappa") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "materiale") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "consigliere") == ""
 
 
 def test_tetto_di_tutta_l_app(monkeypatch):
@@ -1692,21 +1692,25 @@ def test_richieste_insieme_non_superano_il_tetto():
 
 
 def test_se_l_ai_fallisce_la_richiesta_non_conta():
-    limiti.controlla_limite(CASA, SAM, "quiz")
-    limiti.restituisci_prova(CASA, SAM, "quiz")
-    assert usati_oggi("sam", "quiz") == 0
+    limiti.controlla_limite(CASA, SAM, "materiale")
+    assert usati_oggi("sam", "materiale") == 1
+    limiti.restituisci_prova(CASA, SAM, "materiale")
+    assert usati_oggi("sam", "materiale") == 0
     assert usati_oggi("app", "tutte") == 0
     # un conto non può andare sotto zero
-    limiti.restituisci_prova(CASA, SAM, "quiz")
-    assert usati_oggi("sam", "quiz") == 0
+    limiti.restituisci_prova(CASA, SAM, "materiale")
+    assert usati_oggi("sam", "materiale") == 0
 
 
 def test_il_giorno_dopo_si_riparte():
     with Database() as db:
-        db.esegui("INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES ('2026-01-01', 'sam', 'quiz', 99)")
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+        db.esegui(
+            "INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES (?, ?, ?, ?)",
+            ("2026-01-01", "sam", "consigliere", 99),
+        )
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == ""
     # la riga vecchia è stata cancellata, resta solo quella di oggi
-    assert usati_oggi("sam", "quiz") == 1
+    assert usati_oggi("sam", "consigliere") == 1
 
 
 def test_domande_sugli_appunti_a_settimana(monkeypatch):
@@ -1714,24 +1718,64 @@ def test_domande_sugli_appunti_a_settimana(monkeypatch):
     monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-15T12:00:00+00:00").adesso)
     for _ in range(3):
         assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == ""
     monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-17T23:59:00+00:00").adesso)
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
     with pytest.raises(HTTPException) as fermato:
         limiti.controlla_limite(CASA, SAM, "domanda")
     # la persona deve capire che è una demo e quando si riparte
     assert "demo" in fermato.value.detail["messaggio"]
-    assert "4 questions" in fermato.value.detail["messaggio"]
+    assert "You get 4 questions about your notes a week" in fermato.value.detail["messaggio"]
     assert "Monday" in fermato.value.detail["messaggio"]
     # se l'AI fallisce la domanda torna disponibile, anche se le altre sono dei giorni prima
     limiti.restituisci_prova(CASA, SAM, "domanda")
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
-    # le altre funzioni intanto sono ripartite ogni giorno
-    for _ in range(limiti.TETTI_PERSONA["mappa"]):
-        assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+    # il consigliere invece riparte ogni giorno
+    for _ in range(limiti.TETTI_PERSONA["consigliere"]):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == ""
 
     monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-18T00:01:00+00:00").adesso)
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+
+
+def materiale_di_gruppo(utente: dict) -> str:
+    """Un materiale nuovo nel gruppo "bio": il messaggio dell'errore, oppure un testo vuoto se è permesso."""
+    try:
+        limiti.controlla_limite(CASA, utente, "materiale", "bio")
+    except HTTPException as fermato:
+        return fermato.detail["messaggio"]
+    return ""
+
+
+def test_materiali_di_un_gruppo():
+    a_testa = limiti.TETTI_PERSONA["materiale"]
+    membri = []
+    for numero in range(4):
+        membri.append({"id": f"membro{numero}", "giudice": 0})
+    # due membri usano tutti i loro e finiscono anche quelli del gruppo
+    for membro in membri[:2]:
+        for _ in range(a_testa):
+            assert materiale_di_gruppo(membro) == ""
+    assert usati_oggi("gruppo:bio", "materiale") == limiti.MATERIALI_GRUPPO
+    # il messaggio dice di chi è la quota finita
+    assert "You get 4 new maps" in materiale_di_gruppo(membri[0])
+    assert "Your group gets 8 new maps" in materiale_di_gruppo(membri[2])
+    # chi è fermato dal gruppo non perde i suoi: li ha ancora per i documenti personali e per gli altri gruppi
+    assert usati_oggi("membro2", "materiale") == 0
+    assert codice_errore(limiti.controlla_limite, CASA, membri[2], "materiale") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, membri[2], "materiale", "chimica") == ""
+
+    # un guasto dell'AI restituisce il posto a tutti e due
+    limiti.restituisci_prova(CASA, membri[0], "materiale", "bio")
+    assert usati_oggi("membro0", "materiale") == a_testa - 1
+    assert usati_oggi("gruppo:bio", "materiale") == limiti.MATERIALI_GRUPPO - 1
+    assert materiale_di_gruppo(membri[3]) == ""
+
+    # un giudice passa sempre, e se a lui l'AI si guasta il conto degli altri non cambia
+    giudice = {"id": "giudicedigruppo", "giudice": 1}
+    assert materiale_di_gruppo(giudice) == ""
+    limiti.restituisci_prova(CASA, giudice, "materiale", "bio")
+    assert usati_oggi("gruppo:bio", "materiale") == limiti.MATERIALI_GRUPPO
 
 
 def test_consigliere_diviso_per_rete():
@@ -1751,7 +1795,7 @@ def test_consigliere_diviso_per_rete():
     limiti.restituisci_prova(CASA, {"id": "casa0", "giudice": 0}, "consigliere")
     assert codice_errore(limiti.controlla_limite, CASA, {"id": "casa0", "giudice": 0}, "consigliere") == ""
     # le altre funzioni non sono divise per rete
-    assert codice_errore(limiti.controlla_limite, CASA, ultimo, "quiz") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, ultimo, "materiale") == ""
 
 
 def test_consigliere_con_vpn(monkeypatch):
@@ -1760,7 +1804,7 @@ def test_consigliere_con_vpn(monkeypatch):
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == "proxy"
     assert usati_oggi("sam", "consigliere") == 0
     # le funzioni che si contano solo per account non guardano la rete
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "materiale") == ""
 
 
 def test_i_giudici_non_hanno_limiti_personali(monkeypatch):
@@ -1820,7 +1864,7 @@ def test_tetto_degli_ospiti_non_consuma_la_prova(monkeypatch):
     monkeypatch.setattr(limiti, "TETTO_OSPITI", 0)
     assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == "quota_finita"
     # chi ha un account può ancora usare l'AI
-    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "materiale") == ""
     # quando c'è di nuovo posto, la prova dell'ospite è ancora lì
     monkeypatch.setattr(limiti, "TETTO_OSPITI", 5)
     assert codice_errore(limiti.controlla_ospite, CASA, "quiz", "", "") == ""
