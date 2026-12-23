@@ -1,0 +1,385 @@
+{
+  "titolo": "Camus and the Absurd",
+  "modello": "@cf/google/gemma-4-26b-a4b-it",
+  "creato": "2026-12-24",
+  "domanda": {
+    "domanda": "Why can Sisyphus be happy, according to Camus?",
+    "risposta": "According to Camus, Sisyphus can be happy because he is able to find enough satisfaction within the effort of his task itself.",
+    "citazioni": [
+      {
+        "pagina": 8,
+        "frase": "Camus invites us to picture Sisyphus as a happy man, because he can find enough in the effort itself."
+      }
+    ]
+  },
+  "mappa": {
+    "nodi": [
+      {
+        "id": "n1",
+        "testo": "Albert Camus",
+        "pagina": 1
+      },
+      {
+        "id": "n2",
+        "testo": "The Myth of Sisyphus",
+        "pagina": 2
+      },
+      {
+        "id": "n3",
+        "testo": "Sisyphus",
+        "pagina": 2
+      },
+      {
+        "id": "n4",
+        "testo": "Absurdism",
+        "pagina": 3
+      },
+      {
+        "id": "n5",
+        "testo": "The Absurd",
+        "pagina": 3
+      },
+      {
+        "id": "n6",
+        "testo": "Existential crisis",
+        "pagina": 4
+      },
+      {
+        "id": "n7",
+        "testo": "Revolt",
+        "pagina": 5
+      },
+      {
+        "id": "n8",
+        "testo": "The Leap",
+        "pagina": 5
+      },
+      {
+        "id": "n9",
+        "testo": "Absurd hero",
+        "pagina": 8
+      },
+      {
+        "id": "n10",
+        "testo": "Nihilism",
+        "pagina": 9
+      }
+    ],
+    "archi": [
+      {
+        "da": "n1",
+        "a": "n2",
+        "relazione": "wrote"
+      },
+      {
+        "da": "n2",
+        "a": "n3",
+        "relazione": "features"
+      },
+      {
+        "da": "n3",
+        "a": "n9",
+        "relazione": "is the"
+      },
+      {
+        "da": "n1",
+        "a": "n4",
+        "relazione": "defended"
+      },
+      {
+        "da": "n4",
+        "a": "n5",
+        "relazione": "is the theory of"
+      },
+      {
+        "da": "n5",
+        "a": "n6",
+        "relazione": "causes"
+      },
+      {
+        "da": "n4",
+        "a": "n7",
+        "relazione": "defends"
+      },
+      {
+        "da": "n4",
+        "a": "n8",
+        "relazione": "rejects"
+      },
+      {
+        "da": "n4",
+        "a": "n10",
+        "relazione": "is confused with"
+      },
+      {
+        "da": "n5",
+        "a": "n7",
+        "relazione": "is met by"
+      }
+    ]
+  },
+  "schema": {
+    "punti": [
+      {
+        "testo": "Albert Camus was a French philosopher and Nobel Prize winner.",
+        "pagina": 1,
+        "figli": [
+          {
+            "testo": "He was born in French Algeria and studied philosophy at the University of Algiers.",
+            "pagina": 1
+          },
+          {
+            "testo": "He served in the French Resistance and was the first Nobel Prize in Literature winner born in Africa.",
+            "pagina": 1
+          },
+          {
+            "testo": "His famous works include The Stranger, The Myth of Sisyphus, and The Plague.",
+            "pagina": 1
+          }
+        ]
+      },
+      {
+        "testo": "The myth of Sisyphus illustrates a futile and endless task.",
+        "pagina": 2,
+        "figli": [
+          {
+            "testo": "Sisyphus was a crafty king who cheated death by chaining Thanatos and later returning to Earth.",
+            "pagina": 2
+          },
+          {
+            "testo": "As punishment, Hades forced him to roll a boulder up a hill, only for it to roll back down every time it reached the top.",
+            "pagina": 2
+          },
+          {
+            "testo": "The term 'Sisyphean' describes a task that is hard, useless, and never finished.",
+            "pagina": 2
+          }
+        ]
+      },
+      {
+        "testo": "Absurdism is the conflict between the human need for meaning and a silent universe.",
+        "pagina": 3,
+        "figli": [
+          {
+            "testo": "The absurd arises only when the human search for meaning meets a universe that provides no answers.",
+            "pagina": 3
+          },
+          {
+            "testo": "People notice the absurd when they view life from a distance, considering factors like time, size, or mortality.",
+            "pagina": 4
+          },
+          {
+            "testo": "A strong feeling of this conflict can result in an existential crisis.",
+            "pagina": 4
+          }
+        ]
+      },
+      {
+        "testo": "Camus proposes revolt as the best response to the absurd.",
+        "pagina": 5,
+        "figli": [
+          {
+            "testo": "He rejects giving up on life and criticizes the 'leap' of turning to faith or reason to hide the conflict.",
+            "pagina": 5
+          },
+          {
+            "testo": "The three consequences of recognizing the absurd are revolt, freedom, and passion.",
+            "pagina": 6
+          },
+          {
+            "testo": "Revolt is the constant refusal to give in, freedom is the ability to decide how to live without a fixed purpose, and passion is living every moment fully.",
+            "pagina": 6
+          }
+        ]
+      },
+      {
+        "testo": "Sisyphus serves as the model for the absurd hero.",
+        "pagina": 8,
+        "figli": [
+          {
+            "testo": "He is a hero because he lives life to the fullest despite being condemned to a meaningless task.",
+            "pagina": 8
+          },
+          {
+            "testo": "His freedom and calm acceptance come during the walk back down the hill to retrieve the boulder.",
+            "pagina": 8
+          },
+          {
+            "testo": "Camus suggests Sisyphus can be viewed as a happy man because he finds enough in the effort itself.",
+            "pagina": 8
+          }
+        ]
+      },
+      {
+        "testo": "Absurdism is distinct from nihilism and existentialism.",
+        "pagina": 9,
+        "figli": [
+          {
+            "testo": "Nihilists believe it is useless to look for meaning, while existentialists believe people can build their own meaning.",
+            "pagina": 9
+          },
+          {
+            "testo": "Absurdists focus on the conflict itself and are less certain about the possibility of meaning.",
+            "pagina": 9
+          },
+          {
+            "testo": "Critics argue that life may have meaning in beauty or morality, or that the concept of revolt is contradictory.",
+            "pagina": 9
+          }
+        ]
+      }
+    ]
+  },
+  "flashcard": {
+    "carte": [
+      {
+        "id": "1",
+        "fronte": "Who was Albert Camus?",
+        "retro": "A French philosopher, writer, and political activist born in French Algeria who won the Nobel Prize in Literature in 1957.",
+        "pagina": 1
+      },
+      {
+        "id": "2",
+        "fronte": "What is the definition of 'Sisyphean'?",
+        "retro": "A term describing a task that is hard, useless, and never finished.",
+        "pagina": 2
+      },
+      {
+        "id": "3",
+        "fronte": "In philosophy, what is the definition of 'the absurd'?",
+        "retro": "The conflict between the human need for meaning and a universe that provides no answers.",
+        "pagina": 3
+      },
+      {
+        "id": "4",
+        "fronte": "According to Camus, when does the absurd appear?",
+        "retro": "It appears when the human need for meaning meets a silent universe.",
+        "pagina": 3
+      },
+      {
+        "id": "5",
+        "fronte": "What is an 'existential crisis'?",
+        "retro": "A painful inner struggle caused by the strong feeling that life lacks meaning.",
+        "pagina": 4
+      },
+      {
+        "id": "6",
+        "fronte": "What is the 'leap' in Camus's view of the absurd?",
+        "retro": "Deciding to believe in a higher purpose, such as God or progress, which hides the conflict instead of facing it.",
+        "pagina": 5
+      },
+      {
+        "id": "7",
+        "fronte": "What is Camus's preferred response to the absurd?",
+        "retro": "Revolt: admitting the conflict exists and living without false hope while standing up to it.",
+        "pagina": 5
+      },
+      {
+        "id": "8",
+        "fronte": "Define 'revolt' in the context of absurdism.",
+        "retro": "Refusing to give in and constantly searching and acting despite knowing the universe provides no final answers.",
+        "pagina": 6
+      },
+      {
+        "id": "9",
+        "fronte": "How does 'passion' relate to the absurd?",
+        "retro": "Living every moment as fully as possible, focusing on the amount of life experienced rather than an outside scale.",
+        "pagina": 6
+      },
+      {
+        "id": "10",
+        "fronte": "How does absurd art differ from other art?",
+        "retro": "It describes countless experiences without trying to explain the world, judging them, or promising hope.",
+        "pagina": 7
+      },
+      {
+        "id": "11",
+        "fronte": "Why does Camus consider Sisyphus a happy man?",
+        "retro": "Because he reaches a calm acceptance and can find enough in the effort of his task itself.",
+        "pagina": 8
+      }
+    ]
+  },
+  "quiz": {
+    "domande": [
+      {
+        "id": "1",
+        "testo": "What was Albert Camus's profession?",
+        "scelte": [
+          "A journalist for a banned newspaper only.",
+          "A philosopher, writer, and political activist.",
+          "A scientist studying the universe and time.",
+          "A professional soccer goalkeeper and teacher."
+        ],
+        "giusta": 1,
+        "spiegazione": "The text identifies Camus as a French philosopher, writer, and political activist.",
+        "pagina": 1
+      },
+      {
+        "id": "2",
+        "testo": "In Greek mythology, why was Sisyphus punished by Hades?",
+        "scelte": [
+          "Because he refused to rule the city of Corinth.",
+          "Because he stole the secret of the river god Asopus.",
+          "Because he failed to perform proper funeral rites.",
+          "Because he cheated death twice."
+        ],
+        "giusta": 3,
+        "spiegazione": "Sisyphus cheated death by chaining Thanatos and later by tricking Hades to return to Earth to speak to his wife.",
+        "pagina": 2
+      },
+      {
+        "id": "3",
+        "testo": "According to Camus, when does 'the absurd' actually appear?",
+        "scelte": [
+          "When a person experiences a painful inner struggle or crisis.",
+          "When the universe is too large for humans to ever understand.",
+          "When the human need for meaning meets a universe that provides no answers.",
+          "When a person realizes that their life will eventually come to an end."
+        ],
+        "giusta": 2,
+        "spiegazione": "Camus defines the absurd as a conflict that occurs when the human search for meaning meets a silent universe.",
+        "pagina": 3
+      },
+      {
+        "id": "4",
+        "testo": "How does Camus's concept of 'revolt' differ from 'the leap'?",
+        "scelte": [
+          "Revolt faces the conflict, while the leap hides it through faith or reason.",
+          "Revolt relies on religious faith, while the leap relies on logic.",
+          "Revolt is a one-time decision, while the leap is a constant struggle.",
+          "Revolt seeks a higher purpose, while the leap accepts meaninglessness."
+        ],
+        "giusta": 0,
+        "spiegazione": "Camus argues that the 'leap' (turning to God or reason) hides the conflict, whereas 'revolt' involves admitting the conflict exists and living with it.",
+        "pagina": 5
+      },
+      {
+        "id": "5",
+        "testo": "Which of the following best describes the difference between nihilism and absurdism?",
+        "scelte": [
+          "Nihilists believe it is useless to look for meaning, while absurdists focus on the conflict.",
+          "Nihilists focus on the universe, while absurdists focus on the mind.",
+          "Nihilists build their own meaning, while absurdists reject all choices.",
+          "Nihilists believe in a higher purpose, while absurdists do not."
+        ],
+        "giusta": 0,
+        "spiegazione": "The text states that nihilists say it is useless to look for meaning, whereas absurdists are interested in the conflict between the need for meaning and the silent universe.",
+        "pagina": 9
+      },
+      {
+        "id": "6",
+        "testo": "Why does Camus consider Sisyphus to be a 'happy man'?",
+        "scelte": [
+          "Because he has found a way to make the boulder stay at the top.",
+          "Because he has reached a state of total religious faith.",
+          "Because he has finally escaped the punishment of Hades.",
+          "Because he finds enough in the effort of the task itself."
+        ],
+        "giusta": 3,
+        "spiegazione": "Camus suggests Sisyphus is happy because once he accepts his fate, it loses its power over him and he can find satisfaction in the effort.",
+        "pagina": 8
+      }
+    ]
+  }
+}
