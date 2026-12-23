@@ -1104,11 +1104,11 @@ def genera_materiale(
         raise errore(409, "in_preparazione", "We're already working on it. This can take a minute.")
     IN_PREPARAZIONE.add(lavoro)
     try:
-        controlla_limite(richiesta, utente, dati.tipo)
+        controlla_limite(richiesta, utente, "materiale")
         try:
             materiale = genera(pezzi, dati.tipo)
         except Exception:
-            restituisci_prova(richiesta, utente, dati.tipo)
+            restituisci_prova(richiesta, utente, "materiale")
             raise
         with Database() as db:
             salva_materiale(db, documento, dati.tipo, materiale, oggi_dello_studente(utente))

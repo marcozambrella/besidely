@@ -83,21 +83,7 @@ GIORNI_CALENDARIO = 35
 SOGLIE_MASCOTTE = [0, 1, 3, 7, 14, 30]
 UMORI_MASCOTTE = ["assonnato", "sereno", "contento", "allegro", "entusiasta", "raggiante"]
 
-# stanza del mese: un tema per ogni mese da gennaio, e gli oggetti nell'ordine in cui arrivano
-TEMI_STANZA = [
-    "neve",
-    "caffetteria",
-    "serra",
-    "pioggia",
-    "biblioteca",
-    "spiaggia",
-    "notte_stellata",
-    "campeggio",
-    "aula",
-    "autunno",
-    "studio_arte",
-    "luci_inverno",
-]
+# stanza del mese: gli oggetti nell'ordine in cui arrivano. Il primo del mese si riparte da zero, il luogo invece resta
 OGGETTI_STANZA = [
     "tappeto",
     "lampada",
@@ -433,11 +419,9 @@ def dai_oggetto_stanza(db: Database, utente: dict) -> list[str]:
 
 def stanza_del_mese(db: Database, utente: dict) -> dict:
     """Il mese fa parte della chiave della tabella: il primo del mese la stanza riparte vuota da sola."""
-    oggi = oggi_di(utente)
-    mese = mese_di(oggi)
+    mese = mese_di(oggi_di(utente))
     return {
         "mese": mese,
-        "tema": TEMI_STANZA[oggi.month - 1],
         "oggetti": oggetti_del_mese(db, utente["id"], mese),
         "oggetti_totali": len(OGGETTI_STANZA),
     }
