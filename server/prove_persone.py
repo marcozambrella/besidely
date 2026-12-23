@@ -677,6 +677,202 @@ def test_presenza_e_chi_si_nasconde(orologio):
     assert client.get("/api/attivita", headers=jon_h).json() == []
 
 
+# --- Gruppi ---
+
+
+def nuovo_gruppo(prefisso: str, quanti: int) -> tuple[str, list]:
+    """Il creatore, primo dell'elenco, invita tutti gli altri e loro accettano."""
+    persone = []
+    for numero in range(quanti):
+        persone.append(nuovo_utente(f"{prefisso}{numero}"))
+    creatore, creatore_h = persone[0]
+    invitati = []
+    for persona, _ in persone[1:]:
+        diventa_amici(creatore, persona)
+        invitati.append(persona["id"])
+    gruppo = client.post("/api/gruppi", json={"nome": "Bio Squad", "invitati": invitati}, headers=creatore_h).json()
+    for _, intestazione in persone[1:]:
+        assert client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=intestazione).status_code == 200
+    return gruppo["id"], persone
+
+
+def studiano_insieme(orologio: Orologio, persone: list, stanza: str, id_gruppo: str | None) -> None:
+    """Un blocco intero nella stessa stanza, poi la stanza avvisa che è finita."""
+    presenti = []
+    sessioni = []
+    for persona, intestazione in persone:
+        presenti.append(persona["id"])
+        sessioni.append((inizia(intestazione, stanza=stanza), intestazione))
+    for _ in range(15):
+        orologio.avanti(minuti=1)
+        for id_sessione, intestazione in sessioni:
+            client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
+    progressi.sessione_condivisa_finita(stanza, presenti, id_gruppo)
+
+
+def leggi_gruppi(intestazione: dict) -> list:
+    return client.get("/api/gruppi", headers=intestazione).json()
+
+
+def codice_di(risposta) -> str:
+    return risposta.json()["detail"]["codice"]
+
+
+def test_gruppo_dall_invito_all_uscita():
+    ann, ann_h = nuovo_utente("gruppoann")
+    bob, bob_h = nuovo_utente("gruppobob")
+    cam, cam_h = nuovo_utente("gruppocam")
+    _, estraneo_h = nuovo_utente("gruppoestraneo")
+    diventa_amici(ann, bob)
+    diventa_amici(cam, ann)
+    dati = {"nome": "Bio Squad", "invitati": [bob["id"], cam["id"]]}
+    gruppo = client.post("/api/gruppi", json=dati, headers=ann_h).json()
+    assert gruppo["nome"] == "Bio Squad"
+    assert gruppo["id_creatore"] == ann["id"]
+    assert gruppo["mio_stato"] == "membro"
+    assert len(gruppo["persone"]) == 3
+    assert gruppo["attivo"] is False
+
+    # l'invitato lo vede, ma non è ancora del gruppo
+    assert leggi_gruppi(bob_h)[0]["mio_stato"] == "invitato"
+    assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is False
+    indirizzo = f"/api/gruppi/{gruppo['id']}"
+    assert client.post(indirizzo + "/accetta", headers=bob_h).json()["attivo"] is False
+    assert client.post(indirizzo + "/accetta", headers=cam_h).json()["attivo"] is True
+    assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is True
+    assert codice_di(client.post(indirizzo + "/accetta", headers=bob_h)) == "invito_sconosciuto"
+
+    # chi non c'entra non lo vede, e solo il creatore può cancellarlo
+    assert leggi_gruppi(estraneo_h) == []
+    assert codice_di(client.post(indirizzo + "/accetta", headers=estraneo_h)) == "invito_sconosciuto"
+    assert codice_di(client.delete(indirizzo, headers=estraneo_h)) == "gruppo_sconosciuto"
+    assert codice_di(client.delete(indirizzo, headers=bob_h)) == "solo_creatore"
+    assert codice_di(client.post(indirizzo + "/esci", headers=ann_h)) == "sei_il_creatore"
+
+    assert client.post(indirizzo + "/esci", headers=bob_h).status_code == 200
+    assert leggi_gruppi(bob_h) == []
+    assert leggi_gruppi(ann_h)[0]["attivo"] is False
+    assert client.delete(indirizzo, headers=ann_h).status_code == 200
+    assert leggi_gruppi(cam_h) == []
+
+
+def test_chi_si_puo_invitare_in_un_gruppo():
+    id_gruppo, persone = nuovo_gruppo("inviti", 3)
+    capo, capo_h = persone[0]
+    membro, membro_h = persone[1]
+    indirizzo = f"/api/gruppi/{id_gruppo}/invita"
+    amici = []
+    for numero in range(4):
+        amico, _ = nuovo_utente(f"invitiamico{numero}")
+        amici.append(amico)
+
+    assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "non_amici"
+    for amico in amici:
+        diventa_amici(capo, amico)
+    # un membro non può invitare
+    assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=membro_h)) == "solo_creatore"
+    for numero in range(3):
+        assert client.post(indirizzo, json={"id_utente": amici[numero]["id"]}, headers=capo_h).status_code == 200
+    assert codice_di(client.post(indirizzo, json={"id_utente": amici[3]["id"]}, headers=capo_h)) == "gruppo_pieno"
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=membro_h)
+    assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "gia_nel_gruppo"
+    assert client.post(indirizzo, json={"id_utente": membro["id"]}, headers=capo_h).status_code == 200
+
+
+def test_gruppo_non_creato_se_un_invito_non_va():
+    uno, uno_h = nuovo_utente("nogruppo1")
+    due, _ = nuovo_utente("nogruppo2")
+    tre, _ = nuovo_utente("nogruppo3")
+    diventa_amici(uno, due)
+    casi = [
+        ([due["id"]], "dati_sbagliati"),  # in due non è un gruppo
+        ([due["id"], tre["id"]], "non_amici"),
+        ([due["id"], uno["id"]], "non_amici"),
+        ([due["id"], due["id"]], "gia_nel_gruppo"),
+    ]
+    for invitati, codice in casi:
+        risposta = client.post("/api/gruppi", json={"nome": "Noi", "invitati": invitati}, headers=uno_h)
+        assert codice_di(risposta) == codice
+    assert leggi_gruppi(uno_h) == []
+
+
+def test_massimo_gruppi_creati(monkeypatch):
+    monkeypatch.setattr(progressi, "GRUPPI_MASSIMI", 1)
+    _, persone = nuovo_gruppo("tantigruppi", 3)
+    invitati = [persone[1][0]["id"], persone[2][0]["id"]]
+    risposta = client.post("/api/gruppi", json={"nome": "Ancora", "invitati": invitati}, headers=persone[0][1])
+    assert codice_di(risposta) == "troppi_gruppi"
+
+
+def test_chi_perde_l_amicizia_del_creatore_esce_dal_gruppo():
+    id_gruppo, persone = nuovo_gruppo("rottura", 4)
+    capo, capo_h = persone[0]
+    client.delete(f"/api/amici/{persone[1][0]['id']}", headers=capo_h)
+    client.post(f"/api/amici/{capo['id']}/blocca", headers=persone[2][1])
+    assert leggi_gruppi(persone[1][1]) == []
+    assert leggi_gruppi(persone[2][1]) == []
+    rimasti = []
+    for persona in leggi_gruppi(capo_h)[0]["persone"]:
+        rimasti.append(persona["id"])
+    assert sorted(rimasti) == sorted([capo["id"], persone[3][0]["id"]])
+
+
+def test_se_il_creatore_cancella_l_account_sparisce_il_gruppo():
+    _, persone = nuovo_gruppo("sparisce", 3)
+    client.delete("/api/io", headers=persone[0][1])
+    assert leggi_gruppi(persone[1][1]) == []
+
+
+def test_streak_di_gruppo_solo_nella_stanza_del_gruppo(orologio):
+    id_gruppo, persone = nuovo_gruppo("streakgruppo", 4)
+    capo_h = persone[0][1]
+
+    # stesse persone in una chiamata libera: cresce la streak fra amici, non quella del gruppo
+    studiano_insieme(orologio, persone, "LIBERA", None)
+    assert leggi_gruppi(capo_h)[0]["streak"] == 0
+    assert len(leggi_progressi(capo_h)["streak_amici"]) == 3
+
+    studiano_insieme(orologio, persone, "GRUPPO", id_gruppo)
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert gruppo["streak"] == 1
+    assert gruppo["fatta_oggi"] is True
+    # una seconda sessione lo stesso giorno non conta
+    studiano_insieme(orologio, persone, "GRUPPO2", id_gruppo)
+    assert leggi_gruppi(capo_h)[0]["streak"] == 1
+
+    # si può saltare un giorno in mezzo, non due
+    orologio.avanti(giorni=2)
+    assert leggi_gruppi(capo_h)[0]["fatta_oggi"] is False
+    studiano_insieme(orologio, persone, "GRUPPO3", id_gruppo)
+    assert leggi_gruppi(capo_h)[0]["streak"] == 2
+    orologio.avanti(giorni=3)
+    assert leggi_gruppi(capo_h)[0]["streak"] == 0
+    studiano_insieme(orologio, persone, "GRUPPO4", id_gruppo)
+    assert leggi_gruppi(capo_h)[0]["streak"] == 1
+
+
+def test_quante_persone_servono_per_la_streak_di_gruppo(orologio):
+    # (persone del gruppo, quante studiano, la streak cresce)
+    casi = [(3, 1, False), (3, 2, True), (5, 2, False), (5, 3, True), (6, 3, True)]
+    for quanti, studiano, cresce in casi:
+        id_gruppo, persone = nuovo_gruppo(f"presenti{quanti}x{studiano}x", quanti)
+        ospite = nuovo_utente(f"ospite{quanti}x{studiano}")
+        # l'ospite è nella stanza ma non nel gruppo: non deve contare
+        studiano_insieme(orologio, persone[:studiano] + [ospite], f"C{quanti}{studiano}", id_gruppo)
+        assert (leggi_gruppi(persone[0][1])[0]["streak"] == 1) is cresce, (quanti, studiano)
+
+
+def test_gruppo_sotto_le_tre_persone_o_cancellato(orologio):
+    id_gruppo, persone = nuovo_gruppo("pochi", 3)
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[2][1])
+    studiano_insieme(orologio, persone[:2], "POCHI", id_gruppo)
+    assert leggi_gruppi(persone[0][1])[0]["streak"] == 0
+    # se il gruppo non c'è più, bonus e streak fra amici restano
+    client.delete(f"/api/gruppi/{id_gruppo}", headers=persone[0][1])
+    studiano_insieme(orologio, persone[:2], "POCHI2", id_gruppo)
+    assert leggi_progressi(persone[0][1])["streak_amici"][0]["streak"] == 1
+
+
 # --- Negozio e pesca ---
 
 
@@ -1570,6 +1766,43 @@ def test_gruppo_chiuso_piu_volte_insieme_senza_stalli(lento):
         assert len(insieme) == 3
         for amico in insieme:
             assert amico["streak"] == 1
+
+
+def test_inviti_insieme_non_superano_i_posti():
+    id_gruppo, persone = nuovo_gruppo("postigruppo", 3)
+    capo, capo_h = persone[0]
+    chiamate = []
+    for numero in range(8):
+        amico, _ = nuovo_utente(f"postiamico{numero}")
+        diventa_amici(capo, amico)
+        chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", capo_h, {"id_utente": amico["id"]})))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 3, 409: 5}
+    assert len(leggi_gruppi(capo_h)[0]["persone"]) == 6
+
+
+def test_gruppo_finito_in_due_stanze_insieme_conta_una_volta(lento):
+    id_gruppo, persone = nuovo_gruppo("duestanze", 4)
+    presenti = [[], []]
+    sessioni = []
+    for numero in range(4):
+        persona, intestazione = persone[numero]
+        stanza = numero % 2
+        presenti[stanza].append(persona["id"])
+        sessioni.append((inizia(intestazione, stanza=f"META{stanza}"), intestazione))
+    for _ in range(15):
+        lento.avanti(minuti=1)
+        for id_sessione, intestazione in sessioni:
+            manda("POST", f"/api/sessioni/{id_sessione}/battito", intestazione)
+
+    lento.pausa = PAUSA
+    chiamate = []
+    for _ in range(3):
+        for stanza in range(2):
+            chiamate.append((progressi.sessione_condivisa_finita, (f"META{stanza}", presenti[stanza], id_gruppo)))
+    for risultato in tutte_insieme(chiamate):
+        assert not isinstance(risultato, Exception), repr(risultato)
+    lento.pausa = 0
+    assert leggi_gruppi(persone[0][1])[0]["streak"] == 1
 
 
 def test_venti_password_sbagliate_insieme():

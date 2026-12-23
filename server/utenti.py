@@ -107,6 +107,22 @@ TABELLE = [
         ultimo_giorno TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (primo, secondo)
     )""",
+    # un gruppo studia sempre con le stesse persone e ha una streak sua, che fa crescere progressi.py
+    """CREATE TABLE IF NOT EXISTS gruppi (
+        id TEXT PRIMARY KEY,
+        nome TEXT NOT NULL,
+        creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        creato TEXT NOT NULL,
+        streak INTEGER NOT NULL DEFAULT 0,
+        ultimo_giorno TEXT NOT NULL DEFAULT ''
+    )""",
+    # stato: invitato | membro. Il creatore è membro dall'inizio
+    """CREATE TABLE IF NOT EXISTS membri_gruppo (
+        id_gruppo TEXT NOT NULL REFERENCES gruppi(id) ON DELETE CASCADE,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        stato TEXT NOT NULL,
+        PRIMARY KEY (id_gruppo, id_utente)
+    )""",
     """CREATE TABLE IF NOT EXISTS blocchi (
         da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
@@ -598,6 +614,13 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
+    # in un gruppo ci sono solo amici del creatore: ognuno dei due esce dai gruppi creati dall'altro
+    for creatore, persona in [(uno, altro), (altro, uno)]:
+        db.esegui(
+            """DELETE FROM membri_gruppo WHERE id_utente = ?
+               AND id_gruppo IN (SELECT id FROM gruppi WHERE creatore = ?)""",
+            (persona, creatore),
+        )
 
 
 @router.post("/amici")
