@@ -1333,6 +1333,7 @@ class LiveKitFinto:
     def __init__(self):
         self.room = self
         self.in_chiamata = {}  # id utente -> sorgenti permesse
+        self.revoche = {}  # id utente -> secondo: LiveKit rifiuta i token dati prima di allora
         self.richieste = []
         self.guasto = None
 
@@ -1361,6 +1362,7 @@ class LiveKitFinto:
 
     async def remove_participant(self, richiesta):
         self.richieste.append(("togli", richiesta.identity))
+        self.revoche[richiesta.identity] = richiesta.revoke_token_ts
         self.in_chiamata.pop(richiesta.identity)
         # come se fosse uscito da solo un attimo prima: per noi non deve essere un errore
         raise api.ServerError("not_found", "participant does not exist", status=404)
@@ -1501,6 +1503,27 @@ def test_chi_esce_o_viene_allontanato_lascia_la_chiamata(con_livekit):
     assert svuota_coda(finto) == [("togli", ana.id)]
     passano(stanze.SECONDI_STANZA_VUOTA)
     assert svuota_coda(finto) == [("chiudi", codice)]
+
+
+def test_quali_token_valgono_ancora_per_chi_esce(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    # allontanato: neanche il token preso in quello stesso secondo deve farlo rientrare
+    ben.canale.send_json({"tipo": "voce"})
+    ultimo = apri_token(ben.ricevuto("voce")["livekit"])
+    ana.fa("allontana", id_utente=ben.id)
+    svuota_coda(finto)
+    assert ultimo["nbf"] < finto.revoche[ben.id]
+
+    # uscito da solo: se torna subito, il suo token nuovo deve valere
+    cleo.canale.send_json({"tipo": "esci"})
+    with pytest.raises(WebSocketDisconnect):
+        while True:
+            cleo.canale.receive_json()
+    assert svuota_coda(finto) == [("togli", cleo.id)]
+    cleo.entra(codice)
+    cleo.canale.send_json({"tipo": "voce"})
+    nuovo = apri_token(cleo.ricevuto("voce")["livekit"])
+    assert nuovo["nbf"] >= finto.revoche[cleo.id]
 
 
 def test_dopo_un_riavvio_i_permessi_si_riallineano(con_livekit):

@@ -1110,8 +1110,12 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)
         if persona is None:
-            # LiveKit rinnova da solo i token, per 10 minuti alla volta: `revoke_token_ts` annulla quelli dati finora
-            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=int(time.time()))
+            # LiveKit rinnova da solo i token, per 10 minuti alla volta: qui si annullano quelli dati prima di adesso
+            annulla_prima_di = int(time.time())
+            if id_utente in stanza["allontanati"]:
+                # anche quelli di questo secondo. Per chi è solo uscito no: se torna subito, il token nuovo deve valere
+                annulla_prima_di += 1
+            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=annulla_prima_di)
             await se_esiste(livekit.room.remove_participant(uscita))
             continue
         giuste = []
