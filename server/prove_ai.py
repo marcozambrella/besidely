@@ -3,10 +3,12 @@
 Per lanciarle: uv run pytest prove_ai.py
 """
 
+import base64
 import json
 import os
 import tempfile
 from datetime import datetime, timezone
+from io import BytesIO
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero
 os.environ["DATABASE_URL"] = ""
@@ -16,6 +18,7 @@ import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
@@ -156,8 +159,10 @@ def test_ricerca_con_una_domanda_in_un_altra_lingua():
 
 
 def test_unione_delle_classifiche():
-    # il pezzo 2 è secondo in tutte e due, gli altri sono primi in una e ultimi nell'altra
-    assert appunti.unisci_classifiche([[0, 2, 3, 1], [1, 2, 3, 0]])[0] == 2
+    # il significato conta di più: vince il pezzo 0, primo per significato, e non il 5, primo per parole
+    assert appunti.unisci_classifiche([5, 0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 5, 6])[0] == 0
+    # tra i pezzi 0 e 1, quasi pari per significato, scelgono le parole
+    assert appunti.unisci_classifiche([1, 2, 3, 4, 5, 6, 0], [0, 1, 2, 3, 4, 5, 6])[0] == 1
 
 
 # ---------- Modello e quota ----------
@@ -172,7 +177,7 @@ class ModelloFinto:
 
     def chiama(self, percorso: str, corpo: dict) -> dict:
         self.richieste.append(corpo)
-        if percorso == "embeddings":
+        if percorso.startswith("run/"):
             dati = []
             for testo in corpo["input"]:
                 # un vettore finto: quante volte compaiono tre lettere
@@ -278,7 +283,7 @@ def test_errori_di_cloudflare(monkeypatch):
     for stato, testo, codice in casi:
         monkeypatch.setattr(appunti.httpx2, "post", RispostaFinta(stato, testo).post)
         with pytest.raises(HTTPException) as lanciato:
-            appunti.chiama_cloudflare("chat/completions", {})
+            appunti.chiama_cloudflare("v1/chat/completions", {})
         assert lanciato.value.detail["codice"] == codice
     # dopo il primo caso il sito sa che per oggi è finita
     assert client.get("/api/ai/stato").json()["quota_finita"] is True
@@ -510,18 +515,33 @@ def test_generazione_vuota_o_fallita_non_si_salva(modello):
     assert genera(io, id_documento, "quiz").json()["detail"]["codice"] == "risposta_illeggibile"
 
 
+def foto_di_prova(larghezza: int, altezza: int) -> str:
+    file = BytesIO()
+    Image.new("RGB", (larghezza, altezza), "white").save(file, "JPEG")
+    return "data:image/jpeg;base64," + base64.b64encode(file.getvalue()).decode()
+
+
 def test_pagina_scansionata(modello):
     io = iscrivi("scansione@ai.example.com")
     id_documento = client.post("/api/documenti", json={"titolo": "Scan"}, headers=io).json()["id"]
     indirizzo = f"/api/documenti/{id_documento}/pagine/1"
     modello.risposte = ["The Moon has no atmosphere."]
-    immagine = "data:image/jpeg;base64,AAAA"
-    assert client.put(indirizzo, json={"immagine": immagine}, headers=io).status_code == 200
+    assert client.put(indirizzo, json={"immagine": foto_di_prova(1000, 1400)}, headers=io).status_code == 200
+    # il modello riceve i quattro quarti, un po' più grandi di metà pagina, e poi le istruzioni
     contenuto = modello.richieste[0]["messages"][0]["content"]
-    assert contenuto[0] == {"type": "image_url", "image_url": {"url": immagine}}
+    assert len(contenuto) == 5
+    for parte in contenuto[:4]:
+        quarto = Image.open(BytesIO(base64.b64decode(parte["image_url"]["url"].split(",")[1])))
+        assert quarto.size == (540, 740)
     assert tentativi_contati() == {"pagina": 1}
     with Database() as db:
         assert appunti.leggi_pagine(db, id_documento)[0]["testo"] == "The Moon has no atmosphere."
+    # file rovinato o gigantesco: niente modello e il tentativo non conta
+    for sbagliata in ["data:image/jpeg;base64,AAAA", foto_di_prova(4001, 10)]:
+        risposta = client.put(indirizzo, json={"immagine": sbagliata}, headers=io)
+        assert risposta.json()["detail"]["codice"] == "immagine_illeggibile"
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"pagina": 1}
     # un indirizzo qualsiasi non è un'immagine
     assert client.put(indirizzo, json={"immagine": "https://example.com/a.jpg"}, headers=io).status_code == 422
 
