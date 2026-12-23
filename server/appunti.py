@@ -670,7 +670,9 @@ COMPITI = {
 - concepts: "id" is a short unique name like "n1", "text" is the concept in 5 words at most, "page" is the page \
 where it is explained. The first one is the main topic.
 - links: "from" and "to" are ids of concepts, "relation" is a verb phrase of 1 to 4 words, so that concept, relation \
-and concept read as a true sentence. Every concept is connected to at least one other.""",
+and concept read as a true sentence. Every concept is connected to at least one other.
+Each concept is one single thing, never a comparison such as "A vs B": to compare, make two concepts and link them. \
+Before answering, read every link as a sentence and drop it if the material does not say so.""",
     "schema": """Make an outline with about {quanti} main points, in the order of the material.
 - points: "text" is the main idea in one short sentence, "page" is where it is explained.
 - details: 2 to 5 key details for each point, each with its own "text" and "page".""",
