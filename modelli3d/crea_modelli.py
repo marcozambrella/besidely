@@ -1413,149 +1413,6 @@ def rana():
     return pezzi
 
 
-def elefante():
-    """Orecchie enormi e proboscide arricciata."""
-    pezzi, m = inizia_creatura({"corpo": "#7F9FCB", "chiaro": "#EBB9BE", "unghie": "#F4EBDC"})
-    tronco = fondi([palla(0, 0, 0.34, 0.225, 0.19, 0.25), palla(0, -0.01, 0.27, 0.235, 0.2, 0.18)], 700)
-    monta(pezzi, "busto", [(tronco, m["corpo"])], (0, 0, 0.16), "radice")
-    testa = fondi([palla(0, 0, 0.83, 0.25, 0.235, 0.24), palla(0, -0.06, 0.74, 0.22, 0.2, 0.16)], 900)
-    proboscide = tubo(
-        [
-            (0, -0.18, 0.79),
-            (0, -0.33, 0.74),
-            (0.02, -0.4, 0.62),
-            (0.07, -0.42, 0.53),
-            (0.16, -0.42, 0.52),
-            (0.2, -0.42, 0.6),
-        ],
-        [0.085, 0.075, 0.062, 0.054, 0.048, 0.044],
-        14,
-        4,
-    )
-    parti = [(testa, m["corpo"]), (proboscide, m["corpo"])]
-    # orecchie a ventaglio, larghe in alto e a punta in basso: tonde sembrerebbero di un topo
-    bordo = [
-        (0.15, 0.98),
-        (0.3, 1.05),
-        (0.47, 1.02),
-        (0.57, 0.9),
-        (0.56, 0.74),
-        (0.47, 0.6),
-        (0.37, 0.52),
-        (0.31, 0.6),
-        (0.2, 0.7),
-    ]
-    interno = [
-        (0.24, 0.94),
-        (0.33, 0.99),
-        (0.44, 0.96),
-        (0.51, 0.87),
-        (0.5, 0.75),
-        (0.43, 0.65),
-        (0.37, 0.6),
-        (0.33, 0.68),
-        (0.25, 0.76),
-    ]
-    gira = (
-        Matrix.Translation((0.2, 0, 0)) @ Matrix.Rotation(math.radians(16), 4, "Z") @ Matrix.Translation((-0.2, 0, 0))
-    )
-    orecchio = sposta(cuscino(bordo, 0.065, 0.04), gira)
-    dentro = sposta(cuscino(interno, 0.05, 0.022), gira)
-    parti.append((doppio(orecchio), m["corpo"]))
-    parti.append((doppio(dentro), m["chiaro"]))
-    monta(pezzi, "testa", parti, (0, 0, 0.6), "busto")
-    albero = albero_di(testa)
-    occhi_creatura(pezzi, m, albero, 0.125, 0.86, 0.031, 0.045)
-    bocca_creatura(pezzi, m, albero, 0.685, 0.1)
-    braccia_creatura(pezzi, (0.18, 0, 0.5), (0.29, -0.05, 0.3), [0.07, 0.068, 0.062], 0.066, m["corpo"], m["corpo"])
-    gambe_creatura(pezzi, (0.12, 0, 0.2), 0.105, (0.105, 0.125, 0.09), m["corpo"], m["corpo"])
-    for lato, nome in ((1, "sx"), (-1, "dx")):
-        unghie = []
-        for largo in (-0.05, 0, 0.05):
-            unghie.append(
-                (
-                    ellissoide((lato * 0.14 + largo, -0.158 + abs(largo) * 0.25, 0.035), (0.02, 0.014, 0.022), 8, 6),
-                    m["unghie"],
-                )
-            )
-        monta(pezzi, "unghie_" + nome, unghie, (lato * 0.12, 0, 0.2), "gamba_" + nome)
-    return pezzi
-
-
-def capibara():
-    """Un salsicciotto su quattro zampe corte, muso squadrato, occhi mezzi chiusi e un mandarino in testa."""
-    pezzi, m = inizia_creatura(
-        {"corpo": "#B07848", "muso": "#6F4329", "chiaro": "#D2A474", "mandarino": "#F08A24", "foglia": "#4F8A3C"}
-    )
-    tronco = fondi(
-        [
-            palla(-0.3, 0.1, 0.39, 0.4, 0.25, 0.26),
-            palla(-0.48, 0.12, 0.4, 0.24, 0.24, 0.25),
-            palla(-0.06, 0.06, 0.42, 0.21, 0.22, 0.24),
-        ],
-        900,
-    )
-    monta(pezzi, "busto", [(tronco, m["corpo"])], (-0.2, 0.08, 0.2), "radice")
-    testa = fondi(
-        [
-            scatola_morbida((0, 0, 0.74), (0.225, 0.2, 0.19), 0.5),
-            scatola_morbida((0, -0.14, 0.665), (0.195, 0.18, 0.125), 0.55),
-        ],
-        900,
-    )
-    muso = scatola_morbida((0, -0.2, 0.65), (0.172, 0.14, 0.1), 0.55, 3)
-    parti = [(testa, m["corpo"]), (muso, m["chiaro"])]
-    faccia = albero_di(unisci([testa, muso]))
-    naso = ellissoide((0, 0, 0), (0.092, 0.03, 0.045), 16, 9)
-    parti.append((appoggia(faccia, naso, 0, 0.72), m["muso"]))
-    parti.append((doppio(pallina(0.17, 0.07, 0.92, 0.055, 0.035, 0.055)), m["muso"]))
-    parti.append((palla(0, 0.02, 1.0, 0.105, 0.105, 0.09), m["mandarino"]))
-    foglia = Matrix.Translation((0, 0.02, 1.095)) @ Matrix.Rotation(math.radians(-25), 4, "Y")
-    parti.append((sposta(pallina(0.05, 0, 0, 0.055, 0.03, 0.014), foglia), m["foglia"]))
-    monta(pezzi, "testa", parti, (0, 0.06, 0.55), "busto")
-    parti = []
-    for lato in (1, -1):
-        rilassato = lato * math.radians(5)
-        parti.append(
-            (
-                appoggia(faccia, ellissoide((0, 0, 0), (0.04, 0.02, 0.042), 14, 9), lato * 0.135, 0.845, 0, rilassato),
-                m["occhi"],
-            )
-        )
-        parti.append(
-            (
-                appoggia(
-                    faccia,
-                    ellissoide((0.012, -0.018, -0.008), (0.011, 0.005, 0.01), 8, 5),
-                    lato * 0.135,
-                    0.845,
-                    0,
-                    rilassato,
-                ),
-                m["luce_occhi"],
-            )
-        )
-        # la palpebra è mezza palla sopra l'occhio: sempre rilassato
-        vertici = []
-        palpebra = ellissoide((0, 0, 0), (0.05, 0.029, 0.052), 14, 10)
-        for x, y, z in palpebra[0]:
-            vertici.append((x, y, max(z, 0.008)))
-        parti.append((appoggia(faccia, (vertici, palpebra[1]), lato * 0.135, 0.845, 0, rilassato), m["corpo"]))
-    monta(pezzi, "occhi", parti, (0, -0.2, 0.845), "testa")
-    bocca_creatura(pezzi, m, faccia, 0.635, 0.075)
-    for nome, x, y in (
-        ("gamba_sx", 0.08, -0.04),
-        ("gamba_dx", -0.13, -0.06),
-        ("zampa_dietro_sx", -0.4, -0.02),
-        ("zampa_dietro_dx", -0.58, 0.14),
-    ):
-        zampa = tubo([(x, y, 0.27), (x, y - 0.01, 0.07)], [0.085, 0.07], 14, 2)
-        piede = scatola_morbida((x, y - 0.035, 0.038), (0.075, 0.095, 0.038), 0.6, 2)
-        monta(pezzi, nome, [(zampa, m["corpo"]), (piede, m["muso"])], (x, y, 0.27), "radice")
-    sposta_creatura(pezzi, 0.24)
-    return pezzi
-
-
 def lumaca():
     """Di profilo, con la faccia girata verso di noi: chiocciola a spirale e occhi in cima alle antenne."""
     pezzi, m = inizia_creatura({"corpo": "#EBCB87", "guscio": "#7A57A6"})
@@ -1610,7 +1467,7 @@ def drago():
                 4,
             ),
         ],
-        900,
+        760,
     )
     parti = [(tronco, m["corpo"])]
     albero = albero_di(tronco)
@@ -1638,7 +1495,7 @@ def drago():
     parti.append((doppio(cuscino(contorno, 0.04, 0.17, 1)), m["ali"]))
     parti.append((doppio(osso), m["ali"]))
     monta(pezzi, "busto", parti, (0, 0, 0.2), "radice")
-    testa = fondi([palla(0, 0, 0.84, 0.25, 0.22, 0.21), palla(0, -0.12, 0.77, 0.2, 0.18, 0.135)], 1000)
+    testa = fondi([palla(0, 0, 0.84, 0.25, 0.22, 0.21), palla(0, -0.12, 0.77, 0.2, 0.18, 0.135)], 860)
     parti = [(testa, m["corpo"])]
     corno = tubo([(0.13, 0.03, 0.98), (0.19, 0.06, 1.1), (0.18, 0.08, 1.22)], [0.055, 0.042, 0.012], 12, 3)
     orecchio = cuscino([(0.2, 0.88), (0.35, 0.99), (0.43, 0.96), (0.37, 0.81), (0.22, 0.75)], 0.055, 0.04)
@@ -1770,63 +1627,6 @@ def nuvola():
     return pezzi
 
 
-def luna():
-    """Una falce di luna in piedi, con una stella appesa alla punta."""
-    pezzi, m = inizia_creatura({"corpo": "#F4E9B0", "crateri": "#DCCB85", "blu": "#2E3A70", "stella": "#F0A92E"})
-    monta_vuoto(pezzi, "busto", (0, 0, 0.26), "radice")
-    # un tubo lungo un arco: grosso in mezzo, a punta ai due capi. L'apertura guarda in alto verso sx
-    arco = []
-    raggi = []
-    for passo in range(17):
-        quanto = passo / 16
-        giro = math.radians(222 - 130 + 260 * quanto)
-        arco.append((0.21 + 0.3 * math.cos(giro), 0, 0.78 + 0.3 * math.sin(giro)))
-        raggi.append(0.018 + 0.225 * math.sin(math.pi * quanto) ** 1.15)
-    testa = fondi([tubo(arco, raggi, 20, 3)], 1500, 0.012, 4)
-    parti = [(testa, m["corpo"])]
-    albero = albero_di(testa)
-    for x, z, raggio in ((-0.17, 0.83, 0.045), (-0.08, 0.96, 0.03), (0.3, 0.46, 0.035)):
-        parti.append(
-            (appoggia(albero, ellissoide((0, 0, 0), (raggio, raggio * 0.25, raggio), 14, 7), x, z), m["crateri"])
-        )
-    monta(pezzi, "testa", parti, (0, 0, 0.3), "busto")
-    occhi_creatura(pezzi, m, albero, 0.085, 0.655, 0.033, 0.052)
-    bocca_creatura(pezzi, m, albero, 0.56, 0.065)
-    contorno = []
-    for punta in range(10):
-        lontano = 0.1
-        if punta % 2 == 1:
-            lontano = 0.053
-        giro = math.radians(90 + 36 * punta)
-        contorno.append((0.33 + lontano * math.cos(giro), 0.83 + lontano * math.sin(giro)))
-    stella = cuscino(contorno, 0.07, 0, 2)
-    filo = tubo([(0.22, 0, 1.07), (0.33, 0, 0.92)], [0.006, 0.006], 6, 1)
-    monta(pezzi, "stella", [(stella, m["stella"]), (filo, m["blu"])], (0.22, 0, 1.07), "testa")
-    for lato, nome in ((1, "sx"), (-1, "dx")):
-        centro = 0.06
-        spalla = Vector((centro + lato * 0.29, -0.04, 0.5))
-        polso = Vector((centro + lato * 0.36, -0.08, 0.31))
-        monta(
-            pezzi,
-            "braccio_" + nome,
-            [(tubo([spalla, (spalla + polso) / 2, polso], [0.036, 0.034, 0.034], 12, 3), m["blu"])],
-            spalla,
-            "busto",
-        )
-        monta(
-            pezzi,
-            "mano_" + nome,
-            [(pallina(polso.x + lato * 0.02, polso.y, polso.z - 0.025, 0.05, 0.05, 0.054), m["blu"])],
-            polso,
-            "braccio_" + nome,
-        )
-    gambe_creatura(pezzi, (0.09, 0, 0.36), 0.045, (0.08, 0.13, 0.075), m["blu"], m["blu"])
-    for nome in ("gamba_sx", "gamba_dx"):
-        pezzi[nome].location.x += 0.06
-    sposta_creatura(pezzi, -0.06)
-    return pezzi
-
-
 def golem():
     """Massi impilati con il muschio in testa e gli occhi accesi."""
     pezzi, m = inizia_creatura(
@@ -1905,13 +1705,10 @@ def golem():
 MASCOTTE_GRUPPI = {
     "assolotto": (assolotto, "Axolotl"),
     "rana": (rana, "Frog"),
-    "elefante": (elefante, "Elephant"),
-    "capibara": (capibara, "Capybara"),
     "lumaca": (lumaca, "Snail"),
     "drago": (drago, "Dragon"),
     "leprecervo": (leprecervo, "Jackalope"),
     "nuvola": (nuvola, "Cloud"),
-    "luna": (luna, "Moon"),
     "golem": (golem, "Golem"),
 }
 

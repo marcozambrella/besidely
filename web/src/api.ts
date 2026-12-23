@@ -115,6 +115,7 @@ export interface Utente {
   anno: Anno
   fuso: string
   codice_amico: string
+  nome_da_cambiare: boolean // vero = prima di tutto il resto il sito fa scegliere un soprannome nuovo
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
