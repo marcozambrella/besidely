@@ -1,4 +1,4 @@
-"""Sessioni di studio, streak, monete, mascotte, stanza del mese, kudos e quello che fanno gli amici.
+"""Sessioni di studio, streak, monete, mascotte, stanza del mese, gruppi, kudos e quello che fanno gli amici.
 
 Il tempo lo conta sempre il server: il sito manda un battito ogni 30 secondi, e a ogni battito
 si aggiunge il tempo passato dal battito prima.
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from database import Database, nuovo_id
 from utenti import (
+    SOPRANNOME,
     aggiungi_monete,
     blocca_utente,
     errore,
@@ -53,7 +54,15 @@ PROTEZIONI_MASSIME = 2
 GIORNI_PER_RECUPERARE = 2
 MINUTI_PER_RECUPERARE = 30
 AMICI_CON_STREAK = 5
-GIORNI_TRA_SESSIONI_INSIEME = 2  # con 2 si può saltare un giorno in mezzo
+GIORNI_TRA_SESSIONI_INSIEME = 2  # con 2 si può saltare un giorno in mezzo. Vale per gli amici e per i gruppi
+
+# gruppi: gli inviti in attesa occupano già un posto
+PERSONE_MINIME_GRUPPO = 3
+PERSONE_MASSIME_GRUPPO = 6
+GRUPPI_MASSIMI = 10  # creati dalla stessa persona
+# quante persone del gruppo devono studiare insieme perché la sua streak cresca: almeno la metà, mai meno di 2
+PERCENTO_PRESENTI_GRUPPO = 50
+PRESENTI_MINIMI_GRUPPO = 2
 
 # elenchi mostrati nel sito
 GIORNI_ATTIVITA = 7
@@ -152,6 +161,16 @@ class FineSessione(BaseModel):
     nota: str = Field(default="", max_length=300)
     risposte_giuste: int = Field(default=0, ge=0)
     ha_spiegato: bool = False
+
+
+class NuovoGruppo(BaseModel):
+    nome: str = Field(pattern=SOPRANNOME, max_length=30)
+    # il creatore non è nell'elenco, ma conta come persona
+    invitati: list[str] = Field(min_length=PERSONE_MINIME_GRUPPO - 1, max_length=PERSONE_MASSIME_GRUPPO - 1)
+
+
+class Invito(BaseModel):
+    id_utente: str
 
 
 # --- Orologio e calendario ---
@@ -569,18 +588,21 @@ def altro_amico(amicizia: dict, id_utente: str) -> str:
     return amicizia["primo"]
 
 
-def giorni_da_ultima_insieme(amicizia: dict) -> int:
-    ultimo = date.fromisoformat(amicizia["ultimo_giorno"])
-    return (oggi_in(amicizia["fuso"]) - ultimo).days
+# le prossime due funzioni valgono per un'amicizia e per un gruppo: hanno gli stessi campi
 
 
-def streak_insieme(amicizia: dict) -> int:
+def giorni_da_ultima_insieme(legame: dict) -> int:
+    ultimo = date.fromisoformat(legame["ultimo_giorno"])
+    return (oggi_in(legame["fuso"]) - ultimo).days
+
+
+def streak_insieme(legame: dict) -> int:
     """Zero se è passato troppo tempo dall'ultima sessione condivisa."""
-    if amicizia["ultimo_giorno"] == "":
+    if legame["ultimo_giorno"] == "":
         return 0
-    if giorni_da_ultima_insieme(amicizia) > GIORNI_TRA_SESSIONI_INSIEME:
+    if giorni_da_ultima_insieme(legame) > GIORNI_TRA_SESSIONI_INSIEME:
         return 0
-    return amicizia["streak"]
+    return legame["streak"]
 
 
 def puo_iniziare_streak(db: Database, id_utente: str) -> bool:
@@ -606,11 +628,59 @@ def allunga_streak_insieme(db: Database, amicizia: dict) -> None:
     )
 
 
-def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str]) -> None:
-    """La chiama stanze.py quando il gruppo finisce una sessione, prima di avvisare i browser.
+def leggi_gruppo(db: Database, id_gruppo: str) -> dict | None:
+    """Il gruppo con il fuso del creatore, che decide i giorni della streak di tutti."""
+    return db.leggi_uno(
+        """SELECT gruppi.*, utenti.fuso AS fuso FROM gruppi
+           JOIN utenti ON utenti.id = gruppi.creatore WHERE gruppi.id = ?""",
+        (id_gruppo,),
+    )
+
+
+def membri_del_gruppo(db: Database, id_gruppo: str) -> list[str]:
+    """Solo chi ha accettato l'invito."""
+    membri = []
+    righe = db.leggi_tutti(
+        "SELECT id_utente FROM membri_gruppo WHERE id_gruppo = ? AND stato = 'membro'",
+        (id_gruppo,),
+    )
+    for riga in righe:
+        membri.append(riga["id_utente"])
+    return membri
+
+
+def allunga_streak_gruppo(db: Database, id_gruppo: str, hanno_studiato: list[str]) -> None:
+    gruppo = leggi_gruppo(db, id_gruppo)
+    if gruppo is None:
+        # cancellato mentre studiavano
+        return
+    membri = membri_del_gruppo(db, id_gruppo)
+    presenti = 0
+    for membro in membri:
+        # chi è nella stanza ma non nel gruppo non conta
+        if membro in hanno_studiato:
+            presenti = presenti + 1
+
+    if len(membri) < PERSONE_MINIME_GRUPPO or presenti < PRESENTI_MINIMI_GRUPPO:
+        return
+    if presenti * 100 < len(membri) * PERCENTO_PRESENTI_GRUPPO:
+        return
+    streak = streak_insieme(gruppo)
+    if streak > 0 and giorni_da_ultima_insieme(gruppo) <= 0:
+        # il gruppo ha già studiato oggi
+        return
+    db.esegui(
+        "UPDATE gruppi SET streak = ?, ultimo_giorno = ? WHERE id = ?",
+        (streak + 1, oggi_in(gruppo["fuso"]).isoformat(), id_gruppo),
+    )
+
+
+def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None = None) -> None:
+    """La chiama stanze.py quando una stanza finisce una sessione, prima di avvisare i browser.
 
     Contano solo le persone che in questa stanza hanno studiato almeno un blocco. Se sono almeno due,
-    ricevono il bonus di gruppo e tra gli amici cresce la streak insieme.
+    ricevono il bonus di gruppo e tra gli amici cresce la streak insieme. "id_gruppo" è None nelle chiamate
+    libere: lì la streak dei gruppi non si tocca mai.
     """
     with Database() as db:
         valide = {}
@@ -642,15 +712,172 @@ def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str]) -> Non
                 if amico in valide and id_utente < amico:
                     allunga_streak_insieme(db, amicizia)
 
+        if id_gruppo is not None:
+            allunga_streak_gruppo(db, id_gruppo, list(valide))
+
+
+# --- Gruppi ---
+
+
+def scheda_gruppo(db: Database, gruppo: dict, id_utente: str) -> dict:
+    """Il gruppo come lo vede una delle sue persone. "gruppo" è quello di leggi_gruppo, con il fuso."""
+    persone = db.leggi_tutti(
+        """SELECT utenti.id, utenti.soprannome, utenti.avatar, membri_gruppo.stato FROM membri_gruppo
+           JOIN utenti ON utenti.id = membri_gruppo.id_utente
+           WHERE membri_gruppo.id_gruppo = ? ORDER BY utenti.soprannome, utenti.id""",
+        (gruppo["id"],),
+    )
+    membri = 0
+    mio_stato = ""
+    for persona in persone:
+        persona["avatar"] = json.loads(persona["avatar"])
+        if persona["stato"] == "membro":
+            membri = membri + 1
+        if persona["id"] == id_utente:
+            mio_stato = persona["stato"]
+
+    streak = streak_insieme(gruppo)
+    return {
+        "id": gruppo["id"],
+        "nome": gruppo["nome"],
+        "id_creatore": gruppo["creatore"],
+        "mio_stato": mio_stato,
+        "persone": persone,
+        "attivo": membri >= PERSONE_MINIME_GRUPPO,
+        "streak": streak,
+        "fatta_oggi": streak > 0 and giorni_da_ultima_insieme(gruppo) <= 0,
+    }
+
+
+def controlla_gruppo(db: Database, id_gruppo: str, id_utente: str) -> dict:
+    """Chi non è nel gruppo riceve la stessa risposta di un gruppo che non esiste."""
+    gruppo = db.leggi_uno(
+        """SELECT gruppi.* FROM gruppi JOIN membri_gruppo ON membri_gruppo.id_gruppo = gruppi.id
+           WHERE gruppi.id = ? AND membri_gruppo.id_utente = ?""",
+        (id_gruppo, id_utente),
+    )
+    if gruppo is None:
+        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
+    return gruppo
+
+
+def controlla_creatore(db: Database, id_gruppo: str, id_utente: str) -> None:
+    gruppo = controlla_gruppo(db, id_gruppo, id_utente)
+    if gruppo["creatore"] != id_utente:
+        raise errore(403, "solo_creatore", "Only the person who created this group can do that.")
+
+
+def fa_parte_del_gruppo(id_gruppo: str, id_utente: str) -> bool:
+    """Per stanze.py: vero solo per chi ha accettato l'invito."""
+    with Database() as db:
+        return id_utente in membri_del_gruppo(db, id_gruppo)
+
+
+def invita(db: Database, id_gruppo: str, creatore: str, id_utente: str) -> None:
+    if not sono_amici(db, creatore, id_utente):
+        raise errore(403, "non_amici", "You can only invite your friends.")
+    comando = db.esegui(
+        "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'invitato') ON CONFLICT DO NOTHING",
+        (id_gruppo, id_utente),
+    )
+    if comando.rowcount == 0:
+        raise errore(409, "gia_nel_gruppo", "This friend is already in the group or has an invite waiting.")
+
+
+@router.get("/gruppi")
+def gruppi(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    """Quelli di cui la persona fa parte e quelli in cui è stata invitata."""
+    elenco = []
+    with Database() as db:
+        miei = db.leggi_tutti(
+            """SELECT gruppi.*, utenti.fuso AS fuso FROM gruppi
+               JOIN utenti ON utenti.id = gruppi.creatore
+               JOIN membri_gruppo ON membri_gruppo.id_gruppo = gruppi.id
+               WHERE membri_gruppo.id_utente = ? ORDER BY gruppi.creato, gruppi.id""",
+            (utente["id"],),
+        )
+        for gruppo in miei:
+            elenco.append(scheda_gruppo(db, gruppo, utente["id"]))
+    return elenco
+
+
+@router.post("/gruppi")
+def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
+    id_gruppo = nuovo_id()
+    with Database() as db:
+        blocca_utente(db, utente["id"])
+        creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ?", (utente["id"],))
+        if len(creati) >= GRUPPI_MASSIMI:
+            messaggio = f"You can create up to {GRUPPI_MASSIMI} groups. Delete one to make another."
+            raise errore(409, "troppi_gruppi", messaggio)
+        db.esegui(
+            "INSERT INTO gruppi (id, nome, creatore, creato) VALUES (?, ?, ?, ?)",
+            (id_gruppo, dati.nome, utente["id"], testo_ora()),
+        )
+        db.esegui(
+            "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'membro')",
+            (id_gruppo, utente["id"]),
+        )
+        # se uno degli inviti non va bene si annulla tutto, anche il gruppo
+        for id_amico in dati.invitati:
+            invita(db, id_gruppo, utente["id"], id_amico)
+        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+
+
+@router.post("/gruppi/{id_gruppo}/invita")
+def invita_nel_gruppo(id_gruppo: str, dati: Invito, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        # invita solo il creatore: bloccando lui, due inviti insieme non possono superare i posti
+        blocca_utente(db, utente["id"])
+        controlla_creatore(db, id_gruppo, utente["id"])
+        persone = db.leggi_tutti("SELECT id_utente FROM membri_gruppo WHERE id_gruppo = ?", (id_gruppo,))
+        if len(persone) >= PERSONE_MASSIME_GRUPPO:
+            messaggio = f"A group can have up to {PERSONE_MASSIME_GRUPPO} people, including pending invites."
+            raise errore(409, "gruppo_pieno", messaggio)
+        invita(db, id_gruppo, utente["id"], dati.id_utente)
+        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+
+
+@router.post("/gruppi/{id_gruppo}/accetta")
+def accetta_invito(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        comando = db.esegui(
+            """UPDATE membri_gruppo SET stato = 'membro'
+               WHERE id_gruppo = ? AND id_utente = ? AND stato = 'invitato'""",
+            (id_gruppo, utente["id"]),
+        )
+        if comando.rowcount == 0:
+            raise errore(404, "invito_sconosciuto", "This invite is no longer there.")
+        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+
+
+@router.post("/gruppi/{id_gruppo}/esci")
+def esci_dal_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Vale per uscire e per rifiutare un invito."""
+    with Database() as db:
+        gruppo = controlla_gruppo(db, id_gruppo, utente["id"])
+        if gruppo["creatore"] == utente["id"]:
+            raise errore(409, "sei_il_creatore", "You created this group. You can delete it instead of leaving.")
+        db.esegui(
+            "DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?",
+            (id_gruppo, utente["id"]),
+        )
+    return {"ok": True}
+
+
+@router.delete("/gruppi/{id_gruppo}")
+def cancella_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        controlla_creatore(db, id_gruppo, utente["id"])
+        db.esegui("DELETE FROM gruppi WHERE id = ?", (id_gruppo,))
+    return {"ok": True}
+
 
 # --- Amici: cosa stanno facendo ---
 
 
 def presenza(db: Database, amico: dict) -> dict:
     """studying se ha una sessione viva, online se ha usato il sito da poco, altrimenti offline."""
-    if not amico["visibile"]:
-        # chi si nasconde sembra semplicemente assente
-        return {"stato": "offline"}
     for sessione in sessioni_aperte(db, amico["id"]):
         if secondi_da(sessione["ultimo_battito"]) <= SECONDI_BUCO:
             corso = db.leggi_uno("SELECT nome FROM corsi WHERE id = ?", (sessione["id_corso"],))
@@ -742,8 +969,6 @@ def attivita(utente: dict = Depends(utente_corrente)) -> list[dict]:
     with Database() as db:
         for amicizia in leggi_amicizie(db, utente["id"]):
             amico = leggi_utente(db, altro_amico(amicizia, utente["id"]))
-            if not amico["visibile"]:
-                continue
             sessioni = db.leggi_tutti(
                 """SELECT sessioni.*, corsi.nome AS corso FROM sessioni
                    LEFT JOIN corsi ON corsi.id = sessioni.id_corso
