@@ -47,6 +47,8 @@ SECONDI_PER_RIENTRARE = 180  # per quanto si tiene il posto a chi è caduto
 SECONDI_STANZA_VUOTA = 300  # dopo quanto si chiude una stanza vuota
 SECONDI_INVITO = 120  # per quanto suona una chiamata
 SECONDI_TRA_CHIAMATE = 5  # tra due chiamate alla stessa persona: contro le raffiche fatte da un programma
+SECONDI_TRA_DOMANDE = 45 * 60  # ogni quanto si chiede "Still here?" a chi è in chiamata
+SECONDI_PER_RISPONDERE = 5 * 60  # poi si viene tolti dalla chiamata: i minuti gratis di LiveKit sono contati
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
@@ -146,6 +148,7 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "posta": {},  # id utente -> messaggi da consegnare. C'è solo chi è collegato adesso
         "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
         "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
+        "in_chiamata": {},  # id utente -> presenza, vedi `nuova_presenza`
         "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
         "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
@@ -158,6 +161,7 @@ SOLO_IN_MEMORIA = [
     "posta",
     "foto",
     "sorgenti",
+    "in_chiamata",
     "fogli",
     "foglio_schermo",
     "punti_lavagna",
@@ -185,6 +189,14 @@ def nuova_persona(utente: dict) -> dict:
         "permessi_dati": [],
         "mostra": None,
         "caduta_alle": None,
+    }
+
+
+def nuova_presenza() -> dict:
+    """Quando chiedere "Still here?" a chi è appena entrato in chiamata o ha appena risposto."""
+    return {
+        "chiedi_alle": ora_adesso() + SECONDI_TRA_DOMANDE,
+        "togli_alle": None,  # c'è solo mentre si aspetta la risposta
     }
 
 
@@ -233,6 +245,10 @@ def stato_pubblico(stanza: dict) -> dict:
     """Quello che vede il sito. È uguale per tutti, quindi non deve mai contenere le risposte del quiz."""
     persone = []
     for persona in stanza["persone"].values():
+        presenza = stanza["in_chiamata"].get(persona["id"])
+        rispondi_entro = None
+        if presenza is not None:
+            rispondi_entro = modalita.orario_iso(presenza["togli_alle"])
         persone.append(
             {
                 "id": persona["id"],
@@ -243,6 +259,8 @@ def stato_pubblico(stanza: dict) -> dict:
                 "permessi": permessi_di(stanza, persona),
                 "mostra": persona["mostra"],
                 "collegato": persona["id"] in stanza["posta"],
+                "in_chiamata": presenza is not None,
+                "rispondi_entro": rispondi_entro,
             }
         )
     inviti = []
@@ -711,6 +729,7 @@ def su_mostra(stanza: dict, persona: dict, messaggio: MessaggioMostra) -> None:
 
 def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     """Un token fresco, che il sito chiede un attimo prima di collegarsi alla chiamata."""
+    stanza["in_chiamata"].pop(persona["id"], None)  # si riparte da capo anche con le domande "Still here?"
     manda(stanza, persona["id"], {"tipo": "voce", "livekit": accesso_chiamata(stanza, persona)})
 
 
@@ -719,6 +738,13 @@ def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) ->
     if chiamata_accesa():
         chiamate_aperte.add(stanza["codice"])
         avvisa_livekit(stanza["codice"])
+
+
+def su_ci_sono(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """La risposta a "Still here?"."""
+    if persona["id"] in stanza["in_chiamata"]:
+        stanza["in_chiamata"][persona["id"]] = nuova_presenza()
+        cambia(stanza)
 
 
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
@@ -1007,6 +1033,7 @@ AZIONI = {
     "gioco": (MessaggioGioco, su_gioco),
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
+    "ci_sono": (MessaggioVuoto, su_ci_sono),
     "foglio": (MessaggioFoglio, su_foglio),
     "tratto": (MessaggioTratto, su_tratto),
     "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
@@ -1129,20 +1156,23 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
     elenco = await se_esiste(livekit.room.list_participants(api.ListParticipantsRequest(room=codice)))
     if elenco is None:
         chiamate_aperte.discard(codice)  # sono usciti tutti
+        segna_presenti(stanza, [])
         return
     chiamate_aperte.add(codice)  # se qualcuno è entrato mentre LiveKit rispondeva di no alla domanda prima
+    presenti = []
     for partecipante in elenco.participants:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)
-        if persona is None:
+        if persona is None or non_ha_risposto(stanza, id_utente):
             # LiveKit rinnova da solo i token, per 10 minuti alla volta: qui si annullano quelli dati prima di adesso
             annulla_prima_di = int(time.time())
             if id_utente in stanza["allontanati"]:
-                # anche quelli di questo secondo. Per chi è solo uscito no: se torna subito, il token nuovo deve valere
+                # anche quelli di questo secondo. Per gli altri no: se tornano subito, il token nuovo deve valere
                 annulla_prima_di += 1
             uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=annulla_prima_di)
             await se_esiste(livekit.room.remove_participant(uscita))
             continue
+        presenti.append(id_utente)
         giuste = []
         for sorgente in sorgenti_di(stanza, persona):
             giuste.append(api.TrackSource.Value(sorgente.upper()))
@@ -1150,6 +1180,42 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
             permesso = api.ParticipantPermission(can_subscribe=True, can_publish=True, can_publish_sources=giuste)
             cambio = api.UpdateParticipantRequest(room=codice, identity=id_utente, permission=permesso)
             await se_esiste(livekit.room.update_participant(cambio))
+    segna_presenti(stanza, presenti)
+
+
+def non_ha_risposto(stanza: dict, id_utente: str) -> bool:
+    presenza = stanza["in_chiamata"].get(id_utente)
+    if presenza is None or presenza["togli_alle"] is None:
+        return False
+    return presenza["togli_alle"] <= ora_adesso()
+
+
+def segna_presenti(stanza: dict, presenti: list[str]) -> None:
+    """Aggiorna chi è in chiamata con quello che dice LiveKit, e avvisa la stanza se è cambiato qualcosa."""
+    cambiata = False
+    for id_utente in list(stanza["in_chiamata"]):
+        if id_utente not in presenti:
+            del stanza["in_chiamata"][id_utente]
+            cambiata = True
+    for id_utente in presenti:
+        if id_utente not in stanza["in_chiamata"]:
+            stanza["in_chiamata"][id_utente] = nuova_presenza()
+            cambiata = True
+    if cambiata:
+        cambia(stanza)
+
+
+def chiedi_se_ci_sono(stanza: dict) -> bool:
+    """A chi tocca, la domanda "Still here?" compare nello stato. True se è comparsa adesso.
+
+    Chi non risponde in tempo lo toglie `allinea_chiamata`, che passa comunque ogni dieci secondi.
+    """
+    chiesto = False
+    for presenza in stanza["in_chiamata"].values():
+        if presenza["togli_alle"] is None and presenza["chiedi_alle"] <= ora_adesso():
+            presenza["togli_alle"] = ora_adesso() + SECONDI_PER_RISPONDERE
+            chiesto = True
+    return chiesto
 
 
 async def se_esiste(richiesta: Coroutine):
@@ -1227,6 +1293,7 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["posta"] = {}
     stanza["foto"] = {}
     stanza["sorgenti"] = {}
+    stanza["in_chiamata"] = {}
     stanza["fogli"] = []
     stanza["foglio_schermo"] = nuovo_foglio()
     stanza["punti_lavagna"] = 0
@@ -1357,6 +1424,8 @@ def controlla_stanza(stanza: dict) -> None:
         if stanza["inviti"][id_utente]["scade"] <= ora_adesso():
             del stanza["inviti"][id_utente]
             cambiata = True
+    if chiedi_se_ci_sono(stanza):
+        cambiata = True
     if modalita.controlla_tempo(stanza):
         cambiata = True
     if cambiata:

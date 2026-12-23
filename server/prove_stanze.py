@@ -1641,6 +1641,70 @@ def test_livekit_non_viene_disturbato_per_le_stanze_senza_chiamata(con_livekit):
     assert svuota_coda(finto) == [("permessi", cleo.id)]
 
 
+def ricontrolla(finto: LiveKitFinto) -> list:
+    stanze.ricontrolla_chiamate()
+    return svuota_coda(finto)
+
+
+def test_still_here(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    assert scheda(codice, ben)["in_chiamata"]
+    passano(stanze.SECONDI_TRA_DOMANDE - 60)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+    # cleo arriva dopo: a lei si chiederà più tardi
+    cleo.canale.send_json({"tipo": "voce"})
+    finto.collega(cleo.ricevuto("voce")["livekit"])
+    cleo.fa("voce_collegata")
+    svuota_coda(finto)
+
+    passano(60)
+    assert ana.ricevuto("stato") is not None
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert scheda(codice, ben)["rispondi_entro"] is not None
+    assert scheda(codice, cleo)["rispondi_entro"] is None
+
+    ana.fa("ci_sono")
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    passano(stanze.SECONDI_PER_RISPONDERE - 1)
+    assert ricontrolla(finto) == []
+    passano(1)
+    assert ricontrolla(finto) == [("togli", ben.id)]
+    # ben resta nella stanza, fuori dalla chiamata
+    assert scheda(codice, ben)["collegato"]
+    assert not scheda(codice, ben)["in_chiamata"]
+    assert scheda(codice, ana)["in_chiamata"]
+
+    # torna con un tocco, e per altri 45 minuti nessuno gli chiede niente
+    ben.canale.send_json({"tipo": "voce"})
+    accesso = ben.ricevuto("voce")["livekit"]
+    assert apri_token(accesso)["nbf"] >= finto.revoche[ben.id]
+    finto.collega(accesso)
+    ben.fa("voce_collegata")
+    assert svuota_coda(finto) == []
+    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+    assert scheda(codice, ana)["rispondi_entro"] is not None  # a lei invece tocca di nuovo
+
+
+def test_still_here_vale_solo_in_chiamata(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    del finto.in_chiamata[ben.id]  # riattacca, ma resta nella stanza
+    assert ricontrolla(finto) == []
+    assert not scheda(codice, ben)["in_chiamata"]
+    ben.fa("ci_sono")  # nessuno glielo ha chiesto: non succede niente
+    assert not scheda(codice, ben)["in_chiamata"]
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+
+    # se non risponde nessuno la chiamata finisce, la stanza no
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert ricontrolla(finto) == [("togli", ana.id), ("togli", cleo.id)]
+    finto.codice = None  # LiveKit chiude da solo le stanze rimaste senza nessuno
+    ricontrolla(finto)
+    assert stanze.chiamate_aperte == set()
+    assert len(stato_di(codice)["persone"]) == 3
+
+
 def test_una_chiamata_finita_si_dimentica(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     finto.codice = None  # sono usciti tutti dalla chiamata, ma restano nella stanza
