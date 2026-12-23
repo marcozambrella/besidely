@@ -20,6 +20,7 @@ from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
 import consigliere  # noqa: E402
+import crea_demo  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 from limiti import TETTI_PERSONA, errore  # noqa: E402
@@ -140,6 +141,18 @@ def test_ricerca_per_significato():
     pezzi[1]["vettore"] = np.array([0.0, 1.0])
     pezzi[2]["vettore"] = np.array([0.6, 0.8])
     assert appunti.cerca_per_significato(pezzi, np.array([0.0, 1.0])) == [1, 2, 0]
+
+
+def test_ricerca_con_una_domanda_in_un_altra_lingua():
+    # nessuna parola in comune: decide solo il significato, non l'ordine dei pezzi nel documento
+    pezzi = pezzi_di_prova()
+    pezzi[0]["vettore"] = np.array([1.0, 0.0])
+    pezzi[1]["vettore"] = np.array([0.8, 0.6])
+    pezzi[2]["vettore"] = np.array([0.0, 1.0])
+    domanda = "¿Cuándo empezó la toma de la fortaleza?"
+    assert appunti.parole_in_comune(pezzi, domanda) is False
+    trovati = appunti.cerca(pezzi, domanda, 3, np.array([0.0, 1.0]))
+    assert [trovati[0]["pagina"], trovati[1]["pagina"], trovati[2]["pagina"]] == [3, 2, 1]
 
 
 def test_unione_delle_classifiche():
@@ -341,6 +354,21 @@ def test_citazione_inventata_scartata(modello):
     assert chiedi(io, id_documento, "Who discovered them?").json() == appunti.NON_TROVATA
 
 
+def test_risposta_in_un_altra_lingua(modello):
+    io = iscrivi("lingua@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    vera = "Mitochondria release energy from sugar."
+    tradotta = "Las mitocondrias liberan energía del azúcar."
+    # la risposta è in spagnolo, ma una citazione tradotta nel documento non c'è: resta solo l'originale
+    modello.risposte = [risposta_ai("Liberan energía.", (2, tradotta), (2, vera))]
+    risposta = chiedi(io, id_documento, "¿Qué hacen las mitocondrias?").json()
+    assert risposta["risposta"] == "Liberan energía."
+    assert risposta["citazioni"] == [{"pagina": 2, "frase": vera}]
+    istruzioni = modello.richieste[-1]["messages"][0]["content"]
+    assert "in the language of the question" in istruzioni
+    assert "no translation" in istruzioni
+
+
 def test_pagina_sbagliata_corretta(modello):
     io = iscrivi("pagina@ai.example.com")
     id_documento = carica(io, PAGINE)
@@ -354,6 +382,10 @@ def test_confronto_delle_frasi():
     uguali = ["the well known photosynthesis is efficient", "Hooke says F = -kx for a spring"]
     for frase in uguali:
         assert appunti.pagina_della_frase(appunti.Citazione(pagina=1, frase=frase), [pagina]) == 1
+    # un documento in spagnolo, con una parola spezzata accanto a una lettera accentata
+    spagnola = {"numero": 1, "testo": "Trabaja en una compañ- ía muy grande."}
+    citazione = appunti.Citazione(pagina=1, frase="Trabaja en una compañía muy grande.")
+    assert appunti.pagina_della_frase(citazione, [spagnola]) == 1
     # segno cambiato, frase troppo corta, parole saltate
     diverse = ["Hooke says F = kx for a spring", "the well", "The well-known ... is efficient"]
     for frase in diverse:
@@ -708,6 +740,7 @@ def scheda_finta(nome: str, affermazione: str) -> dict:
 def schede(monkeypatch):
     finte = [scheda_finta("sleep", "Sleep helps memory."), scheda_finta("phone", "A phone nearby distracts you.")]
     monkeypatch.setattr(consigliere, "SCHEDE", finte)
+    monkeypatch.setattr(consigliere, "PEZZI_SCHEDE", [])
 
 
 def consiglio(io: dict, domanda: str):
@@ -730,6 +763,20 @@ def test_consigliere_senza_fonti_non_inventa(modello, schede):
     io = iscrivi("senzafonti@ai.example.com")
     modello.risposte = [{"schede": [], "risposta": "Buy Bitcoin."}]
     assert consiglio(io, "How do I get rich?").json()["risposta"] == consigliere.SENZA_FONTI
+
+
+def test_consigliere_in_un_altra_lingua(modello, schede):
+    io = iscrivi("consejo@ai.example.com")
+    modello.risposte = [{"schede": ["sleep"], "risposta": "Duerme."}, {"schede": ["sleep"], "risposta": "Duerme."}]
+    assert consiglio(io, "¿Debo dormir antes del examen?").json()["fonti"][0]["titolo"] == "Title of sleep"
+    assert "in the language of the student's message" in modello.richieste[-1]["messages"][0]["content"]
+    # i vettori delle schede si calcolano una volta sola: la seconda volta basta quello della domanda
+    consiglio(io, "¿Debo dormir antes del examen?")
+    quanti_testi = []
+    for corpo in modello.richieste:
+        if "input" in corpo:
+            quanti_testi.append(len(corpo["input"]))
+    assert quanti_testi == [2, 1, 1]
 
 
 def test_pericolo_risponde_sempre_il_server(modello, monkeypatch):
@@ -778,3 +825,59 @@ def test_un_errore_non_consuma_la_prova(modello):
     assert client.post("/api/prova/quiz", json={"pagine": PAGINE}).status_code == 502
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+
+
+# ---------- Documento ed esempi della pagina demo ----------
+
+
+def test_il_documento_della_demo_sta_nei_limiti_degli_ospiti(modello):
+    documento = crea_demo.leggi_documento()
+    pagine = []
+    for pagina in documento["pagine"] + [documento["fonti"]]:
+        pagine.append("\n\n".join([pagina["titolo"]] + pagina["paragrafi"]))
+    frase = "This is why the climb is not the part that interests Camus most."
+    modello.risposte = [risposta_ai("The walk back down.", (8, frase))]
+    dati = {"pagine": pagine, "domanda": "Which part of the story interests Camus?"}
+    risposta = client.post("/api/prova/domanda", json=dati)
+    assert risposta.json()["citazioni"] == [{"pagina": 8, "frase": frase}]
+
+
+def test_esempi_della_demo(modello, tmp_path):
+    # qui il modello è finto: il file va in una cartella temporanea, mai in quella del sito
+    percorso = tmp_path / "esempi.json"
+    frase = "He looks at the walk back down."
+    nodi = [{"id": "n1", "testo": "Sisyphus", "pagina": 2}, {"id": "n2", "testo": "Revolt", "pagina": 6}]
+    domanda = {"testo": "Who?", "giusta": "Camus", "sbagliate": ["A", "B", "C"], "spiegazione": "Yes.", "pagina": 1}
+    modello.risposte = [
+        risposta_ai("Because he is free.", (8, frase)),
+        {"nodi": nodi, "archi": [{"da": "n1", "a": "n2", "relazione": "shows"}]},
+        {"punti": [{"testo": "Life", "pagina": 1, "figli": []}]},
+        {"carte": [{"fronte": "Who?", "retro": "Camus", "pagina": 1}]},
+        {"domande": [domanda]},
+    ]
+    crea_demo.crea_esempi(crea_demo.leggi_documento(), percorso)
+    esempi = json.loads(percorso.read_text())
+    assert esempi["domanda"]["citazioni"] == [{"pagina": 8, "frase": frase}]
+    assert esempi["mappa"]["nodi"] == nodi
+    assert esempi["schema"]["punti"][0]["testo"] == "Life"
+    assert esempi["flashcard"]["carte"][0]["retro"] == "Camus"
+    assert esempi["quiz"]["domande"][0]["testo"] == "Who?"
+    # la pagina con la licenza non è materia di studio
+    assert "Creative Commons" not in modello.richieste[-1]["messages"][1]["content"]
+
+
+def test_esempi_incompleti_non_si_salvano(modello, tmp_path):
+    percorso = tmp_path / "esempi.json"
+    documento = crea_demo.leggi_documento()
+    # citazione inventata
+    modello.risposte = [risposta_ai("Because he is free.", (8, "Sisyphus wins the lottery in the end."))]
+    with pytest.raises(SystemExit):
+        crea_demo.crea_esempi(documento, percorso)
+    # il modello si guasta a metà
+    modello.risposte = [
+        risposta_ai("Because he is free.", (8, "He looks at the walk back down.")),
+        errore(502, "ai_non_risponde", "..."),
+    ]
+    with pytest.raises(HTTPException):
+        crea_demo.crea_esempi(documento, percorso)
+    assert not percorso.exists()
