@@ -174,6 +174,8 @@ class Avatar(BaseModel):
     pelle: str | None = Field(default=None, pattern=VOCE_AVATAR)
     capelli: str | None = Field(default=None, pattern=VOCE_AVATAR)
     colore_capelli: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    maniche: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    pantaloni: str | None = Field(default=None, pattern=VOCE_AVATAR)
     corpo: str | None = Field(default=None, pattern=VOCE_AVATAR)
     testa: str | None = Field(default=None, pattern=VOCE_AVATAR)
     viso: str | None = Field(default=None, pattern=VOCE_AVATAR)

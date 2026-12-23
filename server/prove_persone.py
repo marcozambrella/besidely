@@ -212,7 +212,13 @@ def test_modifica_profilo():
         "soprannome": "Riley",
         "fuso": "America/Los_Angeles",
         "obiettivo_minuti": 45,
-        "avatar": {"pelle": "#c68642", "capelli": "ricci", "testa": "berretto"},
+        "avatar": {
+            "pelle": "#c68642",
+            "capelli": "ricci",
+            "maniche": "#f3e7d3",
+            "pantaloni": "#2b3a55",
+            "testa": "berretto",
+        },
         "preferenze": {"righello": True, "spaziatura": 1.4},
     }
     risposta = client.patch("/api/io", json=dati, headers=intestazione).json()
