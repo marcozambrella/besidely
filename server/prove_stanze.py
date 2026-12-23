@@ -27,6 +27,7 @@ import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
+from utenti import LUOGHI  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
@@ -207,6 +208,45 @@ def test_il_nome_della_stanza_passa_dal_filtro():
         assert risposta.status_code == stato, nome
         if stato == 400:
             assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+
+
+def test_luogo_della_stanza():
+    for luogo in LUOGHI:
+        ana = Amico("Ana")
+        dati = {"nome": "Bio study", "modalita": "libera", "luogo": luogo["id"]}
+        codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+        assert ana.entra(codice)["stato"]["luogo"] == luogo["id"]
+
+    # si vede anche nella chiamata che squilla e prima di entrare, pure dopo un riavvio
+    ben = Amico("Ben")
+    diventano_amici(ana, ben)
+    client.post(f"/api/stanze/{codice}/invita", json={"id_amici": [ben.id]}, headers=ana.intestazione)
+    assert client.get("/api/inviti", headers=ben.intestazione).json()[0]["luogo"] == luogo["id"]
+    passano(1)
+    stanze.stanze_aperte.clear()
+    riassunto = client.get(f"/api/stanze/{codice}", headers=ben.intestazione).json()
+    assert riassunto["luogo"] == luogo["id"]
+
+    dati["luogo"] = "luna"
+    risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
+    assert risposta.json()["detail"]["codice"] == "luogo_sconosciuto"
+    del dati["luogo"]
+    assert client.post("/api/stanze", json=dati, headers=ana.intestazione).status_code == 200
+
+
+def test_nella_stanza_di_un_gruppo_vale_il_luogo_del_gruppo():
+    ana = Amico("Ana")
+    gruppo = client.post("/api/gruppi", json={"nome": "Bio Squad"}, headers=ana.intestazione).json()
+    dati = {"nome": "Bio study", "modalita": "sprint", "luogo": "parigi", "id_gruppo": gruppo["id"]}
+    codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+    assert ana.entra(codice)["stato"]["luogo"] == "parigi"  # il gruppo non ha ancora scelto
+
+    scelta = {"luogo": "lofi", "prezzo": 0}
+    risposta = client.post(f"/api/gruppi/{gruppo['id']}/luogo", json=scelta, headers=ana.intestazione)
+    assert risposta.status_code == 200, risposta.text
+    assert stato_di(codice)["luogo"] == "parigi"  # la scena non cambia sotto gli occhi di chi sta studiando
+    codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+    assert ana.entra(codice)["stato"]["luogo"] == "lofi"
 
 
 def test_senza_token_valido_non_si_entra():

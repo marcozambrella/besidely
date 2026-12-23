@@ -124,6 +124,7 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "id_creatore": id_creatore,
         "nome": scelte["nome"],
         "modalita": scelte["modalita"],
+        "luogo": scelte["luogo"],  # la scena 3D: vedi web/src/luoghi.json
         "id_corso": scelte["id_corso"],
         "id_gruppo": scelte["id_gruppo"],  # None nelle chiamate libere: lì la streak di gruppo non cresce
         "impostazioni": scelte["impostazioni"],
@@ -251,6 +252,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "codice": stanza["codice"],
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
+        "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
@@ -320,10 +322,7 @@ def controlla_fine(stanza: dict) -> None:
 
 
 async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
-    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni.
-
-    È l'unico punto in cui le stanze parlano con progressi.py.
-    """
+    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni."""
     try:
         finita = progressi.sessione_condivisa_finita
         await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
@@ -1420,6 +1419,7 @@ router = APIRouter(prefix="/api", lifespan=vita_del_server)
 class DatiStanza(BaseModel):
     nome: str = Field(min_length=1, max_length=60)
     modalita: str = Field(pattern="^(" + MODALITA + ")$")
+    luogo: str = "gaming"
     id_corso: str | None = Field(default=None, max_length=40)
     id_gruppo: str | None = Field(default=None, max_length=40)
     impostazioni: Impostazioni = Impostazioni()
@@ -1430,6 +1430,7 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
     controlla_nome(dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
     if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
         raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
+    progressi.controlla_luogo(dati.luogo)
     with Database() as db:
         db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (limite_abbandono(),))
         aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
@@ -1438,6 +1439,10 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
         codice = nuovo_codice()
         while db.leggi_uno("SELECT codice FROM stanze WHERE codice = ?", (codice,)) is not None:
             codice = nuovo_codice()
+        if dati.id_gruppo is not None:
+            luogo_del_gruppo = progressi.leggi_gruppo(db, dati.id_gruppo)["luogo"]
+            if luogo_del_gruppo != "":  # finché il gruppo non ha scelto, decide chi apre la stanza
+                dati.luogo = luogo_del_gruppo
 
     stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
     scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
@@ -1463,6 +1468,7 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "codice": stanza["codice"],
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
+        "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
@@ -1578,6 +1584,7 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
                     "codice": stanza["codice"],
                     "nome": stanza["nome"],
                     "modalita": stanza["modalita"],
+                    "luogo": stanza["luogo"],
                     "da": invito["da"],
                     "persone": schede_presenti(stanza),
                     "scade_tra": round(invito["scade"] - ora_adesso()),
