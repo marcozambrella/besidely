@@ -85,7 +85,8 @@ using only the study cards below. Each card sums up one scientific article.
 Reply in JSON with these fields:
 - schede: the ids of the cards you use, 1 to 4, the most useful first. Leave it empty if no card helps.
 - risposta: your answer, 120 words at most. Start with what to do today, in 2 to 4 concrete steps, then say briefly \
-why it works. Friendly and direct, simple English, no jargon, no guilt.
+why it works. Friendly and direct, simple words, no jargon, no guilt. Write it in the language of the student's \
+message, even though the cards are in English.
 
 Rules:
 - Every piece of advice comes from the cards. Do not add numbers, studies or tips from elsewhere.
@@ -97,15 +98,28 @@ can help, then give study advice only if the cards fit.
 """
 
 
-def cerca_schede(domanda: str) -> list[dict]:
-    """Le schede più vicine alla domanda. Con 40 schede scritte da noi la ricerca per parole basta."""
+# le schede pronte per la ricerca: si preparano alla prima domanda e restano in memoria
+PEZZI_SCHEDE = []
+
+
+def prepara_schede() -> None:
     pezzi = []
     for scheda in SCHEDE:
         # le parole che uno studente userebbe, per esempio "test tomorrow", stanno nel campo "parole"
         testo = " ".join([scheda["affermazione"], scheda["spiegazione"], scheda["consiglio"]] + scheda["parole"])
-        pezzi.append({"testo": testo, "scheda": scheda})
+        pezzi.append({"testo": testo, "scheda": scheda, "vettore": None})
+    appunti.aggiungi_vettori(pezzi)
+    # si sostituisce tutto insieme: due prime domande nello stesso momento non creano doppioni
+    PEZZI_SCHEDE[:] = pezzi
+
+
+def cerca_schede(domanda: str) -> list[dict]:
+    """Le schede più vicine alla domanda. Sono in inglese: chi scrive in un'altra lingua le trova per significato."""
+    if not PEZZI_SCHEDE:
+        prepara_schede()
+    vettore = appunti.calcola_vettori([domanda], per_domanda=True)[0]
     trovate = []
-    for pezzo in appunti.cerca(pezzi, domanda, SCHEDE_PER_DOMANDA):
+    for pezzo in appunti.cerca(PEZZI_SCHEDE, domanda, SCHEDE_PER_DOMANDA, vettore):
         trovate.append(pezzo["scheda"])
     return trovate
 
