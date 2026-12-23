@@ -20,6 +20,7 @@ from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
 import consigliere  # noqa: E402
+import crea_demo  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 from limiti import TETTI_PERSONA, errore  # noqa: E402
@@ -824,3 +825,59 @@ def test_un_errore_non_consuma_la_prova(modello):
     assert client.post("/api/prova/quiz", json={"pagine": PAGINE}).status_code == 502
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+
+
+# ---------- Documento ed esempi della pagina demo ----------
+
+
+def test_il_documento_della_demo_sta_nei_limiti_degli_ospiti(modello):
+    documento = crea_demo.leggi_documento()
+    pagine = []
+    for pagina in documento["pagine"] + [documento["fonti"]]:
+        pagine.append("\n\n".join([pagina["titolo"]] + pagina["paragrafi"]))
+    frase = "This is why the climb is not the part that interests Camus most."
+    modello.risposte = [risposta_ai("The walk back down.", (8, frase))]
+    dati = {"pagine": pagine, "domanda": "Which part of the story interests Camus?"}
+    risposta = client.post("/api/prova/domanda", json=dati)
+    assert risposta.json()["citazioni"] == [{"pagina": 8, "frase": frase}]
+
+
+def test_esempi_della_demo(modello, tmp_path):
+    # qui il modello è finto: il file va in una cartella temporanea, mai in quella del sito
+    percorso = tmp_path / "esempi.json"
+    frase = "He looks at the walk back down."
+    nodi = [{"id": "n1", "testo": "Sisyphus", "pagina": 2}, {"id": "n2", "testo": "Revolt", "pagina": 6}]
+    domanda = {"testo": "Who?", "giusta": "Camus", "sbagliate": ["A", "B", "C"], "spiegazione": "Yes.", "pagina": 1}
+    modello.risposte = [
+        risposta_ai("Because he is free.", (8, frase)),
+        {"nodi": nodi, "archi": [{"da": "n1", "a": "n2", "relazione": "shows"}]},
+        {"punti": [{"testo": "Life", "pagina": 1, "figli": []}]},
+        {"carte": [{"fronte": "Who?", "retro": "Camus", "pagina": 1}]},
+        {"domande": [domanda]},
+    ]
+    crea_demo.crea_esempi(crea_demo.leggi_documento(), percorso)
+    esempi = json.loads(percorso.read_text())
+    assert esempi["domanda"]["citazioni"] == [{"pagina": 8, "frase": frase}]
+    assert esempi["mappa"]["nodi"] == nodi
+    assert esempi["schema"]["punti"][0]["testo"] == "Life"
+    assert esempi["flashcard"]["carte"][0]["retro"] == "Camus"
+    assert esempi["quiz"]["domande"][0]["testo"] == "Who?"
+    # la pagina con la licenza non è materia di studio
+    assert "Creative Commons" not in modello.richieste[-1]["messages"][1]["content"]
+
+
+def test_esempi_incompleti_non_si_salvano(modello, tmp_path):
+    percorso = tmp_path / "esempi.json"
+    documento = crea_demo.leggi_documento()
+    # citazione inventata
+    modello.risposte = [risposta_ai("Because he is free.", (8, "Sisyphus wins the lottery in the end."))]
+    with pytest.raises(SystemExit):
+        crea_demo.crea_esempi(documento, percorso)
+    # il modello si guasta a metà
+    modello.risposte = [
+        risposta_ai("Because he is free.", (8, "He looks at the walk back down.")),
+        errore(502, "ai_non_risponde", "..."),
+    ]
+    with pytest.raises(HTTPException):
+        crea_demo.crea_esempi(documento, percorso)
+    assert not percorso.exists()
