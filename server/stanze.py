@@ -32,7 +32,7 @@ import modalita
 import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import controlla_nome, errore, sono_amici, utente_corrente, utente_da_token
+from utenti import controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -1427,7 +1427,7 @@ class DatiStanza(BaseModel):
 
 @router.post("/stanze")
 def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
-    controlla_nome(dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
+    controlla_nome_di(utente, dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
     if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
         raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
     progressi.controlla_luogo(dati.luogo)

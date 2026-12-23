@@ -202,7 +202,9 @@ def test_riassunto_e_ingresso():
 
 def test_il_nome_della_stanza_passa_dal_filtro():
     ana = Amico("Ana")
-    for nome, stato in [("Bullsh1t Club", 400), ("AP Bio, class of 2027", 200), ("Call with Ana", 200)]:
+    # "Hancock" è un cognome vero, ma chi ha già provato una parolaccia passa da un controllo più severo
+    nomi = [("Hancock house", 200), ("Bullsh1t Club", 400), ("Hancock house", 400), ("Call with Ana", 200)]
+    for nome, stato in nomi:
         dati = {"nome": nome, "modalita": "flow"}
         risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
         assert risposta.status_code == stato, nome
