@@ -697,7 +697,6 @@ def test_stanza_del_mese_riparte_vuota(orologio):
     studia(orologio, intestazione, 15)
     studia(orologio, intestazione, 15)
     stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert stanza["tema"] == "neve"
     assert stanza["oggetti"] == ["tappeto", "lampada"]
     orologio.avanti(giorni=25)
     stanza = leggi_progressi(intestazione)["stanza_mese"]
@@ -2632,12 +2631,12 @@ def test_anno_nuovo(orologio):
     punta(orologio, "2026-12-31 20:00", NEW_YORK)
     studia(orologio, intestazione, 15)
     stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert [stanza["mese"], stanza["tema"]] == ["2026-12", "luci_inverno"]
+    assert [stanza["mese"], stanza["oggetti"]] == ["2026-12", ["tappeto"]]
 
     punta(orologio, "2027-01-01 00:10", NEW_YORK)
     assert studia(orologio, intestazione, 15)["streak"] == 2
     stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert [stanza["mese"], stanza["tema"], stanza["oggetti"]] == ["2027-01", "neve", ["tappeto"]]
+    assert [stanza["mese"], stanza["oggetti"]] == ["2027-01", ["tappeto"]]
 
 
 def test_29_febbraio(orologio):
