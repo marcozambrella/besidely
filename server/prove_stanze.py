@@ -526,6 +526,7 @@ def test_chi_finisce_insieme_riceve_il_bonus_di_gruppo():
 def test_messaggi_rotti_non_fanno_cadere_nessuno():
     codice, ana, ben, cleo = in_tre()
     rotti = ["", "ciao", "[]", "3", "null", '{"tipo": 5}', '{"tipo": "chat"}', '{"tipo": "mano", "alzata": []}']
+    rotti.append('{"tipo": "modalita", "modalita": "tombola"}')
     rotti.append("[" * 100_000)
     for testo in rotti:
         ben.canale.send_text(testo)
@@ -988,6 +989,66 @@ def test_exam_sim_da_soli_con_pause_libere():
     assert secondi_rimasti(codice) == 64 * 60
     passano(298 * 60)  # recupera tutte le sezioni in un colpo solo
     assert fase_di(codice) == "fine"
+
+
+def test_cambiare_modalita_senza_uscire():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("timer", azione="avvia")
+    assert ana.rifiutato("modalita", modalita="teach_it") == "mossa_non_valida"  # la sessione è in corso
+    ana.fa("timer", azione="salta")
+    assert ben.rifiutato("modalita", modalita="teach_it") == "permesso_negato"  # nemmeno un teacher
+
+    ana.fa("modalita", modalita="quiz_round", impostazioni={"secondi_domanda": 45})
+    stato = ben.ricevuto("stato")["stato"]
+    assert stato["modalita"] == "quiz_round"
+    assert stato["impostazioni"]["secondi_domanda"] == 45
+    assert stato["timer"]["fase"] == "attesa"
+    assert stato["gioco"]["totale"] == 0
+    # tutto il resto è rimasto com'era
+    assert len(stato["persone"]) == 3
+    assert scheda(codice, ben)["ruolo"] == "teacher"
+    assert list(disegno_di(codice)) == ["a1"]
+    assert ana.rifiutato("timer", azione="avvia") == "mancano_domande"
+    ana.fa("gioco", azione="prepara", domande=[{"testo": "2+2?", "scelte": ["4", "5"], "giusta": 0}])
+    ana.fa("timer", azione="avvia")
+    assert stato_di(codice)["timer"]["fase"] == "domanda"
+
+
+def test_ogni_modalita_parte_dopo_ogni_altra():
+    """Nella stessa stanza, una dopo l'altra: non deve restare niente della modalità di prima."""
+    codice, ana, ben, cleo = in_tre()
+    nomi = stanze.MODALITA.split("|")
+    carte = [{"fronte": "uno", "retro": "one"}, {"fronte": "due", "retro": "two"}]
+    for prima in nomi:
+        for dopo in nomi:
+            for nome in [prima, dopo]:
+                ana.fa("modalita", modalita=nome)
+                if nome in ["quiz_round", "team_battle", "flashcard_review"]:
+                    ana.fa("gioco", azione="prepara", carte=carte)
+                ana.fa("timer", azione="avvia")
+                assert stato_di(codice)["timer"]["fase"] not in ["attesa", "fine"]
+                while stato_di(codice)["timer"]["fase"] != "fine":
+                    ana.fa("timer", azione="salta")
+
+
+def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
+    chiamate = []
+
+    def finta(codice_stanza: str, id_presenti: list[str]) -> None:
+        chiamate.append(id_presenti)
+
+    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
+    codice, ana, ben, cleo = in_tre()
+    for nome in ["flow", "sprint"]:
+        ana.fa("modalita", modalita=nome)
+        ana.fa("timer", azione="avvia")
+        ana.fa("timer", azione="salta")
+        messaggio = ben.canale.receive_json()
+        while messaggio["tipo"] != "sessione_finita":
+            messaggio = ben.canale.receive_json()
+    assert len(chiamate) == 2  # una volta per ogni sessione
 
 
 # --- chiamata ---

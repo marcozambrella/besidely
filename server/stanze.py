@@ -745,6 +745,23 @@ def su_timer(stanza: dict, persona: dict, messaggio: MessaggioTimer) -> None:
     cambia(stanza)
 
 
+class MessaggioModalita(BaseModel):
+    modalita: str = Field(pattern="^(" + MODALITA + ")$")
+    impostazioni: Impostazioni = Impostazioni()
+
+
+def su_modalita(stanza: dict, persona: dict, messaggio: MessaggioModalita) -> None:
+    """Il gruppo resta insieme, con la stessa lavagna e la stessa chiamata: riparte solo il gioco."""
+    pretendi_host(stanza, persona)
+    if stanza["timer"]["fase"] not in ["attesa", "fine"]:
+        raise Rifiuto("mossa_non_valida", "Finish this session before switching study mode.")
+    stanza["modalita"] = messaggio.modalita
+    stanza["impostazioni"] = messaggio.impostazioni.model_dump()
+    stanza["timer"] = modalita.nuovo_timer()
+    stanza["gioco"] = modalita.nuovo_gioco(messaggio.modalita)
+    cambia(stanza)
+
+
 class MessaggioGioco(BaseModel, extra="allow"):
     """Gli altri campi dipendono dall'azione: li controlla il modello scritto in modalita.AZIONI_GIOCO."""
 
@@ -980,6 +997,7 @@ AZIONI = {
     "reazione": (MessaggioReazione, su_reazione),
     "mostra": (MessaggioMostra, su_mostra),
     "timer": (MessaggioTimer, su_timer),
+    "modalita": (MessaggioModalita, su_modalita),
     "gioco": (MessaggioGioco, su_gioco),
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
