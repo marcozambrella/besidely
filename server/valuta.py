@@ -2,7 +2,7 @@
 
 Dalla cartella server:
   uv run python valuta.py ricerca                                  ricerca per parole, senza chiave
-  uv run python valuta.py ricerca --vettori @cf/baai/bge-m3        ricerca per parole e significato, con la chiave
+  uv run python valuta.py ricerca --vettori                        ricerca per parole e significato, con la chiave
   uv run python valuta.py domande                                  risposte del modello, con la chiave
 
 Di base usa le 20 domande per la messa a punto. Con --voto usa le 60 del voto finale: si lancia una volta sola,
@@ -24,7 +24,6 @@ from limiti import controlla_interruttore
 DOCUMENTI = ["genetica", "fisica", "vulcani"]
 # una pagina giusta tra i primi 8 pezzi basta: sono quelli che riceve il modello
 QUANTI_PEZZI = [1, 3, 5, 8]
-MODELLI_VETTORI = ["@cf/baai/bge-m3", "@cf/google/embeddinggemma-2"]
 
 
 # ---------- Dati ----------
@@ -233,7 +232,7 @@ def main() -> None:
     lettore = argparse.ArgumentParser(description="Misura la ricerca e le risposte dell'assistente.")
     lettore.add_argument("comando", choices=["ricerca", "domande"])
     lettore.add_argument("--voto", action="store_true", help="usa le 60 domande del voto: una volta sola, alla fine")
-    lettore.add_argument("--vettori", choices=MODELLI_VETTORI, help="modello che cerca per significato")
+    lettore.add_argument("--vettori", action="store_true", help="cerca anche per significato")
     cartella_base = Path(__file__).resolve().parents[2] / "valutazione"
     lettore.add_argument("--dati", type=Path, default=cartella_base, help="cartella con testi e domande")
     scelte = lettore.parse_args()
@@ -242,10 +241,8 @@ def main() -> None:
         print("ATTENZIONE: queste sono le domande del voto. Si lanciano una volta sola, a lavoro finito.")
         print("Se dopo cambi il codice, il voto non vale più.")
 
-    # le risposte usano sempre i vettori, come nell'app; la ricerca solo se si sceglie un modello
-    con_vettori = scelte.comando == "domande" or scelte.vettori is not None
-    if scelte.vettori is not None:
-        appunti.MODELLO_VETTORI = scelte.vettori
+    # le risposte usano sempre i vettori, come nell'app
+    con_vettori = scelte.comando == "domande" or scelte.vettori
     try:
         if con_vettori:
             controlla_interruttore()

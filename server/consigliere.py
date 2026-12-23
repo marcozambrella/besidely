@@ -67,10 +67,13 @@ def e_in_pericolo(domanda: str) -> bool:
 
 
 class RispostaConsigliere(BaseModel):
-    """L'ordine conta: prima il modello sceglie le schede, poi risponde partendo da quelle."""
+    """L'ordine conta: prima il modello sceglie le schede, poi risponde partendo da quelle.
 
-    schede: list[str]
-    risposta: str
+    Il modello vede i nomi inglesi: con quelli italiani rispondeva in italiano.
+    """
+
+    schede: list[str] = Field(alias="cards")
+    risposta: str = Field(alias="answer")
 
 
 SENZA_FONTI = (
@@ -83,8 +86,8 @@ ISTRUZIONI = """You are the study coach of an app for high school and college st
 using only the study cards below. Each card sums up one scientific article.
 
 Reply in JSON with these fields:
-- schede: the ids of the cards you use, 1 to 4, the most useful first. Leave it empty if no card helps.
-- risposta: your answer, 120 words at most. Start with what to do today, in 2 to 4 concrete steps, then say briefly \
+- cards: the ids of the cards you use, 1 to 4, the most useful first. Leave it empty if no card helps.
+- answer: your answer, 120 words at most. Start with what to do today, in 2 to 4 concrete steps, then say briefly \
 why it works. Friendly and direct, simple words, no jargon, no guilt. Write it in the language of the student's \
 message, even though the cards are in English.
 

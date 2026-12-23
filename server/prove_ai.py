@@ -3,19 +3,23 @@
 Per lanciarle: uv run pytest prove_ai.py
 """
 
+import base64
 import json
 import os
 import tempfile
 from datetime import datetime, timezone
+from io import BytesIO
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero
 os.environ["DATABASE_URL"] = ""
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
+import httpx2  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import appunti  # noqa: E402
@@ -156,8 +160,10 @@ def test_ricerca_con_una_domanda_in_un_altra_lingua():
 
 
 def test_unione_delle_classifiche():
-    # il pezzo 2 è secondo in tutte e due, gli altri sono primi in una e ultimi nell'altra
-    assert appunti.unisci_classifiche([[0, 2, 3, 1], [1, 2, 3, 0]])[0] == 2
+    # il significato conta di più: vince il pezzo 0, primo per significato, e non il 5, primo per parole
+    assert appunti.unisci_classifiche([5, 0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 5, 6])[0] == 0
+    # tra i pezzi 0 e 1, quasi pari per significato, scelgono le parole
+    assert appunti.unisci_classifiche([1, 2, 3, 4, 5, 6, 0], [0, 1, 2, 3, 4, 5, 6])[0] == 1
 
 
 # ---------- Modello e quota ----------
@@ -172,7 +178,7 @@ class ModelloFinto:
 
     def chiama(self, percorso: str, corpo: dict) -> dict:
         self.richieste.append(corpo)
-        if percorso == "embeddings":
+        if percorso.startswith("run/"):
             dati = []
             for testo in corpo["input"]:
                 # un vettore finto: quante volte compaiono tre lettere
@@ -269,6 +275,7 @@ class RispostaFinta:
 
 
 def test_errori_di_cloudflare(monkeypatch):
+    monkeypatch.setattr(appunti, "ATTESE_SENZA_POSTO", [0, 0])
     # stato, testo della risposta, codice che arriva al sito
     casi = [
         (429, '{"errors": [{"code": 3036, "message": "daily free allocation"}]}', "quota_finita"),
@@ -278,10 +285,24 @@ def test_errori_di_cloudflare(monkeypatch):
     for stato, testo, codice in casi:
         monkeypatch.setattr(appunti.httpx2, "post", RispostaFinta(stato, testo).post)
         with pytest.raises(HTTPException) as lanciato:
-            appunti.chiama_cloudflare("chat/completions", {})
+            appunti.chiama_cloudflare("v1/chat/completions", {})
         assert lanciato.value.detail["codice"] == codice
     # dopo il primo caso il sito sa che per oggi è finita
     assert client.get("/api/ai/stato").json()["quota_finita"] is True
+
+
+def test_se_non_c_e_posto_si_riprova(monkeypatch):
+    piena = httpx2.Response(429, text='{"errors": [{"code": 3040}]}')
+    buona = httpx2.Response(200, text='{"choices": []}')
+    risposte = [piena, piena, buona]
+
+    def rispondi_a_turno(*valori, **opzioni):
+        return risposte.pop(0)
+
+    monkeypatch.setattr(appunti, "ATTESE_SENZA_POSTO", [0, 0])
+    monkeypatch.setattr(appunti.httpx2, "post", rispondi_a_turno)
+    assert appunti.chiama_cloudflare("v1/chat/completions", {}) == {"choices": []}
+    assert risposte == []
 
 
 # ---------- Domande con la pagina citata ----------
@@ -296,8 +317,8 @@ def risposta_ai(risposta: str, *citazioni) -> dict:
     """La risposta che darebbe il modello: ogni citazione è una coppia (pagina, frase)."""
     elenco = []
     for pagina, frase in citazioni:
-        elenco.append({"pagina": pagina, "frase": frase})
-    return {"citazioni": elenco, "trovata": True, "risposta": risposta}
+        elenco.append({"page": pagina, "sentence": frase})
+    return {"quotes": elenco, "found": True, "answer": risposta}
 
 
 def test_domanda_con_citazione_vera(modello):
@@ -381,15 +402,15 @@ def test_confronto_delle_frasi():
     pagina = {"numero": 1, "testo": testo}
     uguali = ["the well known photosynthesis is efficient", "Hooke says F = -kx for a spring"]
     for frase in uguali:
-        assert appunti.pagina_della_frase(appunti.Citazione(pagina=1, frase=frase), [pagina]) == 1
+        assert appunti.pagina_della_frase(appunti.Citazione(page=1, sentence=frase), [pagina]) == 1
     # un documento in spagnolo, con una parola spezzata accanto a una lettera accentata
     spagnola = {"numero": 1, "testo": "Trabaja en una compañ- ía muy grande."}
-    citazione = appunti.Citazione(pagina=1, frase="Trabaja en una compañía muy grande.")
+    citazione = appunti.Citazione(page=1, sentence="Trabaja en una compañía muy grande.")
     assert appunti.pagina_della_frase(citazione, [spagnola]) == 1
     # segno cambiato, frase troppo corta, parole saltate
     diverse = ["Hooke says F = kx for a spring", "the well", "The well-known ... is efficient"]
     for frase in diverse:
-        assert appunti.pagina_della_frase(appunti.Citazione(pagina=1, frase=frase), [pagina]) is None
+        assert appunti.pagina_della_frase(appunti.Citazione(page=1, sentence=frase), [pagina]) is None
 
 
 def test_ordini_nascosti_nel_pdf(modello):
@@ -425,6 +446,17 @@ def test_ai_spenta(modello, monkeypatch):
     assert modello.richieste == []
 
 
+def test_al_modello_solo_nomi_inglesi():
+    # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
+    inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
+    inglesi.update("front back cards correct wrong explanation questions".split())
+    forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
+    for forma in forme:
+        schema = forma.model_json_schema()
+        for parte in [schema] + list(schema.get("$defs", {}).values()):
+            assert set(parte["properties"]) <= inglesi
+
+
 # ---------- Materiali su tutto il documento ----------
 
 
@@ -436,12 +468,12 @@ def test_mappa_generata_una_volta_sola(modello):
     io = iscrivi("mappa@ai.example.com")
     id_documento = carica(io, PAGINE)
     mappa = {
-        "nodi": [
-            {"id": "n1", "testo": "Photosynthesis", "pagina": 1},
-            {"id": "n2", "testo": "Sugar", "pagina": 1},
-            {"id": "n3", "testo": "Invented", "pagina": 99},
+        "concepts": [
+            {"id": "n1", "text": "Photosynthesis", "page": 1},
+            {"id": "n2", "text": "Sugar", "page": 1},
+            {"id": "n3", "text": "Invented", "page": 99},
         ],
-        "archi": [{"da": "n1", "a": "n2", "relazione": "makes"}, {"da": "n1", "a": "n3", "relazione": "needs"}],
+        "links": [{"from": "n1", "to": "n2", "relation": "makes"}, {"from": "n1", "to": "n3", "relation": "needs"}],
     }
     modello.risposte = [mappa]
     risposta = genera(io, id_documento, "mappa").json()
@@ -462,16 +494,16 @@ def test_mappa_generata_una_volta_sola(modello):
 
 def test_schema(modello):
     io = iscrivi("schema@ai.example.com")
-    figli = [{"testo": "It needs light.", "pagina": 1}, {"testo": "Wrong page.", "pagina": 50}]
-    modello.risposte = [{"punti": [{"testo": "Plants make sugar.", "pagina": 1, "figli": figli}]}]
+    figli = [{"text": "It needs light.", "page": 1}, {"text": "Wrong page.", "page": 50}]
+    modello.risposte = [{"points": [{"text": "Plants make sugar.", "page": 1, "details": figli}]}]
     schema = genera(io, carica(io, PAGINE), "schema").json()
-    assert schema["punti"][0]["figli"] == figli[:1]
+    assert schema["punti"][0]["figli"] == [{"testo": "It needs light.", "pagina": 1}]
 
 
 def test_le_flashcard_diventano_un_mazzo(modello):
     io = iscrivi("flashcard@ai.example.com")
     id_documento = carica(io, PAGINE)
-    modello.risposte = [{"carte": [{"fronte": "Where?", "retro": "In the chloroplast.", "pagina": 1}]}]
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
     carte = genera(io, id_documento, "flashcard").json()["carte"]
     assert carte[0]["fronte"] == "Where?"
     # la carta è già nel ripasso di oggi, con lo stesso id
@@ -487,11 +519,11 @@ def test_quiz_con_scelte_mescolate(modello):
     io = iscrivi("quiz@ai.example.com")
     domande = []
     for numero in range(40):
-        domanda = {"testo": f"Question {numero}?", "giusta": "right", "sbagliate": ["a", "b", "c"]}
-        domande.append(domanda | {"spiegazione": "Because.", "pagina": 1})
+        domanda = {"text": f"Question {numero}?", "correct": "right", "wrong": ["a", "b", "c"]}
+        domande.append(domanda | {"explanation": "Because.", "page": 1})
     # la risposta giusta è anche tra le sbagliate: questa si scarta
-    domande.append(domande[0] | {"sbagliate": ["right", "b", "c"]})
-    modello.risposte = [{"domande": domande}]
+    domande.append(domande[0] | {"wrong": ["right", "b", "c"]})
+    modello.risposte = [{"questions": domande}]
     quiz = genera(io, carica(io, PAGINE), "quiz").json()["domande"]
     assert len(quiz) == 40
     posti = set()
@@ -504,10 +536,16 @@ def test_quiz_con_scelte_mescolate(modello):
 def test_generazione_vuota_o_fallita_non_si_salva(modello):
     io = iscrivi("vuota@ai.example.com")
     id_documento = carica(io, PAGINE)
-    modello.risposte = [{"domande": []}, {"domande": []}]
+    modello.risposte = [{"questions": []}, {"questions": []}]
     assert genera(io, id_documento, "quiz").status_code == 502
     # si può riprovare: il lavoro non è rimasto segnato come in corso
     assert genera(io, id_documento, "quiz").json()["detail"]["codice"] == "risposta_illeggibile"
+
+
+def foto_di_prova(larghezza: int, altezza: int) -> str:
+    file = BytesIO()
+    Image.new("RGB", (larghezza, altezza), "white").save(file, "JPEG")
+    return "data:image/jpeg;base64," + base64.b64encode(file.getvalue()).decode()
 
 
 def test_pagina_scansionata(modello):
@@ -515,13 +553,27 @@ def test_pagina_scansionata(modello):
     id_documento = client.post("/api/documenti", json={"titolo": "Scan"}, headers=io).json()["id"]
     indirizzo = f"/api/documenti/{id_documento}/pagine/1"
     modello.risposte = ["The Moon has no atmosphere."]
-    immagine = "data:image/jpeg;base64,AAAA"
-    assert client.put(indirizzo, json={"immagine": immagine}, headers=io).status_code == 200
+    pagina = foto_di_prova(1000, 1400)
+    assert client.put(indirizzo, json={"immagine": pagina}, headers=io).status_code == 200
+    # il modello riceve la pagina intera, quattro strisce che si sovrappongono un po' e le istruzioni
     contenuto = modello.richieste[0]["messages"][0]["content"]
-    assert contenuto[0] == {"type": "image_url", "image_url": {"url": immagine}}
+    assert len(contenuto) == 6
+    assert contenuto[0]["image_url"]["url"] == pagina
+    altezze = []
+    for parte in contenuto[1:5]:
+        striscia = Image.open(BytesIO(base64.b64decode(parte["image_url"]["url"].split(",")[1])))
+        assert striscia.width == 1000
+        altezze.append(striscia.height)
+    assert altezze == [390, 430, 430, 390]
     assert tentativi_contati() == {"pagina": 1}
     with Database() as db:
         assert appunti.leggi_pagine(db, id_documento)[0]["testo"] == "The Moon has no atmosphere."
+    # file rovinato o gigantesco: niente modello e il tentativo non conta
+    for sbagliata in ["data:image/jpeg;base64,AAAA", foto_di_prova(4001, 10)]:
+        risposta = client.put(indirizzo, json={"immagine": sbagliata}, headers=io)
+        assert risposta.json()["detail"]["codice"] == "immagine_illeggibile"
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"pagina": 1}
     # un indirizzo qualsiasi non è un'immagine
     assert client.put(indirizzo, json={"immagine": "https://example.com/a.jpg"}, headers=io).status_code == 422
 
@@ -750,7 +802,7 @@ def consiglio(io: dict, domanda: str):
 def test_consigliere_con_fonti_vere(modello, schede):
     io = iscrivi("consiglio@ai.example.com")
     # il modello cita anche uno studio che non esiste: tra le fonti non deve comparire
-    modello.risposte = [{"schede": ["sleep", "harvard-2025"], "risposta": "Go to bed early."}]
+    modello.risposte = [{"cards": ["sleep", "harvard-2025"], "answer": "Go to bed early."}]
     risposta = consiglio(io, "Should I sleep before a test?").json()
     assert risposta["risposta"] == "Go to bed early."
     assert risposta["fonti"] == [
@@ -761,13 +813,13 @@ def test_consigliere_con_fonti_vere(modello, schede):
 
 def test_consigliere_senza_fonti_non_inventa(modello, schede):
     io = iscrivi("senzafonti@ai.example.com")
-    modello.risposte = [{"schede": [], "risposta": "Buy Bitcoin."}]
+    modello.risposte = [{"cards": [], "answer": "Buy Bitcoin."}]
     assert consiglio(io, "How do I get rich?").json()["risposta"] == consigliere.SENZA_FONTI
 
 
 def test_consigliere_in_un_altra_lingua(modello, schede):
     io = iscrivi("consejo@ai.example.com")
-    modello.risposte = [{"schede": ["sleep"], "risposta": "Duerme."}, {"schede": ["sleep"], "risposta": "Duerme."}]
+    modello.risposte = [{"cards": ["sleep"], "answer": "Duerme."}, {"cards": ["sleep"], "answer": "Duerme."}]
     assert consiglio(io, "¿Debo dormir antes del examen?").json()["fonti"][0]["titolo"] == "Title of sleep"
     assert "in the language of the student's message" in modello.richieste[-1]["messages"][0]["content"]
     # i vettori delle schede si calcolano una volta sola: la seconda volta basta quello della domanda
@@ -802,7 +854,7 @@ def test_prova_senza_account(modello):
     modello.risposte = [risposta_ai("They release energy.", (2, frase))]
     risposta = client.post("/api/prova/domanda", json={"pagine": PAGINE, "domanda": "What do mitochondria do?"})
     assert risposta.json()["citazioni"] == [{"pagina": 2, "frase": frase}]
-    modello.risposte = [{"carte": [{"fronte": "Where?", "retro": "In the chloroplast.", "pagina": 1}]}]
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
     risposta = client.post("/api/prova/flashcard", json={"pagine": PAGINE})
     assert risposta.json()["carte"][0]["id"] == "1"
     # una prova sola per funzione: la seconda volta serve un account
@@ -846,19 +898,19 @@ def test_esempi_della_demo(modello, tmp_path):
     # qui il modello è finto: il file va in una cartella temporanea, mai in quella del sito
     percorso = tmp_path / "esempi.json"
     frase = "He looks at the walk back down."
-    nodi = [{"id": "n1", "testo": "Sisyphus", "pagina": 2}, {"id": "n2", "testo": "Revolt", "pagina": 6}]
-    domanda = {"testo": "Who?", "giusta": "Camus", "sbagliate": ["A", "B", "C"], "spiegazione": "Yes.", "pagina": 1}
+    concetti = [{"id": "n1", "text": "Sisyphus", "page": 2}, {"id": "n2", "text": "Revolt", "page": 6}]
+    domanda = {"text": "Who?", "correct": "Camus", "wrong": ["A", "B", "C"], "explanation": "Yes.", "page": 1}
     modello.risposte = [
         risposta_ai("Because he is free.", (8, frase)),
-        {"nodi": nodi, "archi": [{"da": "n1", "a": "n2", "relazione": "shows"}]},
-        {"punti": [{"testo": "Life", "pagina": 1, "figli": []}]},
-        {"carte": [{"fronte": "Who?", "retro": "Camus", "pagina": 1}]},
-        {"domande": [domanda]},
+        {"concepts": concetti, "links": [{"from": "n1", "to": "n2", "relation": "shows"}]},
+        {"points": [{"text": "Life", "page": 1, "details": []}]},
+        {"cards": [{"front": "Who?", "back": "Camus", "page": 1}]},
+        {"questions": [domanda]},
     ]
     crea_demo.crea_esempi(crea_demo.leggi_documento(), percorso)
     esempi = json.loads(percorso.read_text())
     assert esempi["domanda"]["citazioni"] == [{"pagina": 8, "frase": frase}]
-    assert esempi["mappa"]["nodi"] == nodi
+    assert esempi["mappa"]["nodi"][0] == {"id": "n1", "testo": "Sisyphus", "pagina": 2}
     assert esempi["schema"]["punti"][0]["testo"] == "Life"
     assert esempi["flashcard"]["carte"][0]["retro"] == "Camus"
     assert esempi["quiz"]["domande"][0]["testo"] == "Who?"
