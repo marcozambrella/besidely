@@ -1288,12 +1288,43 @@ def test_ogni_modalita_parte_dopo_ogni_altra():
         for dopo in nomi:
             for nome in [prima, dopo]:
                 ana.fa("modalita", modalita=nome)
+                if nome == "libera":
+                    continue  # non ha niente da far partire
                 if nome in ["quiz_round", "team_battle", "flashcard_review"]:
                     ana.fa("gioco", azione="prepara", carte=carte)
                 ana.fa("timer", azione="avvia")
                 assert stato_di(codice)["timer"]["fase"] not in ["attesa", "fine"]
                 while stato_di(codice)["timer"]["fase"] != "fine":
                     ana.fa("timer", azione="salta")
+
+
+def test_modalita_libera():
+    codice, ana, ben, cleo = in_tre("libera")
+    for azione in ["avvia", "pausa", "salta"]:
+        assert ana.rifiutato("timer", azione=azione) == "mossa_non_valida"
+    assert ana.rifiutato("gioco", azione="prepara", domande=[]) == "mossa_non_valida"
+    assert ana.rifiutato("gioco", azione="gira") == "mossa_non_valida"
+    passano(3600)
+    assert stato_di(codice)["timer"]["fase"] == "attesa"
+    assert stato_di(codice)["gioco"] == {}
+
+    # lavagna e chat ci sono, e si può passare a studiare e tornare indietro
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("chat", testo="hi")
+    assert ben.ricevuto("chat")["testo"] == "hi"
+    ana.fa("modalita", modalita="sprint")
+    ana.fa("timer", azione="avvia")
+    assert ana.rifiutato("modalita", modalita="libera") == "mossa_non_valida"  # prima si finisce la sessione
+    ana.fa("timer", azione="salta")
+    ana.fa("modalita", modalita="libera")
+    assert stato_di(codice)["timer"]["fase"] == "attesa"
+    assert list(disegno_di(codice)) == ["a1"]
+
+
+def test_la_modalita_libera_non_conta_come_studio():
+    codice, ana, ben, cleo = in_tre("libera")
+    dati = {"modalita": "libera", "minuti_previsti": 15, "codice_stanza": codice}
+    assert client.post("/api/sessioni", json=dati, headers=ana.intestazione).status_code == 422
 
 
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
