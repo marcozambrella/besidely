@@ -12,5 +12,11 @@ Exception: the organizers and judges of Cosmo Hacks 2026 may run and test this s
 Third-party components keep their own licenses, for example the OpenDyslexic font (SIL Open Font License, see
 web/public/font/OpenDyslexic-OFL.txt) and the libraries listed in server/pyproject.toml and web/package.json.
 
+The demo document "Camus and the Absurd" (server/camus.json and the files in web/public/demo made from it) is not
+covered by the restrictions above. It is adapted from the English Wikipedia articles "The Myth of Sisyphus",
+"Absurdism", "Albert Camus" and "Sisyphus" by Wikipedia contributors, and it is available under the Creative Commons
+Attribution-ShareAlike 4.0 International license: https://creativecommons.org/licenses/by-sa/4.0/. Links to the exact
+versions and the list of changes are on its last page.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT
 HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.

@@ -227,6 +227,15 @@ def cerca_per_significato(pezzi: list[dict], vettore_domanda: np.ndarray) -> lis
     return classifica(np.array(vettori) @ vettore_domanda)
 
 
+def parole_in_comune(pezzi: list[dict], domanda: str) -> bool:
+    cercate = parole_di(domanda)
+    for pezzo in pezzi:
+        for parola in parole_di(pezzo["testo"]):
+            if parola in cercate:
+                return True
+    return False
+
+
 def unisci_classifiche(classifiche: list[list[int]]) -> list[int]:
     """Reciprocal rank fusion: in ogni classifica un pezzo prende 1 / (60 + posto), e i punti si sommano.
 
@@ -245,7 +254,12 @@ def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndar
         return []
     posizioni = cerca_per_parole(pezzi, domanda)
     if vettore_domanda is not None:
-        posizioni = unisci_classifiche([posizioni, cerca_per_significato(pezzi, vettore_domanda)])
+        per_significato = cerca_per_significato(pezzi, vettore_domanda)
+        if parole_in_comune(pezzi, domanda):
+            posizioni = unisci_classifiche([posizioni, per_significato])
+        else:
+            # una domanda in spagnolo su un testo inglese: per parole i pezzi sono tutti pari, conta solo il significato
+            posizioni = per_significato
     trovati = []
     for posizione in posizioni[:quanti]:
         trovati.append(pezzi[posizione])
@@ -475,9 +489,10 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 
 Reply in JSON with these fields:
 - citazioni: 1 to 3 quotes that support the answer. "pagina" is the page number. "frase" is one sentence copied from \
-that page word for word: no changes, no corrections, no "...".
+that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - trovata: true if the material answers the question, false if it does not.
-- risposta: the answer in clear English for a high school student, 120 words at most. Write formulas in plain text.
+- risposta: the answer in the language of the question, even if the material is in another language. Simple words \
+for a high school student, 120 words at most. Write formulas in plain text.
 
 Never use what you know from elsewhere, even if you are sure. If the material does not answer the question, set \
 trovata to false and leave citazioni and risposta empty. If it answers only a part, answer that part and say what \
@@ -503,7 +518,8 @@ def lettere_di(testo: str) -> str:
     testo = unicodedata.normalize("NFKC", testo).lower()
     testo = re.sub("[‐‑–—−]", "-", testo)
     # tra due lettere il trattino non è un meno, come in "well-known"
-    testo = re.sub(r"(?<=[a-z])\s*-\s*(?=[a-z])", "", testo)
+    # [^\W\d_] è una lettera qualsiasi, anche accentata
+    testo = re.sub(r"(?<=[^\W\d_])\s*-\s*(?=[^\W\d_])", "", testo)
     tenuti = []
     for carattere in testo:
         # Sm è la categoria dei segni matematici: + = < > ≤ √ ∞
