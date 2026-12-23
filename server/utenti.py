@@ -51,7 +51,6 @@ TABELLE = [
         anno TEXT NOT NULL,
         fuso TEXT NOT NULL,
         codice_amico TEXT UNIQUE NOT NULL,
-        visibile INTEGER NOT NULL DEFAULT 1,
         obiettivo_minuti INTEGER NOT NULL DEFAULT 30,
         avatar TEXT NOT NULL DEFAULT '{}',
         banner TEXT NOT NULL DEFAULT '',
@@ -187,7 +186,6 @@ class ModificaProfilo(BaseModel):
     livello: str | None = Field(default=None, pattern=LIVELLI)
     anno: str | None = Field(default=None, pattern=ANNI)
     fuso: Fuso | None = None
-    visibile: bool | None = None
     obiettivo_minuti: int | None = Field(default=None, ge=15, le=600)
     avatar: Avatar | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
@@ -283,7 +281,6 @@ def scheda_utente(utente: dict) -> dict:
         "anno": utente["anno"],
         "fuso": utente["fuso"],
         "codice_amico": utente["codice_amico"],
-        "visibile": bool(utente["visibile"]),
         "obiettivo_minuti": utente["obiettivo_minuti"],
         "avatar": json.loads(utente["avatar"]),
         "banner": utente["banner"],
@@ -522,8 +519,6 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
             modifiche["preferenze"] = json.dumps(modifiche["preferenze"])
             if len(modifiche["preferenze"]) > LUNGHEZZA_PREFERENZE:
                 raise errore(413, "preferenze_troppo_lunghe", "These settings are too large to save.")
-        if "visibile" in modifiche:
-            modifiche["visibile"] = int(modifiche["visibile"])
         for colonna in modifiche:
             db.esegui(f"UPDATE utenti SET {colonna} = ? WHERE id = ?", (modifiche[colonna], utente["id"]))
         aggiornato = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (utente["id"],))

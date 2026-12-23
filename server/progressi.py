@@ -878,9 +878,6 @@ def cancella_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> 
 
 def presenza(db: Database, amico: dict) -> dict:
     """studying se ha una sessione viva, online se ha usato il sito da poco, altrimenti offline."""
-    if not amico["visibile"]:
-        # chi si nasconde sembra semplicemente assente
-        return {"stato": "offline"}
     for sessione in sessioni_aperte(db, amico["id"]):
         if secondi_da(sessione["ultimo_battito"]) <= SECONDI_BUCO:
             corso = db.leggi_uno("SELECT nome FROM corsi WHERE id = ?", (sessione["id_corso"],))
@@ -972,8 +969,6 @@ def attivita(utente: dict = Depends(utente_corrente)) -> list[dict]:
     with Database() as db:
         for amicizia in leggi_amicizie(db, utente["id"]):
             amico = leggi_utente(db, altro_amico(amicizia, utente["id"]))
-            if not amico["visibile"]:
-                continue
             sessioni = db.leggi_tutti(
                 """SELECT sessioni.*, corsi.nome AS corso FROM sessioni
                    LEFT JOIN corsi ON corsi.id = sessioni.id_corso

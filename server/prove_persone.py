@@ -658,7 +658,7 @@ def test_attivita_e_kudos(orologio):
     assert len(leggi_progressi(nora_h)["kudos_ricevuti"]) == 1
 
 
-def test_presenza_e_chi_si_nasconde(orologio):
+def test_presenza(orologio):
     ivy, ivy_h = nuovo_utente("ivy")
     jon, jon_h = nuovo_utente("jon")
     diventa_amici(ivy, jon)
@@ -671,10 +671,8 @@ def test_presenza_e_chi_si_nasconde(orologio):
     assert presenza["codice_stanza"] == "XYZ"
 
     client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=ivy_h)
-    client.patch("/api/io", json={"visibile": False}, headers=ivy_h)
-    inizia(ivy_h)
-    assert client.get("/api/amici", headers=jon_h).json()[0]["presenza"] == {"stato": "offline"}
-    assert client.get("/api/attivita", headers=jon_h).json() == []
+    assert client.get("/api/amici", headers=jon_h).json()[0]["presenza"]["stato"] != "studying"
+    assert len(client.get("/api/attivita", headers=jon_h).json()) == 1
 
 
 # --- Gruppi ---
