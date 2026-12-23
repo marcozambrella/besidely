@@ -90,6 +90,7 @@ class Amico:
         }
         risposta = client.post("/api/registrati", json=dati).json()
         self.id = risposta["utente"]["id"]
+        self.codice_amico = risposta["utente"]["codice_amico"]
         self.token = risposta["token"]
         self.intestazione = {"Authorization": "Bearer " + self.token}
         self.ricevuti = []  # i messaggi arrivati con l'ultimo `leggi`
@@ -250,6 +251,147 @@ def test_chi_e_bloccato_dall_host_non_trova_la_stanza():
     riassunto = client.get(f"/api/stanze/{codice}", headers=dario.intestazione)
     assert riassunto.status_code == 404
     assert riassunto.json()["detail"]["codice"] == "stanza_non_trovata"
+
+
+# --- chiamare gli amici ---
+
+
+def diventano_amici(uno: Amico, altro: Amico) -> None:
+    # quando ognuno ha chiesto all'altro, l'amicizia è fatta
+    client.post("/api/amici", json={"codice_amico": altro.codice_amico}, headers=uno.intestazione)
+    risposta = client.post("/api/amici", json={"codice_amico": uno.codice_amico}, headers=altro.intestazione)
+    assert risposta.json()["stato"] == "amici"
+
+
+def chiama(codice: str, chi_chiama: Amico, *amici: Amico) -> str:
+    """Manda l'invito e restituisce "ok" oppure il codice dell'errore."""
+    id_amici = []
+    for amico in amici:
+        id_amici.append(amico.id)
+    indirizzo = f"/api/stanze/{codice}/invita"
+    risposta = client.post(indirizzo, json={"id_amici": id_amici}, headers=chi_chiama.intestazione)
+    if risposta.status_code == 200:
+        return "ok"
+    return risposta.json()["detail"]["codice"]
+
+
+def squilla(amico: Amico) -> list[dict]:
+    return client.get("/api/inviti", headers=amico.intestazione).json()
+
+
+def in_chiamata_da_sola():
+    """Ana è entrata nella sua stanza; Ben è suo amico, Cleo è amica solo di Ben."""
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    diventano_amici(ana, ben)
+    diventano_amici(ben, cleo)
+    codice = ana.crea("flow")
+    ana.entra(codice)
+    return codice, ana, ben, cleo
+
+
+def test_chiamare_un_amico_che_poi_ne_aggiunge_un_altro():
+    codice, ana, ben, cleo = in_chiamata_da_sola()
+    assert squilla(ben) == []
+    assert chiama(codice, ana, ben) == "ok"
+    [invito] = squilla(ben)
+    assert invito["codice"] == codice
+    assert [invito["da"]["id"], invito["da"]["soprannome"]] == [ana.id, "Ana"]
+    assert invito["persone"][0]["soprannome"] == "Ana"
+    assert 0 < invito["scade_tra"] <= 120
+    assert ana.ricevuto("stato")["stato"]["inviti"][0]["soprannome"] == "Ben"
+
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    assert squilla(ben) == []
+    assert stato_di(codice)["inviti"] == []
+    # Cleo non è amica di Ana, ma di Ben sì: chi è dentro può aggiungere i suoi amici
+    assert chiama(codice, ana, cleo) == "non_amici"
+    assert chiama(codice, ben, cleo) == "ok"
+    assert squilla(cleo)[0]["da"]["id"] == ben.id
+    cleo.entra(codice)
+    assert len(stato_di(codice)["persone"]) == 3
+
+
+def test_chi_non_si_puo_chiamare():
+    codice, ana, ben, cleo = in_chiamata_da_sola()
+    assert chiama(codice, ben, cleo) == "permesso_negato"  # Ben non è in stanza
+    assert chiama("OTTER-0000", ana, ben) == "permesso_negato"
+    assert chiama(codice, ana, ben, cleo) == "non_amici"
+    assert squilla(ben) == []  # un nome sbagliato ferma tutto l'invito
+    assert chiama(codice, ana) == "dati_sbagliati"
+
+    ben.entra(codice)
+    assert chiama(codice, ana, ben) == "ok"  # è già dentro: non succede niente
+    assert stato_di(codice)["inviti"] == []
+    ana.fa("allontana", id_utente=ben.id)
+    assert chiama(codice, ana, ben) == "allontanato"
+
+
+def test_chiamata_senza_risposta_o_rifiutata():
+    codice, ana, ben, cleo = in_chiamata_da_sola()
+    chiama(codice, ana, ben)
+    passano(119)
+    assert len(squilla(ben)) == 1
+    passano(1)
+    assert squilla(ben) == []
+    assert ana.ricevuto("stato")["stato"]["inviti"] == []  # la stanza smette di aspettarlo
+
+    chiama(codice, ana, ben)
+    client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
+    assert squilla(ben) == []
+    assert ana.ricevuto("stato")["stato"]["inviti"] == []
+    # dopo un rifiuto non lo si può tempestare: solo quando quella chiamata sarebbe scaduta
+    chiama(codice, ana, ben)
+    assert squilla(ben) == []
+    passano(120)
+    chiama(codice, ana, ben)
+    assert len(squilla(ben)) == 1
+    # può comunque ripensarci ed entrare, e rifiutare due volte o un codice inventato non rompe niente
+    client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
+    client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
+    assert client.delete("/api/inviti/OTTER-0000", headers=ben.intestazione).status_code == 200
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+
+
+def test_chi_blocca_o_riattacca_ferma_la_chiamata():
+    codice, ana, ben, cleo = in_chiamata_da_sola()
+    chiama(codice, ana, ben)
+    ana.cade()
+    assert squilla(ben) == []  # nella stanza non c'è più nessuno
+    ana.entra(codice)
+    assert len(squilla(ben)) == 1
+    client.post(f"/api/amici/{ana.id}/blocca", headers=ben.intestazione)
+    assert squilla(ben) == []
+    assert chiama(codice, ana, ben) == "non_amici"
+
+
+def test_chi_e_bloccato_dall_host_non_riceve_la_chiamata():
+    codice, ana, ben, cleo = in_chiamata_da_sola()
+    ben.entra(codice)
+    client.post(f"/api/amici/{cleo.id}/blocca", headers=ana.intestazione)
+    # Ben non viene a sapere del blocco: per lui Cleo semplicemente non risponde
+    assert chiama(codice, ben, cleo) == "ok"
+    assert squilla(cleo) == []
+    assert cleo.entra(codice)["codice"] == "stanza_non_trovata"
+
+
+def test_i_posti_contano_anche_chi_sta_squillando():
+    ana = Amico("Ana")
+    amici = []
+    for nome in ["Ben", "Cleo", "Dario", "Eva", "Fay", "Gus"]:
+        amico = Amico(nome)
+        diventano_amici(ana, amico)
+        amici.append(amico)
+    codice = ana.crea("flow")
+    ana.entra(codice)
+    assert chiama(codice, ana, *amici) == "dati_sbagliati"  # mai più di cinque insieme
+    assert chiama(codice, ana, *amici[:5]) == "ok"
+    assert chiama(codice, ana, amici[5]) == "stanza_piena"
+    client.delete(f"/api/inviti/{codice}", headers=amici[0].intestazione)
+    assert chiama(codice, ana, amici[5]) == "ok"
+    for amico in amici[1:]:
+        assert amico.entra(codice)["tipo"] == "benvenuto"
 
 
 # --- cadute e rientri ---

@@ -45,6 +45,7 @@ SECONDI_PER_PRESENTARSI = 10  # tempo per mandare `entra` dopo aver aperto il ca
 SECONDI_SENZA_HOST = 15  # dopo quanto comanda un sostituto
 SECONDI_PER_RIENTRARE = 180  # per quanto si tiene il posto a chi è caduto
 SECONDI_STANZA_VUOTA = 300  # dopo quanto si chiude una stanza vuota
+SECONDI_INVITO = 120  # per quanto suona una chiamata
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
@@ -127,6 +128,7 @@ def nuova_stanza(codice: str, id_creatore: str, nome: str, tipo: str, id_corso: 
         "turno": None,
         "richieste": [],  # permessi chiesti e non ancora decisi
         "allontanati": [],
+        "inviti": {},  # id utente -> chiamata che sta ricevendo per entrare qui, vedi `invita`
         "timer": modalita.nuovo_timer(),
         "gioco": modalita.nuovo_gioco(tipo),
         "fine_annunciata": False,
@@ -236,6 +238,10 @@ def stato_pubblico(stanza: dict) -> dict:
                 "collegato": persona["id"] in stanza["posta"],
             }
         )
+    inviti = []
+    for id_utente in chi_sta_squillando(stanza):
+        invito = stanza["inviti"][id_utente]
+        inviti.append({"id": id_utente, "soprannome": invito["soprannome"], "avatar": invito["avatar"]})
     return {
         "codice": stanza["codice"],
         "nome": stanza["nome"],
@@ -244,6 +250,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "impostazioni": stanza["impostazioni"],
         "ora": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "persone": persone,
+        "inviti": inviti,
         "coda_mani": stanza["coda_mani"],
         "turno": stanza["turno"],
         "foglio": stanza["foglio"],
@@ -357,6 +364,7 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
         if id_utente == stanza["host"]:
             persona["ruolo"] = "teacher"  # quello che resterà se passa ad altri il ruolo di host
         stanza["persone"][id_utente] = persona
+    stanza["inviti"].pop(id_utente, None)  # ha risposto alla chiamata
 
     if id_utente in stanza["posta"]:
         # stesso account in un'altra scheda, oppure è rientrato prima che ci accorgessimo della caduta
@@ -1312,13 +1320,17 @@ async def salva(stanza: dict) -> None:
 
 
 def controlla_stanza(stanza: dict) -> None:
-    """Un giro di orologio: chi è caduto da troppo, chi comanda, a che punto è il timer."""
+    """Un giro di orologio: chi è caduto da troppo, chi comanda, chi non ha risposto, a che punto è il timer."""
     cambiata = controlla_host(stanza)
     for persona in list(stanza["persone"].values()):
         if persona["caduta_alle"] is not None:
             if ora_adesso() - persona["caduta_alle"] >= SECONDI_PER_RIENTRARE:
                 togli_persona(stanza, persona["id"])
                 cambiata = True
+    for id_utente in list(stanza["inviti"]):
+        if stanza["inviti"][id_utente]["scade"] <= ora_adesso():
+            del stanza["inviti"][id_utente]
+            cambiata = True
     if modalita.controlla_tempo(stanza):
         cambiata = True
     if cambiata:
@@ -1414,11 +1426,6 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         stanza = await stanza_per(pulisci_codice(codice), utente["id"])
     except Rifiuto as rifiuto:
         raise errore(404, rifiuto.codice, rifiuto.messaggio)
-    presenti = []
-    for id_utente in collegati(stanza):
-        persona = stanza["persone"][id_utente]
-        ruolo = ruolo_di(stanza, persona)
-        presenti.append({"soprannome": persona["soprannome"], "avatar": persona["avatar"], "ruolo": ruolo})
     posti_occupati = len(stanza["persone"])
     if utente["id"] in stanza["persone"]:
         posti_occupati = posti_occupati - 1  # il suo posto è ancora tenuto per lui
@@ -1428,15 +1435,128 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "modalita": stanza["modalita"],
         "id_corso": stanza["id_corso"],
         "impostazioni": stanza["impostazioni"],
-        "persone": presenti,
+        "persone": schede_presenti(stanza),
         "posti_liberi": MASSIMO_PERSONE - posti_occupati,
     }
+
+
+def schede_presenti(stanza: dict) -> list[dict]:
+    """Quello che di una persona può vedere chi non è ancora entrato."""
+    schede = []
+    for id_utente in collegati(stanza):
+        persona = stanza["persone"][id_utente]
+        ruolo = ruolo_di(stanza, persona)
+        schede.append({"soprannome": persona["soprannome"], "avatar": persona["avatar"], "ruolo": ruolo})
+    return schede
 
 
 @router.get("/esami")
 def esami(utente: dict = Depends(utente_corrente)) -> list[dict]:
     """Quelli che si possono simulare in Exam Sim, con i tempi veri."""
     return modalita.elenco_esami()
+
+
+# --- chiamare gli amici ---
+# Una chiamata è una stanza come le altre: chi è dentro invita, e all'amico squilla finché non entra o rifiuta.
+# Queste rotte sono `async def` perché cambiano le stanze: così girano una alla volta insieme a tutto il resto.
+
+
+class DatiInviti(BaseModel):
+    id_amici: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=MASSIMO_PERSONE - 1)
+
+
+def leggi_amici(id_utente: str) -> dict[str, dict]:
+    """id -> soprannome e avatar. Bloccare qualcuno toglie anche l'amicizia, quindi qui i bloccati non ci sono."""
+    with Database() as db:
+        righe = db.leggi_tutti(
+            """SELECT utenti.id, utenti.soprannome, utenti.avatar FROM amicizie
+               JOIN utenti ON utenti.id IN (amicizie.primo, amicizie.secondo) AND utenti.id <> ?
+               WHERE amicizie.stato = 'amici' AND (amicizie.primo = ? OR amicizie.secondo = ?)""",
+            (id_utente, id_utente, id_utente),
+        )
+    amici = {}
+    for riga in righe:
+        amici[riga["id"]] = {"id": riga["id"], "soprannome": riga["soprannome"], "avatar": avatar_di(riga)}
+    return amici
+
+
+def chi_sta_squillando(stanza: dict) -> list[str]:
+    """Gli id di chi è stato chiamato e non ha ancora risposto né rifiutato."""
+    squillano = []
+    for id_utente, invito in stanza["inviti"].items():
+        if not invito["rifiutato"]:
+            squillano.append(id_utente)
+    return squillano
+
+
+@router.post("/stanze/{codice}/invita")
+async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_corrente)) -> dict:
+    """Chiama uno o più amici. Chi è già dentro o è già stato chiamato si salta, senza errore."""
+    amici = await asyncio.to_thread(leggi_amici, utente["id"])
+    stanza = stanze_aperte.get(pulisci_codice(codice))
+    if stanza is None or utente["id"] not in stanza["persone"]:
+        raise errore(403, "permesso_negato", "Join the room before inviting friends.")
+    da_chiamare = []
+    for id_amico in dati.id_amici:
+        if id_amico not in amici:
+            raise errore(403, "non_amici", "You can only invite your friends.")
+        if id_amico in stanza["allontanati"]:
+            raise errore(409, "allontanato", "The host removed this person from the room.")
+        if id_amico not in stanza["persone"] and id_amico not in stanza["inviti"] and id_amico not in da_chiamare:
+            da_chiamare.append(id_amico)
+    if len(stanza["persone"]) + len(chi_sta_squillando(stanza)) + len(da_chiamare) > MASSIMO_PERSONE:
+        raise errore(409, "stanza_piena", "This room doesn't have enough free seats.")
+
+    for id_amico in da_chiamare:
+        stanza["inviti"][id_amico] = {
+            "da": utente["id"],
+            "soprannome": amici[id_amico]["soprannome"],
+            "avatar": amici[id_amico]["avatar"],
+            "scade": ora_adesso() + SECONDI_INVITO,
+            "rifiutato": False,
+        }
+    cambia(stanza)
+    return {"ok": True}
+
+
+@router.get("/inviti")
+async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    """Le chiamate che stanno squillando per questa persona. Il sito la chiede ogni pochi secondi."""
+    chiamate = []
+    for stanza in stanze_aperte.values():
+        # se nella stanza non c'è più nessuno, chi chiamava ha riattaccato
+        if utente["id"] in chi_sta_squillando(stanza) and collegati(stanza):
+            chiamate.append((stanza, stanza["inviti"][utente["id"]]))
+    if not chiamate:
+        return []  # quasi sempre: inutile chiedere altro al database
+
+    amici = await asyncio.to_thread(leggi_amici, utente["id"])
+    bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, utente["id"])
+    inviti = []
+    for stanza, invito in chiamate:
+        # l'amicizia può essere finita mentre squillava. Se l'ha bloccato l'host non deve sapere della stanza
+        if invito["da"] in amici and stanza["host"] not in bloccato_da:
+            inviti.append(
+                {
+                    "codice": stanza["codice"],
+                    "nome": stanza["nome"],
+                    "modalita": stanza["modalita"],
+                    "da": amici[invito["da"]],
+                    "persone": schede_presenti(stanza),
+                    "scade_tra": round(invito["scade"] - ora_adesso()),
+                }
+            )
+    return inviti
+
+
+@router.delete("/inviti/{codice}")
+async def rifiuta_invito(codice: str, utente: dict = Depends(utente_corrente)) -> dict:
+    stanza = stanze_aperte.get(pulisci_codice(codice))
+    if stanza is not None and utente["id"] in stanza["inviti"]:
+        # non si cancella: finché non scade, da questa stanza non lo si può richiamare di continuo
+        stanza["inviti"][utente["id"]]["rifiutato"] = True
+        cambia(stanza)
+    return {"ok": True}
 
 
 # --- il canale ---
