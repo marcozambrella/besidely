@@ -95,8 +95,8 @@ class Amico:
         self.intestazione = {"Authorization": "Bearer " + self.token}
         self.ricevuti = []  # i messaggi arrivati con l'ultimo `leggi`
 
-    def crea(self, modalita_scelta: str = "sprint", impostazioni: dict | None = None) -> str:
-        dati = {"nome": "Bio study", "modalita": modalita_scelta}
+    def crea(self, modalita_scelta: str = "sprint", impostazioni: dict | None = None, id_gruppo=None) -> str:
+        dati = {"nome": "Bio study", "modalita": modalita_scelta, "id_gruppo": id_gruppo}
         if impostazioni is not None:
             dati["impostazioni"] = impostazioni
         risposta = client.post("/api/stanze", json=dati, headers=self.intestazione)
@@ -379,6 +379,68 @@ def test_chi_e_bloccato_dall_host_non_riceve_la_chiamata():
     assert chiama(codice, ben, cleo) == "ok"
     assert squilla(cleo) == []
     assert cleo.entra(codice)["codice"] == "stanza_non_trovata"
+
+
+def gruppo_di_tre():
+    """Ana ha creato il gruppo; Ben e Cleo hanno accettato ma non sono amici tra loro."""
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    diventano_amici(ana, ben)
+    diventano_amici(ana, cleo)
+    dati = {"nome": "Bio Squad", "invitati": [ben.id, cleo.id]}
+    gruppo = client.post("/api/gruppi", json=dati, headers=ana.intestazione).json()
+    for amico in [ben, cleo]:
+        client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=amico.intestazione)
+    return gruppo["id"], ana, ben, cleo
+
+
+def test_nella_stanza_di_gruppo_si_chiama_tutto_il_gruppo():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    dario = Amico("Dario")
+    diventano_amici(ben, dario)
+    codice_libero = ben.crea("flow")
+    ben.entra(codice_libero)
+    assert chiama(codice_libero, ben, cleo) == "non_amici"  # fuori dalla stanza del gruppo non cambia niente
+
+    codice = ben.crea("flow", id_gruppo=id_gruppo)
+    ben.entra(codice)
+    assert chiama(codice, ben, ana, cleo, dario) == "ok"
+    assert squilla(cleo)[0]["da"]["soprannome"] == "Ben"
+    assert len(squilla(ana)) == 1
+    assert len(squilla(dario)) == 1  # gli amici si possono chiamare anche qui
+    # Dario è dentro ma non è del gruppo: non può far squillare chi non conosce
+    dario.entra(codice)
+    client.delete(f"/api/inviti/{codice}", headers=cleo.intestazione)
+    assert chiama(codice, dario, cleo) == "non_amici"
+    assert chiama(codice, ben, Amico("Eva")) == "non_amici"
+
+
+def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
+    codice = ben.crea("flow", id_gruppo=id_gruppo)
+    ben.entra(codice)
+    assert chiama(codice, ben, cleo) == "ok"  # Ben non viene a sapere del blocco
+    assert squilla(cleo) == []
+    passano(stanze.SECONDI_INVITO)
+    assert stato_di(codice)["inviti"] == []
+
+    # la stanza di un'altra persona non cambia niente: conta chi sta chiamando
+    codice = ana.crea("flow", id_gruppo=id_gruppo)
+    ana.entra(codice)
+    ben.entra(codice)
+    assert chiama(codice, ben, cleo) == "ok"
+    assert squilla(cleo) == []
+    passano(stanze.SECONDI_INVITO)
+    assert chiama(codice, ana, cleo) == "ok"
+    assert len(squilla(cleo)) == 1
+
+    # vale anche al contrario: chi ha bloccato non può chiamare la persona bloccata
+    codice = cleo.crea("flow", id_gruppo=id_gruppo)
+    cleo.entra(codice)
+    assert chiama(codice, cleo, ben) == "ok"
+    assert squilla(ben) == []
 
 
 def test_i_posti_contano_anche_chi_sta_squillando():

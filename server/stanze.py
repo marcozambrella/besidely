@@ -32,7 +32,7 @@ import modalita
 import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import errore, utente_corrente, utente_da_token
+from utenti import errore, sono_amici, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -1465,32 +1465,44 @@ class DatiInviti(BaseModel):
     id_amici: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=MASSIMO_PERSONE - 1)
 
 
-def leggi_amici(id_utente: str) -> dict[str, dict]:
-    """id -> soprannome e avatar. Bloccare qualcuno toglie anche l'amicizia, quindi qui i bloccati non ci sono."""
+def leggi_chiamabili(id_utente: str, id_gruppo: str | None, id_indicati: list[str]) -> dict[str, dict]:
+    """Tra le persone indicate, quelle che si possono chiamare: gli amici e, nella stanza di un gruppo, i compagni."""
+    sono_del_gruppo = id_gruppo is not None and progressi.fa_parte_del_gruppo(id_gruppo, id_utente)
+    chiamabili = {}
     with Database() as db:
-        righe = db.leggi_tutti(
-            """SELECT utenti.id, utenti.soprannome, utenti.avatar FROM amicizie
-               JOIN utenti ON utenti.id IN (amicizie.primo, amicizie.secondo) AND utenti.id <> ?
-               WHERE amicizie.stato = 'amici' AND (amicizie.primo = ? OR amicizie.secondo = ?)""",
-            (id_utente, id_utente, id_utente),
-        )
-    amici = {}
+        for id_indicato in id_indicati:
+            compagni = sono_del_gruppo and progressi.fa_parte_del_gruppo(id_gruppo, id_indicato)
+            if compagni or sono_amici(db, id_utente, id_indicato):
+                chiamabili[id_indicato] = db.leggi_uno(
+                    "SELECT id, soprannome, avatar FROM utenti WHERE id = ?", (id_indicato,)
+                )
+    return chiamabili
+
+
+def leggi_blocchi(id_utente: str) -> list[str]:
+    """Gli id di chi ha bloccato questa persona e di chi è stato bloccato da lei."""
+    with Database() as db:
+        righe = db.leggi_tutti("SELECT da, a FROM blocchi WHERE da = ? OR a = ?", (id_utente, id_utente))
+    altri = []
     for riga in righe:
-        amici[riga["id"]] = {"id": riga["id"], "soprannome": riga["soprannome"], "avatar": avatar_di(riga)}
-    return amici
+        if riga["da"] == id_utente:
+            altri.append(riga["a"])
+        else:
+            altri.append(riga["da"])
+    return altri
 
 
 @router.post("/stanze/{codice}/invita")
 async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_corrente)) -> dict:
-    """Chiama uno o più amici. Chi è già dentro o è già stato chiamato si salta, senza errore."""
-    amici = await asyncio.to_thread(leggi_amici, utente["id"])
+    """Chiama una o più persone. Chi è già dentro o sta già squillando si salta, senza errore."""
     stanza = stanze_aperte.get(pulisci_codice(codice))
     if stanza is None or utente["id"] not in stanza["persone"]:
         raise errore(403, "permesso_negato", "Join the room before inviting friends.")
+    chiamabili = await asyncio.to_thread(leggi_chiamabili, utente["id"], stanza["id_gruppo"], dati.id_amici)
     da_chiamare = []
     for id_amico in dati.id_amici:
-        if id_amico not in amici:
-            raise errore(403, "non_amici", "You can only invite your friends.")
+        if id_amico not in chiamabili:
+            raise errore(403, "non_amici", "You can only call your friends, or group members in the group's room.")
         if id_amico in stanza["allontanati"]:
             raise errore(409, "allontanato", "The host removed this person from the room.")
         if id_amico in stanza["persone"] or id_amico in stanza["inviti"] or id_amico in da_chiamare:
@@ -1503,9 +1515,9 @@ async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_co
 
     for id_amico in da_chiamare:
         stanza["inviti"][id_amico] = {
-            "da": utente["id"],
-            "soprannome": amici[id_amico]["soprannome"],
-            "avatar": amici[id_amico]["avatar"],
+            "da": {"id": utente["id"], "soprannome": utente["soprannome"], "avatar": avatar_di(utente)},
+            "soprannome": chiamabili[id_amico]["soprannome"],
+            "avatar": avatar_di(chiamabili[id_amico]),
             "scade": ora_adesso() + SECONDI_INVITO,
         }
         ultime_chiamate[(utente["id"], id_amico)] = ora_adesso()
@@ -1524,18 +1536,18 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
     if not chiamate:
         return []  # quasi sempre: inutile chiedere altro al database
 
-    amici = await asyncio.to_thread(leggi_amici, utente["id"])
-    bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, utente["id"])
+    blocchi = await asyncio.to_thread(leggi_blocchi, utente["id"])
     inviti = []
     for stanza, invito in chiamate:
-        # l'amicizia può essere finita mentre squillava. Se l'ha bloccato l'host non deve sapere della stanza
-        if invito["da"] in amici and stanza["host"] not in bloccato_da:
+        # Un blocco ferma tutto, ma in silenzio: chi chiama vede solo che non risponde nessuno.
+        # Conta anche l'host, perché chi è stato bloccato da lui non può entrare
+        if invito["da"]["id"] not in blocchi and stanza["host"] not in blocchi:
             inviti.append(
                 {
                     "codice": stanza["codice"],
                     "nome": stanza["nome"],
                     "modalita": stanza["modalita"],
-                    "da": amici[invito["da"]],
+                    "da": invito["da"],
                     "persone": schede_presenti(stanza),
                     "scade_tra": round(invito["scade"] - ora_adesso()),
                 }
