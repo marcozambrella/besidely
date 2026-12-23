@@ -1528,7 +1528,6 @@ def limiti_puliti(monkeypatch):
         db.esegui("DELETE FROM uso_giornaliero")
         db.esegui("DELETE FROM prove_ospiti")
         db.esegui("DELETE FROM reti_controllate")
-        db.esegui("DELETE FROM posti_rete")
 
 
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
@@ -1592,6 +1591,16 @@ def codice_errore(funzione, *valori) -> str:
     return ""
 
 
+class OraFissa:
+    """Prende il posto di "adesso", che in limiti.py dà l'ora come testo."""
+
+    def __init__(self, momento: str):
+        self.momento = momento
+
+    def adesso(self) -> str:
+        return self.momento
+
+
 def usati_oggi(chi: str, funzione: str) -> int:
     with Database() as db:
         riga = db.leggi_uno("SELECT usati FROM uso_giornaliero WHERE chi = ? AND funzione = ?", (chi, funzione))
@@ -1601,7 +1610,8 @@ def usati_oggi(chi: str, funzione: str) -> int:
 
 
 CASA = richiesta_da("198.51.100.1")
-SAM = {"id": "sam"}
+SAM = {"id": "sam", "giudice": 0}
+ALEX = {"id": "alex", "giudice": 0}
 
 
 def test_interruttore_letto_ogni_volta(monkeypatch):
@@ -1619,13 +1629,13 @@ def test_tetto_della_persona():
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == "limite_raggiunto"
     # le altre funzioni e le altre persone hanno i loro conti
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "mappa") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "mappa") == ""
 
 
 def test_tetto_di_tutta_l_app(monkeypatch):
     monkeypatch.setattr(limiti, "TETTO_APP", 1)
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
-    assert codice_errore(limiti.controlla_limite, CASA, {"id": "alex"}, "domanda") == "quota_finita"
+    assert codice_errore(limiti.controlla_limite, CASA, ALEX, "domanda") == "quota_finita"
     # Alex è stato fermato dal tetto dell'app: il suo conto personale non è cambiato
     assert usati_oggi("alex", "domanda") == 0
 
@@ -1656,6 +1666,80 @@ def test_il_giorno_dopo_si_riparte():
     assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
     # la riga vecchia è stata cancellata, resta solo quella di oggi
     assert usati_oggi("sam", "quiz") == 1
+
+
+def test_domande_sugli_appunti_a_settimana(monkeypatch):
+    # venerdì, poi domenica sera, poi lunedì mattina in UTC
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-15T12:00:00+00:00").adesso)
+    for _ in range(3):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-17T23:59:00+00:00").adesso)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    with pytest.raises(HTTPException) as fermato:
+        limiti.controlla_limite(CASA, SAM, "domanda")
+    # la persona deve capire che è una demo e quando si riparte
+    assert "demo" in fermato.value.detail["messaggio"]
+    assert "4 questions" in fermato.value.detail["messaggio"]
+    assert "Monday" in fermato.value.detail["messaggio"]
+    # se l'AI fallisce la domanda torna disponibile, anche se le altre sono dei giorni prima
+    limiti.restituisci_prova(CASA, SAM, "domanda")
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+    # le altre funzioni intanto sono ripartite ogni giorno
+    for _ in range(limiti.TETTI_PERSONA["mappa"]):
+        assert codice_errore(limiti.controlla_limite, CASA, SAM, "mappa") == ""
+
+    monkeypatch.setattr(limiti, "adesso", OraFissa("2027-01-18T00:01:00+00:00").adesso)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "domanda") == ""
+
+
+def test_consigliere_diviso_per_rete():
+    # cinque account della stessa casa: insieme hanno la quota di quattro persone
+    a_testa = limiti.TETTI_PERSONA["consigliere"]
+    codici = []
+    for numero in range(5):
+        for _ in range(a_testa):
+            persona = {"id": f"casa{numero}", "giudice": 0}
+            codici.append(codice_errore(limiti.controlla_limite, CASA, persona, "consigliere"))
+    assert codici == [""] * 4 * a_testa + ["limite_raggiunto"] * a_testa
+    # chi è stato fermato dalla rete non ha perso le sue domande: da un'altra rete le ha ancora
+    altra_casa = richiesta_da("198.51.100.2")
+    ultimo = {"id": "casa4", "giudice": 0}
+    assert codice_errore(limiti.controlla_limite, altra_casa, ultimo, "consigliere") == ""
+    # una risposta mai arrivata si restituisce anche alla rete
+    limiti.restituisci_prova(CASA, {"id": "casa0", "giudice": 0}, "consigliere")
+    assert codice_errore(limiti.controlla_limite, CASA, {"id": "casa0", "giudice": 0}, "consigliere") == ""
+    # le altre funzioni non sono divise per rete
+    assert codice_errore(limiti.controlla_limite, CASA, ultimo, "quiz") == ""
+
+
+def test_consigliere_con_vpn(monkeypatch):
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_vpn)
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "consigliere") == "proxy"
+    assert usati_oggi("sam", "consigliere") == 0
+    # le funzioni che si contano solo per account non guardano la rete
+    assert codice_errore(limiti.controlla_limite, CASA, SAM, "quiz") == ""
+
+
+def test_i_giudici_non_hanno_limiti_personali(monkeypatch):
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    iscrivi_da("203.0.113.50", "giudiceiscritto", "codice-di-prova")
+    # questo si era iscritto senza codice e lo mette dopo
+    tardi, tardi_h = nuovo_utente("giudicetardi")
+    client.patch("/api/io", json={"codice_giudici": "indovino"}, headers=tardi_h)
+    assert leggi_utente(tardi["id"])["giudice"] == 0
+    client.patch("/api/io", json={"codice_giudici": "codice-di-prova"}, headers=tardi_h)
+    giudici = [leggi_utente(tardi["id"])]
+    with Database() as db:
+        giudici.append(db.leggi_uno("SELECT * FROM utenti WHERE email = 'giudiceiscritto@example.com'"))
+    for giudice in giudici:
+        for funzione in ["domanda", "consigliere"]:
+            for _ in range(limiti.TETTO_RETE_CONSIGLIERE + 1):
+                assert codice_errore(limiti.controlla_limite, CASA, giudice, funzione) == ""
+    # il tetto di tutta l'app invece vale anche per loro: la quota gratuita è quella
+    monkeypatch.setattr(limiti, "TETTO_APP", 1)
+    assert codice_errore(limiti.controlla_limite, CASA, giudici[0], "domanda") == "quota_finita"
 
 
 def test_ospite_una_prova_per_funzione_per_rete():
@@ -1815,10 +1899,6 @@ def proxycheck_dice_vpn(indirizzo, chiave) -> dict:
     return {"status": "ok", indirizzo: scheda_proxycheck("Hosting", ["anonymous", "vpn"], 95)}
 
 
-def proxycheck_dice_cellulare(indirizzo, chiave) -> dict:
-    return {"status": "ok", indirizzo: scheda_proxycheck("Wireless", [], None)}
-
-
 def proxycheck_ha_finito_la_quota(indirizzo, chiave) -> dict:
     return {"status": "denied", "message": "1,000 Free queries exhausted."}
 
@@ -1885,33 +1965,10 @@ def iscrivi_da(indirizzo: str, nome: str, codice_giudici: str = ""):
     return client.post("/api/registrati", json=dati, headers={"CF-Connecting-IP": indirizzo})
 
 
-def test_massimo_quattro_account_per_rete(monkeypatch):
+def test_account_liberi_dalla_stessa_rete(monkeypatch):
     monkeypatch.setattr(limiti, "SU_RENDER", True)
-    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
-    primo = iscrivi_da("203.0.113.10", "casa0")
-    for numero in range(1, 4):
+    for numero in range(6):
         assert iscrivi_da("203.0.113.10", f"casa{numero}").status_code == 200
-    # un'email già usata non occupa un posto e non nasconde il motivo vero
-    assert iscrivi_da("203.0.113.10", "casa1").json()["detail"]["codice"] == "email_usata"
-    quinto = iscrivi_da("203.0.113.10", "casa4")
-    assert quinto.status_code == 403
-    assert quinto.json()["detail"]["codice"] == "troppi_account"
-
-    # l'iscrizione rifiutata non lascia niente: dalla casa accanto la stessa email va bene
-    assert iscrivi_da("203.0.113.11", "casa4").status_code == 200
-    # il giudice passa sempre e di lui non si salva la rete
-    assert iscrivi_da("203.0.113.10", "giudice", "codice-di-prova").status_code == 200
-    assert iscrivi_da("203.0.113.10", "furbo", "indovino").status_code == 403
-    with Database() as db:
-        posti = db.leggi_tutti("SELECT * FROM posti_rete")
-    assert len(posti) == 5
-    assert "203.0.113" not in str(posti)
-
-    # cancellando un account sparisce anche l'impronta della sua rete, e il posto torna libero
-    client.delete("/api/io", headers={"Authorization": "Bearer " + primo.json()["token"]})
-    with Database() as db:
-        assert len(db.leggi_tutti("SELECT * FROM posti_rete")) == 4
-    assert iscrivi_da("203.0.113.10", "casa5").status_code == 200
 
 
 def test_iscrizione_con_vpn_rifiutata(monkeypatch):
@@ -1926,17 +1983,6 @@ def test_iscrizione_con_vpn_rifiutata(monkeypatch):
     # se proxycheck.io non risponde ci si iscrive lo stesso
     monkeypatch.setattr(limiti, "chiedi_proxycheck", servizio_guasto)
     assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
-
-
-def test_limite_sulle_reti_mobili(monkeypatch):
-    monkeypatch.setattr(limiti, "SU_RENDER", True)
-    monkeypatch.setattr(limiti, "ACCOUNT_PER_RETE", 1)
-    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
-    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_cellulare)
-    assert iscrivi_da("203.0.113.30", "cellulare0").status_code == 200
-    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 403
-    monkeypatch.setattr(limiti, "LIMITE_SULLE_RETI_MOBILI", False)
-    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 200
 
 
 # --- Richieste contemporanee ---
@@ -2009,12 +2055,16 @@ def test_stessa_email_iscritta_due_volte_insieme():
     assert conta_stati(risposte) == {200: 1, 409: 1}
 
 
-def test_dieci_iscrizioni_insieme_dalla_stessa_rete(monkeypatch):
-    monkeypatch.setattr(limiti, "SU_RENDER", True)
+def test_consigliere_chiesto_insieme_da_tutta_la_casa():
+    # 24 persone della stessa rete nello stesso istante: ne passano 20
     chiamate = []
-    for numero in range(10):
-        chiamate.append((iscrivi_da, ("203.0.113.40", f"insieme{numero}")))
-    assert conta_stati(tutte_insieme(chiamate)) == {200: 4, 403: 6}
+    for numero in range(limiti.TETTO_RETE_CONSIGLIERE + 4):
+        persona = {"id": f"insieme{numero}", "giudice": 0}
+        chiamate.append((codice_errore, (limiti.controlla_limite, CASA, persona, "consigliere")))
+    codici = tutte_insieme(chiamate)
+    assert codici.count("") == limiti.TETTO_RETE_CONSIGLIERE
+    assert codici.count("limite_raggiunto") == 4
+    assert usati_oggi("app", "tutte") == limiti.TETTO_RETE_CONSIGLIERE
 
 
 class OrologioLento(Orologio):

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
-from limiti import cancella_vecchi, controlla_iscrizione, errore, impronta_rete, occupa_posto
+from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
 
 router = APIRouter(prefix="/api")
@@ -63,6 +63,7 @@ TABELLE = [
         ultimo_segno TEXT NOT NULL DEFAULT '',
         nome_da_cambiare INTEGER NOT NULL DEFAULT 0,
         nomi_vietati INTEGER NOT NULL DEFAULT 0,
+        giudice INTEGER NOT NULL DEFAULT 0,
         creato TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS accessi (
@@ -208,6 +209,8 @@ class ModificaProfilo(BaseModel):
     avatar: Avatar | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
     preferenze: dict | None = None
+    # per il giudice che si era iscritto senza il codice. Uno sbagliato si ignora
+    codice_giudici: str = Field(default="", max_length=100)
 
 
 class NuovoCorso(BaseModel):
@@ -397,7 +400,7 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
     controlla_nome(dati.soprannome)
 
     # può farsi aspettare, perché chiede a un altro servizio: va fatto prima di aprire il database
-    rete = controlla_iscrizione(richiesta, dati.codice_giudici)
+    controlla_iscrizione(richiesta, dati.codice_giudici)
     email = dati.email.strip().lower()
     with Database() as db:
         esistente = db.leggi_uno("SELECT id FROM utenti WHERE email = ?", (email,))
@@ -409,8 +412,8 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
         codice_amico = secrets.token_hex(4).upper()
         comando = db.esegui(
             """INSERT INTO utenti
-               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, creato)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, giudice, creato)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (email) DO NOTHING""",
             (
                 id_utente,
@@ -422,14 +425,13 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
                 dati.anno,
                 dati.fuso,
                 codice_amico,
+                int(codice_giudici_giusto(dati.codice_giudici)),
                 adesso(),
             ),
         )
         if comando.rowcount == 0:
             # la stessa email si è iscritta mentre preparavamo la password
             raise errore(409, "email_usata", "This email already has an account. Try logging in.")
-        if rete is not None:
-            occupa_posto(db, rete, id_utente)
         token = crea_accesso(db, id_utente)
         utente = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
     return {"token": token, "utente": scheda_utente(utente)}
@@ -556,7 +558,9 @@ def immagine_banner(db: Database, utente: dict) -> str | None:
 def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
-    modifiche = dati.model_dump(exclude_none=True)
+    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici"})
+    if codice_giudici_giusto(dati.codice_giudici):
+        modifiche["giudice"] = 1
     if "soprannome" in modifiche:
         controlla_nome_di(utente, modifiche["soprannome"])
         modifiche["nome_da_cambiare"] = 0
