@@ -1,0 +1,12 @@
+[
+  {"id": "assolotto", "nome": "Axolotl"},
+  {"id": "rana", "nome": "Frog"},
+  {"id": "elefante", "nome": "Elephant"},
+  {"id": "capibara", "nome": "Capybara"},
+  {"id": "lumaca", "nome": "Snail"},
+  {"id": "drago", "nome": "Dragon"},
+  {"id": "leprecervo", "nome": "Jackalope"},
+  {"id": "nuvola", "nome": "Cloud"},
+  {"id": "luna", "nome": "Moon"},
+  {"id": "golem", "nome": "Golem"}
+]

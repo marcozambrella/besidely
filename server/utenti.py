@@ -113,6 +113,7 @@ TABELLE = [
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
         codice TEXT UNIQUE NOT NULL,
+        mascotte TEXT NOT NULL,
         foto TEXT NOT NULL DEFAULT '',
         creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creato TEXT NOT NULL,
@@ -337,13 +338,14 @@ def togli_monete(db: Database, id_utente: str, quante: int) -> None:
         raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
 
 
-def leggi_catalogo() -> list[dict]:
-    """I cosmetici stanno in un solo file, letto sia dal sito sia dal server."""
-    file_catalogo = Path(__file__).parent.parent / "web" / "src" / "catalogo.json"
-    return json.loads(file_catalogo.read_text(encoding="utf-8"))
+def leggi_elenco(nome_file: str) -> list[dict]:
+    """Cosmetici e mascotte dei gruppi stanno in due file letti sia dal sito sia dal server."""
+    file_elenco = Path(__file__).parent.parent / "web" / "src" / nome_file
+    return json.loads(file_elenco.read_text(encoding="utf-8"))
 
 
-CATALOGO = leggi_catalogo()
+CATALOGO = leggi_elenco("catalogo.json")
+MASCOTTE_GRUPPI = leggi_elenco("mascotte_gruppi.json")
 
 
 def trova_oggetto(id_oggetto: str) -> dict | None:

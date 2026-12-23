@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import Database, nuovo_id
 from utenti import (
+    MASCOTTE_GRUPPI,
     SOPRANNOME,
     aggiungi_monete,
     blocca_gruppo,
@@ -173,10 +174,13 @@ class NuovoGruppo(BaseModel):
     nome: str = Field(pattern=SOPRANNOME, max_length=30)
     # il creatore non è nell'elenco, ma conta come persona
     invitati: list[str] = Field(default=[], max_length=PERSONE_MASSIME_GRUPPO - 1)
+    # chi non sceglie ha la prima dell'elenco
+    mascotte: str = MASCOTTE_GRUPPI[0]["id"]
 
 
 class ModificaGruppo(BaseModel):
     nome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=30)
+    mascotte: str | None = None
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
 
 
@@ -793,6 +797,7 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
         "id": gruppo["id"],
         "nome": gruppo["nome"],
         "codice": codice,
+        "mascotte": gruppo["mascotte"],
         "foto": gruppo["foto"],
         "id_creatore": gruppo["creatore"],
         "mio_stato": mio_posto["stato"],
@@ -890,9 +895,17 @@ def nome_del_gruppo(scheda: dict) -> str:
     return scheda["nome"].lower()
 
 
+def controlla_mascotte(id_mascotte: str) -> None:
+    for mascotte_gruppo in MASCOTTE_GRUPPI:
+        if mascotte_gruppo["id"] == id_mascotte:
+            return
+    raise errore(404, "mascotte_sconosciuta", "This mascot doesn't exist.")
+
+
 @router.post("/gruppi")
 def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
     controlla_nome(dati.nome)
+    controlla_mascotte(dati.mascotte)
     id_gruppo = nuovo_id()
     codice = secrets.token_hex(4).upper()
     adesso = testo_ora()
@@ -903,8 +916,8 @@ def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> d
             messaggio = f"You can create up to {GRUPPI_MASSIMI} groups. Delete one to make another."
             raise errore(409, "troppi_gruppi", messaggio)
         db.esegui(
-            "INSERT INTO gruppi (id, nome, codice, creatore, creato) VALUES (?, ?, ?, ?, ?)",
-            (id_gruppo, dati.nome, codice, utente["id"], adesso),
+            "INSERT INTO gruppi (id, nome, codice, mascotte, creatore, creato) VALUES (?, ?, ?, ?, ?, ?)",
+            (id_gruppo, dati.nome, codice, dati.mascotte, utente["id"], adesso),
         )
         db.esegui(
             """INSERT INTO membri_gruppo (id_gruppo, id_utente, stato, entrato, amministratore_dal)
@@ -975,12 +988,16 @@ def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends
     """Cambia solo i campi mandati dal sito."""
     if dati.nome is not None:
         controlla_nome(dati.nome)
+    if dati.mascotte is not None:
+        controlla_mascotte(dati.mascotte)
     if dati.foto:
         controlla_immagine(dati.foto)
     with Database() as db:
         apri_da_amministratore(db, id_gruppo, utente["id"])
         if dati.nome is not None:
             db.esegui("UPDATE gruppi SET nome = ? WHERE id = ?", (dati.nome, id_gruppo))
+        if dati.mascotte is not None:
+            db.esegui("UPDATE gruppi SET mascotte = ? WHERE id = ?", (dati.mascotte, id_gruppo))
         if dati.foto is not None:
             salva_foto_gruppo(db, id_gruppo, dati.foto)
         return rileggi_gruppo(db, id_gruppo, utente["id"])

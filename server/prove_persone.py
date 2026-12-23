@@ -1001,6 +1001,18 @@ def test_perdere_un_amicizia_non_toglie_dal_gruppo():
     assert progressi.fa_parte_del_gruppo(id_gruppo, persone[1][0]["id"]) is True
 
 
+def test_mascotte_del_gruppo():
+    _, capo_h = nuovo_utente("mascottecapo")
+    gruppo = client.post("/api/gruppi", json={"nome": "Noi"}, headers=capo_h).json()
+    assert gruppo["mascotte"] == utenti.MASCOTTE_GRUPPI[0]["id"]
+    ultima = utenti.MASCOTTE_GRUPPI[-1]["id"]
+    indirizzo = f"/api/gruppi/{gruppo['id']}"
+    assert client.patch(indirizzo, json={"mascotte": ultima}, headers=capo_h).json()["mascotte"] == ultima
+    assert codice_di(client.patch(indirizzo, json={"mascotte": "unicorno"}, headers=capo_h)) == "mascotte_sconosciuta"
+    dati = {"nome": "Noi", "mascotte": "unicorno"}
+    assert codice_di(client.post("/api/gruppi", json=dati, headers=capo_h)) == "mascotte_sconosciuta"
+
+
 def test_foto_del_gruppo():
     id_gruppo, persone = nuovo_gruppo("foto", 2)
     capo_h = persone[0][1]
