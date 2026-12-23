@@ -1,0 +1,16 @@
+Besidely
+Copyright (c) 2026-2027 Marco Zambrella. All rights reserved.
+
+The source code is published so that it can be read. You may view it on GitHub.
+
+No other permission is granted. Without prior written permission from the copyright holder you may not copy, modify,
+redistribute, publish, sell, or run this software or any part of it, and you may not use it in other projects or to
+train machine learning models.
+
+Exception: the organizers and judges of Cosmo Hacks 2026 may run and test this software in order to evaluate it.
+
+Third-party components keep their own licenses, for example the OpenDyslexic font (SIL Open Font License, see
+web/public/font/OpenDyslexic-OFL.txt) and the libraries listed in server/pyproject.toml and web/package.json.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.

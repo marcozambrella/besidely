@@ -29,3 +29,7 @@ decisions, tests the app and reviews the work.
 
 Everything in this repository was written during the hackathon. The idea of the fishing mini-game comes from an
 earlier personal project; no code or artwork was copied from it.
+
+## License
+
+All rights reserved: the code is public to be read, not reused. See [LICENSE](LICENSE).
