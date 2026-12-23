@@ -10,8 +10,9 @@ import tempfile
 from datetime import datetime, timezone
 from io import BytesIO
 
-# ogni giro di prove parte da un database vuoto, mai da quello vero
-os.environ["DATABASE_URL"] = ""
+# ogni giro di prove parte da un database vuoto, mai da quello vero.
+# Con DATABASE_PROVE le stesse prove girano su un PostgreSQL di prova
+os.environ["DATABASE_URL"] = os.environ.get("DATABASE_PROVE", "")
 os.environ["FILE_DATABASE"] = tempfile.mkdtemp() + "/prove.db"
 
 import httpx2  # noqa: E402
@@ -712,15 +713,19 @@ def test_ordine_e_filtro_del_ripasso(orologio):
     io = iscrivi("ordine@ai.example.com")
     biologia = crea_mazzo(io, "Biology")
     storia = crea_mazzo(io, "History")
+    cellula = crea_carta(io, biologia, "Osmosis")
+    magna = crea_carta(io, storia, "Magna Carta")
     # la carta creata per prima scade dopo: l'ordine deve seguire la scadenza
     orologio.ora = datetime(2026, 12, 3, 17, 0, tzinfo=timezone.utc)
-    crea_carta(io, biologia, "Osmosis")
+    vota(io, cellula, "good")
     orologio.ora = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
-    crea_carta(io, storia, "Magna Carta")
+    vota(io, magna, "good")
+    # una carta mai vista viene dopo quelle in ritardo
+    crea_carta(io, biologia, "Enzymes")
 
-    orologio.ora = datetime(2026, 12, 4, 17, 0, tzinfo=timezone.utc)
-    assert da_ripassare(io) == ["Magna Carta", "Osmosis"]
-    assert da_ripassare(io, biologia) == ["Osmosis"]
+    orologio.ora = datetime(2026, 12, 5, 17, 0, tzinfo=timezone.utc)
+    assert da_ripassare(io) == ["Magna Carta", "Osmosis", "Enzymes"]
+    assert da_ripassare(io, biologia) == ["Osmosis", "Enzymes"]
 
 
 def test_oggi_segue_il_fuso_dello_studente(orologio):
@@ -768,6 +773,185 @@ def test_un_altro_utente_non_tocca_nulla():
     carte = client.get(mazzo, headers=io).json()["carte"]
     assert len(carte) == 1
     assert carte[0]["scatola"] == 0
+
+
+# ---------- Documenti di gruppo ----------
+
+
+def gruppo_di_prova(prefisso: str, quanti: int) -> tuple[str, list[dict]]:
+    """Un gruppo e le intestazioni dei suoi membri. Il primo è il creatore, gli altri entrano con il codice."""
+    persone = []
+    for numero in range(quanti):
+        persone.append(iscrivi(f"{prefisso}{numero}@ai.example.com"))
+    creatore = persone[0]
+    gruppo = client.post("/api/gruppi", json={"nome": "Bio Squad"}, headers=creatore).json()
+    for persona in persone[1:]:
+        client.post("/api/gruppi/entra", json={"codice": gruppo["codice"]}, headers=persona)
+        id_persona = client.get("/api/io", headers=persona).json()["id"]
+        accetta = f"/api/gruppi/{gruppo['id']}/persone/{id_persona}/accetta"
+        assert client.post(accetta, headers=creatore).status_code == 200
+    return gruppo["id"], persone
+
+
+def carica_nel_gruppo(io: dict, id_gruppo: str) -> str:
+    dati = {"titolo": "Shared notes", "id_gruppo": id_gruppo}
+    id_documento = client.post("/api/documenti", json=dati, headers=io).json()["id"]
+    indirizzo = "/api/documenti/" + id_documento
+    for numero, testo in enumerate(PAGINE, start=1):
+        client.put(f"{indirizzo}/pagine/{numero}", json={"testo": testo}, headers=io)
+    assert client.post(indirizzo + "/pronto", headers=io).status_code == 200
+    return id_documento
+
+
+def test_il_documento_di_gruppo_lo_vedono_i_membri():
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("vede", 3)
+    estraneo = iscrivi("vede-estraneo@ai.example.com")
+    personale = carica(ben, PAGINE)
+    id_documento = carica_nel_gruppo(ben, id_gruppo)
+
+    visto = client.get("/api/documenti", headers=cleo).json()
+    # il documento personale di Ben resta solo suo
+    assert len(visto) == 1
+    assert visto[0]["id"] == id_documento
+    assert visto[0]["id_gruppo"] == id_gruppo
+    assert visto[0]["caricato_da"] == "Sam"
+    assert visto[0]["pagine"] == 3
+    assert visto[0]["posso_toglierlo"] is False
+    assert "id_utente" not in visto[0]
+    assert client.get("/api/documenti", headers=ann).json()[0]["posso_toglierlo"] is True
+    assert len(client.get("/api/documenti", headers=ben).json()) == 2
+
+    # chi non ha il PDF legge qui la pagina citata
+    pagina = client.get(f"/api/documenti/{id_documento}/pagine/2", headers=cleo).json()
+    assert pagina == {"numero": 2, "testo": PAGINE[1]}
+    assert client.get(f"/api/documenti/{id_documento}/pagine/9", headers=cleo).status_code == 404
+    assert client.get(f"/api/documenti/{personale}/pagine/1", headers=cleo).status_code == 404
+
+    # per chi non è nel gruppo non esiste, e non può caricarci niente
+    assert client.get("/api/documenti", headers=estraneo).json() == []
+    assert client.get(f"/api/documenti/{id_documento}/pagine/2", headers=estraneo).status_code == 404
+    assert client.get(f"/api/documenti/{id_documento}/materiali", headers=estraneo).status_code == 404
+    assert chiedi(estraneo, id_documento, "What do mitochondria do?").status_code == 404
+    dati = {"titolo": "Spam", "id_gruppo": id_gruppo}
+    assert client.post("/api/documenti", json=dati, headers=estraneo).json()["detail"]["codice"] == "gruppo_sconosciuto"
+
+
+def test_chi_e_solo_invitato_non_vede_niente():
+    id_gruppo, [ann] = gruppo_di_prova("invito", 1)
+    carica_nel_gruppo(ann, id_gruppo)
+    curioso = iscrivi("invito-curioso@ai.example.com")
+    codice = client.get("/api/gruppi", headers=ann).json()[0]["codice"]
+    # ha chiesto di entrare ma nessuno l'ha ancora accettato
+    client.post("/api/gruppi/entra", json={"codice": codice}, headers=curioso)
+    assert client.get("/api/documenti", headers=curioso).json() == []
+
+
+def test_le_pagine_le_carica_solo_chi_ha_creato_il_documento():
+    id_gruppo, [ann, ben] = gruppo_di_prova("carica", 2)
+    dati = {"titolo": "Half", "id_gruppo": id_gruppo}
+    indirizzo = "/api/documenti/" + client.post("/api/documenti", json=dati, headers=ben).json()["id"]
+    # finché non è pronto lo vede solo Ben, e nemmeno la creatrice del gruppo ci scrive dentro
+    assert client.get("/api/documenti", headers=ann).json() == []
+    assert client.get("/api/documenti", headers=ben).json()[0]["pronto"] is False
+    risposta = client.put(indirizzo + "/pagine/1", json={"testo": "x"}, headers=ann)
+    assert risposta.json()["detail"]["codice"] == "solo_chi_carica"
+    assert client.post(indirizzo + "/pronto", headers=ann).status_code == 403
+
+
+def test_chi_puo_togliere_un_documento_di_gruppo():
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("toglie", 3)
+    primo = "/api/documenti/" + carica_nel_gruppo(ben, id_gruppo)
+    secondo = "/api/documenti/" + carica_nel_gruppo(ben, id_gruppo)
+    assert client.delete(primo, headers=cleo).json()["detail"]["codice"] == "solo_chi_carica"
+    # chi l'ha caricato, oppure un'amministratrice
+    assert client.delete(primo, headers=ben).status_code == 200
+    assert client.delete(secondo, headers=ann).status_code == 200
+    assert client.get("/api/documenti", headers=cleo).json() == []
+
+
+def test_il_materiale_si_crea_una_volta_per_tutto_il_gruppo(modello):
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("materiale", 3)
+    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    carte = genera(cleo, id_documento, "flashcard").json()["carte"]
+    # Ann trova quelle di Cleo: il modello non lavora due volte e il suo limite non si tocca
+    assert genera(ann, id_documento, "flashcard").json()["carte"] == carte
+    assert client.get(f"/api/documenti/{id_documento}/materiali", headers=ben).json()["flashcard"]["carte"] == carte
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"flashcard": 1}
+
+    # la stessa domanda fatta da due persone si paga una volta
+    modello.risposte = [risposta_ai("They release energy.", (2, "Mitochondria release energy from sugar."))]
+    prima = chiedi(ann, id_documento, "What do mitochondria do?").json()
+    assert chiedi(cleo, id_documento, "what do mitochondria do?").json() == prima
+    assert tentativi_contati() == {"flashcard": 1, "domanda": 1}
+
+
+def test_stesse_carte_progressi_propri(modello, orologio):
+    orologio.ora = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("progressi", 3)
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    carta = genera(cleo, carica_nel_gruppo(ben, id_gruppo), "flashcard").json()["carte"][0]
+
+    assert vota(ann, carta["id"], "easy").json()["scatola"] == 2
+    # Ann ha finito per oggi, gli altri devono ancora cominciare
+    assert da_ripassare(ann) == []
+    assert da_ripassare(cleo) == ["Where?"]
+    mazzo_di_ann = client.get("/api/mazzi", headers=ann).json()[0]
+    mazzo_di_cleo = client.get("/api/mazzi", headers=cleo).json()[0]
+    assert (mazzo_di_ann["carte"], mazzo_di_ann["da_ripassare"]) == (1, 0)
+    assert (mazzo_di_cleo["carte"], mazzo_di_cleo["da_ripassare"]) == (1, 1)
+    assert mazzo_di_cleo["id_gruppo"] == id_gruppo
+
+    indirizzo = "/api/mazzi/" + mazzo_di_ann["id"]
+    assert client.get(indirizzo, headers=ann).json()["carte"][0]["scatola"] == 2
+    assert client.get(indirizzo, headers=cleo).json()["carte"][0]["scatola"] == 0
+    assert vota(cleo, carta["id"], "good").json()["scatola"] == 1
+
+    # le carte sono di tutti: le cambia solo chi ha caricato il documento o un'amministratrice
+    assert mazzo_di_cleo["posso_cambiarlo"] is False
+    assert client.post(indirizzo + "/carte", json={"fronte": "a", "retro": "b"}, headers=cleo).status_code == 403
+    assert client.delete("/api/carte/" + carta["id"], headers=cleo).status_code == 403
+    assert client.delete(indirizzo, headers=cleo).status_code == 403
+    assert client.delete("/api/carte/" + carta["id"], headers=ben).status_code == 200
+    assert client.delete(indirizzo, headers=ann).status_code == 200
+
+
+def test_chi_esce_dal_gruppo_non_vede_piu_niente(modello):
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("esce", 3)
+    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    carta = genera(cleo, id_documento, "flashcard").json()["carte"][0]
+    id_mazzo = client.get("/api/mazzi", headers=cleo).json()[0]["id"]
+
+    for persona in [ben, cleo]:
+        client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persona)
+        assert client.get("/api/documenti", headers=persona).json() == []
+        assert client.get("/api/mazzi", headers=persona).json() == []
+        assert da_ripassare(persona) == []
+        assert client.get("/api/mazzi/" + id_mazzo, headers=persona).status_code == 404
+        assert vota(persona, carta["id"], "good").status_code == 404
+        assert chiedi(persona, id_documento, "What do mitochondria do?").status_code == 404
+        assert client.delete("/api/documenti/" + id_documento, headers=persona).status_code == 404
+
+    # a chi resta il documento rimane, anche se chi l'ha caricato non c'è più. Sparisce solo insieme al gruppo
+    assert client.get("/api/documenti", headers=ann).json()[0]["caricato_da"] == "Sam"
+    client.delete("/api/gruppi/" + id_gruppo, headers=ann)
+    assert client.get("/api/documenti", headers=ann).json() == []
+    assert client.get("/api/mazzi", headers=ann).json() == []
+
+
+def test_posti_per_i_documenti(monkeypatch):
+    monkeypatch.setattr(appunti, "MASSIMO_DOCUMENTI", 1)
+    id_gruppo, [ann, ben] = gruppo_di_prova("posti", 2)
+    carica(ann, PAGINE)
+    # i posti del gruppo e quelli personali sono separati
+    carica_nel_gruppo(ann, id_gruppo)
+    for dati in [{"titolo": "More"}, {"titolo": "More", "id_gruppo": id_gruppo}]:
+        assert client.post("/api/documenti", json=dati, headers=ann).json()["detail"]["codice"] == "troppi_documenti"
+    dati = {"titolo": "More", "id_gruppo": id_gruppo}
+    assert client.post("/api/documenti", json=dati, headers=ben).status_code == 409
+    carica(ben, PAGINE)
 
 
 # ---------- Consigliere ----------
