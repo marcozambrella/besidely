@@ -941,6 +941,28 @@ def test_chi_esce_dal_gruppo_non_vede_piu_niente(modello):
     assert client.get("/api/mazzi", headers=ann).json() == []
 
 
+def test_documento_tolto_mentre_il_modello_lavora(modello, monkeypatch):
+    id_gruppo, [ann, ben] = gruppo_di_prova("tolto", 2)
+    documenti = [carica_nel_gruppo(ben, id_gruppo), carica_nel_gruppo(ben, id_gruppo)]
+    chiama = modello.chiama
+
+    def togli_e_rispondi(percorso: str, corpo: dict) -> dict:
+        # l'amministratrice toglie il documento mentre Ben aspetta la risposta
+        for id_documento in documenti:
+            client.delete("/api/documenti/" + id_documento, headers=ann)
+        return chiama(percorso, corpo)
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", togli_e_rispondi)
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    assert genera(ben, documenti[0], "flashcard").status_code == 404
+    assert client.get("/api/mazzi", headers=ben).json() == []
+
+    documenti = [carica_nel_gruppo(ben, id_gruppo)]
+    frase = "Mitochondria release energy from sugar."
+    modello.risposte = [risposta_ai("They release energy.", (2, frase))]
+    assert chiedi(ben, documenti[0], "What do mitochondria do?").json()["risposta"] == "They release energy."
+
+
 def test_posti_per_i_documenti(monkeypatch):
     monkeypatch.setattr(appunti, "MASSIMO_DOCUMENTI", 1)
     id_gruppo, [ann, ben] = gruppo_di_prova("posti", 2)

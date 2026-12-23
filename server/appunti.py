@@ -1106,11 +1106,13 @@ def fai_domanda(
 
     if not precedenti:
         with Database() as db:
-            db.esegui(
-                """INSERT INTO risposte (id_documento, domanda, risposta) VALUES (?, ?, ?)
-                   ON CONFLICT (id_documento, domanda) DO NOTHING""",
-                (id_documento, chiave, json.dumps(risposta)),
-            )
+            # se intanto il documento è stato tolto la risposta si dà lo stesso, ma non c'è più dove salvarla
+            if db.leggi_uno("SELECT id FROM documenti WHERE id = ?", (id_documento,)) is not None:
+                db.esegui(
+                    """INSERT INTO risposte (id_documento, domanda, risposta) VALUES (?, ?, ?)
+                       ON CONFLICT (id_documento, domanda) DO NOTHING""",
+                    (id_documento, chiave, json.dumps(risposta)),
+                )
     return risposta
 
 
@@ -1196,6 +1198,8 @@ def genera_materiale(
             restituisci_prova(richiesta, utente, dati.tipo)
             raise
         with Database() as db:
+            # mentre il modello lavorava qualcuno del gruppo può aver tolto il documento: qui si ferma con 404
+            documento_di(db, id_documento, utente)
             salva_materiale(db, documento, dati.tipo, materiale)
             return leggi_materiale(db, id_documento, dati.tipo)
     finally:
