@@ -1,6 +1,7 @@
 """Limiti: chi può usare cosa e quante volte. Qui sta anche il riconoscimento della rete di chi chiama.
 
-Gli altri moduli usano tre funzioni: controlla_limite, controlla_ospite e restituisci_prova.
+Per l'AI gli altri moduli usano controlla_limite, controlla_ospite e restituisci_prova.
+Per l'iscrizione utenti.py usa controlla_iscrizione e occupa_posto.
 Aspettano il database e altri servizi: vanno chiamate da rotte "def", perché in una "async def" fermerebbero tutti.
 """
 
@@ -52,6 +53,13 @@ TETTO_OSPITI = 60
 # dopo quanti giorni la stessa rete può riprovare: fino ad allora si conserva la sua impronta, poi si cancella
 GIORNI_PROVA = 30
 
+# quanti account può avere una rete di casa, in tutto e non al giorno: ogni account consuma la quota gratuita di tutti
+ACCOUNT_PER_RETE = 4
+
+# True: il limite vale anche per le reti dei cellulari, dove molti estranei escono con lo stesso indirizzo.
+# Con False sulle reti mobili ci si iscrive senza limite
+LIMITE_SULLE_RETI_MOBILI = True
+
 # per quante ore si ricorda se una rete usa un proxy: proxycheck.io consiglia al massimo una
 ORE_CONTROLLO_PROXY = 1
 
@@ -82,10 +90,19 @@ TABELLE = [
         quando TEXT NOT NULL,
         PRIMARY KEY (rete, funzione)
     )""",
-    # la risposta di proxycheck.io per ogni rete, 1 se usa un proxy: evita di richiederla a ogni prova
+    # ogni rete ha 4 posti numerati, uno per account: è la chiave a impedire che due persone prendano lo stesso.
+    # Quando un account si cancella, il posto e l'impronta della rete spariscono con lui
+    """CREATE TABLE IF NOT EXISTS posti_rete (
+        rete TEXT NOT NULL,
+        posto INTEGER NOT NULL,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        PRIMARY KEY (rete, posto)
+    )""",
+    # la risposta di proxycheck.io per ogni rete, con 1 per dire sì: evita di richiederla a ogni prova
     """CREATE TABLE IF NOT EXISTS reti_controllate (
         rete TEXT PRIMARY KEY,
         proxy INTEGER NOT NULL,
+        mobile INTEGER NOT NULL,
         quando TEXT NOT NULL
     )""",
 ]
@@ -199,7 +216,7 @@ def cancella_vecchi() -> None:
         db.esegui("DELETE FROM reti_controllate WHERE quando < ?", (inizio_controlli.isoformat(timespec="seconds"),))
 
 
-# --- Controlli per chi non ha un account ---
+# --- Robot, proxy e codice dei giudici ---
 
 
 def chiedi_turnstile(gettone: str, indirizzo: str, chiave: str) -> dict:
@@ -243,6 +260,11 @@ def chiedi_proxycheck(indirizzo: str, chiave: str) -> dict:
     return risposta.json()
 
 
+def scheda_dice_mobile(scheda: dict) -> bool:
+    """Vero per la rete di un operatore mobile: migliaia di persone escono con lo stesso indirizzo."""
+    return scheda["network"]["type"] == "Wireless"
+
+
 def scheda_dice_proxy(scheda: dict) -> bool:
     """Decide se bloccare, leggendo la scheda che proxycheck.io dà di un indirizzo.
 
@@ -251,8 +273,7 @@ def scheda_dice_proxy(scheda: dict) -> bool:
     - scraper e compromised: basta un computer infetto per bloccare tutta la scuola, e ai robot pensa Turnstile
     - anonymous: è il riassunto degli altri
     """
-    if scheda["network"]["type"] == "Wireless":
-        # operatore mobile: migliaia di persone escono con lo stesso indirizzo
+    if scheda_dice_mobile(scheda):
         return False
     trovato = scheda["detections"]
     if trovato["proxy"] or trovato["vpn"] or trovato["tor"]:
@@ -261,18 +282,22 @@ def scheda_dice_proxy(scheda: dict) -> bool:
     return False
 
 
-def usa_un_proxy(richiesta: Request) -> bool:
-    """Se il controllo non riesce si lascia passare: meglio un proxy in più che una persona vera bloccata."""
+def controlla_rete(richiesta: Request) -> dict:
+    """Dice se la rete usa un proxy o una VPN e se è di un operatore mobile.
+
+    Se il controllo non riesce risponde due no: meglio un proxy in più che una persona vera bloccata.
+    """
+    non_si_sa = {"proxy": False, "mobile": False}
     chiave = os.environ.get("PROXYCHECK_KEY", "")
     if chiave == "":
-        return False
+        return non_si_sa
 
     rete = impronta_rete(richiesta)
     with Database() as db:
         # le righe scadute le ha già tolte cancella_vecchi
-        riga = db.leggi_uno("SELECT proxy FROM reti_controllate WHERE rete = ?", (rete,))
+        riga = db.leggi_uno("SELECT proxy, mobile FROM reti_controllate WHERE rete = ?", (rete,))
     if riga is not None:
-        return riga["proxy"] == 1
+        return {"proxy": riga["proxy"] == 1, "mobile": riga["mobile"] == 1}
 
     # qui il database è chiuso: la risposta può farsi aspettare
     indirizzo = indirizzo_vero(richiesta)
@@ -281,20 +306,21 @@ def usa_un_proxy(richiesta: Request) -> bool:
         if risposta["status"] not in ("ok", "warning"):
             # "denied" vuol dire quota finita o chiave spenta, "error" indirizzo non valido
             logging.warning("proxycheck.io non ha controllato: %s", risposta["status"])
-            return False
+            return non_si_sa
         proxy = scheda_dice_proxy(risposta[indirizzo])
+        mobile = scheda_dice_mobile(risposta[indirizzo])
     except Exception as guasto:
         # qualunque guasto: servizio spento o risposta diversa dal solito. Nel registro va solo il tipo,
         # perché il messaggio può contenere l'indirizzo e la chiave
         logging.warning("proxycheck.io non funziona: %s", type(guasto).__name__)
-        return False
+        return non_si_sa
 
     with Database() as db:
         db.esegui(
-            "INSERT INTO reti_controllate (rete, proxy, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-            (rete, int(proxy), adesso()),
+            "INSERT INTO reti_controllate (rete, proxy, mobile, quando) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (rete, int(proxy), int(mobile), adesso()),
         )
-    return proxy
+    return {"proxy": proxy, "mobile": mobile}
 
 
 def codice_giudici_giusto(codice: str | None) -> bool:
@@ -305,7 +331,42 @@ def codice_giudici_giusto(codice: str | None) -> bool:
     return hmac.compare_digest(codice.strip().encode(), segreto.encode())
 
 
-# --- Funzioni per gli altri moduli ---
+# --- Iscrizione ---
+
+
+def controlla_iscrizione(richiesta: Request, codice_giudici: str) -> str | None:
+    """Rifiuta VPN e proxy, poi dice a quale rete contare il nuovo account: None se per lui non c'è limite.
+
+    Restituisce l'impronta della rete, da dare a occupa_posto.
+    """
+    if not SU_RENDER:
+        # sul computer di sviluppo tutti gli account nascono dalla stessa rete
+        return None
+    if codice_giudici_giusto(codice_giudici):
+        return None
+    cancella_vecchi()
+    rete = controlla_rete(richiesta)
+    if rete["proxy"]:
+        raise errore(403, "proxy", "Turn off your VPN or proxy to create an account.")
+    if rete["mobile"] and not LIMITE_SULLE_RETI_MOBILI:
+        return None
+    return impronta_rete(richiesta)
+
+
+def occupa_posto(db: Database, rete: str, id_utente: str) -> None:
+    """Prende il primo posto libero della rete. Se sono tutti occupati lancia un errore, che annulla l'iscrizione."""
+    for posto in range(ACCOUNT_PER_RETE):
+        comando = db.esegui(
+            "INSERT INTO posti_rete (rete, posto, id_utente) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (rete, posto, id_utente),
+        )
+        if comando.rowcount == 1:
+            return
+    messaggio = f"This network already has {ACCOUNT_PER_RETE} accounts, the most allowed while Besidely is a demo."
+    raise errore(403, "troppi_account", messaggio)
+
+
+# --- Usare l'AI ---
 
 
 def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
@@ -344,7 +405,7 @@ def controlla_ospite(
     cancella_vecchi()
 
     giudice = codice_giudici_giusto(codice_giudici)
-    if not giudice and usa_un_proxy(richiesta):
+    if not giudice and controlla_rete(richiesta)["proxy"]:
         raise errore(403, "proxy", "Turn off your VPN or proxy to try this. The ready-made examples still work.")
 
     # un errore dentro "with" annulla tutto: chi viene fermato da un tetto non perde la sua prova

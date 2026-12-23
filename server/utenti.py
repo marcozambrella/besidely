@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
-from limiti import cancella_vecchi, errore, impronta_rete
+from limiti import cancella_vecchi, controlla_iscrizione, errore, impronta_rete, occupa_posto
 
 router = APIRouter(prefix="/api")
 
@@ -159,6 +159,7 @@ class Iscrizione(BaseModel):
     livello: str = Field(pattern=LIVELLI)
     anno: str = Field(pattern=ANNI)
     fuso: Fuso = "America/New_York"
+    codice_giudici: str = Field(default="", max_length=100)
 
 
 class Credenziali(BaseModel):
@@ -350,10 +351,12 @@ def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
 
 
 @router.post("/registrati")
-def registrati(dati: Iscrizione) -> dict:
+def registrati(dati: Iscrizione, richiesta: Request) -> dict:
     if anni_compiuti(dati.nascita) < ETA_MINIMA:
         raise errore(403, "eta_minima", f"You must be {ETA_MINIMA} or older to use Besidely.")
 
+    # può farsi aspettare, perché chiede a un altro servizio: va fatto prima di aprire il database
+    rete = controlla_iscrizione(richiesta, dati.codice_giudici)
     email = dati.email.strip().lower()
     with Database() as db:
         esistente = db.leggi_uno("SELECT id FROM utenti WHERE email = ?", (email,))
@@ -384,6 +387,8 @@ def registrati(dati: Iscrizione) -> dict:
         if comando.rowcount == 0:
             # la stessa email si è iscritta mentre preparavamo la password
             raise errore(409, "email_usata", "This email already has an account. Try logging in.")
+        if rete is not None:
+            occupa_posto(db, rete, id_utente)
         token = crea_accesso(db, id_utente)
         utente = db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
     return {"token": token, "utente": scheda_utente(utente)}

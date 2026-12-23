@@ -1152,6 +1152,7 @@ def limiti_puliti(monkeypatch):
         db.esegui("DELETE FROM uso_giornaliero")
         db.esegui("DELETE FROM prove_ospiti")
         db.esegui("DELETE FROM reti_controllate")
+        db.esegui("DELETE FROM posti_rete")
 
 
 def richiesta_da(indirizzo: str, intestazioni: dict | None = None) -> Request:
@@ -1425,6 +1426,9 @@ def test_quali_reti_sono_proxy():
     assert not limiti.scheda_dice_proxy(scheda_proxycheck("Business", ["anonymous", "proxy"], 60))
     assert not limiti.scheda_dice_proxy(scheda_proxycheck("Residential", [], None))
 
+    assert limiti.scheda_dice_mobile(scheda_proxycheck("Wireless", [], None))
+    assert not limiti.scheda_dice_mobile(scheda_proxycheck("Residential", [], None))
+
 
 # gli indirizzi chiesti a proxycheck.io dalle funzioni finte qui sotto
 INDIRIZZI_CHIESTI = []
@@ -1433,6 +1437,10 @@ INDIRIZZI_CHIESTI = []
 def proxycheck_dice_vpn(indirizzo, chiave) -> dict:
     INDIRIZZI_CHIESTI.append(indirizzo)
     return {"status": "ok", indirizzo: scheda_proxycheck("Hosting", ["anonymous", "vpn"], 95)}
+
+
+def proxycheck_dice_cellulare(indirizzo, chiave) -> dict:
+    return {"status": "ok", indirizzo: scheda_proxycheck("Wireless", [], None)}
 
 
 def proxycheck_ha_finito_la_quota(indirizzo, chiave) -> dict:
@@ -1485,6 +1493,74 @@ def test_se_proxycheck_non_va_si_passa(monkeypatch, caplog):
     # un guasto non si ricorda: la prossima volta si riprova
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM reti_controllate") == []
+
+
+def iscrivi_da(indirizzo: str, nome: str, codice_giudici: str = ""):
+    """Un'iscrizione come arriva su Render, da questa rete."""
+    dati = {
+        "email": nome + "@example.com",
+        "password": "una-password-lunga",
+        "soprannome": "Sam",
+        "nascita": "2009-01-15",
+        "livello": "high_school",
+        "anno": "junior",
+        "codice_giudici": codice_giudici,
+    }
+    return client.post("/api/registrati", json=dati, headers={"CF-Connecting-IP": indirizzo})
+
+
+def test_massimo_quattro_account_per_rete(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    primo = iscrivi_da("203.0.113.10", "casa0")
+    for numero in range(1, 4):
+        assert iscrivi_da("203.0.113.10", f"casa{numero}").status_code == 200
+    # un'email già usata non occupa un posto e non nasconde il motivo vero
+    assert iscrivi_da("203.0.113.10", "casa1").json()["detail"]["codice"] == "email_usata"
+    quinto = iscrivi_da("203.0.113.10", "casa4")
+    assert quinto.status_code == 403
+    assert quinto.json()["detail"]["codice"] == "troppi_account"
+
+    # l'iscrizione rifiutata non lascia niente: dalla casa accanto la stessa email va bene
+    assert iscrivi_da("203.0.113.11", "casa4").status_code == 200
+    # il giudice passa sempre e di lui non si salva la rete
+    assert iscrivi_da("203.0.113.10", "giudice", "codice-di-prova").status_code == 200
+    assert iscrivi_da("203.0.113.10", "furbo", "indovino").status_code == 403
+    with Database() as db:
+        posti = db.leggi_tutti("SELECT * FROM posti_rete")
+    assert len(posti) == 5
+    assert "203.0.113" not in str(posti)
+
+    # cancellando un account sparisce anche l'impronta della sua rete, e il posto torna libero
+    client.delete("/api/io", headers={"Authorization": "Bearer " + primo.json()["token"]})
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM posti_rete")) == 4
+    assert iscrivi_da("203.0.113.10", "casa5").status_code == 200
+
+
+def test_iscrizione_con_vpn_rifiutata(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_vpn)
+    rifiutata = iscrivi_da("203.0.113.20", "vpn")
+    assert rifiutata.status_code == 403
+    assert rifiutata.json()["detail"]["codice"] == "proxy"
+    assert iscrivi_da("203.0.113.20", "vpn", "codice-di-prova").status_code == 200
+    # se proxycheck.io non risponde ci si iscrive lo stesso
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", servizio_guasto)
+    assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
+
+
+def test_limite_sulle_reti_mobili(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setattr(limiti, "ACCOUNT_PER_RETE", 1)
+    monkeypatch.setenv("PROXYCHECK_KEY", "chiave-di-prova")
+    monkeypatch.setattr(limiti, "chiedi_proxycheck", proxycheck_dice_cellulare)
+    assert iscrivi_da("203.0.113.30", "cellulare0").status_code == 200
+    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 403
+    monkeypatch.setattr(limiti, "LIMITE_SULLE_RETI_MOBILI", False)
+    assert iscrivi_da("203.0.113.30", "cellulare1").status_code == 200
 
 
 # --- Richieste contemporanee ---
@@ -1555,6 +1631,14 @@ def test_stessa_email_iscritta_due_volte_insieme():
     chiamate = [(iscrivi, ("doppia@example.com",)), (iscrivi, ("Doppia@Example.com",))]
     risposte = tutte_insieme(chiamate)
     assert conta_stati(risposte) == {200: 1, 409: 1}
+
+
+def test_dieci_iscrizioni_insieme_dalla_stessa_rete(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    chiamate = []
+    for numero in range(10):
+        chiamate.append((iscrivi_da, ("203.0.113.40", f"insieme{numero}")))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 4, 403: 6}
 
 
 class OrologioLento(Orologio):
