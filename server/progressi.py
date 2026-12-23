@@ -6,6 +6,7 @@ si aggiunge il tempo passato dal battito prima.
 
 import json
 import secrets
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -21,11 +22,11 @@ from utenti import (
     blocca_utente,
     controlla_immagine,
     controlla_nome_di,
+    coppia,
     errore,
     immagine_banner,
     lascia_gruppo,
     sono_amici,
-    togli_monete,
     utente_corrente,
 )
 
@@ -55,12 +56,11 @@ BONUS_SPIEGAZIONE_AL_GIORNO = 1
 PERCENTO_GRUPPO = 10
 
 # streak
-PREZZO_PROTEZIONE = 200
-PROTEZIONI_MASSIME = 2
-GIORNI_PER_RECUPERARE = 2
-MINUTI_PER_RECUPERARE = 30
+OBIETTIVO_DI_PARTENZA = 3  # giorni a settimana, per chi non ha ancora scelto
+# quanti giorni mancanti si possono coprire in un mese: il primo del mese tornano pieni
+SALVA_STREAK = 4  # per una persona e per un gruppo
+SALVA_STREAK_AMICI = 3  # per una coppia di amici
 AMICI_CON_STREAK = 5
-GIORNI_TRA_SESSIONI_INSIEME = 2  # con 2 si può saltare un giorno in mezzo. Vale per gli amici e per i gruppi
 
 # gruppi
 PERSONE_MINIME_GRUPPO = 3
@@ -133,14 +133,27 @@ TABELLE = [
         nota TEXT NOT NULL DEFAULT '',
         riepilogo TEXT NOT NULL DEFAULT ''
     )""",
-    # una riga per ogni giorno di una persona, nel suo fuso orario. Gli stati sono:
-    # iniziato (meno di un blocco), studiato, riposo, protetto, recuperato, perso (qui la streak si è rotta)
+    # una riga per ogni giorno di una persona, nel suo fuso orario.
+    # stato: iniziato (meno di un blocco) | studiato. Solo i giorni studiati contano per la streak
     """CREATE TABLE IF NOT EXISTS giorni (
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         giorno TEXT NOT NULL,
         secondi INTEGER NOT NULL DEFAULT 0,
         stato TEXT NOT NULL DEFAULT 'iniziato',
         PRIMARY KEY (id_utente, giorno)
+    )""",
+    # i giorni in cui due amici, o un gruppo, hanno studiato insieme
+    """CREATE TABLE IF NOT EXISTS giorni_amici (
+        primo TEXT NOT NULL,
+        secondo TEXT NOT NULL,
+        giorno TEXT NOT NULL,
+        PRIMARY KEY (primo, secondo, giorno),
+        FOREIGN KEY (primo, secondo) REFERENCES amicizie(primo, secondo) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS giorni_gruppo (
+        id_gruppo TEXT NOT NULL REFERENCES gruppi(id) ON DELETE CASCADE,
+        giorno TEXT NOT NULL,
+        PRIMARY KEY (id_gruppo, giorno)
     )""",
     """CREATE TABLE IF NOT EXISTS oggetti_stanza (
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
@@ -170,17 +183,23 @@ class FineSessione(BaseModel):
     ha_spiegato: bool = False
 
 
+class Obiettivo(BaseModel):
+    giorni_settimana: int = Field(ge=1, le=7)
+
+
 class NuovoGruppo(BaseModel):
     nome: str = Field(pattern=SOPRANNOME, max_length=30)
     # il creatore non è nell'elenco, ma conta come persona
     invitati: list[str] = Field(default=[], max_length=PERSONE_MASSIME_GRUPPO - 1)
     # chi non sceglie ha la prima dell'elenco
     mascotte: str = MASCOTTE_GRUPPI[0]["id"]
+    giorni_settimana: int = Field(default=OBIETTIVO_DI_PARTENZA, ge=1, le=7)
 
 
 class ModificaGruppo(BaseModel):
     nome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=30)
     mascotte: str | None = None
+    giorni_settimana: int | None = Field(default=None, ge=1, le=7)
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
 
 
@@ -217,131 +236,152 @@ def oggi_di(utente: dict) -> date:
     return oggi_in(utente["fuso"])
 
 
+def mese_di(giorno: date) -> str:
+    return giorno.strftime("%Y-%m")
+
+
 def secondi_da(momento: str) -> int:
     """Quanti secondi sono passati da un momento salvato nel database."""
     passato = ora() - datetime.fromisoformat(momento)
     return int(passato.total_seconds())
 
 
-# --- Streak personale ---
-# "giorni" è un dizionario {giorno: stato} con tutti i giorni di una persona, tranne quelli solo iniziati.
-
-COPERTI = ["studiato", "riposo", "protetto", "recuperato"]
-
-
-def leggi_giorni(db: Database, id_utente: str) -> dict:
-    giorni = {}
-    righe = db.leggi_tutti(
-        "SELECT giorno, stato FROM giorni WHERE id_utente = ? AND stato <> 'iniziato'",
-        (id_utente,),
-    )
-    for riga in righe:
-        giorni[date.fromisoformat(riga["giorno"])] = riga["stato"]
-    return giorni
+# --- Streak ---
+# Le regole sono le stesse per una persona, per un gruppo e per una coppia di amici. Ogni settimana, da lunedì
+# a domenica, ha un obiettivo di giorni da studiare. Il numero sale di uno al giorno sulla fiducia, anche nei giorni
+# senza studio. A fine settimana si fa il conto: ogni giorno mancante costa un salva-streak, e se non bastano
+# si riparte da zero. Il risultato non si salva: si ricalcola ogni volta dai giorni studiati, così è giusto anche
+# per chi torna dopo un mese e non serve un programma che gira di notte.
 
 
 def lunedi_di(giorno: date) -> date:
     return giorno - timedelta(days=giorno.weekday())
 
 
-def copri_giorni_saltati(giorni: dict, protezioni: int, oggi: date) -> dict:
-    """Decide cosa succede ai giorni saltati fino a ieri, uno alla volta e in ordine.
-
-    Per ogni giorno si usa prima il riposo gratis della settimana, poi una protezione.
-    Se non c'è più niente quel giorno è "perso" e la streak si rompe lì.
-    """
-    nuovi = {}
-    if len(giorni) == 0:
-        return nuovi
-    ultimo = max(giorni)
-    if giorni[ultimo] == "perso":
-        # la streak è già rotta: una protezione comprata dopo non la aggiusta
-        return nuovi
-
-    settimane_col_riposo = []
-    for giorno in giorni:
-        if giorni[giorno] == "riposo":
-            settimane_col_riposo.append(lunedi_di(giorno))
-
-    giorno = ultimo + timedelta(days=1)
-    while giorno < oggi:
-        if lunedi_di(giorno) not in settimane_col_riposo:
-            nuovi[giorno] = "riposo"
-            settimane_col_riposo.append(lunedi_di(giorno))
-        elif protezioni > 0:
-            nuovi[giorno] = "protetto"
-            protezioni = protezioni - 1
-        else:
-            nuovi[giorno] = "perso"
-            break
-        giorno = giorno + timedelta(days=1)
-    return nuovi
+def giorni_fatti(studiati: set[date], lunedi: date) -> list[date]:
+    """I giorni studiati nella settimana che comincia quel lunedì, in ordine."""
+    fatti = []
+    for numero in range(7):
+        giorno = lunedi + timedelta(days=numero)
+        if giorno in studiati:
+            fatti.append(giorno)
+    return fatti
 
 
-def calcola_streak(giorni: dict, oggi: date) -> int:
-    """Conta all'indietro i giorni studiati. Riposi e protezioni tengono viva la streak ma non la allungano."""
-    giorno = oggi
-    if len(giorni) > 0:
-        # chi vola verso ovest può aver già studiato in un giorno che lì deve ancora arrivare
-        giorno = max(oggi, max(giorni))
-    if giorni.get(giorno) not in COPERTI:
-        # oggi non ha ancora studiato, ma ha tempo fino a mezzanotte
-        giorno = giorno - timedelta(days=1)
-    streak = 0
-    while giorni.get(giorno) in COPERTI:
-        if giorni[giorno] == "studiato":
-            streak = streak + 1
-        giorno = giorno - timedelta(days=1)
-    return streak
-
-
-def giorni_da_recuperare(giorni: dict, oggi: date) -> list[date]:
-    """I giorni da riempire per riparare la streak. Lista vuota se non è rotta o se è troppo tardi."""
-    persi = []
-    for giorno in giorni:
-        if giorni[giorno] == "perso":
-            persi.append(giorno)
-    if len(persi) == 0:
-        return []
-
-    giorno = max(persi)
-    if (oggi - giorno).days > GIORNI_PER_RECUPERARE:
-        return []
-    da_riempire = []
-    while giorno < oggi:
-        if giorni.get(giorno) not in COPERTI:
-            da_riempire.append(giorno)
-        giorno = giorno + timedelta(days=1)
-    return da_riempire
-
-
-def segna_giorno(db: Database, id_utente: str, giorno: date, stato: str) -> None:
-    db.esegui(
-        """INSERT INTO giorni (id_utente, giorno, stato) VALUES (?, ?, ?)
-           ON CONFLICT (id_utente, giorno) DO UPDATE SET stato = excluded.stato""",
-        (id_utente, giorno.isoformat(), stato),
-    )
-
-
-def aggiorna_streak(db: Database, utente: dict) -> dict:
-    """Salva cosa è successo ai giorni saltati e restituisce tutti i giorni."""
-    giorni = leggi_giorni(db, utente["id"])
-    nuovi = copri_giorni_saltati(giorni, utente["protezioni"], oggi_di(utente))
-    for giorno in nuovi:
-        segna_giorno(db, utente["id"], giorno, nuovi[giorno])
-        giorni[giorno] = nuovi[giorno]
-        if nuovi[giorno] == "protetto":
-            db.esegui("UPDATE utenti SET protezioni = protezioni - 1 WHERE id = ?", (utente["id"],))
-            utente["protezioni"] = utente["protezioni"] - 1
+def obiettivo_della_settimana(obiettivi: dict, lunedi: date) -> int:
+    """In "obiettivi" c'è una voce per ogni cambio, {lunedì da cui vale: giorni}. Conta l'ultimo già cominciato."""
+    giorni = OBIETTIVO_DI_PARTENZA
+    for dal in sorted(obiettivi):
+        if dal <= lunedi.isoformat():
+            giorni = obiettivi[dal]
     return giorni
 
 
-def streak_di(db: Database, utente: dict) -> int:
-    """La streak di una persona, senza salvare niente: serve per guardare quella degli amici."""
-    oggi = oggi_di(utente)
-    giorni = leggi_giorni(db, utente["id"])
-    giorni.update(copri_giorni_saltati(giorni, utente["protezioni"], oggi))
-    return calcola_streak(giorni, oggi)
+def conta_streak(studiati: set[date], obiettivi: dict, salva_al_mese: int, oggi: date) -> dict:
+    """Rifà il conto di tutte le settimane, dal primo giorno studiato a oggi."""
+    lunedi = lunedi_di(oggi)
+    if len(studiati) > 0:
+        # chi vola verso ovest può aver già studiato in un giorno che lì deve ancora arrivare
+        oggi = max(oggi, max(studiati))
+        lunedi = lunedi_di(min(studiati))
+    questo_lunedi = lunedi_di(oggi)
+
+    inizio = None  # il primo giorno della streak di adesso
+    usati = Counter()  # quanti salva-streak in ogni mese
+    while lunedi < questo_lunedi:
+        fatti = giorni_fatti(studiati, lunedi)
+        if inizio is None and len(fatti) > 0:
+            inizio = fatti[0]
+        # chi comincia a metà settimana non perde niente: per lui il primo conto è quello della settimana dopo
+        if inizio is not None and inizio <= lunedi:
+            mancanti = max(0, obiettivo_della_settimana(obiettivi, lunedi) - len(fatti))
+            # una settimana a cavallo di due mesi si conta nel mese della sua domenica
+            mese = mese_di(lunedi + timedelta(days=6))
+            if mancanti <= salva_al_mese - usati[mese]:
+                usati[mese] = usati[mese] + mancanti
+            else:
+                # non bastano: la streak si rompe, e quelli rimasti restano per la prossima
+                inizio = None
+        lunedi = lunedi + timedelta(days=7)
+
+    fatti = giorni_fatti(studiati, questo_lunedi)
+    if inizio is None and len(fatti) > 0:
+        inizio = fatti[0]
+    streak = 0
+    partenza = oggi  # se non è ancora cominciata, il primo giorno possibile è oggi
+    if inizio is not None:
+        streak = (oggi - inizio).days + 1
+        partenza = inizio
+    return {
+        "streak": streak,
+        "fatta_oggi": oggi in studiati,
+        "settimana": {
+            "fatti": len(fatti),
+            "obiettivo": obiettivo_della_settimana(obiettivi, questo_lunedi),
+            "obiettivo_prossimo": obiettivo_della_settimana(obiettivi, questo_lunedi + timedelta(days=7)),
+            "salva_streak": salva_al_mese - usati[mese_di(oggi)],
+            "libera": partenza > questo_lunedi,
+        },
+    }
+
+
+def con_nuovo_obiettivo(obiettivi: str, giorni: int, streak: int, oggi: date) -> str:
+    """Aggiunge un cambio agli obiettivi salvati, che nel database sono un testo JSON.
+
+    Vale dal lunedì dopo, così nessuno abbassa l'obiettivo la domenica sera. Con la streak a zero
+    non c'è niente da proteggere e vale subito: è il caso di chi sceglie appena iscritto.
+    """
+    dal = lunedi_di(oggi)
+    if streak > 0:
+        dal = dal + timedelta(days=7)
+    tutti = json.loads(obiettivi)
+    tutti[dal.isoformat()] = giorni
+    return json.dumps(tutti)
+
+
+def leggi_date(righe: list[dict]) -> set[date]:
+    studiati = set()
+    for riga in righe:
+        studiati.add(date.fromisoformat(riga["giorno"]))
+    return studiati
+
+
+def streak_di(db: Database, utente: dict) -> dict:
+    """La streak personale."""
+    righe = db.leggi_tutti(
+        "SELECT giorno FROM giorni WHERE id_utente = ? AND stato = 'studiato'",
+        (utente["id"],),
+    )
+    return conta_streak(leggi_date(righe), json.loads(utente["obiettivi_giorni"]), SALVA_STREAK, oggi_di(utente))
+
+
+def streak_insieme(db: Database, amicizia: dict) -> dict:
+    """La streak di due amici. "amicizia" ha anche il fuso, come in leggi_amicizie."""
+    righe = db.leggi_tutti(
+        "SELECT giorno FROM giorni_amici WHERE primo = ? AND secondo = ?",
+        (amicizia["primo"], amicizia["secondo"]),
+    )
+    obiettivi = json.loads(amicizia["obiettivi_giorni"])
+    return conta_streak(leggi_date(righe), obiettivi, SALVA_STREAK_AMICI, oggi_in(amicizia["fuso"]))
+
+
+def streak_gruppo(db: Database, gruppo: dict) -> dict:
+    """La streak di un gruppo. "gruppo" ha anche il fuso, come in leggi_gruppo."""
+    righe = db.leggi_tutti("SELECT giorno FROM giorni_gruppo WHERE id_gruppo = ?", (gruppo["id"],))
+    obiettivi = json.loads(gruppo["obiettivi_giorni"])
+    return conta_streak(leggi_date(righe), obiettivi, SALVA_STREAK, oggi_in(gruppo["fuso"]))
+
+
+@router.patch("/streak")
+def cambia_obiettivo(dati: Obiettivo, utente: dict = Depends(utente_corrente)) -> dict:
+    """Quanti giorni a settimana vuole studiare la persona."""
+    with Database() as db:
+        utente = blocca_utente(db, utente["id"])
+        streak = streak_di(db, utente)["streak"]
+        nuovi = con_nuovo_obiettivo(utente["obiettivi_giorni"], dati.giorni_settimana, streak, oggi_di(utente))
+        db.esegui("UPDATE utenti SET obiettivi_giorni = ? WHERE id = ?", (nuovi, utente["id"]))
+        utente["obiettivi_giorni"] = nuovi
+        return streak_di(db, utente)
 
 
 def mascotte(streak: int) -> dict:
@@ -371,7 +411,7 @@ def oggetti_del_mese(db: Database, id_utente: str, mese: str) -> list[str]:
 
 def dai_oggetto_stanza(db: Database, utente: dict) -> list[str]:
     """Dà il primo oggetto che manca nella stanza di questo mese. Lista vuota se la stanza è già completa."""
-    mese = oggi_di(utente).strftime("%Y-%m")
+    mese = mese_di(oggi_di(utente))
     gia_avuti = oggetti_del_mese(db, utente["id"], mese)
     for oggetto in OGGETTI_STANZA:
         if oggetto not in gia_avuti:
@@ -386,7 +426,7 @@ def dai_oggetto_stanza(db: Database, utente: dict) -> list[str]:
 def stanza_del_mese(db: Database, utente: dict) -> dict:
     """Il mese fa parte della chiave della tabella: il primo del mese la stanza riparte vuota da sola."""
     oggi = oggi_di(utente)
-    mese = oggi.strftime("%Y-%m")
+    mese = mese_di(oggi)
     return {
         "mese": mese,
         "tema": TEMI_STANZA[oggi.month - 1],
@@ -449,9 +489,11 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
     )
 
     if blocchi_fatti(sessione["secondi"]) > blocchi_prima:
-        # blocco finito: prima si sistemano i giorni saltati, poi oggi diventa un giorno di streak
-        aggiorna_streak(db, utente)
-        segna_giorno(db, utente["id"], oggi, "studiato")
+        # blocco finito: oggi diventa un giorno studiato
+        db.esegui(
+            "UPDATE giorni SET stato = 'studiato' WHERE id_utente = ? AND giorno = ?",
+            (utente["id"], oggi.isoformat()),
+        )
 
 
 def pescata_gratis(db: Database, utente: dict) -> bool:
@@ -460,7 +502,11 @@ def pescata_gratis(db: Database, utente: dict) -> bool:
     # ">=" e non "==": chi torna indietro di un giorno cambiando fuso non deve ripescare
     if utente["giorno_pesca_gratis"] >= oggi.isoformat():
         return False
-    return leggi_giorni(db, utente["id"]).get(oggi) == "studiato"
+    giorno = db.leggi_uno(
+        "SELECT giorno FROM giorni WHERE id_utente = ? AND giorno = ? AND stato = 'studiato'",
+        (utente["id"], oggi.isoformat()),
+    )
+    return giorno is not None
 
 
 def bonus_gia_presi(db: Database, id_utente: str, oggi: date) -> dict:
@@ -491,12 +537,14 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
 
     monete = sum(dettaglio.values())
     aggiungi_monete(db, utente["id"], monete)
+    streak = streak_di(db, utente)
 
     riepilogo = {
         "minuti": sessione["secondi"] // 60,
         "monete": monete,
         "dettaglio_monete": dettaglio,
-        "streak": calcola_streak(aggiorna_streak(db, utente), oggi),
+        "streak": streak["streak"],
+        "settimana": streak["settimana"],
         "oggetti_stanza": oggetti,
         "pescata_gratis": pescata_gratis(db, utente),
     }
@@ -611,43 +659,36 @@ def altro_amico(amicizia: dict, id_utente: str) -> str:
     return amicizia["primo"]
 
 
-# le prossime due funzioni valgono per un'amicizia e per un gruppo: hanno gli stessi campi
-
-
-def giorni_da_ultima_insieme(legame: dict) -> int:
-    ultimo = date.fromisoformat(legame["ultimo_giorno"])
-    return (oggi_in(legame["fuso"]) - ultimo).days
-
-
-def streak_insieme(legame: dict) -> int:
-    """Zero se è passato troppo tempo dall'ultima sessione condivisa."""
-    if legame["ultimo_giorno"] == "":
-        return 0
-    if giorni_da_ultima_insieme(legame) > GIORNI_TRA_SESSIONI_INSIEME:
-        return 0
-    return legame["streak"]
+def blocca_amicizia(db: Database, uno: str, altro: str) -> dict | None:
+    """Come blocca_utente: mette in fila le modifiche alla stessa amicizia. None se non sono amici."""
+    primo, secondo = coppia(uno, altro)
+    db.esegui("UPDATE amicizie SET stato = stato WHERE primo = ? AND secondo = ?", (primo, secondo))
+    for amicizia in leggi_amicizie(db, primo):
+        if amicizia["secondo"] == secondo:
+            return amicizia
+    return None
 
 
 def puo_iniziare_streak(db: Database, id_utente: str) -> bool:
     """Ogni persona può avere al massimo 5 streak con gli amici accese insieme."""
     accese = 0
     for amicizia in leggi_amicizie(db, id_utente):
-        if streak_insieme(amicizia) > 0:
+        if streak_insieme(db, amicizia)["streak"] > 0:
             accese = accese + 1
     return accese < AMICI_CON_STREAK
 
 
-def allunga_streak_insieme(db: Database, amicizia: dict) -> None:
-    streak = streak_insieme(amicizia)
-    if streak > 0 and giorni_da_ultima_insieme(amicizia) <= 0:
-        # hanno già studiato insieme oggi
+def segna_giorno_amici(db: Database, primo: str, secondo: str) -> None:
+    amicizia = blocca_amicizia(db, primo, secondo)
+    if amicizia is None:
+        # si sono tolti l'amicizia un attimo fa
         return
-    if streak == 0:
-        if not puo_iniziare_streak(db, amicizia["primo"]) or not puo_iniziare_streak(db, amicizia["secondo"]):
+    if streak_insieme(db, amicizia)["streak"] == 0:
+        if not puo_iniziare_streak(db, primo) or not puo_iniziare_streak(db, secondo):
             return
     db.esegui(
-        "UPDATE amicizie SET streak = ?, ultimo_giorno = ? WHERE primo = ? AND secondo = ?",
-        (streak + 1, oggi_in(amicizia["fuso"]).isoformat(), amicizia["primo"], amicizia["secondo"]),
+        "INSERT INTO giorni_amici (primo, secondo, giorno) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        (primo, secondo, oggi_in(amicizia["fuso"]).isoformat()),
     )
 
 
@@ -672,9 +713,8 @@ def membri_del_gruppo(db: Database, id_gruppo: str) -> list[str]:
     return membri
 
 
-def allunga_streak_gruppo(db: Database, id_gruppo: str, hanno_studiato: list[str]) -> None:
-    gruppo = leggi_gruppo(db, id_gruppo)
-    if gruppo is None:
+def segna_giorno_gruppo(db: Database, id_gruppo: str, hanno_studiato: list[str]) -> None:
+    if blocca_gruppo(db, id_gruppo) is None:
         # cancellato mentre studiavano
         return
     membri = membri_del_gruppo(db, id_gruppo)
@@ -688,13 +728,10 @@ def allunga_streak_gruppo(db: Database, id_gruppo: str, hanno_studiato: list[str
         return
     if presenti * 100 < len(membri) * PERCENTO_PRESENTI_GRUPPO:
         return
-    streak = streak_insieme(gruppo)
-    if streak > 0 and giorni_da_ultima_insieme(gruppo) <= 0:
-        # il gruppo ha già studiato oggi
-        return
+    oggi = oggi_in(leggi_gruppo(db, id_gruppo)["fuso"])
     db.esegui(
-        "UPDATE gruppi SET streak = ?, ultimo_giorno = ? WHERE id = ?",
-        (streak + 1, oggi_in(gruppo["fuso"]).isoformat(), id_gruppo),
+        "INSERT INTO giorni_gruppo (id_gruppo, giorno) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        (id_gruppo, oggi.isoformat()),
     )
 
 
@@ -733,10 +770,10 @@ def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str], id_gru
                 amico = altro_amico(amicizia, id_utente)
                 # ogni coppia si guarda una volta sola
                 if amico in valide and id_utente < amico:
-                    allunga_streak_insieme(db, amicizia)
+                    segna_giorno_amici(db, id_utente, amico)
 
         if id_gruppo is not None:
-            allunga_streak_gruppo(db, id_gruppo, list(valide))
+            segna_giorno_gruppo(db, id_gruppo, list(valide))
 
 
 # --- Gruppi ---
@@ -792,7 +829,7 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
     codice = ""
     if mio_posto["stato"] == "membro":
         codice = gruppo["codice"]
-    streak = streak_insieme(gruppo)
+    streak = streak_gruppo(db, gruppo)
     return {
         "id": gruppo["id"],
         "nome": gruppo["nome"],
@@ -804,8 +841,10 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
         "mio_ruolo": mio_ruolo,
         "persone": persone_visibili(db, gruppo, mio_posto["stato"], mio_ruolo),
         "attivo": len(membri_del_gruppo(db, gruppo["id"])) >= PERSONE_MINIME_GRUPPO,
-        "streak": streak,
-        "fatta_oggi": streak > 0 and giorni_da_ultima_insieme(gruppo) <= 0,
+        "streak": streak["streak"],
+        "fatta_oggi": streak["fatta_oggi"],
+        "settimana": streak["settimana"],
+        "umore_mascotte": mascotte(streak["streak"]),
     }
 
 
@@ -902,6 +941,13 @@ def controlla_mascotte(id_mascotte: str) -> None:
     raise errore(404, "mascotte_sconosciuta", "This mascot doesn't exist.")
 
 
+def cambia_obiettivo_gruppo(db: Database, id_gruppo: str, giorni: int) -> None:
+    gruppo = leggi_gruppo(db, id_gruppo)
+    streak = streak_gruppo(db, gruppo)["streak"]
+    nuovi = con_nuovo_obiettivo(gruppo["obiettivi_giorni"], giorni, streak, oggi_in(gruppo["fuso"]))
+    db.esegui("UPDATE gruppi SET obiettivi_giorni = ? WHERE id = ?", (nuovi, id_gruppo))
+
+
 @router.post("/gruppi")
 def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
     controlla_nome_di(utente, dati.nome)
@@ -924,6 +970,7 @@ def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> d
                VALUES (?, ?, 'membro', ?, ?)""",
             (id_gruppo, utente["id"], adesso, adesso),
         )
+        cambia_obiettivo_gruppo(db, id_gruppo, dati.giorni_settimana)
         # se uno degli inviti non va bene si annulla tutto, anche il gruppo
         for id_amico in dati.invitati:
             invita(db, id_gruppo, utente["id"], id_amico)
@@ -998,6 +1045,8 @@ def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends
             db.esegui("UPDATE gruppi SET nome = ? WHERE id = ?", (dati.nome, id_gruppo))
         if dati.mascotte is not None:
             db.esegui("UPDATE gruppi SET mascotte = ? WHERE id = ?", (dati.mascotte, id_gruppo))
+        if dati.giorni_settimana is not None:
+            cambia_obiettivo_gruppo(db, id_gruppo, dati.giorni_settimana)
         if dati.foto is not None:
             salva_foto_gruppo(db, id_gruppo, dati.foto)
         return rileggi_gruppo(db, id_gruppo, utente["id"])
@@ -1104,23 +1153,76 @@ def leggi_utente(db: Database, id_utente: str) -> dict:
     return db.leggi_uno("SELECT * FROM utenti WHERE id = ?", (id_utente,))
 
 
+def scheda_amico(db: Database, amicizia: dict, mio_id: str) -> dict:
+    amico = leggi_utente(db, altro_amico(amicizia, mio_id))
+    insieme = streak_insieme(db, amicizia)
+    proposta = None
+    if amicizia["proposti_da"] != "":
+        proposta = {"giorni_settimana": amicizia["giorni_proposti"], "mia": amicizia["proposti_da"] == mio_id}
+    return {
+        "id": amico["id"],
+        "soprannome": amico["soprannome"],
+        "avatar": json.loads(amico["avatar"]),
+        "presenza": presenza(db, amico),
+        "streak": streak_di(db, amico)["streak"],
+        "streak_insieme": insieme["streak"],
+        "settimana_insieme": insieme["settimana"],
+        "proposta": proposta,
+    }
+
+
 @router.get("/amici")
 def amici(utente: dict = Depends(utente_corrente)) -> list[dict]:
     elenco = []
     with Database() as db:
         for amicizia in leggi_amicizie(db, utente["id"]):
-            amico = leggi_utente(db, altro_amico(amicizia, utente["id"]))
-            elenco.append(
-                {
-                    "id": amico["id"],
-                    "soprannome": amico["soprannome"],
-                    "avatar": json.loads(amico["avatar"]),
-                    "presenza": presenza(db, amico),
-                    "streak": streak_di(db, amico),
-                    "streak_insieme": streak_insieme(amicizia),
-                }
-            )
+            elenco.append(scheda_amico(db, amicizia, utente["id"]))
     return elenco
+
+
+def apri_amicizia(db: Database, uno: str, altro: str) -> dict:
+    amicizia = blocca_amicizia(db, uno, altro)
+    if amicizia is None:
+        raise errore(403, "non_amici", "You can only do this with your friends.")
+    return amicizia
+
+
+@router.post("/amici/{id_utente}/obiettivo")
+def proponi_obiettivo(id_utente: str, dati: Obiettivo, utente: dict = Depends(utente_corrente)) -> dict:
+    """Propone quanti giorni a settimana studiare insieme. Si accetta proponendo lo stesso numero.
+
+    Così nessuno può dire di sì a un numero che l'altro ha appena cambiato.
+    """
+    with Database() as db:
+        amicizia = apri_amicizia(db, utente["id"], id_utente)
+        giorni = dati.giorni_settimana
+        if amicizia["proposti_da"] == id_utente and amicizia["giorni_proposti"] == giorni:
+            streak = streak_insieme(db, amicizia)["streak"]
+            nuovi = con_nuovo_obiettivo(amicizia["obiettivi_giorni"], giorni, streak, oggi_in(amicizia["fuso"]))
+            db.esegui(
+                "UPDATE amicizie SET obiettivi_giorni = ? WHERE primo = ? AND secondo = ?",
+                (nuovi, amicizia["primo"], amicizia["secondo"]),
+            )
+            salva_proposta(db, amicizia, 0, "")
+        else:
+            salva_proposta(db, amicizia, giorni, utente["id"])
+        return scheda_amico(db, blocca_amicizia(db, utente["id"], id_utente), utente["id"])
+
+
+@router.delete("/amici/{id_utente}/obiettivo")
+def togli_proposta(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Vale per rifiutare la proposta dell'altro e per ritirare la propria."""
+    with Database() as db:
+        amicizia = apri_amicizia(db, utente["id"], id_utente)
+        salva_proposta(db, amicizia, 0, "")
+        return scheda_amico(db, blocca_amicizia(db, utente["id"], id_utente), utente["id"])
+
+
+def salva_proposta(db: Database, amicizia: dict, giorni: int, proposti_da: str) -> None:
+    db.esegui(
+        "UPDATE amicizie SET giorni_proposti = ?, proposti_da = ? WHERE primo = ? AND secondo = ?",
+        (giorni, proposti_da, amicizia["primo"], amicizia["secondo"]),
+    )
 
 
 @router.get("/profilo/{id_utente}")
@@ -1142,7 +1244,7 @@ def profilo(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
         )
         for riga in righe:
             materie.append(riga["materia"])
-        streak = streak_di(db, persona)
+        streak = streak_di(db, persona)["streak"]
         immagine = immagine_banner(db, persona)
 
     return {
@@ -1251,21 +1353,6 @@ def calendario(db: Database, utente: dict) -> list[dict]:
     return giorni
 
 
-def recupero(giorni: dict, minuti_oggi: int, oggi: date) -> dict | None:
-    """Cosa offrire a chi ha appena perso la streak. None se non c'è niente da riparare."""
-    da_riempire = giorni_da_recuperare(giorni, oggi)
-    if len(da_riempire) == 0:
-        return None
-    riparati = dict(giorni)
-    for giorno in da_riempire:
-        riparati[giorno] = "recuperato"
-    return {
-        "streak": calcola_streak(riparati, oggi),
-        "minuti_richiesti": MINUTI_PER_RECUPERARE,
-        "minuti_fatti": minuti_oggi,
-    }
-
-
 @router.get("/progressi")
 def progressi(utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
@@ -1276,74 +1363,34 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
                 chiudi_sessione(db, utente, sessione, FineSessione())
 
         oggi = oggi_di(utente)
-        giorni = aggiorna_streak(db, utente)
-        streak = calcola_streak(giorni, oggi)
-        minuti_oggi = secondi_del_giorno(db, utente["id"], oggi) // 60
-
-        riposo_usato = False
-        for giorno in giorni:
-            if giorni[giorno] == "riposo" and lunedi_di(giorno) == lunedi_di(oggi):
-                riposo_usato = True
+        streak = streak_di(db, utente)
 
         streak_amici = []
         for amicizia in leggi_amicizie(db, utente["id"]):
-            insieme = streak_insieme(amicizia)
-            if insieme > 0:
+            insieme = streak_insieme(db, amicizia)
+            if insieme["streak"] > 0:
                 amico = leggi_utente(db, altro_amico(amicizia, utente["id"]))
                 streak_amici.append(
                     {
                         "id": amico["id"],
                         "soprannome": amico["soprannome"],
                         "avatar": json.loads(amico["avatar"]),
-                        "streak": insieme,
-                        "fatta_oggi": giorni_da_ultima_insieme(amicizia) <= 0,
+                        "streak": insieme["streak"],
+                        "fatta_oggi": insieme["fatta_oggi"],
+                        "settimana": insieme["settimana"],
                     }
                 )
 
         return {
-            "streak": streak,
-            "studiato_oggi": giorni.get(oggi) == "studiato",
-            "protezioni": utente["protezioni"],
-            "riposo_usato": riposo_usato,
-            "recupero": recupero(giorni, minuti_oggi, oggi),
-            "minuti_oggi": minuti_oggi,
+            "streak": streak["streak"],
+            "studiato_oggi": streak["fatta_oggi"],
+            "settimana": streak["settimana"],
+            "minuti_oggi": secondi_del_giorno(db, utente["id"], oggi) // 60,
             "obiettivo_minuti": utente["obiettivo_minuti"],
             "calendario": calendario(db, utente),
-            "mascotte": mascotte(streak),
+            "mascotte": mascotte(streak["streak"]),
             "stanza_mese": stanza_del_mese(db, utente),
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),
             "pescata_gratis": pescata_gratis(db, utente),
         }
-
-
-@router.post("/streak/protezione")
-def compra_protezione(utente: dict = Depends(utente_corrente)) -> dict:
-    with Database() as db:
-        utente = blocca_utente(db, utente["id"])
-        # prima si chiudono i conti con i giorni passati: la protezione vale solo da oggi in poi
-        aggiorna_streak(db, utente)
-        if utente["protezioni"] >= PROTEZIONI_MASSIME:
-            messaggio = f"You already have the maximum of {PROTEZIONI_MASSIME} streak freezes."
-            raise errore(409, "protezioni_massime", messaggio)
-        togli_monete(db, utente["id"], PREZZO_PROTEZIONE)
-        db.esegui("UPDATE utenti SET protezioni = protezioni + 1 WHERE id = ?", (utente["id"],))
-    return {"protezioni": utente["protezioni"] + 1, "monete": utente["monete"] - PREZZO_PROTEZIONE}
-
-
-@router.post("/streak/recupera")
-def recupera_streak(utente: dict = Depends(utente_corrente)) -> dict:
-    with Database() as db:
-        utente = blocca_utente(db, utente["id"])
-        oggi = oggi_di(utente)
-        giorni = aggiorna_streak(db, utente)
-        da_riempire = giorni_da_recuperare(giorni, oggi)
-        if len(da_riempire) == 0:
-            raise errore(409, "niente_da_recuperare", "There is no streak to repair right now.")
-        if secondi_del_giorno(db, utente["id"], oggi) < MINUTI_PER_RECUPERARE * 60:
-            messaggio = f"Study {MINUTI_PER_RECUPERARE} minutes today to repair your streak."
-            raise errore(409, "minuti_insufficienti", messaggio)
-        for giorno in da_riempire:
-            segna_giorno(db, utente["id"], giorno, "recuperato")
-            giorni[giorno] = "recuperato"
-    return {"streak": calcola_streak(giorni, oggi)}

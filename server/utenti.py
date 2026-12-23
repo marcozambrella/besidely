@@ -57,7 +57,7 @@ TABELLE = [
         banner TEXT NOT NULL DEFAULT '',
         preferenze TEXT NOT NULL DEFAULT '{}',
         monete INTEGER NOT NULL DEFAULT 0,
-        protezioni INTEGER NOT NULL DEFAULT 0,
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}',
         pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
         giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
         ultimo_segno TEXT NOT NULL DEFAULT '',
@@ -98,18 +98,20 @@ TABELLE = [
         creato TEXT NOT NULL
     )""",
     # una riga sola per ogni coppia: "primo" è sempre l'id che viene prima in ordine alfabetico.
-    # stato: richiesta | amici. La streak insieme la fa crescere progressi.py
+    # stato: richiesta | amici. "obiettivi_giorni" serve alla streak, che calcola progressi.py. Le due colonne dopo
+    # sono la proposta di cambiarlo, che aspetta il sì dell'altra persona
     """CREATE TABLE IF NOT EXISTS amicizie (
         primo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         secondo TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         stato TEXT NOT NULL,
         chiesta_da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creata TEXT NOT NULL,
-        streak INTEGER NOT NULL DEFAULT 0,
-        ultimo_giorno TEXT NOT NULL DEFAULT '',
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}',
+        giorni_proposti INTEGER NOT NULL DEFAULT 0,
+        proposti_da TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (primo, secondo)
     )""",
-    # un gruppo studia sempre con le stesse persone e ha una streak sua, che fa crescere progressi.py.
+    # un gruppo studia sempre con le stesse persone e ha una streak sua, che calcola progressi.py.
     # "codice" serve a chiedere di entrare. "foto" cambia a ogni foto nuova: così il sito sa quando riscaricarla
     """CREATE TABLE IF NOT EXISTS gruppi (
         id TEXT PRIMARY KEY,
@@ -119,8 +121,7 @@ TABELLE = [
         foto TEXT NOT NULL DEFAULT '',
         creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creato TEXT NOT NULL,
-        streak INTEGER NOT NULL DEFAULT 0,
-        ultimo_giorno TEXT NOT NULL DEFAULT ''
+        obiettivi_giorni TEXT NOT NULL DEFAULT '{}'
     )""",
     """CREATE TABLE IF NOT EXISTS foto_gruppi (
         id_gruppo TEXT PRIMARY KEY REFERENCES gruppi(id) ON DELETE CASCADE,

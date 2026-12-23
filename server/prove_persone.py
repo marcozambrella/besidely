@@ -3,6 +3,7 @@
 Per lanciarle: uv run pytest prove_persone.py
 """
 
+import json
 import os
 import random
 import tempfile
@@ -270,7 +271,7 @@ def test_soprannome_e_gruppo_passano_dal_filtro():
 
 
 def test_nome_segnalato_da_cambiare():
-    furbo, furbo_h = nuovo_utente("furbo")
+    furbo, furbo_h = nuovo_utente("nomefurbo")
     onesto, onesto_h = nuovo_utente("onesto")
     # la parolaccia è nascosta dentro una parola più lunga: il primo controllo non la vede
     assert client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h).status_code == 200
@@ -522,108 +523,166 @@ def test_sessione_di_un_altro_non_si_tocca(orologio):
 # --- Streak ---
 
 
-def test_streak_riposo_protezione_e_rottura():
-    # lunedì studiato, poi più niente
-    lunedi = date(2026, 1, 12)
-    giorni = {lunedi: "studiato"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, lunedi + timedelta(days=2))
-    assert nuovi == {date(2026, 1, 13): "riposo"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, lunedi + timedelta(days=3))
-    assert nuovi == {date(2026, 1, 13): "riposo", date(2026, 1, 14): "perso"}
-
-    nuovi = progressi.copri_giorni_saltati(giorni, 2, lunedi + timedelta(days=9))
-    assert nuovi == {
-        date(2026, 1, 13): "riposo",
-        date(2026, 1, 14): "protetto",
-        date(2026, 1, 15): "protetto",
-        date(2026, 1, 16): "perso",
-    }
-
-    # il riposo torna ogni lunedì: con sei giorni studiati a settimana la streak dura per sempre
-    giorni = {}
-    giorno = lunedi
-    for _ in range(60):
-        if giorno.weekday() != 6:
-            giorni[giorno] = "studiato"
-        giorni.update(progressi.copri_giorni_saltati(giorni, 0, giorno + timedelta(days=1)))
-        giorno = giorno + timedelta(days=1)
-    assert "perso" not in giorni.values()
+# lunedì 11 gennaio 2027: gennaio ha le domeniche 17, 24 e 31 dopo questo lunedì
+LUNEDI = date(2027, 1, 11)
 
 
-def test_streak_cresce_e_il_riposo_non_la_allunga(orologio):
-    _, intestazione = nuovo_utente("cresce")
+def giorni_dal_lunedi(*numeri: int) -> set[date]:
+    """giorni_dal_lunedi(0, 2, 7) sono lunedì, mercoledì e il lunedì dopo."""
+    giorni = set()
+    for numero in numeri:
+        giorni.add(LUNEDI + timedelta(days=numero))
+    return giorni
+
+
+def conto(studiati: set, dopo: int, obiettivi: dict | None = None, salva: int = 4) -> dict:
+    """Il conto visto "dopo" giorni dal lunedì, con obiettivo 3 se non si dice altro."""
+    if obiettivi is None:
+        obiettivi = {"2027-01-01": 3}
+    return progressi.conta_streak(studiati, obiettivi, salva, LUNEDI + timedelta(days=dopo))
+
+
+def test_streak_sale_sulla_fiducia_e_a_fine_settimana_si_fa_il_conto():
+    lunedi_e_mercoledi = giorni_dal_lunedi(0, 2)
+    # sale di uno al giorno, anche nei giorni senza studio
+    for dopo in range(7):
+        assert conto(giorni_dal_lunedi(0), dopo)["streak"] == dopo + 1
+    domenica = conto(lunedi_e_mercoledi, 6)
+    assert domenica["streak"] == 7
+    assert domenica["settimana"]["fatti"] == 2
+    assert domenica["settimana"]["salva_streak"] == 4
+
+    # il lunedì manca un giorno: un salva-streak lo copre e la streak continua
+    dopo = conto(lunedi_e_mercoledi, 7)
+    assert dopo["streak"] == 8
+    assert dopo["settimana"]["salva_streak"] == 3
+    # senza salva-streak si riparte da zero
+    assert conto(lunedi_e_mercoledi, 7, salva=0)["streak"] == 0
+    # studiare più del necessario non dà salva-streak in più
+    assert conto(giorni_dal_lunedi(0, 1, 2, 3, 4), 7)["settimana"]["salva_streak"] == 4
+
+
+def test_salva_streak_finiti_e_non_sprecati():
+    # obiettivo 6: la prima settimana ne mancano 3 su 4, la seconda ne mancano 2 e ne resta uno solo
+    studiati = giorni_dal_lunedi(0, 1, 2, 7, 8, 9, 10)
+    obiettivi = {"2027-01-01": 6}
+    assert conto(studiati, 13, obiettivi)["streak"] == 14
+    rotta = conto(studiati, 14, obiettivi)
+    assert rotta["streak"] == 0
+    # quello rimasto non si spreca: è lì per la streak nuova
+    assert rotta["settimana"]["salva_streak"] == 1
+
+    # riparte dal primo giorno studiato. Era un mercoledì: quella settimana non si conta
+    ripresa = studiati | giorni_dal_lunedi(16)
+    assert conto(ripresa, 16, obiettivi)["streak"] == 1
+    assert conto(ripresa, 16, obiettivi)["settimana"]["libera"]
+    assert conto(ripresa, 21, obiettivi)["streak"] == 6
+    # la settimana dopo, senza studiare, si conta: domenica 7 febbraio i salva-streak nuovi sono 4 e ne servono 6
+    assert conto(ripresa, 28, obiettivi)["streak"] == 0
+
+
+def test_chi_torna_dopo_settimane_trova_il_conto_giusto():
+    # obiettivo 2: la prima settimana va bene, poi più niente. Due settimane costano 4 salva-streak, la terza 2
+    obiettivi = {"2027-01-01": 2}
+    studiati = giorni_dal_lunedi(0, 1)
+    assert conto(studiati, 14, obiettivi)["settimana"]["salva_streak"] == 2
+    assert conto(studiati, 21, obiettivi)["settimana"]["salva_streak"] == 4  # è già febbraio
+    assert conto(studiati, 21, obiettivi)["streak"] == 22
+    # nessuno ha aperto l'app per due mesi: il conto viene come se l'avesse guardata ogni lunedì
+    assert conto(studiati, 60, obiettivi)["streak"] == 0
+
+
+def test_settimana_a_cavallo_di_due_mesi_e_di_due_anni():
+    # da lunedì 28 dicembre a domenica 3 gennaio: si paga con i salva-streak di gennaio
+    obiettivi = {"2026-12-01": 5}
+    studiati = {date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 28)}
+    # la settimana di Natale ne usa 3 di dicembre
+    a_san_silvestro = progressi.conta_streak(studiati, obiettivi, 4, date(2026, 12, 31))
+    assert a_san_silvestro["streak"] == 11
+    assert a_san_silvestro["settimana"]["salva_streak"] == 1
+    # il primo del mese tornano 4, e quello avanzato non si somma
+    a_capodanno = progressi.conta_streak(studiati, obiettivi, 4, date(2027, 1, 1))
+    assert a_capodanno["streak"] == 12
+    assert a_capodanno["settimana"]["salva_streak"] == 4
+    # ne mancano 3: con quello rimasto di dicembre non sarebbero bastati
+    studiati.add(date(2027, 1, 2))
+    lunedi_dopo = progressi.conta_streak(studiati, obiettivi, 4, date(2027, 1, 4))
+    assert lunedi_dopo["streak"] == 15
+    assert lunedi_dopo["settimana"]["salva_streak"] == 1
+
+    # se la domenica è l'ultimo del mese si usano quelli di quel mese: lunedì 1 febbraio sono di nuovo 4
+    febbraio = conto(giorni_dal_lunedi(14), 21)
+    assert febbraio["streak"] == 8
+    assert febbraio["settimana"]["salva_streak"] == 4
+
+
+def test_chi_comincia_a_meta_settimana_non_perde_niente():
+    # primo giorno giovedì, obiettivo 7 e nessun salva-streak: la settimana è libera
+    obiettivi = {"2027-01-01": 7}
+    giovedi = giorni_dal_lunedi(3)
+    assert conto(giovedi, 3, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giovedi, 7, obiettivi, 0)["streak"] == 5
+    assert not conto(giovedi, 7, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giovedi, 14, obiettivi, 0)["streak"] == 0
+    # chi comincia di lunedì ha tutta la settimana davanti: per lui conta
+    assert not conto(giorni_dal_lunedi(0), 0, obiettivi, 0)["settimana"]["libera"]
+    assert conto(giorni_dal_lunedi(0), 7, obiettivi, 0)["streak"] == 0
+    # chi non ha mai studiato non ha niente da perdere
+    assert conto(set(), 40)["streak"] == 0
+
+
+def test_obiettivo_cambiato_vale_dalla_settimana_dopo(orologio):
+    _, intestazione = nuovo_utente("cambiaobiettivo")
+    assert leggi_progressi(intestazione)["settimana"]["obiettivo"] == progressi.OBIETTIVO_DI_PARTENZA
+    # appena iscritto sceglie: la streak è a zero e vale subito
+    scelto = client.patch("/api/streak", json={"giorni_settimana": 6}, headers=intestazione).json()
+    assert [scelto["settimana"]["obiettivo"], scelto["settimana"]["obiettivo_prossimo"]] == [6, 6]
+
     studia(orologio, intestazione, 15)
+    # domenica prova ad abbassarlo: per questa settimana resta 6
+    orologio.avanti(giorni=6)
+    furbo = client.patch("/api/streak", json={"giorni_settimana": 1}, headers=intestazione).json()
+    assert furbo["streak"] == 7
+    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 1]
+    # lunedì ne mancavano 5 su 6, e 4 salva-streak non bastano
     orologio.avanti(giorni=1)
-    assert leggi_progressi(intestazione)["streak"] == 1
-    assert studia(orologio, intestazione, 15)["streak"] == 2
+    dopo = leggi_progressi(intestazione)
+    assert dopo["streak"] == 0
+    assert dopo["settimana"] == {
+        "fatti": 0,
+        "obiettivo": 1,
+        "obiettivo_prossimo": 1,
+        "salva_streak": 4,
+        "libera": False,
+    }
+    for sbagliato in [0, 8]:
+        risposta = client.patch("/api/streak", json={"giorni_settimana": sbagliato}, headers=intestazione)
+        assert risposta.status_code == 422
+
+
+def test_cambi_di_obiettivo_nel_passato():
+    # le settimane già passate tengono l'obiettivo di allora
+    obiettivi = {"2027-01-01": 2, "2027-01-18": 5}
+    studiati = giorni_dal_lunedi(0, 1, 7, 8, 9)
+    dopo = conto(studiati, 14, obiettivi)
+    assert dopo["streak"] == 15
+    assert dopo["settimana"]["salva_streak"] == 2
+
+
+def test_streak_e_fiamma_nella_sessione(orologio):
+    _, intestazione = nuovo_utente("fiamma")
+    primo = studia(orologio, intestazione, 15)
+    assert [primo["streak"], primo["settimana"]["fatti"]] == [1, 1]
+    # una seconda sessione lo stesso giorno non allunga niente
+    secondo = studia(orologio, intestazione, 15)
+    assert [secondo["streak"], secondo["settimana"]["fatti"]] == [1, 1]
     orologio.avanti(giorni=2)
     progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 2
-    assert progresso["riposo_usato"] is True
-    assert studia(orologio, intestazione, 15)["streak"] == 3
-
-
-def test_protezione_comprata_e_consumata(orologio):
-    utente, intestazione = nuovo_utente("protezione")
-    assert client.post("/api/streak/protezione", headers=intestazione).status_code == 409
-    regala_monete(utente, 1000)
-    studia(orologio, intestazione, 15)
-    client.post("/api/streak/protezione", headers=intestazione)
-    risposta = client.post("/api/streak/protezione", headers=intestazione).json()
-    assert risposta == {"protezioni": 2, "monete": 1015 - 400}
-    terza = client.post("/api/streak/protezione", headers=intestazione)
-    assert terza.json()["detail"]["codice"] == "protezioni_massime"
-
-    # tre giorni saltati: un riposo e due protezioni
-    orologio.avanti(giorni=4)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 1
-    assert progresso["protezioni"] == 0
-
-
-def test_protezione_comprata_dopo_non_aggiusta(orologio):
-    utente, intestazione = nuovo_utente("tardi")
-    studia(orologio, intestazione, 15)
-    regala_monete(utente, 200)
-    orologio.avanti(giorni=3)
-    # nessuno ha guardato i progressi nel frattempo: comprare adesso non deve salvare i giorni passati
-    client.post("/api/streak/protezione", headers=intestazione)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 0
-    assert progresso["protezioni"] == 1
-
-
-def test_recupero_entro_due_giorni(orologio):
-    _, intestazione = nuovo_utente("recupera")
-    studia(orologio, intestazione, 15)
-    orologio.avanti(giorni=1)
-    studia(orologio, intestazione, 15)
-    # martedì studiato, mercoledì riposo, giovedì perso: venerdì e sabato si può ancora recuperare
-    orologio.avanti(giorni=4)
-    progresso = leggi_progressi(intestazione)
-    assert progresso["streak"] == 0
-    assert progresso["mascotte"] == {"livello": 0, "umore": "assonnato"}
-    assert progresso["recupero"]["streak"] == 2
-
-    presto = client.post("/api/streak/recupera", headers=intestazione)
-    assert presto.json()["detail"]["codice"] == "minuti_insufficienti"
-    studia(orologio, intestazione, 30)
-    assert client.post("/api/streak/recupera", headers=intestazione).json() == {"streak": 3}
-    dopo = client.post("/api/streak/recupera", headers=intestazione)
-    assert dopo.json()["detail"]["codice"] == "niente_da_recuperare"
-
-
-def test_recupero_troppo_tardi(orologio):
-    _, intestazione = nuovo_utente("troppotardi")
-    studia(orologio, intestazione, 15)
-    # lunedì studiato, martedì riposo, mercoledì perso: sabato sono passati tre giorni
-    orologio.avanti(giorni=5)
-    studia(orologio, intestazione, 30)
-    risposta = client.post("/api/streak/recupera", headers=intestazione)
-    assert risposta.json()["detail"]["codice"] == "niente_da_recuperare"
-    assert leggi_progressi(intestazione)["streak"] == 1
+    assert [progresso["streak"], progresso["studiato_oggi"]] == [3, False]
+    assert progresso["mascotte"]["livello"] == 2
+    terzo = studia(orologio, intestazione, 15)
+    assert [terzo["streak"], terzo["settimana"]["fatti"]] == [3, 2]
+    assert leggi_progressi(intestazione)["studiato_oggi"] is True
 
 
 def test_mascotte_mai_triste():
@@ -678,12 +737,51 @@ def test_streak_insieme_solo_con_sessione_condivisa(orologio):
     assert insieme[0]["id"] == ben["id"]
     assert insieme[0]["streak"] == 1
     assert insieme[0]["fatta_oggi"] is True
+    assert insieme[0]["settimana"]["fatti"] == 1
 
-    # si può saltare un giorno in mezzo, non due
-    orologio.avanti(giorni=2)
-    assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 1
+    # era lunedì: domenica sono 7, poi mancano 2 giorni su 3 e i salva-streak degli amici sono 3
+    orologio.avanti(giorni=6)
+    assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 7
     orologio.avanti(giorni=1)
+    amico = client.get("/api/amici", headers=ada_h).json()[0]
+    assert amico["streak_insieme"] == 8
+    assert amico["settimana_insieme"]["salva_streak"] == 1
+    # una settimana senza studiare insieme ne chiede 3
+    orologio.avanti(giorni=7)
     assert client.get("/api/amici", headers=ada_h).json()[0]["streak_insieme"] == 0
+
+
+def test_obiettivo_tra_amici_si_decide_in_due(orologio):
+    ivo, ivo_h = nuovo_utente("ivo")
+    gea, gea_h = nuovo_utente("gea")
+    diventa_amici(ivo, gea)
+    di_ivo = f"/api/amici/{gea['id']}/obiettivo"
+    di_gea = f"/api/amici/{ivo['id']}/obiettivo"
+
+    # Ivo propone 5: finché Gea non accetta resta quello di prima, e da solo non può accettare
+    for _ in range(2):
+        scheda = client.post(di_ivo, json={"giorni_settimana": 5}, headers=ivo_h).json()
+        assert scheda["proposta"] == {"giorni_settimana": 5, "mia": True}
+        assert scheda["settimana_insieme"]["obiettivo"] == progressi.OBIETTIVO_DI_PARTENZA
+    vista = client.get("/api/amici", headers=gea_h).json()[0]
+    assert vista["proposta"] == {"giorni_settimana": 5, "mia": False}
+    # Gea risponde con un altro numero: adesso tocca a Ivo
+    client.post(di_gea, json={"giorni_settimana": 2}, headers=gea_h)
+    accettato = client.post(di_ivo, json={"giorni_settimana": 2}, headers=ivo_h).json()
+    assert accettato["proposta"] is None
+    assert accettato["settimana_insieme"]["obiettivo"] == 2
+
+    # con la streak accesa il cambio vale dalla settimana dopo
+    studiano_insieme(orologio, [(ivo, ivo_h), (gea, gea_h)], "OBIETTIVO", None)
+    client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h)
+    settimana = client.post(di_gea, json={"giorni_settimana": 1}, headers=gea_h).json()["settimana_insieme"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 1]
+
+    # una proposta si può rifiutare, e chi non è amico non ne fa
+    client.post(di_ivo, json={"giorni_settimana": 7}, headers=ivo_h)
+    assert client.delete(di_gea, headers=gea_h).json()["proposta"] is None
+    _, estraneo_h = nuovo_utente("estraneobiettivo")
+    assert codice_di(client.post(di_ivo, json={"giorni_settimana": 3}, headers=estraneo_h)) == "non_amici"
 
 
 def test_da_soli_nella_stanza_niente_streak_insieme(orologio):
@@ -1092,15 +1190,45 @@ def test_streak_di_gruppo_solo_nella_stanza_del_gruppo(orologio):
     studiano_insieme(orologio, persone, "GRUPPO2", id_gruppo)
     assert leggi_gruppi(capo_h)[0]["streak"] == 1
 
-    # si può saltare un giorno in mezzo, non due
     orologio.avanti(giorni=2)
     assert leggi_gruppi(capo_h)[0]["fatta_oggi"] is False
     studiano_insieme(orologio, persone, "GRUPPO3", id_gruppo)
-    assert leggi_gruppi(capo_h)[0]["streak"] == 2
-    orologio.avanti(giorni=3)
-    assert leggi_gruppi(capo_h)[0]["streak"] == 0
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["settimana"]["fatti"]] == [3, 2]
+    # la mascotte del gruppo segue la streak del gruppo
+    assert gruppo["umore_mascotte"] == progressi.mascotte(3)
+
+    # la settimana dopo manca un giorno: il gruppo ha i suoi 4 salva-streak
+    orologio.avanti(giorni=5)
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["settimana"]["salva_streak"]] == [8, 3]
+    # poi una settimana vuota li finisce. La seguente chiude il primo febbraio e usa quelli nuovi, la terza la rompe
+    orologio.avanti(giorni=7)
+    assert leggi_gruppi(capo_h)[0]["settimana"]["salva_streak"] == 0
+    orologio.avanti(giorni=7)
+    assert leggi_gruppi(capo_h)[0]["settimana"]["salva_streak"] == 1
+    orologio.avanti(giorni=7)
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["streak"], gruppo["umore_mascotte"]["umore"]] == [0, "assonnato"]
     studiano_insieme(orologio, persone, "GRUPPO4", id_gruppo)
     assert leggi_gruppi(capo_h)[0]["streak"] == 1
+
+
+def test_obiettivo_del_gruppo_lo_decidono_gli_amministratori(orologio):
+    id_gruppo, persone = nuovo_gruppo("obiettivogruppo", 3)
+    capo_h = persone[0][1]
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+    cambio = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=persone[1][1])
+    assert codice_di(cambio) == "solo_amministratori"
+    # il gruppo non ha ancora studiato: vale subito
+    gruppo = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=capo_h).json()
+    assert gruppo["settimana"]["obiettivo"] == 4
+    studiano_insieme(orologio, persone, "OBGRUPPO", id_gruppo)
+    settimana = client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).json()["settimana"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 1]
+    # si può scegliere anche creando il gruppo
+    creato = client.post("/api/gruppi", json={"nome": "Noi", "giorni_settimana": 2}, headers=capo_h).json()
+    assert creato["settimana"]["obiettivo"] == 2
 
 
 def test_quante_persone_servono_per_la_streak_di_gruppo(orologio):
@@ -1998,39 +2126,35 @@ def test_sessioni_aperte_insieme_ne_resta_una(lento):
     assert leggi_utente(utente["id"])["monete"] == 15
 
 
-def test_protezioni_comprate_insieme_restano_due(lento):
-    utente, intestazione = nuovo_utente("protezioniinsieme")
-    regala_monete(utente, progressi.PREZZO_PROTEZIONE * 8)
-
+def test_obiettivi_cambiati_insieme(lento):
+    # otto cambi nello stesso istante: ne vale uno, e nessuno rovina gli altri dati
+    utente, intestazione = nuovo_utente("obiettiviinsieme")
     lento.pausa = PAUSA
     chiamate = []
-    for _ in range(8):
-        chiamate.append((manda, ("POST", "/api/streak/protezione", intestazione)))
-    assert conta_stati(tutte_insieme(chiamate)) == {200: 2, 409: 6}
-    dopo = leggi_utente(utente["id"])
-    assert dopo["protezioni"] == 2
-    assert dopo["monete"] == progressi.PREZZO_PROTEZIONE * 6
+    for numero in range(8):
+        dati = {"giorni_settimana": numero % 7 + 1}
+        chiamate.append((manda, ("PATCH", "/api/streak", intestazione, dati)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 8}
+    assert len(json.loads(leggi_utente(utente["id"])["obiettivi_giorni"])) == 1
 
 
-def test_giorni_saltati_guardati_insieme_usano_una_protezione(lento):
-    utente, intestazione = nuovo_utente("saltagiorni")
-    regala_monete(utente, 1000)
-    studia(lento, intestazione, 15)
-    for _ in range(2):
-        client.post("/api/streak/protezione", headers=intestazione)
-    # studia lunedì e torna giovedì: martedì è il riposo, mercoledì costa una protezione
-    lento.avanti(giorni=3)
-
-    lento.pausa = PAUSA
-    chiamate = []
-    for _ in range(8):
-        chiamate.append((manda, ("GET", "/api/progressi", intestazione)))
-    risposte = tutte_insieme(chiamate)
-    assert conta_stati(risposte) == {200: 8}
-    for risposta in risposte:
-        assert risposta.json()["streak"] == 1
-        assert risposta.json()["protezioni"] == 1
-    assert leggi_utente(utente["id"])["protezioni"] == 1
+def test_proposta_accettata_mentre_cambia(lento):
+    # Gea accetta 5 nell'istante in cui Ivo la cambia in 7: non deve ritrovarsi con 7
+    ivo, ivo_h = nuovo_utente("ivoinsieme")
+    gea, gea_h = nuovo_utente("geainsieme")
+    diventa_amici(ivo, gea)
+    di_ivo = f"/api/amici/{gea['id']}/obiettivo"
+    di_gea = f"/api/amici/{ivo['id']}/obiettivo"
+    for _ in range(5):
+        client.post(di_ivo, json={"giorni_settimana": 5}, headers=ivo_h)
+        chiamate = [
+            (manda, ("POST", di_ivo, ivo_h, {"giorni_settimana": 7})),
+            (manda, ("POST", di_gea, gea_h, {"giorni_settimana": 5})),
+        ]
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 2}
+        scheda = client.get("/api/amici", headers=gea_h).json()[0]
+        assert scheda["settimana_insieme"]["obiettivo"] in [3, 5]
+        assert scheda["proposta"] is not None
 
 
 def test_amicizie_incrociate_nello_stesso_istante():
@@ -2271,7 +2395,7 @@ def test_streak_nelle_notti_del_cambio_dell_ora(orologio):
         assert riepilogo["streak"] == 3
         assert giorni_studiati(intestazione) == ["2026-03-07", "2026-03-08", "2026-03-09"]
 
-        # il giorno di 25 ore: la prima e l'ultima mezz'ora sono lo stesso giorno
+        # il giorno di 25 ore: la prima e l'ultima mezz'ora sono lo stesso giorno. La streak di marzo è finita da mesi
         for momento in ["2026-10-31 23:30", "2026-11-01 00:10", "2026-11-01 23:30"]:
             punta(orologio, momento, fuso)
             riepilogo = studia(orologio, intestazione, 15)
@@ -2308,18 +2432,38 @@ def test_chi_viaggia_non_perde_la_streak(orologio):
     studia(orologio, intestazione, 15)
     punta(orologio, "2026-04-16 00:10", NEW_YORK)
     studia(orologio, intestazione, 15)
-    # arriva a Los Angeles, dove è ancora il 15: può studiare anche quel giorno, che era coperto dal riposo
+    # arriva a Los Angeles, dove è ancora il 15: la streak non scende, e può studiare anche quel giorno
     cambia_fuso(intestazione, LOS_ANGELES)
-    assert leggi_progressi(intestazione)["streak"] == 2
+    assert leggi_progressi(intestazione)["streak"] == 3
     studia(orologio, intestazione, 15)
+    assert leggi_progressi(intestazione)["streak"] == 3
     assert giorni_studiati(intestazione) == ["2026-04-14", "2026-04-15", "2026-04-16"]
     punta(orologio, "2026-04-17 12:00", LOS_ANGELES)
     assert studia(orologio, intestazione, 15)["streak"] == 4
 
-    # verso est si salta quasi un giorno: lo copre il riposo della settimana
+    # verso est si salta quasi un giorno: il numero segue il calendario di dove si trova
     cambia_fuso(intestazione, "Asia/Tokyo")
     punta(orologio, "2026-04-19 09:00", "Asia/Tokyo")
-    assert studia(orologio, intestazione, 15)["streak"] == 5
+    assert studia(orologio, intestazione, 15)["streak"] == 6
+
+
+def test_domenica_di_qua_lunedi_di_la(orologio):
+    """Una settimana non deve chiudersi prima che la domenica sia finita nel fuso della persona."""
+    _, intestazione = nuovo_utente("domenicasera")
+    punta(orologio, "2026-04-06 20:00", NEW_YORK)
+    client.patch("/api/streak", json={"giorni_settimana": 7}, headers=intestazione)
+    studia(orologio, intestazione, 15)
+    # domenica alle 23:30 in UTC è già lunedì, ma qui la settimana è ancora aperta
+    punta(orologio, "2026-04-12 23:30", NEW_YORK)
+    assert leggi_progressi(intestazione)["streak"] == 7
+    punta(orologio, "2026-04-13 00:05", NEW_YORK)
+    assert leggi_progressi(intestazione)["streak"] == 0
+
+    # chi ha già studiato il lunedì e vola dove è ancora domenica resta nella settimana nuova
+    studia(orologio, intestazione, 15)
+    cambia_fuso(intestazione, LOS_ANGELES)
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["streak"], progresso["settimana"]["fatti"]] == [1, 1]
 
 
 def test_amici_in_fusi_diversi(orologio):
@@ -2382,11 +2526,6 @@ def test_anno_nuovo(orologio):
     assert studia(orologio, intestazione, 15)["streak"] == 2
     stanza = leggi_progressi(intestazione)["stanza_mese"]
     assert [stanza["mese"], stanza["tema"], stanza["oggetti"]] == ["2027-01", "neve", ["tappeto"]]
-
-    # la settimana a cavallo dell'anno ha un solo riposo: usato il 30 dicembre, non copre il 1 gennaio
-    giorni = {date(2026, 12, 29): "studiato", date(2026, 12, 30): "riposo", date(2026, 12, 31): "studiato"}
-    nuovi = progressi.copri_giorni_saltati(giorni, 0, date(2027, 1, 2))
-    assert nuovi == {date(2027, 1, 1): "perso"}
 
 
 def test_29_febbraio(orologio):
