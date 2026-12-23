@@ -1116,7 +1116,7 @@ def gamba_mascotte(lato, nome, lunga, anche, radice, corpo, chiaro, sportivo):
 
 
 # ------------------------------------------------------------------ le mascotte dei gruppi
-# Dieci tra animali e creature inventate. Ognuna deve avere una sagoma sua, riconoscibile anche a 48 pixel.
+# Animali e creature inventate. Ognuna deve avere una sagoma sua, riconoscibile anche a 48 pixel.
 # I pezzi si chiamano come quelli di Sid, così nel sito valgono le stesse animazioni. Chi non ha un pezzo
 # (la lumaca non ha braccia) semplicemente non lo muove.
 # Qui tutte le misure partono da terra: ci pensa "monta" a contarle dal perno del genitore.
