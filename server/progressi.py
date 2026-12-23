@@ -5,6 +5,7 @@ si aggiunge il tempo passato dal battito prima.
 """
 
 import json
+import secrets
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -15,10 +16,13 @@ from database import Database, nuovo_id
 from utenti import (
     SOPRANNOME,
     aggiungi_monete,
+    blocca_gruppo,
     blocca_utente,
+    controlla_immagine,
     controlla_nome,
     errore,
     immagine_banner,
+    lascia_gruppo,
     sono_amici,
     togli_monete,
     utente_corrente,
@@ -57,10 +61,11 @@ MINUTI_PER_RECUPERARE = 30
 AMICI_CON_STREAK = 5
 GIORNI_TRA_SESSIONI_INSIEME = 2  # con 2 si può saltare un giorno in mezzo. Vale per gli amici e per i gruppi
 
-# gruppi: gli inviti in attesa occupano già un posto
+# gruppi
 PERSONE_MINIME_GRUPPO = 3
 PERSONE_MASSIME_GRUPPO = 6
 GRUPPI_MASSIMI = 10  # creati dalla stessa persona
+LUNGHEZZA_FOTO_GRUPPO = 100_000  # caratteri: circa 75 KB, una foto quadrata piccola
 # quante persone del gruppo devono studiare insieme perché la sua streak cresca: almeno la metà, mai meno di 2
 PERCENTO_PRESENTI_GRUPPO = 50
 PRESENTI_MINIMI_GRUPPO = 2
@@ -167,7 +172,20 @@ class FineSessione(BaseModel):
 class NuovoGruppo(BaseModel):
     nome: str = Field(pattern=SOPRANNOME, max_length=30)
     # il creatore non è nell'elenco, ma conta come persona
-    invitati: list[str] = Field(min_length=PERSONE_MINIME_GRUPPO - 1, max_length=PERSONE_MASSIME_GRUPPO - 1)
+    invitati: list[str] = Field(default=[], max_length=PERSONE_MASSIME_GRUPPO - 1)
+
+
+class ModificaGruppo(BaseModel):
+    nome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=30)
+    foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
+
+
+class CodiceGruppo(BaseModel):
+    codice: str = Field(max_length=20)
+
+
+class Nomina(BaseModel):
+    amministratore: bool
 
 
 class Invito(BaseModel):
@@ -639,7 +657,7 @@ def leggi_gruppo(db: Database, id_gruppo: str) -> dict | None:
 
 
 def membri_del_gruppo(db: Database, id_gruppo: str) -> list[str]:
-    """Solo chi ha accettato l'invito."""
+    """Solo chi è dentro: non chi è invitato e non chi ha chiesto di entrare."""
     membri = []
     righe = db.leggi_tutti(
         "SELECT id_utente FROM membri_gruppo WHERE id_gruppo = ? AND stato = 'membro'",
@@ -718,94 +736,166 @@ def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str], id_gru
 
 
 # --- Gruppi ---
+# Un gruppo è privato: si entra su invito, oppure chiedendolo con il codice del gruppo. Ogni modifica comincia da
+# blocca_gruppo, così due amministratori che toccano lo stesso gruppo nello stesso istante si mettono in fila.
 
 
-def scheda_gruppo(db: Database, gruppo: dict, id_utente: str) -> dict:
-    """Il gruppo come lo vede una delle sue persone. "gruppo" è quello di leggi_gruppo, con il fuso."""
-    persone = db.leggi_tutti(
-        """SELECT utenti.id, utenti.soprannome, utenti.avatar, membri_gruppo.stato FROM membri_gruppo
+def posto_nel_gruppo(db: Database, id_gruppo: str, id_utente: str) -> dict | None:
+    """La riga di una persona nel gruppo. None se non è membro, né invitata, né in attesa."""
+    return db.leggi_uno(
+        "SELECT * FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?",
+        (id_gruppo, id_utente),
+    )
+
+
+def ruolo_nel_gruppo(gruppo: dict, posto: dict) -> str:
+    if posto["id_utente"] == gruppo["creatore"]:
+        return "creatore"
+    if posto["amministratore_dal"] != "":
+        return "amministratore"
+    return "membro"
+
+
+def persone_visibili(db: Database, gruppo: dict, mio_stato: str, mio_ruolo: str) -> list[dict]:
+    """Chi aspetta di entrare non vede nessuno, e le richieste le vedono solo gli amministratori."""
+    if mio_stato == "richiesta":
+        return []
+    persone = []
+    righe = db.leggi_tutti(
+        """SELECT membri_gruppo.*, utenti.soprannome, utenti.avatar FROM membri_gruppo
            JOIN utenti ON utenti.id = membri_gruppo.id_utente
            WHERE membri_gruppo.id_gruppo = ? ORDER BY utenti.soprannome, utenti.id""",
         (gruppo["id"],),
     )
-    membri = 0
-    mio_stato = ""
-    for persona in persone:
-        persona["avatar"] = json.loads(persona["avatar"])
-        if persona["stato"] == "membro":
-            membri = membri + 1
-        if persona["id"] == id_utente:
-            mio_stato = persona["stato"]
+    for riga in righe:
+        if riga["stato"] == "richiesta" and mio_ruolo == "membro":
+            continue
+        persone.append(
+            {
+                "id": riga["id_utente"],
+                "soprannome": riga["soprannome"],
+                "avatar": json.loads(riga["avatar"]),
+                "stato": riga["stato"],
+                "ruolo": ruolo_nel_gruppo(gruppo, riga),
+            }
+        )
+    return persone
 
+
+def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
+    """Il gruppo come lo vede una persona. "gruppo" è quello di leggi_gruppo, con il fuso."""
+    mio_ruolo = ruolo_nel_gruppo(gruppo, mio_posto)
+    codice = ""
+    if mio_posto["stato"] == "membro":
+        codice = gruppo["codice"]
     streak = streak_insieme(gruppo)
     return {
         "id": gruppo["id"],
         "nome": gruppo["nome"],
+        "codice": codice,
+        "foto": gruppo["foto"],
         "id_creatore": gruppo["creatore"],
-        "mio_stato": mio_stato,
-        "persone": persone,
-        "attivo": membri >= PERSONE_MINIME_GRUPPO,
+        "mio_stato": mio_posto["stato"],
+        "mio_ruolo": mio_ruolo,
+        "persone": persone_visibili(db, gruppo, mio_posto["stato"], mio_ruolo),
+        "attivo": len(membri_del_gruppo(db, gruppo["id"])) >= PERSONE_MINIME_GRUPPO,
         "streak": streak,
         "fatta_oggi": streak > 0 and giorni_da_ultima_insieme(gruppo) <= 0,
     }
 
 
-def controlla_gruppo(db: Database, id_gruppo: str, id_utente: str) -> dict:
-    """Chi non è nel gruppo riceve la stessa risposta di un gruppo che non esiste."""
-    gruppo = db.leggi_uno(
-        """SELECT gruppi.* FROM gruppi JOIN membri_gruppo ON membri_gruppo.id_gruppo = gruppi.id
-           WHERE gruppi.id = ? AND membri_gruppo.id_utente = ?""",
-        (id_gruppo, id_utente),
-    )
-    if gruppo is None:
+def rileggi_gruppo(db: Database, id_gruppo: str, id_utente: str) -> dict:
+    """La risposta delle rotte che hanno appena cambiato qualcosa."""
+    return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), posto_nel_gruppo(db, id_gruppo, id_utente))
+
+
+def apri_da_amministratore(db: Database, id_gruppo: str, id_utente: str) -> dict:
+    """Mette in fila le modifiche e controlla chi le fa. Restituisce il gruppo."""
+    gruppo = blocca_gruppo(db, id_gruppo)
+    posto = posto_nel_gruppo(db, id_gruppo, id_utente)
+    if posto is None:
+        # stessa risposta di un gruppo che non esiste
         raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
+    if posto["amministratore_dal"] == "":
+        raise errore(403, "solo_amministratori", "Only group admins can do that.")
     return gruppo
 
 
-def controlla_creatore(db: Database, id_gruppo: str, id_utente: str) -> None:
-    gruppo = controlla_gruppo(db, id_gruppo, id_utente)
+def apri_da_creatore(db: Database, id_gruppo: str, id_utente: str) -> dict:
+    gruppo = apri_da_amministratore(db, id_gruppo, id_utente)
     if gruppo["creatore"] != id_utente:
-        raise errore(403, "solo_creatore", "Only the person who created this group can do that.")
+        raise errore(403, "solo_creatore", "Only the group's creator can do that.")
+    return gruppo
 
 
 def fa_parte_del_gruppo(id_gruppo: str, id_utente: str) -> bool:
-    """Per stanze.py: vero solo per chi ha accettato l'invito."""
+    """Per stanze.py: vero solo per chi è davvero dentro, non per chi è invitato o in attesa."""
     with Database() as db:
         return id_utente in membri_del_gruppo(db, id_gruppo)
 
 
-def invita(db: Database, id_gruppo: str, creatore: str, id_utente: str) -> None:
-    if not sono_amici(db, creatore, id_utente):
+def controlla_posto_libero(db: Database, id_gruppo: str) -> None:
+    """Gli inviti in attesa occupano già un posto. Le richieste no, o degli estranei riempirebbero il gruppo."""
+    occupati = db.leggi_tutti(
+        "SELECT id_utente FROM membri_gruppo WHERE id_gruppo = ? AND stato <> 'richiesta'",
+        (id_gruppo,),
+    )
+    if len(occupati) >= PERSONE_MASSIME_GRUPPO:
+        messaggio = f"A group can have up to {PERSONE_MASSIME_GRUPPO} people, including pending invites."
+        raise errore(409, "gruppo_pieno", messaggio)
+
+
+def fai_entrare(db: Database, id_gruppo: str, id_utente: str) -> None:
+    """Chi era invitato o in attesa diventa membro."""
+    db.esegui(
+        "UPDATE membri_gruppo SET stato = 'membro', entrato = ? WHERE id_gruppo = ? AND id_utente = ?",
+        (testo_ora(), id_gruppo, id_utente),
+    )
+
+
+def invita(db: Database, id_gruppo: str, chi_invita: str, id_utente: str) -> None:
+    if not sono_amici(db, chi_invita, id_utente):
         raise errore(403, "non_amici", "You can only invite your friends.")
-    comando = db.esegui(
-        "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'invitato') ON CONFLICT DO NOTHING",
+    posto = posto_nel_gruppo(db, id_gruppo, id_utente)
+    if posto is not None and posto["stato"] != "richiesta":
+        raise errore(409, "gia_nel_gruppo", "This friend is already in the group or has an invite waiting.")
+    controlla_posto_libero(db, id_gruppo)
+    if posto is not None:
+        # aveva già chiesto di entrare: l'invito vale come un sì
+        fai_entrare(db, id_gruppo, id_utente)
+        return
+    db.esegui(
+        "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'invitato')",
         (id_gruppo, id_utente),
     )
-    if comando.rowcount == 0:
-        raise errore(409, "gia_nel_gruppo", "This friend is already in the group or has an invite waiting.")
 
 
 @router.get("/gruppi")
 def gruppi(utente: dict = Depends(utente_corrente)) -> list[dict]:
-    """Quelli di cui la persona fa parte e quelli in cui è stata invitata."""
+    """Quelli di cui la persona fa parte, quelli in cui è invitata e quelli a cui ha chiesto di entrare."""
     elenco = []
     with Database() as db:
-        miei = db.leggi_tutti(
-            """SELECT gruppi.*, utenti.fuso AS fuso FROM gruppi
-               JOIN utenti ON utenti.id = gruppi.creatore
-               JOIN membri_gruppo ON membri_gruppo.id_gruppo = gruppi.id
-               WHERE membri_gruppo.id_utente = ? ORDER BY gruppi.creato, gruppi.id""",
-            (utente["id"],),
-        )
-        for gruppo in miei:
-            elenco.append(scheda_gruppo(db, gruppo, utente["id"]))
+        posti = db.leggi_tutti("SELECT * FROM membri_gruppo WHERE id_utente = ?", (utente["id"],))
+        for posto in posti:
+            gruppo = leggi_gruppo(db, posto["id_gruppo"])
+            if gruppo is None:
+                # cancellato un attimo fa
+                continue
+            elenco.append(scheda_gruppo(db, gruppo, posto))
+    elenco.sort(key=nome_del_gruppo)
     return elenco
+
+
+def nome_del_gruppo(scheda: dict) -> str:
+    return scheda["nome"].lower()
 
 
 @router.post("/gruppi")
 def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
     controlla_nome(dati.nome)
     id_gruppo = nuovo_id()
+    codice = secrets.token_hex(4).upper()
+    adesso = testo_ora()
     with Database() as db:
         blocca_utente(db, utente["id"])
         creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ?", (utente["id"],))
@@ -813,66 +903,161 @@ def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> d
             messaggio = f"You can create up to {GRUPPI_MASSIMI} groups. Delete one to make another."
             raise errore(409, "troppi_gruppi", messaggio)
         db.esegui(
-            "INSERT INTO gruppi (id, nome, creatore, creato) VALUES (?, ?, ?, ?)",
-            (id_gruppo, dati.nome, utente["id"], testo_ora()),
+            "INSERT INTO gruppi (id, nome, codice, creatore, creato) VALUES (?, ?, ?, ?, ?)",
+            (id_gruppo, dati.nome, codice, utente["id"], adesso),
         )
         db.esegui(
-            "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'membro')",
-            (id_gruppo, utente["id"]),
+            """INSERT INTO membri_gruppo (id_gruppo, id_utente, stato, entrato, amministratore_dal)
+               VALUES (?, ?, 'membro', ?, ?)""",
+            (id_gruppo, utente["id"], adesso, adesso),
         )
         # se uno degli inviti non va bene si annulla tutto, anche il gruppo
         for id_amico in dati.invitati:
             invita(db, id_gruppo, utente["id"], id_amico)
-        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
 
 
-@router.post("/gruppi/{id_gruppo}/invita")
-def invita_nel_gruppo(id_gruppo: str, dati: Invito, utente: dict = Depends(utente_corrente)) -> dict:
+@router.post("/gruppi/entra")
+def chiedi_di_entrare(dati: CodiceGruppo, utente: dict = Depends(utente_corrente)) -> dict:
+    """Manda una richiesta agli amministratori. Chi era già invitato entra subito."""
     with Database() as db:
-        # invita solo il creatore: bloccando lui, due inviti insieme non possono superare i posti
-        blocca_utente(db, utente["id"])
-        controlla_creatore(db, id_gruppo, utente["id"])
-        persone = db.leggi_tutti("SELECT id_utente FROM membri_gruppo WHERE id_gruppo = ?", (id_gruppo,))
-        if len(persone) >= PERSONE_MASSIME_GRUPPO:
-            messaggio = f"A group can have up to {PERSONE_MASSIME_GRUPPO} people, including pending invites."
-            raise errore(409, "gruppo_pieno", messaggio)
-        invita(db, id_gruppo, utente["id"], dati.id_utente)
-        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+        # chi è bloccato da un amministratore riceve la stessa risposta di un codice sbagliato
+        trovato = db.leggi_uno(
+            """SELECT id FROM gruppi WHERE codice = ? AND id NOT IN (
+                   SELECT membri_gruppo.id_gruppo FROM membri_gruppo
+                   JOIN blocchi ON blocchi.da = membri_gruppo.id_utente
+                   WHERE blocchi.a = ? AND membri_gruppo.amministratore_dal <> '')""",
+            (dati.codice.strip().upper(), utente["id"]),
+        )
+        if trovato is None or blocca_gruppo(db, trovato["id"]) is None:
+            raise errore(404, "codice_sconosciuto", "No group has this code.")
+        posto = posto_nel_gruppo(db, trovato["id"], utente["id"])
+        if posto is None:
+            db.esegui(
+                "INSERT INTO membri_gruppo (id_gruppo, id_utente, stato) VALUES (?, ?, 'richiesta')",
+                (trovato["id"], utente["id"]),
+            )
+        elif posto["stato"] == "invitato":
+            fai_entrare(db, trovato["id"], utente["id"])
+        return rileggi_gruppo(db, trovato["id"], utente["id"])
 
 
 @router.post("/gruppi/{id_gruppo}/accetta")
 def accetta_invito(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
-        comando = db.esegui(
-            """UPDATE membri_gruppo SET stato = 'membro'
-               WHERE id_gruppo = ? AND id_utente = ? AND stato = 'invitato'""",
-            (id_gruppo, utente["id"]),
-        )
-        if comando.rowcount == 0:
+        blocca_gruppo(db, id_gruppo)
+        posto = posto_nel_gruppo(db, id_gruppo, utente["id"])
+        if posto is None or posto["stato"] != "invitato":
             raise errore(404, "invito_sconosciuto", "This invite is no longer there.")
-        return scheda_gruppo(db, leggi_gruppo(db, id_gruppo), utente["id"])
+        fai_entrare(db, id_gruppo, utente["id"])
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
 
 
 @router.post("/gruppi/{id_gruppo}/esci")
 def esci_dal_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
-    """Vale per uscire e per rifiutare un invito."""
+    """Vale per uscire, per rifiutare un invito e per ritirare la propria richiesta."""
     with Database() as db:
-        gruppo = controlla_gruppo(db, id_gruppo, utente["id"])
-        if gruppo["creatore"] == utente["id"]:
-            raise errore(409, "sei_il_creatore", "You created this group. You can delete it instead of leaving.")
-        db.esegui(
-            "DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?",
-            (id_gruppo, utente["id"]),
-        )
+        lascia_gruppo(db, id_gruppo, utente["id"])
     return {"ok": True}
+
+
+@router.get("/gruppi/{id_gruppo}/foto")
+def foto_del_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        foto = db.leggi_uno("SELECT immagine FROM foto_gruppi WHERE id_gruppo = ?", (id_gruppo,))
+        if foto is None or posto_nel_gruppo(db, id_gruppo, utente["id"]) is None:
+            raise errore(404, "foto_sconosciuta", "This group has no photo.")
+    return foto
+
+
+@router.patch("/gruppi/{id_gruppo}")
+def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends(utente_corrente)) -> dict:
+    """Cambia solo i campi mandati dal sito."""
+    if dati.nome is not None:
+        controlla_nome(dati.nome)
+    if dati.foto:
+        controlla_immagine(dati.foto)
+    with Database() as db:
+        apri_da_amministratore(db, id_gruppo, utente["id"])
+        if dati.nome is not None:
+            db.esegui("UPDATE gruppi SET nome = ? WHERE id = ?", (dati.nome, id_gruppo))
+        if dati.foto is not None:
+            salva_foto_gruppo(db, id_gruppo, dati.foto)
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
+
+
+def salva_foto_gruppo(db: Database, id_gruppo: str, immagine: str) -> None:
+    """Un testo vuoto toglie la foto."""
+    db.esegui("DELETE FROM foto_gruppi WHERE id_gruppo = ?", (id_gruppo,))
+    codice_foto = ""
+    if immagine != "":
+        db.esegui("INSERT INTO foto_gruppi (id_gruppo, immagine) VALUES (?, ?)", (id_gruppo, immagine))
+        codice_foto = nuovo_id()
+    db.esegui("UPDATE gruppi SET foto = ? WHERE id = ?", (codice_foto, id_gruppo))
 
 
 @router.delete("/gruppi/{id_gruppo}")
 def cancella_gruppo(id_gruppo: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
-        controlla_creatore(db, id_gruppo, utente["id"])
+        apri_da_creatore(db, id_gruppo, utente["id"])
         db.esegui("DELETE FROM gruppi WHERE id = ?", (id_gruppo,))
     return {"ok": True}
+
+
+@router.post("/gruppi/{id_gruppo}/invita")
+def invita_nel_gruppo(id_gruppo: str, dati: Invito, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        apri_da_amministratore(db, id_gruppo, utente["id"])
+        invita(db, id_gruppo, utente["id"], dati.id_utente)
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
+
+
+@router.post("/gruppi/{id_gruppo}/persone/{id_persona}/accetta")
+def accetta_richiesta(id_gruppo: str, id_persona: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        apri_da_amministratore(db, id_gruppo, utente["id"])
+        posto = posto_nel_gruppo(db, id_gruppo, id_persona)
+        if posto is None or posto["stato"] != "richiesta":
+            raise errore(404, "persona_non_nel_gruppo", "This request is no longer there.")
+        controlla_posto_libero(db, id_gruppo)
+        fai_entrare(db, id_gruppo, id_persona)
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
+
+
+@router.delete("/gruppi/{id_gruppo}/persone/{id_persona}")
+def togli_dal_gruppo(id_gruppo: str, id_persona: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """Vale per togliere una persona, ritirare un invito e rifiutare una richiesta."""
+    with Database() as db:
+        gruppo = apri_da_amministratore(db, id_gruppo, utente["id"])
+        if id_persona == gruppo["creatore"]:
+            raise errore(403, "solo_creatore", "The group's creator can't be removed.")
+        if id_persona == utente["id"] or posto_nel_gruppo(db, id_gruppo, id_persona) is None:
+            # per togliere se stessi c'è la rotta "esci"
+            raise errore(404, "persona_non_nel_gruppo", "This person isn't in the group.")
+        lascia_gruppo(db, id_gruppo, id_persona)
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
+
+
+@router.patch("/gruppi/{id_gruppo}/persone/{id_persona}")
+def nomina_amministratore(
+    id_gruppo: str, id_persona: str, dati: Nomina, utente: dict = Depends(utente_corrente)
+) -> dict:
+    with Database() as db:
+        gruppo = apri_da_creatore(db, id_gruppo, utente["id"])
+        posto = posto_nel_gruppo(db, id_gruppo, id_persona)
+        if posto is None or posto["stato"] != "membro" or id_persona == gruppo["creatore"]:
+            raise errore(404, "persona_non_nel_gruppo", "Only members can become admins.")
+        dal = ""
+        if dati.amministratore:
+            dal = testo_ora()
+            if posto["amministratore_dal"] != "":
+                # lo era già: conta la prima nomina
+                dal = posto["amministratore_dal"]
+        db.esegui(
+            "UPDATE membri_gruppo SET amministratore_dal = ? WHERE id_gruppo = ? AND id_utente = ?",
+            (dal, id_gruppo, id_persona),
+        )
+        return rileggi_gruppo(db, id_gruppo, utente["id"])
 
 
 # --- Amici: cosa stanno facendo ---

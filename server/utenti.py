@@ -107,20 +107,30 @@ TABELLE = [
         ultimo_giorno TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (primo, secondo)
     )""",
-    # un gruppo studia sempre con le stesse persone e ha una streak sua, che fa crescere progressi.py
+    # un gruppo studia sempre con le stesse persone e ha una streak sua, che fa crescere progressi.py.
+    # "codice" serve a chiedere di entrare. "foto" cambia a ogni foto nuova: così il sito sa quando riscaricarla
     """CREATE TABLE IF NOT EXISTS gruppi (
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
+        codice TEXT UNIQUE NOT NULL,
+        foto TEXT NOT NULL DEFAULT '',
         creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creato TEXT NOT NULL,
         streak INTEGER NOT NULL DEFAULT 0,
         ultimo_giorno TEXT NOT NULL DEFAULT ''
     )""",
-    # stato: invitato | membro. Il creatore è membro dall'inizio
+    """CREATE TABLE IF NOT EXISTS foto_gruppi (
+        id_gruppo TEXT PRIMARY KEY REFERENCES gruppi(id) ON DELETE CASCADE,
+        immagine TEXT NOT NULL
+    )""",
+    # stato: invitato | richiesta | membro. "amministratore_dal" è vuoto per chi non è amministratore:
+    # il creatore lo è dall'inizio. Le due date decidono a chi passa il gruppo quando il creatore esce
     """CREATE TABLE IF NOT EXISTS membri_gruppo (
         id_gruppo TEXT NOT NULL REFERENCES gruppi(id) ON DELETE CASCADE,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         stato TEXT NOT NULL,
+        entrato TEXT NOT NULL DEFAULT '',
+        amministratore_dal TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (id_gruppo, id_utente)
     )""",
     """CREATE TABLE IF NOT EXISTS blocchi (
@@ -546,6 +556,11 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
 def cancella_account(utente: dict = Depends(utente_corrente)) -> dict:
     """Le altre tabelle si svuotano da sole, perché sono collegate con ON DELETE CASCADE."""
     with Database() as db:
+        blocca_utente(db, utente["id"])
+        # i gruppi che ha creato non devono sparire con lui: passano a qualcun altro
+        creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ? ORDER BY id", (utente["id"],))
+        for gruppo in creati:
+            lascia_gruppo(db, gruppo["id"], utente["id"])
         db.esegui("DELETE FROM utenti WHERE id = ?", (utente["id"],))
     return {"ok": True}
 
@@ -626,13 +641,6 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
-    # in un gruppo ci sono solo amici del creatore: ognuno dei due esce dai gruppi creati dall'altro
-    for creatore, persona in [(uno, altro), (altro, uno)]:
-        db.esegui(
-            """DELETE FROM membri_gruppo WHERE id_utente = ?
-               AND id_gruppo IN (SELECT id FROM gruppi WHERE creatore = ?)""",
-            (persona, creatore),
-        )
 
 
 @router.post("/amici")
@@ -741,3 +749,41 @@ def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(u
             (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),
         )
     return {"ok": True}
+
+
+# --- Gruppi ---
+# Le rotte stanno in progressi.py, perché leggono la streak. Qui c'è quello che serve anche a chi cancella l'account.
+
+
+def blocca_gruppo(db: Database, id_gruppo: str) -> dict | None:
+    """Come blocca_utente: mette in fila le modifiche allo stesso gruppo. None se il gruppo non esiste."""
+    db.esegui("UPDATE gruppi SET nome = nome WHERE id = ?", (id_gruppo,))
+    return db.leggi_uno("SELECT * FROM gruppi WHERE id = ?", (id_gruppo,))
+
+
+def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
+    """Toglie una persona dal gruppo. Va chiamata dopo blocca_gruppo o blocca_utente.
+
+    Se era il creatore, il gruppo passa all'amministratore che lo è da più tempo, altrimenti a chi è entrato
+    per primo. Se non resta nessuno il gruppo si cancella.
+    """
+    gruppo = blocca_gruppo(db, id_gruppo)
+    db.esegui("DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?", (id_gruppo, id_utente))
+    if gruppo is None or gruppo["creatore"] != id_utente:
+        return
+
+    erede = db.leggi_uno(
+        """SELECT id_utente, amministratore_dal FROM membri_gruppo WHERE id_gruppo = ? AND stato = 'membro'
+           ORDER BY CASE WHEN amministratore_dal = '' THEN 1 ELSE 0 END, amministratore_dal, entrato, id_utente
+           LIMIT 1""",
+        (id_gruppo,),
+    )
+    if erede is None:
+        db.esegui("DELETE FROM gruppi WHERE id = ?", (id_gruppo,))
+        return
+    db.esegui("UPDATE gruppi SET creatore = ? WHERE id = ?", (erede["id_utente"], id_gruppo))
+    if erede["amministratore_dal"] == "":
+        db.esegui(
+            "UPDATE membri_gruppo SET amministratore_dal = ? WHERE id_gruppo = ? AND id_utente = ?",
+            (adesso(), id_gruppo, erede["id_utente"]),
+        )

@@ -756,6 +756,14 @@ def codice_di(risposta) -> str:
     return risposta.json()["detail"]["codice"]
 
 
+def stati_nel_gruppo(gruppo: dict) -> dict:
+    """{id della persona: (stato, ruolo)}"""
+    stati = {}
+    for persona in gruppo["persone"]:
+        stati[persona["id"]] = (persona["stato"], persona["ruolo"])
+    return stati
+
+
 def test_gruppo_dall_invito_all_uscita():
     ann, ann_h = nuovo_utente("gruppoann")
     bob, bob_h = nuovo_utente("gruppobob")
@@ -767,15 +775,17 @@ def test_gruppo_dall_invito_all_uscita():
     gruppo = client.post("/api/gruppi", json=dati, headers=ann_h).json()
     assert gruppo["nome"] == "Bio Squad"
     assert gruppo["id_creatore"] == ann["id"]
-    assert gruppo["mio_stato"] == "membro"
-    assert len(gruppo["persone"]) == 3
+    assert (gruppo["mio_stato"], gruppo["mio_ruolo"]) == ("membro", "creatore")
+    assert stati_nel_gruppo(gruppo)[bob["id"]] == ("invitato", "membro")
     assert gruppo["attivo"] is False
 
-    # l'invitato lo vede, ma non è ancora del gruppo
-    assert leggi_gruppi(bob_h)[0]["mio_stato"] == "invitato"
+    # l'invitato vede il gruppo ma non il codice, e non è ancora dentro
+    invito = leggi_gruppi(bob_h)[0]
+    assert invito["mio_stato"] == "invitato"
+    assert invito["codice"] == ""
     assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is False
     indirizzo = f"/api/gruppi/{gruppo['id']}"
-    assert client.post(indirizzo + "/accetta", headers=bob_h).json()["attivo"] is False
+    assert client.post(indirizzo + "/accetta", headers=bob_h).json()["codice"] == gruppo["codice"]
     assert client.post(indirizzo + "/accetta", headers=cam_h).json()["attivo"] is True
     assert progressi.fa_parte_del_gruppo(gruppo["id"], bob["id"]) is True
     assert codice_di(client.post(indirizzo + "/accetta", headers=bob_h)) == "invito_sconosciuto"
@@ -784,8 +794,7 @@ def test_gruppo_dall_invito_all_uscita():
     assert leggi_gruppi(estraneo_h) == []
     assert codice_di(client.post(indirizzo + "/accetta", headers=estraneo_h)) == "invito_sconosciuto"
     assert codice_di(client.delete(indirizzo, headers=estraneo_h)) == "gruppo_sconosciuto"
-    assert codice_di(client.delete(indirizzo, headers=bob_h)) == "solo_creatore"
-    assert codice_di(client.post(indirizzo + "/esci", headers=ann_h)) == "sei_il_creatore"
+    assert codice_di(client.delete(indirizzo, headers=bob_h)) == "solo_amministratori"
 
     assert client.post(indirizzo + "/esci", headers=bob_h).status_code == 200
     assert leggi_gruppi(bob_h) == []
@@ -794,27 +803,88 @@ def test_gruppo_dall_invito_all_uscita():
     assert leggi_gruppi(cam_h) == []
 
 
-def test_chi_si_puo_invitare_in_un_gruppo():
-    id_gruppo, persone = nuovo_gruppo("inviti", 3)
+def test_entrare_con_il_codice():
+    id_gruppo, persone = nuovo_gruppo("colcodice", 3)
+    capo, capo_h = persone[0]
+    membro_h = persone[1][1]
+    codice = leggi_gruppi(membro_h)[0]["codice"]
+    dan, dan_h = nuovo_utente("colcodicedan")
+    assert codice_di(client.post("/api/gruppi/entra", json={"codice": "ZZZZ"}, headers=dan_h)) == "codice_sconosciuto"
+
+    # chi aspetta non vede le persone, e solo gli amministratori vedono chi aspetta
+    richiesta = client.post("/api/gruppi/entra", json={"codice": codice.lower() + " "}, headers=dan_h).json()
+    assert richiesta["mio_stato"] == "richiesta"
+    assert richiesta["persone"] == []
+    assert richiesta["codice"] == ""
+    assert progressi.fa_parte_del_gruppo(id_gruppo, dan["id"]) is False
+    assert dan["id"] not in stati_nel_gruppo(leggi_gruppi(membro_h)[0])
+    assert stati_nel_gruppo(leggi_gruppi(capo_h)[0])[dan["id"]] == ("richiesta", "membro")
+
+    # nessuno si fa entrare da solo, e un membro qualsiasi non basta
+    accetta = f"/api/gruppi/{id_gruppo}/persone/{dan['id']}/accetta"
+    assert codice_di(client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=dan_h)) == "invito_sconosciuto"
+    assert codice_di(client.post(accetta, headers=dan_h)) == "solo_amministratori"
+    assert codice_di(client.post(accetta, headers=membro_h)) == "solo_amministratori"
+    assert stati_nel_gruppo(client.post(accetta, headers=capo_h).json())[dan["id"]] == ("membro", "membro")
+    assert codice_di(client.post(accetta, headers=capo_h)) == "persona_non_nel_gruppo"
+    # chi è già dentro resta com'è
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=dan_h).json()["mio_stato"] == "membro"
+
+    # rifiutata una richiesta si può riprovare, ma non se un amministratore ha bloccato quella persona
+    eve, eve_h = nuovo_utente("colcodiceeve")
+    for _ in range(2):
+        client.post("/api/gruppi/entra", json={"codice": codice}, headers=eve_h)
+        client.delete(f"/api/gruppi/{id_gruppo}/persone/{eve['id']}", headers=capo_h)
+        assert leggi_gruppi(eve_h) == []
+    client.post(f"/api/amici/{eve['id']}/blocca", headers=capo_h)
+    assert codice_di(client.post("/api/gruppi/entra", json={"codice": codice}, headers=eve_h)) == "codice_sconosciuto"
+
+
+def test_invito_e_richiesta_si_incrociano():
+    id_gruppo, persone = nuovo_gruppo("incrocio", 2)
+    capo, capo_h = persone[0]
+    codice = leggi_gruppi(capo_h)[0]["codice"]
+    # prima l'invito, poi il codice
+    fay, fay_h = nuovo_utente("incrociofay")
+    diventa_amici(capo, fay)
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": fay["id"]}, headers=capo_h)
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=fay_h).json()["mio_stato"] == "membro"
+    # prima il codice, poi l'invito
+    gus, gus_h = nuovo_utente("incrociogus")
+    diventa_amici(capo, gus)
+    client.post("/api/gruppi/entra", json={"codice": codice}, headers=gus_h)
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": gus["id"]}, headers=capo_h)
+    assert leggi_gruppi(gus_h)[0]["mio_stato"] == "membro"
+
+
+def test_posti_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("posti", 3)
     capo, capo_h = persone[0]
     membro, membro_h = persone[1]
+    codice = leggi_gruppi(capo_h)[0]["codice"]
     indirizzo = f"/api/gruppi/{id_gruppo}/invita"
     amici = []
     for numero in range(4):
-        amico, _ = nuovo_utente(f"invitiamico{numero}")
+        amico, _ = nuovo_utente(f"postiamico{numero}")
         amici.append(amico)
 
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "non_amici"
     for amico in amici:
         diventa_amici(capo, amico)
-    # un membro non può invitare
-    assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=membro_h)) == "solo_creatore"
+    di_un_membro = client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=membro_h)
+    assert codice_di(di_un_membro) == "solo_amministratori"
     for numero in range(3):
         assert client.post(indirizzo, json={"id_utente": amici[numero]["id"]}, headers=capo_h).status_code == 200
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[3]["id"]}, headers=capo_h)) == "gruppo_pieno"
-    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=membro_h)
     assert codice_di(client.post(indirizzo, json={"id_utente": amici[0]["id"]}, headers=capo_h)) == "gia_nel_gruppo"
-    assert client.post(indirizzo, json={"id_utente": membro["id"]}, headers=capo_h).status_code == 200
+
+    # a gruppo pieno si può ancora chiedere, ma non accettare finché non si libera un posto
+    hal, hal_h = nuovo_utente("postihal")
+    assert client.post("/api/gruppi/entra", json={"codice": codice}, headers=hal_h).status_code == 200
+    accetta = f"/api/gruppi/{id_gruppo}/persone/{hal['id']}/accetta"
+    assert codice_di(client.post(accetta, headers=capo_h)) == "gruppo_pieno"
+    client.delete(f"/api/gruppi/{id_gruppo}/persone/{amici[0]['id']}", headers=capo_h)  # ritira un invito
+    assert client.post(accetta, headers=capo_h).status_code == 200
 
 
 def test_gruppo_non_creato_se_un_invito_non_va():
@@ -823,42 +893,134 @@ def test_gruppo_non_creato_se_un_invito_non_va():
     tre, _ = nuovo_utente("nogruppo3")
     diventa_amici(uno, due)
     casi = [
-        ([due["id"]], "dati_sbagliati"),  # in due non è un gruppo
         ([due["id"], tre["id"]], "non_amici"),
         ([due["id"], uno["id"]], "non_amici"),
         ([due["id"], due["id"]], "gia_nel_gruppo"),
+        (["a", "b", "c", "d", "e", "f"], "dati_sbagliati"),
     ]
     for invitati, codice in casi:
         risposta = client.post("/api/gruppi", json={"nome": "Noi", "invitati": invitati}, headers=uno_h)
         assert codice_di(risposta) == codice
     assert leggi_gruppi(uno_h) == []
+    # si può anche partire da soli e dare in giro il codice
+    assert client.post("/api/gruppi", json={"nome": "Noi"}, headers=uno_h).status_code == 200
 
 
 def test_massimo_gruppi_creati(monkeypatch):
     monkeypatch.setattr(progressi, "GRUPPI_MASSIMI", 1)
     _, persone = nuovo_gruppo("tantigruppi", 3)
-    invitati = [persone[1][0]["id"], persone[2][0]["id"]]
-    risposta = client.post("/api/gruppi", json={"nome": "Ancora", "invitati": invitati}, headers=persone[0][1])
+    risposta = client.post("/api/gruppi", json={"nome": "Ancora"}, headers=persone[0][1])
     assert codice_di(risposta) == "troppi_gruppi"
 
 
-def test_chi_perde_l_amicizia_del_creatore_esce_dal_gruppo():
-    id_gruppo, persone = nuovo_gruppo("rottura", 4)
+def test_amministratori_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("capi", 4)
     capo, capo_h = persone[0]
-    client.delete(f"/api/amici/{persone[1][0]['id']}", headers=capo_h)
-    client.post(f"/api/amici/{capo['id']}/blocca", headers=persone[2][1])
-    assert leggi_gruppi(persone[1][1]) == []
-    assert leggi_gruppi(persone[2][1]) == []
-    rimasti = []
-    for persona in leggi_gruppi(capo_h)[0]["persone"]:
-        rimasti.append(persona["id"])
-    assert sorted(rimasti) == sorted([capo["id"], persone[3][0]["id"]])
+    vice, vice_h = persone[1]
+    membro, membro_h = persone[2]
+    altro, altro_h = persone[3]
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+
+    di_vice = f"{indirizzo}/persone/{vice['id']}"
+    assert codice_di(client.patch(di_vice, json={"amministratore": True}, headers=vice_h)) == "solo_amministratori"
+    nominato = client.patch(di_vice, json={"amministratore": True}, headers=capo_h).json()
+    assert stati_nel_gruppo(nominato)[vice["id"]] == ("membro", "amministratore")
+
+    # il vice fa tutto, tranne quello che spetta al creatore
+    zoe, _ = nuovo_utente("capizoe")
+    diventa_amici(vice, zoe)
+    assert client.post(indirizzo + "/invita", json={"id_utente": zoe["id"]}, headers=vice_h).status_code == 200
+    assert client.patch(indirizzo, json={"nome": "Chem Squad"}, headers=vice_h).json()["nome"] == "Chem Squad"
+    assert codice_di(client.patch(indirizzo, json={"nome": "Shit Squad"}, headers=vice_h)) == "nome_non_adatto"
+    assert codice_di(client.patch(indirizzo, json={"nome": "Mio"}, headers=membro_h)) == "solo_amministratori"
+    di_membro = f"{indirizzo}/persone/{membro['id']}"
+    assert codice_di(client.patch(di_membro, json={"amministratore": True}, headers=vice_h)) == "solo_creatore"
+    assert codice_di(client.delete(indirizzo, headers=vice_h)) == "solo_creatore"
+    assert codice_di(client.delete(f"{indirizzo}/persone/{capo['id']}", headers=vice_h)) == "solo_creatore"
+
+    # togliere una persona: lo può fare il vice, non un membro
+    assert codice_di(client.delete(di_membro, headers=altro_h)) == "solo_amministratori"
+    assert membro["id"] not in stati_nel_gruppo(client.delete(di_membro, headers=vice_h).json())
+    assert leggi_gruppi(membro_h) == []
+    assert codice_di(client.delete(di_membro, headers=vice_h)) == "persona_non_nel_gruppo"
+
+    # un invitato non può diventare amministratore, e la nomina si può togliere
+    di_zoe = f"{indirizzo}/persone/{zoe['id']}"
+    assert codice_di(client.patch(di_zoe, json={"amministratore": True}, headers=capo_h)) == "persona_non_nel_gruppo"
+    client.patch(di_vice, json={"amministratore": False}, headers=capo_h)
+    assert codice_di(client.patch(indirizzo, json={"nome": "Mio"}, headers=vice_h)) == "solo_amministratori"
 
 
-def test_se_il_creatore_cancella_l_account_sparisce_il_gruppo():
-    _, persone = nuovo_gruppo("sparisce", 3)
-    client.delete("/api/io", headers=persone[0][1])
-    assert leggi_gruppi(persone[1][1]) == []
+def test_a_chi_passa_il_gruppo_quando_il_creatore_esce(orologio):
+    id_gruppo, persone = nuovo_gruppo("eredi", 4)
+    # amministratori: prima il numero 3, il giorno dopo il numero 2. La seconda nomina del 3 non cambia la data
+    for numero in [3, 2, 3]:
+        indirizzo = f"/api/gruppi/{id_gruppo}/persone/{persone[numero][0]['id']}"
+        client.patch(indirizzo, json={"amministratore": True}, headers=persone[0][1])
+        orologio.avanti(giorni=1)
+
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[0][1])
+    assert leggi_gruppi(persone[1][1])[0]["id_creatore"] == persone[3][0]["id"]
+    # vale anche per chi cancella l'account
+    client.delete("/api/io", headers=persone[3][1])
+    gruppo = leggi_gruppi(persone[1][1])[0]
+    assert gruppo["id_creatore"] == persone[2][0]["id"]
+    assert len(gruppo["persone"]) == 2
+    # senza altri amministratori tocca a chi è rimasto, che lo diventa
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[2][1])
+    gruppo = leggi_gruppi(persone[1][1])[0]
+    assert gruppo["mio_ruolo"] == "creatore"
+    assert client.patch(f"/api/gruppi/{id_gruppo}", json={"nome": "Rimasti"}, headers=persone[1][1]).status_code == 200
+    # uscito l'ultimo, il gruppo sparisce
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persone[1][1])
+    with Database() as db:
+        assert db.leggi_uno("SELECT id FROM gruppi WHERE id = ?", (id_gruppo,)) is None
+
+
+def test_senza_amministratori_passa_a_chi_e_entrato_per_primo(orologio):
+    capo, capo_h = nuovo_utente("primocapo")
+    amici = []
+    invitati = []
+    for numero in range(3):
+        amico = nuovo_utente(f"primoamico{numero}")
+        diventa_amici(capo, amico[0])
+        amici.append(amico)
+        invitati.append(amico[0]["id"])
+    gruppo = client.post("/api/gruppi", json={"nome": "Noi", "invitati": invitati}, headers=capo_h).json()
+    # entra prima il numero 2, poi l'1. Il numero 0 non ha mai accettato
+    for numero in [2, 1]:
+        orologio.avanti(minuti=5)
+        client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=amici[numero][1])
+    client.post(f"/api/gruppi/{gruppo['id']}/esci", headers=capo_h)
+    assert leggi_gruppi(amici[1][1])[0]["id_creatore"] == amici[2][0]["id"]
+
+
+def test_perdere_un_amicizia_non_toglie_dal_gruppo():
+    id_gruppo, persone = nuovo_gruppo("rottura", 3)
+    client.delete(f"/api/amici/{persone[1][0]['id']}", headers=persone[0][1])
+    assert progressi.fa_parte_del_gruppo(id_gruppo, persone[1][0]["id"]) is True
+
+
+def test_foto_del_gruppo():
+    id_gruppo, persone = nuovo_gruppo("foto", 2)
+    capo_h = persone[0][1]
+    _, estraneo_h = nuovo_utente("fotoestraneo")
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+    assert client.get(indirizzo + "/foto", headers=capo_h).status_code == 404
+
+    immagine = "data:image/png;base64,iVBORw0KGgo="
+    prima = client.patch(indirizzo, json={"foto": immagine}, headers=capo_h).json()["foto"]
+    assert client.get(indirizzo + "/foto", headers=persone[1][1]).json() == {"immagine": immagine}
+    assert client.get(indirizzo + "/foto", headers=estraneo_h).status_code == 404
+    # ogni foto nuova cambia il codice, così il sito sa di doverla riscaricare
+    seconda = client.patch(indirizzo, json={"foto": immagine}, headers=capo_h).json()["foto"]
+    assert prima != seconda
+    assert client.patch(indirizzo, json={"nome": "Foto Club"}, headers=capo_h).json()["foto"] == seconda
+
+    svg = "data:image/svg+xml;base64,PHN2Zz4="
+    assert codice_di(client.patch(indirizzo, json={"foto": svg}, headers=capo_h)) == "immagine_non_valida"
+    assert client.patch(indirizzo, json={"foto": ""}, headers=capo_h).json()["foto"] == ""
+    assert client.get(indirizzo + "/foto", headers=capo_h).status_code == 404
 
 
 def test_streak_di_gruppo_solo_nella_stanza_del_gruppo(orologio):
@@ -1891,15 +2053,33 @@ def test_gruppo_chiuso_piu_volte_insieme_senza_stalli(lento):
 
 
 def test_inviti_insieme_non_superano_i_posti():
+    # due amministratori invitano ognuno i propri amici nello stesso istante: resta posto per tre
     id_gruppo, persone = nuovo_gruppo("postigruppo", 3)
-    capo, capo_h = persone[0]
+    di_vice = f"/api/gruppi/{id_gruppo}/persone/{persone[1][0]['id']}"
+    client.patch(di_vice, json={"amministratore": True}, headers=persone[0][1])
     chiamate = []
     for numero in range(8):
-        amico, _ = nuovo_utente(f"postiamico{numero}")
-        diventa_amici(capo, amico)
-        chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", capo_h, {"id_utente": amico["id"]})))
+        amministratore, intestazione = persone[numero % 2]
+        amico, _ = nuovo_utente(f"postinsieme{numero}")
+        diventa_amici(amministratore, amico)
+        dati = {"id_utente": amico["id"]}
+        chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", intestazione, dati)))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 3, 409: 5}
-    assert len(leggi_gruppi(capo_h)[0]["persone"]) == 6
+    assert len(leggi_gruppi(persone[0][1])[0]["persone"]) == 6
+
+
+def test_tutti_escono_insieme():
+    for giro in range(3):
+        id_gruppo, persone = nuovo_gruppo(f"fuga{giro}x", 5)
+        chiamate = []
+        for numero in range(4):
+            chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/esci", persone[numero][1])))
+        # il creatore cancella l'account mentre gli altri escono
+        chiamate[0] = (manda, ("DELETE", "/api/io", persone[0][1]))
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 4}
+        gruppo = leggi_gruppi(persone[4][1])[0]
+        assert gruppo["mio_ruolo"] == "creatore"
+        assert len(gruppo["persone"]) == 1
 
 
 def test_gruppo_finito_in_due_stanze_insieme_conta_una_volta(lento):
