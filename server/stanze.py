@@ -32,7 +32,7 @@ import modalita
 import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import controlla_nome, errore, sono_amici, utente_corrente, utente_da_token
+from utenti import controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -124,6 +124,7 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "id_creatore": id_creatore,
         "nome": scelte["nome"],
         "modalita": scelte["modalita"],
+        "luogo": scelte["luogo"],  # la scena 3D: vedi web/src/luoghi.json
         "id_corso": scelte["id_corso"],
         "id_gruppo": scelte["id_gruppo"],  # None nelle chiamate libere: lì la streak di gruppo non cresce
         "impostazioni": scelte["impostazioni"],
@@ -251,6 +252,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "codice": stanza["codice"],
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
+        "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
@@ -320,10 +322,7 @@ def controlla_fine(stanza: dict) -> None:
 
 
 async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
-    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni.
-
-    È l'unico punto in cui le stanze parlano con progressi.py.
-    """
+    """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni."""
     try:
         finita = progressi.sessione_condivisa_finita
         await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
@@ -717,7 +716,9 @@ def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
 
 def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     """I permessi possono essere cambiati tra la creazione del token e il collegamento."""
-    avvisa_livekit(stanza["codice"])
+    if chiamata_accesa():
+        chiamate_aperte.add(stanza["codice"])
+        avvisa_livekit(stanza["codice"])
 
 
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
@@ -1026,6 +1027,11 @@ SECONDI_PER_LIVEKIT = 5  # poi si lascia perdere: si riprova con `ricontrolla_ch
 
 # codici delle stanze da allineare su LiveKit. Le svuota un compito solo, in ordine
 coda_chiamata: asyncio.Queue = asyncio.Queue()
+RICONTROLLA = ""  # nella coda al posto di un codice: vedi `cerca_chiamate`
+
+# stanze con una chiamata in corso, per quanto ne sappiamo. Delle altre a LiveKit non si chiede niente: ci mette più di
+# un secondo a rispondere che non le conosce, e intanto chi aspetta un permesso resta in coda
+chiamate_aperte: set[str] = set()
 
 
 def chiamata_accesa() -> bool:
@@ -1064,7 +1070,7 @@ def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
 
 def avvisa_livekit(codice: str) -> None:
     """Prenota `allinea_chiamata` per questa stanza. Non aspetta la rete, quindi si può usare ovunque."""
-    if chiamata_accesa():
+    if codice in chiamate_aperte:
         coda_chiamata.put_nowait(codice)
 
 
@@ -1080,9 +1086,8 @@ def aggiorna_chiamata(stanza: dict) -> None:
 
 def ricontrolla_chiamate() -> None:
     """Ogni dieci secondi: rimedia ai guasti di rete e a chi, allontanato, si ricollega con un token rimasto valido."""
-    if coda_chiamata.empty():
-        for codice in stanze_aperte:
-            avvisa_livekit(codice)
+    if chiamata_accesa() and coda_chiamata.empty():
+        coda_chiamata.put_nowait(RICONTROLLA)
 
 
 async def segui_coda_chiamata() -> None:
@@ -1091,10 +1096,27 @@ async def segui_coda_chiamata() -> None:
         while True:
             codice = await coda_chiamata.get()
             try:
-                await asyncio.wait_for(allinea_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
+                await asyncio.wait_for(fai_lavoro_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
             except Exception as guasto:
                 # senza LiveKit manca la voce, ma la stanza deve continuare
                 registro.warning("chiamata, stanza %s: %r", codice, guasto)
+
+
+async def fai_lavoro_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
+    if codice == RICONTROLLA:
+        await cerca_chiamate(livekit)
+    else:
+        await allinea_chiamata(livekit, codice)
+
+
+async def cerca_chiamate(livekit: api.LiveKitAPI) -> None:
+    """Le chiamate in corso le dice LiveKit: un sito manomesso può collegarsi senza mandarci `voce_collegata`."""
+    elenco = await livekit.room.list_rooms(api.ListRoomsRequest())
+    for aperta in elenco.rooms:
+        if aperta.name in stanze_aperte:
+            chiamate_aperte.add(aperta.name)
+    for codice in chiamate_aperte:
+        avvisa_livekit(codice)
 
 
 async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
@@ -1102,16 +1124,23 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
     stanza = stanze_aperte.get(codice)
     if stanza is None:
         await se_esiste(livekit.room.delete_room(api.DeleteRoomRequest(room=codice)))
+        chiamate_aperte.discard(codice)
         return
     elenco = await se_esiste(livekit.room.list_participants(api.ListParticipantsRequest(room=codice)))
     if elenco is None:
+        chiamate_aperte.discard(codice)  # sono usciti tutti
         return
+    chiamate_aperte.add(codice)  # se qualcuno è entrato mentre LiveKit rispondeva di no alla domanda prima
     for partecipante in elenco.participants:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)
         if persona is None:
-            # LiveKit rinnova da solo i token, per 10 minuti alla volta: `revoke_token_ts` annulla quelli dati finora
-            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=int(time.time()))
+            # LiveKit rinnova da solo i token, per 10 minuti alla volta: qui si annullano quelli dati prima di adesso
+            annulla_prima_di = int(time.time())
+            if id_utente in stanza["allontanati"]:
+                # anche quelli di questo secondo. Per chi è solo uscito no: se torna subito, il token nuovo deve valere
+                annulla_prima_di += 1
+            uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=annulla_prima_di)
             await se_esiste(livekit.room.remove_participant(uscita))
             continue
         giuste = []
@@ -1390,6 +1419,7 @@ router = APIRouter(prefix="/api", lifespan=vita_del_server)
 class DatiStanza(BaseModel):
     nome: str = Field(min_length=1, max_length=60)
     modalita: str = Field(pattern="^(" + MODALITA + ")$")
+    luogo: str = "gaming"
     id_corso: str | None = Field(default=None, max_length=40)
     id_gruppo: str | None = Field(default=None, max_length=40)
     impostazioni: Impostazioni = Impostazioni()
@@ -1397,9 +1427,10 @@ class DatiStanza(BaseModel):
 
 @router.post("/stanze")
 def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
-    controlla_nome(dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
+    controlla_nome_di(utente, dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
     if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
         raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
+    progressi.controlla_luogo(dati.luogo)
     with Database() as db:
         db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (limite_abbandono(),))
         aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
@@ -1408,6 +1439,10 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
         codice = nuovo_codice()
         while db.leggi_uno("SELECT codice FROM stanze WHERE codice = ?", (codice,)) is not None:
             codice = nuovo_codice()
+        if dati.id_gruppo is not None:
+            luogo_del_gruppo = progressi.leggi_gruppo(db, dati.id_gruppo)["luogo"]
+            if luogo_del_gruppo != "":  # finché il gruppo non ha scelto, decide chi apre la stanza
+                dati.luogo = luogo_del_gruppo
 
     stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
     scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
@@ -1433,6 +1468,7 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "codice": stanza["codice"],
         "nome": stanza["nome"],
         "modalita": stanza["modalita"],
+        "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
@@ -1548,6 +1584,7 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
                     "codice": stanza["codice"],
                     "nome": stanza["nome"],
                     "modalita": stanza["modalita"],
+                    "luogo": stanza["luogo"],
                     "da": invito["da"],
                     "persone": schede_presenti(stanza),
                     "scade_tra": round(invito["scade"] - ora_adesso()),

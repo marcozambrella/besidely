@@ -1,7 +1,7 @@
 """Limiti: chi può usare cosa e quante volte. Qui sta anche il riconoscimento della rete di chi chiama.
 
 Per l'AI gli altri moduli usano controlla_limite, controlla_ospite e restituisci_prova.
-Per l'iscrizione utenti.py usa controlla_iscrizione e occupa_posto.
+Per l'iscrizione utenti.py usa controlla_iscrizione e codice_giudici_giusto.
 Aspettano il database e altri servizi: vanno chiamate da rotte "def", perché in una "async def" fermerebbero tutti.
 """
 
@@ -10,7 +10,7 @@ import hmac
 import ipaddress
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx2
 from fastapi import APIRouter, HTTPException, Request
@@ -26,22 +26,34 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 SU_RENDER = os.environ.get("RENDER", "") == "true"
 
 # --- Numeri dei limiti ---
-# La quota gratuita dell'AI riparte a mezzanotte UTC, quindi i conti sono al giorno e in UTC.
+# La quota gratuita dell'AI riparte a mezzanotte UTC, quindi i conti sono in UTC.
 # La quota vera la misura appunti.py: questi tetti sono una seconda barriera, più semplice.
 
-# quante volte al giorno ogni persona con un account può usare ogni funzione
+# quante volte ogni persona con un account può usare ogni funzione: al giorno, tranne quelle qui sotto
+# "materiale" vale per mappe, schemi, flashcard e quiz insieme, "pagina" per le pagine scansionate da leggere
 TETTI_PERSONA = {
-    "domanda": 15,
-    "mappa": 2,
-    "schema": 2,
-    "flashcard": 2,
-    "quiz": 2,
+    "domanda": 4,
+    "materiale": 4,
+    "pagina": 20,
     "consigliere": 5,
-    "pagina": 60,
 }
 
-# richieste al giorno di tutta l'app: la quota basta per circa 250 pagine lette, o per 140 domande
-TETTO_APP = 250
+# le funzioni che si contano a settimana, da lunedì a domenica, e come si chiamano nel messaggio
+FUNZIONI_A_SETTIMANA = {
+    "domanda": "questions about your notes",
+    "materiale": "new maps, outlines, flashcard decks or quizzes",
+    "pagina": "scanned pages",
+}
+
+# quanti materiali nuovi a settimana può creare un gruppo intero, oltre al limite di ogni persona
+MATERIALI_GRUPPO = 8
+
+# il consigliere ha anche un tetto al giorno per ogni rete di casa, diviso tra tutti gli account che la usano:
+# quanto userebbero 4 persone. Così aprire tanti account non serve a niente
+TETTO_RETE_CONSIGLIERE = 4 * TETTI_PERSONA["consigliere"]
+
+# richieste al giorno di tutta l'app: la quota gratuita basta per circa 400 domande, che costano 24 unità su 9.500
+TETTO_APP = 400
 
 # le funzioni che si possono provare senza account
 FUNZIONI_OSPITI = ["domanda", "mappa", "schema", "flashcard", "quiz", "consigliere"]
@@ -52,13 +64,6 @@ TETTO_OSPITI = 60
 
 # dopo quanti giorni la stessa rete può riprovare: fino ad allora si conserva la sua impronta, poi si cancella
 GIORNI_PROVA = 30
-
-# quanti account può avere una rete di casa, in tutto e non al giorno: ogni account consuma la quota gratuita di tutti
-ACCOUNT_PER_RETE = 4
-
-# True: il limite vale anche per le reti dei cellulari, dove molti estranei escono con lo stesso indirizzo.
-# Con False sulle reti mobili ci si iscrive senza limite
-LIMITE_SULLE_RETI_MOBILI = True
 
 # per quante ore si ricorda se una rete usa un proxy: proxycheck.io consiglia al massimo una
 ORE_CONTROLLO_PROXY = 1
@@ -73,9 +78,11 @@ QUOTA_FINITA = (
     "This demo runs on free API keys and today's visitors used them all. "
     "Back at 00:00 UTC. Coming soon: the full app without limits."
 )
+LIMITI_STRETTI = "This is a demo running on free AI, so limits are tight. "
 
 TABELLE = [
-    # quante richieste sono state fatte oggi. "chi" è l'id di una persona, oppure "app" o "ospiti" per i totali
+    # quante richieste sono state fatte da un certo giorno: oggi, oppure lunedì per le funzioni contate a settimana.
+    # "chi" è l'id di una persona, l'impronta di una rete, oppure "app" o "ospiti" per i totali
     """CREATE TABLE IF NOT EXISTS uso_giornaliero (
         giorno TEXT NOT NULL,
         chi TEXT NOT NULL,
@@ -90,19 +97,10 @@ TABELLE = [
         quando TEXT NOT NULL,
         PRIMARY KEY (rete, funzione)
     )""",
-    # ogni rete ha 4 posti numerati, uno per account: è la chiave a impedire che due persone prendano lo stesso.
-    # Quando un account si cancella, il posto e l'impronta della rete spariscono con lui
-    """CREATE TABLE IF NOT EXISTS posti_rete (
-        rete TEXT NOT NULL,
-        posto INTEGER NOT NULL,
-        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
-        PRIMARY KEY (rete, posto)
-    )""",
     # la risposta di proxycheck.io per ogni rete, con 1 per dire sì: evita di richiederla a ogni prova
     """CREATE TABLE IF NOT EXISTS reti_controllate (
         rete TEXT PRIMARY KEY,
         proxy INTEGER NOT NULL,
-        mobile INTEGER NOT NULL,
         quando TEXT NOT NULL
     )""",
 ]
@@ -169,7 +167,7 @@ def impronta_rete(richiesta: Request) -> str:
     return hmac.new(SEGRETO_INDIRIZZI.encode(), rete.encode(), hashlib.sha256).hexdigest()
 
 
-# --- Conti del giorno ---
+# --- Conti ---
 
 
 def controlla_interruttore() -> None:
@@ -178,21 +176,34 @@ def controlla_interruttore() -> None:
         raise errore(503, "ai_spenta", "The AI features are switched off right now. Please come back later.")
 
 
+def lunedi_utc() -> str:
+    oggi = date.fromisoformat(adesso()[:10])
+    lunedi = oggi - timedelta(days=oggi.weekday())
+    return lunedi.isoformat()
+
+
+def inizio_conto(funzione: str) -> str:
+    """Il giorno da cui si contano le richieste di questa funzione."""
+    if funzione in FUNZIONI_A_SETTIMANA:
+        return lunedi_utc()
+    return adesso()[:10]
+
+
 def conta_richiesta(db: Database, chi: str, funzione: str, tetto: int) -> bool:
-    """Aggiunge una richiesta al conto di oggi. Se il tetto è già raggiunto non aggiunge niente e risponde False.
+    """Aggiunge una richiesta al conto. Se il tetto è già raggiunto non aggiunge niente e risponde False.
 
     Il controllo sta dentro lo stesso comando che aggiunge: due richieste insieme non possono superare il tetto.
     """
-    oggi = adesso()[:10]
-    # la prima richiesta della giornata crea la riga, le altre la trovano già
+    dal = inizio_conto(funzione)
+    # la prima richiesta crea la riga, le altre la trovano già
     db.esegui(
         "INSERT INTO uso_giornaliero (giorno, chi, funzione, usati) VALUES (?, ?, ?, 0) ON CONFLICT DO NOTHING",
-        (oggi, chi, funzione),
+        (dal, chi, funzione),
     )
     comando = db.esegui(
         """UPDATE uso_giornaliero SET usati = usati + 1
            WHERE giorno = ? AND chi = ? AND funzione = ? AND usati < ?""",
-        (oggi, chi, funzione, tetto),
+        (dal, chi, funzione, tetto),
     )
     return comando.rowcount == 1
 
@@ -201,7 +212,7 @@ def togli_richiesta(db: Database, chi: str, funzione: str) -> None:
     db.esegui(
         """UPDATE uso_giornaliero SET usati = usati - 1
            WHERE giorno = ? AND chi = ? AND funzione = ? AND usati > 0""",
-        (adesso()[:10], chi, funzione),
+        (inizio_conto(funzione), chi, funzione),
     )
 
 
@@ -211,7 +222,7 @@ def cancella_vecchi() -> None:
     inizio_prove = ora - timedelta(days=GIORNI_PROVA)
     inizio_controlli = ora - timedelta(hours=ORE_CONTROLLO_PROXY)
     with Database() as db:
-        db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (adesso()[:10],))
+        db.esegui("DELETE FROM uso_giornaliero WHERE giorno < ?", (lunedi_utc(),))
         db.esegui("DELETE FROM prove_ospiti WHERE quando < ?", (inizio_prove.isoformat(timespec="seconds"),))
         db.esegui("DELETE FROM reti_controllate WHERE quando < ?", (inizio_controlli.isoformat(timespec="seconds"),))
 
@@ -282,22 +293,21 @@ def scheda_dice_proxy(scheda: dict) -> bool:
     return False
 
 
-def controlla_rete(richiesta: Request) -> dict:
-    """Dice se la rete usa un proxy o una VPN e se è di un operatore mobile.
+def rete_con_proxy(richiesta: Request) -> bool:
+    """Dice se la rete usa un proxy o una VPN.
 
-    Se il controllo non riesce risponde due no: meglio un proxy in più che una persona vera bloccata.
+    Se il controllo non riesce risponde di no: meglio un proxy in più che una persona vera bloccata.
     """
-    non_si_sa = {"proxy": False, "mobile": False}
     chiave = os.environ.get("PROXYCHECK_KEY", "")
     if chiave == "":
-        return non_si_sa
+        return False
 
     rete = impronta_rete(richiesta)
     with Database() as db:
         # le righe scadute le ha già tolte cancella_vecchi
-        riga = db.leggi_uno("SELECT proxy, mobile FROM reti_controllate WHERE rete = ?", (rete,))
+        riga = db.leggi_uno("SELECT proxy FROM reti_controllate WHERE rete = ?", (rete,))
     if riga is not None:
-        return {"proxy": riga["proxy"] == 1, "mobile": riga["mobile"] == 1}
+        return riga["proxy"] == 1
 
     # qui il database è chiuso: la risposta può farsi aspettare
     indirizzo = indirizzo_vero(richiesta)
@@ -306,21 +316,20 @@ def controlla_rete(richiesta: Request) -> dict:
         if risposta["status"] not in ("ok", "warning"):
             # "denied" vuol dire quota finita o chiave spenta, "error" indirizzo non valido
             logging.warning("proxycheck.io non ha controllato: %s", risposta["status"])
-            return non_si_sa
+            return False
         proxy = scheda_dice_proxy(risposta[indirizzo])
-        mobile = scheda_dice_mobile(risposta[indirizzo])
     except Exception as guasto:
         # qualunque guasto: servizio spento o risposta diversa dal solito. Nel registro va solo il tipo,
         # perché il messaggio può contenere l'indirizzo e la chiave
         logging.warning("proxycheck.io non funziona: %s", type(guasto).__name__)
-        return non_si_sa
+        return False
 
     with Database() as db:
         db.esegui(
-            "INSERT INTO reti_controllate (rete, proxy, mobile, quando) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (rete, int(proxy), int(mobile), adesso()),
+            "INSERT INTO reti_controllate (rete, proxy, quando) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (rete, int(proxy), adesso()),
         )
-    return {"proxy": proxy, "mobile": mobile}
+    return proxy
 
 
 def codice_giudici_giusto(codice: str | None) -> bool:
@@ -334,56 +343,55 @@ def codice_giudici_giusto(codice: str | None) -> bool:
 # --- Iscrizione ---
 
 
-def controlla_iscrizione(richiesta: Request, codice_giudici: str) -> str | None:
-    """Rifiuta VPN e proxy, poi dice a quale rete contare il nuovo account: None se per lui non c'è limite.
-
-    Restituisce l'impronta della rete, da dare a occupa_posto.
-    """
-    if not SU_RENDER:
-        # sul computer di sviluppo tutti gli account nascono dalla stessa rete
-        return None
-    if codice_giudici_giusto(codice_giudici):
-        return None
+def controlla_iscrizione(richiesta: Request, codice_giudici: str) -> None:
+    """Rifiuta VPN e proxy. Il numero di account per rete invece è libero: a dividere la quota è il consigliere."""
+    if not SU_RENDER or codice_giudici_giusto(codice_giudici):
+        return
     cancella_vecchi()
-    rete = controlla_rete(richiesta)
-    if rete["proxy"]:
+    if rete_con_proxy(richiesta):
         raise errore(403, "proxy", "Turn off your VPN or proxy to create an account.")
-    if rete["mobile"] and not LIMITE_SULLE_RETI_MOBILI:
-        return None
-    return impronta_rete(richiesta)
-
-
-def occupa_posto(db: Database, rete: str, id_utente: str) -> None:
-    """Prende il primo posto libero della rete. Se sono tutti occupati lancia un errore, che annulla l'iscrizione."""
-    for posto in range(ACCOUNT_PER_RETE):
-        comando = db.esegui(
-            "INSERT INTO posti_rete (rete, posto, id_utente) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-            (rete, posto, id_utente),
-        )
-        if comando.rowcount == 1:
-            return
-    messaggio = f"This network already has {ACCOUNT_PER_RETE} accounts, the most allowed while Besidely is a demo."
-    raise errore(403, "troppi_account", messaggio)
 
 
 # --- Usare l'AI ---
 
 
-def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
+def limite_raggiunto(funzione: str) -> HTTPException:
+    """Il messaggio per chi ha finito i suoi tentativi."""
+    messaggio = "You've used this feature as much as you can today. It starts over at 00:00 UTC."
+    if funzione in FUNZIONI_A_SETTIMANA:
+        quanti = f"{TETTI_PERSONA[funzione]} {FUNZIONI_A_SETTIMANA[funzione]}"
+        messaggio = f"You get {quanti} a week, and you've used yours. They start over on Monday at 00:00 UTC."
+    return errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
+
+
+def controlla_limite(richiesta: Request, utente: dict, funzione: str, id_gruppo: str | None = None) -> None:
     """Per chi ha un account. Va chiamata solo quando serve davvero il modello, subito prima di usarlo.
 
-    Se non lancia errori, la richiesta è già stata contata.
+    Se non lancia errori, la richiesta è già stata contata. Per i giudici vale solo il tetto di tutta l'app.
+    "id_gruppo" si passa insieme a "materiale", quando il documento è di un gruppo: conta anche per il gruppo.
     """
     controlla_interruttore()
     cancella_vecchi()
+    giudice = utente["giudice"] == 1
+    diviso_per_rete = funzione == "consigliere" and not giudice
+    if diviso_per_rete and rete_con_proxy(richiesta):
+        # cambiando indirizzo si avrebbe ogni volta la quota di una rete nuova
+        raise errore(403, "proxy", "Turn off your VPN or proxy to ask the study coach.")
+
     # un errore dentro "with" annulla tutto: chi viene fermato dal secondo tetto non consuma il primo
     with Database() as db:
-        if not conta_richiesta(db, utente["id"], funzione, TETTI_PERSONA[funzione]):
-            raise errore(
-                429,
-                "limite_raggiunto",
-                "You've reached today's limit for this feature. It starts over at 00:00 UTC.",
-            )
+        if not giudice and not conta_richiesta(db, utente["id"], funzione, TETTI_PERSONA[funzione]):
+            raise limite_raggiunto(funzione)
+        if diviso_per_rete:
+            if not conta_richiesta(db, impronta_rete(richiesta), funzione, TETTO_RETE_CONSIGLIERE):
+                messaggio = "Your network has used all of today's study coach questions. They start over at 00:00 UTC."
+                raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
+        if id_gruppo is not None and not giudice:
+            if not conta_richiesta(db, "gruppo:" + id_gruppo, funzione, MATERIALI_GRUPPO):
+                quanti = f"{MATERIALI_GRUPPO} {FUNZIONI_A_SETTIMANA[funzione]}"
+                messaggio = f"Your group gets {quanti} a week, and it has used them all. "
+                messaggio = messaggio + "They start over on Monday at 00:00 UTC."
+                raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
         if not conta_richiesta(db, "app", "tutte", TETTO_APP):
             raise errore(429, "quota_finita", QUOTA_FINITA)
 
@@ -405,7 +413,7 @@ def controlla_ospite(
     cancella_vecchi()
 
     giudice = codice_giudici_giusto(codice_giudici)
-    if not giudice and controlla_rete(richiesta)["proxy"]:
+    if not giudice and rete_con_proxy(richiesta):
         raise errore(403, "proxy", "Turn off your VPN or proxy to try this. The ready-made examples still work.")
 
     # un errore dentro "with" annulla tutto: chi viene fermato da un tetto non perde la sua prova
@@ -428,10 +436,12 @@ def controlla_ospite(
             raise errore(429, "quota_finita", QUOTA_FINITA)
 
 
-def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
+def restituisci_prova(
+    richiesta: Request, utente: dict | None, funzione: str, id_gruppo: str | None = None
+) -> None:
     """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più.
 
-    Per gli ospiti "utente" è None e la loro rete può riprovare.
+    Per gli ospiti "utente" è None e la loro rete può riprovare. "id_gruppo" è lo stesso dato a controlla_limite.
     """
     with Database() as db:
         if utente is None:
@@ -439,6 +449,11 @@ def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) ->
                 "DELETE FROM prove_ospiti WHERE rete = ? AND funzione = ?", (impronta_rete(richiesta), funzione)
             )
             togli_richiesta(db, "ospiti", "tutte")
-        else:
+        elif utente["giudice"] == 0:
+            # i giudici non erano stati contati: restituire qualcosa toglierebbe richieste fatte dagli altri
             togli_richiesta(db, utente["id"], funzione)
+            if funzione == "consigliere":
+                togli_richiesta(db, impronta_rete(richiesta), funzione)
+            if id_gruppo is not None:
+                togli_richiesta(db, "gruppo:" + id_gruppo, funzione)
         togli_richiesta(db, "app", "tutte")

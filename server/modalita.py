@@ -3,6 +3,8 @@
 Qui ci sono solo le regole: funzioni che leggono e cambiano il dizionario della stanza, senza rete e senza database.
 Chi le chiama è stanze.py, che poi avvisa tutti. Per questo qui non si importa mai stanze.py.
 
+C'è anche `libera`, la stanza vuota: si sta insieme con voce, lavagna e chat, e il timer resta sempre in `attesa`.
+
 Una sessione passa da una fase all'altra (`fase_dopo`), e ci sono due modi di decidere la prossima:
 - Sprint, Pomodoro, Flow, Teach It ed Exam Sim scrivono all'inizio una scaletta e poi la seguono;
 - Quiz Round, Team Battle e Flashcard Review la decidono al momento, perché dipende da chi risponde.
@@ -16,7 +18,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-MODALITA = "sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim"
+MODALITA = "sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim|libera"
 MODALITA_QUIZ = ["quiz_round", "team_battle"]
 
 # numeri del gioco: si cambiano solo qui
@@ -232,6 +234,8 @@ def comincia_fase(stanza: dict, fase: str, secondi: float | None, quando: float)
 
 
 def comanda_timer(stanza: dict, azione: str) -> None:
+    if stanza["modalita"] == "libera":
+        raise Rifiuto("mossa_non_valida", "This room has no timer. Pick a study mode to start one.")
     if azione == "avvia":
         avvia(stanza)
     elif azione == "pausa":
