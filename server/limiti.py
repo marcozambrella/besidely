@@ -30,18 +30,23 @@ SU_RENDER = os.environ.get("RENDER", "") == "true"
 # La quota vera la misura appunti.py: questi tetti sono una seconda barriera, più semplice.
 
 # quante volte ogni persona con un account può usare ogni funzione: al giorno, tranne quelle qui sotto
+# "materiale" vale per mappe, schemi, flashcard e quiz insieme, "pagina" per le pagine scansionate da leggere
 TETTI_PERSONA = {
     "domanda": 4,
-    "mappa": 2,
-    "schema": 2,
-    "flashcard": 2,
-    "quiz": 2,
+    "materiale": 4,
+    "pagina": 20,
     "consigliere": 5,
-    "pagina": 60,
 }
 
-# le funzioni che si contano a settimana, da lunedì a domenica
-FUNZIONI_A_SETTIMANA = ["domanda"]
+# le funzioni che si contano a settimana, da lunedì a domenica, e come si chiamano nel messaggio
+FUNZIONI_A_SETTIMANA = {
+    "domanda": "questions about your notes",
+    "materiale": "new maps, outlines, flashcard decks or quizzes",
+    "pagina": "scanned pages",
+}
+
+# quanti materiali nuovi a settimana può creare un gruppo intero, oltre al limite di ogni persona
+MATERIALI_GRUPPO = 8
 
 # il consigliere ha anche un tetto al giorno per ogni rete di casa, diviso tra tutti gli account che la usano:
 # quanto userebbero 4 persone. Così aprire tanti account non serve a niente
@@ -351,19 +356,19 @@ def controlla_iscrizione(richiesta: Request, codice_giudici: str) -> None:
 
 
 def limite_raggiunto(funzione: str) -> HTTPException:
-    messaggio = LIMITI_STRETTI + "You've used this feature as much as you can today. It starts over at 00:00 UTC."
+    """Il messaggio per chi ha finito i suoi tentativi."""
+    messaggio = "You've used this feature as much as you can today. It starts over at 00:00 UTC."
     if funzione in FUNZIONI_A_SETTIMANA:
-        messaggio = (
-            LIMITI_STRETTI + f"You get {TETTI_PERSONA[funzione]} questions about your notes a week, "
-            "and they start over on Monday at 00:00 UTC."
-        )
-    return errore(429, "limite_raggiunto", messaggio)
+        quanti = f"{TETTI_PERSONA[funzione]} {FUNZIONI_A_SETTIMANA[funzione]}"
+        messaggio = f"You get {quanti} a week, and you've used yours. They start over on Monday at 00:00 UTC."
+    return errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
 
 
-def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
+def controlla_limite(richiesta: Request, utente: dict, funzione: str, id_gruppo: str | None = None) -> None:
     """Per chi ha un account. Va chiamata solo quando serve davvero il modello, subito prima di usarlo.
 
     Se non lancia errori, la richiesta è già stata contata. Per i giudici vale solo il tetto di tutta l'app.
+    "id_gruppo" si passa insieme a "materiale", quando il documento è di un gruppo: conta anche per il gruppo.
     """
     controlla_interruttore()
     cancella_vecchi()
@@ -380,6 +385,12 @@ def controlla_limite(richiesta: Request, utente: dict, funzione: str) -> None:
         if diviso_per_rete:
             if not conta_richiesta(db, impronta_rete(richiesta), funzione, TETTO_RETE_CONSIGLIERE):
                 messaggio = "Your network has used all of today's study coach questions. They start over at 00:00 UTC."
+                raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
+        if id_gruppo is not None and not giudice:
+            if not conta_richiesta(db, "gruppo:" + id_gruppo, funzione, MATERIALI_GRUPPO):
+                quanti = f"{MATERIALI_GRUPPO} {FUNZIONI_A_SETTIMANA[funzione]}"
+                messaggio = f"Your group gets {quanti} a week, and it has used them all. "
+                messaggio = messaggio + "They start over on Monday at 00:00 UTC."
                 raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
         if not conta_richiesta(db, "app", "tutte", TETTO_APP):
             raise errore(429, "quota_finita", QUOTA_FINITA)
@@ -425,10 +436,12 @@ def controlla_ospite(
             raise errore(429, "quota_finita", QUOTA_FINITA)
 
 
-def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) -> None:
+def restituisci_prova(
+    richiesta: Request, utente: dict | None, funzione: str, id_gruppo: str | None = None
+) -> None:
     """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più.
 
-    Per gli ospiti "utente" è None e la loro rete può riprovare.
+    Per gli ospiti "utente" è None e la loro rete può riprovare. "id_gruppo" è lo stesso dato a controlla_limite.
     """
     with Database() as db:
         if utente is None:
@@ -436,8 +449,11 @@ def restituisci_prova(richiesta: Request, utente: dict | None, funzione: str) ->
                 "DELETE FROM prove_ospiti WHERE rete = ? AND funzione = ?", (impronta_rete(richiesta), funzione)
             )
             togli_richiesta(db, "ospiti", "tutte")
-        else:
+        elif utente["giudice"] == 0:
+            # i giudici non erano stati contati: restituire qualcosa toglierebbe richieste fatte dagli altri
             togli_richiesta(db, utente["id"], funzione)
             if funzione == "consigliere":
                 togli_richiesta(db, impronta_rete(richiesta), funzione)
+            if id_gruppo is not None:
+                togli_richiesta(db, "gruppo:" + id_gruppo, funzione)
         togli_richiesta(db, "app", "tutte")
