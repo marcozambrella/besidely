@@ -93,13 +93,24 @@ function Presso({ nodo, scendi = 0, children }: { nodo: Object3D; scendi?: numbe
   )
 }
 
+/** Quanto è largo e alto un nodo, misurato dritto. Nei file compressi la forma sta in un nodo più interno. */
+function misureDi(nodo: Object3D): Vector3 {
+  const scatola = new Box3()
+  const raddrizza = nodo.matrixWorld.clone().invert()
+  nodo.traverse((pezzo) => {
+    const maglia = pezzo as Mesh
+    if (!maglia.isMesh) {
+      return
+    }
+    maglia.geometry.computeBoundingBox()
+    const sua = maglia.geometry.boundingBox!.clone()
+    scatola.union(sua.applyMatrix4(raddrizza.clone().multiply(maglia.matrixWorld)))
+  })
+  return scatola.getSize(new Vector3())
+}
+
 function Superficie({ nodo, immagine }: { nodo: Object3D; immagine: Texture | null }) {
-  const misure = useMemo(() => {
-    const maglia = nodo as Mesh
-    return new Box3()
-      .setFromBufferAttribute(maglia.geometry.attributes.position as never)
-      .getSize(new Vector3())
-  }, [nodo])
+  const misure = useMemo(() => misureDi(nodo), [nodo])
   if (immagine === null) {
     return null
   }
