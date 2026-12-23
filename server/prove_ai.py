@@ -450,7 +450,7 @@ def test_ai_spenta(modello, monkeypatch):
 def test_al_modello_solo_nomi_inglesi():
     # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
     inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
-    inglesi.update("front back cards correct wrong explanation questions".split())
+    inglesi.update("front back cards correct wrong explanation questions feeling".split())
     forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
     for forma in forme:
         schema = forma.model_json_schema()
@@ -986,7 +986,7 @@ def consiglio(io: dict, domanda: str):
 def test_consigliere_con_fonti_vere(modello, schede):
     io = iscrivi("consiglio@ai.example.com")
     # il modello cita anche uno studio che non esiste: tra le fonti non deve comparire
-    modello.risposte = [{"cards": ["sleep", "harvard-2025"], "answer": "Go to bed early."}]
+    modello.risposte = [{"feeling": False, "cards": ["sleep", "harvard-2025"], "answer": "Go to bed early."}]
     risposta = consiglio(io, "Should I sleep before a test?").json()
     assert risposta["risposta"] == "Go to bed early."
     assert risposta["fonti"] == [
@@ -997,13 +997,23 @@ def test_consigliere_con_fonti_vere(modello, schede):
 
 def test_consigliere_senza_fonti_non_inventa(modello, schede):
     io = iscrivi("senzafonti@ai.example.com")
-    modello.risposte = [{"cards": [], "answer": "Buy Bitcoin."}]
+    modello.risposte = [{"feeling": False, "cards": [], "answer": "Buy Bitcoin."}]
     assert consiglio(io, "How do I get rich?").json()["risposta"] == consigliere.SENZA_FONTI
+
+
+def test_chi_racconta_come_sta_non_riceve_la_frase_fissa(modello, schede):
+    io = iscrivi("comesta@ai.example.com")
+    umana = "That's a lot to carry. Write down one topic that worries you. Talk to your counselor about it."
+    modello.risposte = [{"feeling": True, "cards": [], "answer": umana}]
+    risposta = consiglio(io, "I feel like I'm the only one failing").json()
+    # nessuno studio parla di questo: la risposta c'è lo stesso, ma senza fonti finte
+    assert risposta == {"risposta": umana, "fonti": [], "pericolo": False}
 
 
 def test_consigliere_in_un_altra_lingua(modello, schede):
     io = iscrivi("consejo@ai.example.com")
-    modello.risposte = [{"cards": ["sleep"], "answer": "Duerme."}, {"cards": ["sleep"], "answer": "Duerme."}]
+    duerme = {"feeling": False, "cards": ["sleep"], "answer": "Duerme."}
+    modello.risposte = [duerme, duerme]
     assert consiglio(io, "¿Debo dormir antes del examen?").json()["fonti"][0]["titolo"] == "Title of sleep"
     assert "in the language of the student's message" in modello.richieste[-1]["messages"][0]["content"]
     # i vettori delle schede si calcolano una volta sola: la seconda volta basta quello della domanda
@@ -1019,14 +1029,17 @@ def test_pericolo_risponde_sempre_il_server(modello, monkeypatch):
     # anche con l'AI spenta e senza account
     monkeypatch.setenv("AI_ACCESA", "0")
     io = iscrivi("pericolo@ai.example.com")
-    for domanda in ["I want to die", "i dont want to be alive", "Sometimes I think about suicide", "I self-harm"]:
+    domande = ["I want to die", "i dont want to be alive", "Sometimes I think about suicide", "I self-harm"]
+    domande += ["nobody would notice if I wasn't here anymore", "I don't see the point of living"]
+    for domanda in domande:
         risposta = consiglio(io, domanda).json()
         assert risposta["pericolo"] is True
         assert "988" in risposta["risposta"]
         prova = client.post("/api/prova/consigliere", json={"domanda": domanda})
         assert "988" in prova.json()["risposta"]
     assert modello.richieste == []
-    for domanda in ["My phone is killing my focus", "How do I not die of boredom?"]:
+    innocue = ["My phone is killing my focus", "How do I not die of boredom?", "I don't see the point of homework"]
+    for domanda in innocue:
         assert consigliere.e_in_pericolo(domanda) is False
 
 
