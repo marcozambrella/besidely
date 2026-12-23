@@ -472,17 +472,21 @@ def aggiungi_vettori(pezzi: list[dict]) -> None:
 # ---------- Domande con la pagina citata ----------
 
 
+# Il modello vede solo i nomi inglesi scritti in "alias".
+# Con i nomi italiani rispondeva in italiano anche a chi scriveva in inglese.
+
+
 class Citazione(BaseModel):
-    pagina: int
-    frase: str
+    pagina: int = Field(alias="page")
+    frase: str = Field(alias="sentence")
 
 
 class RispostaModello(BaseModel):
     """L'ordine conta: prima il modello copia le frasi che servono, poi risponde partendo da quelle."""
 
-    citazioni: list[Citazione]
-    trovata: bool
-    risposta: str
+    citazioni: list[Citazione] = Field(alias="quotes")
+    trovata: bool = Field(alias="found")
+    risposta: str = Field(alias="answer")
 
 
 NON_TROVATA = {
@@ -499,14 +503,14 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 {regole}
 
 Reply in JSON with these fields:
-- citazioni: 1 to 3 quotes that support the answer. "pagina" is the page number. "frase" is one sentence copied from \
+- quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
-- trovata: true if the material answers the question, false if it does not.
-- risposta: the answer in the language of the question, even if the material is in another language. Simple words \
+- found: true if the material answers the question, false if it does not.
+- answer: the answer in the language of the question, even if the material is in another language. Simple words \
 for a high school student, 120 words at most. Write formulas in plain text.
 
 Never use what you know from elsewhere, even if you are sure. If the material does not answer the question, set \
-trovata to false and leave citazioni and risposta empty. If it answers only a part, answer that part and say what \
+found to false and leave quotes and answer empty. If it answers only a part, answer that part and say what \
 is missing."""
 
 
@@ -591,56 +595,56 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
 
 class Nodo(BaseModel):
     id: str
-    testo: str
-    pagina: int
+    testo: str = Field(alias="text")
+    pagina: int = Field(alias="page")
 
 
 class Arco(BaseModel):
-    da: str
-    a: str
-    relazione: str
+    da: str = Field(alias="from")
+    a: str = Field(alias="to")
+    relazione: str = Field(alias="relation")
 
 
 class Mappa(BaseModel):
-    nodi: list[Nodo]
-    archi: list[Arco]
+    nodi: list[Nodo] = Field(alias="concepts")
+    archi: list[Arco] = Field(alias="links")
 
 
 class Dettaglio(BaseModel):
-    testo: str
-    pagina: int
+    testo: str = Field(alias="text")
+    pagina: int = Field(alias="page")
 
 
 class Punto(BaseModel):
-    testo: str
-    pagina: int
-    figli: list[Dettaglio]
+    testo: str = Field(alias="text")
+    pagina: int = Field(alias="page")
+    figli: list[Dettaglio] = Field(alias="details")
 
 
 class Schema(BaseModel):
-    punti: list[Punto]
+    punti: list[Punto] = Field(alias="points")
 
 
 class Flashcard(BaseModel):
-    fronte: str
-    retro: str
-    pagina: int
+    fronte: str = Field(alias="front")
+    retro: str = Field(alias="back")
+    pagina: int = Field(alias="page")
 
 
 class MazzoFlashcard(BaseModel):
-    carte: list[Flashcard]
+    carte: list[Flashcard] = Field(alias="cards")
 
 
 class DomandaQuiz(BaseModel):
-    testo: str
-    giusta: str
-    sbagliate: list[str] = Field(min_length=3, max_length=3)
-    spiegazione: str
-    pagina: int
+    testo: str = Field(alias="text")
+    giusta: str = Field(alias="correct")
+    sbagliate: list[str] = Field(alias="wrong", min_length=3, max_length=3)
+    spiegazione: str = Field(alias="explanation")
+    pagina: int = Field(alias="page")
 
 
 class Quiz(BaseModel):
-    domande: list[DomandaQuiz]
+    domande: list[DomandaQuiz] = Field(alias="questions")
 
 
 FORME = {"mappa": Mappa, "schema": Schema, "flashcard": MazzoFlashcard, "quiz": Quiz}
@@ -650,24 +654,24 @@ QUANTI = {"mappa": (8, 25), "schema": (3, 10), "flashcard": (8, 30), "quiz": (5,
 
 COMPITI = {
     "mappa": """Make a concept map with about {quanti} concepts.
-- nodi: "id" is a short unique name like "n1", "testo" is the concept in 5 words at most, "pagina" is the page where \
-it is explained. The first one is the main topic.
-- archi: "da" and "a" are ids from nodi, "relazione" is a verb phrase of 1 to 4 words, so that concept, relation and \
-concept read as a true sentence. Every concept is connected to at least one other.""",
+- concepts: "id" is a short unique name like "n1", "text" is the concept in 5 words at most, "page" is the page \
+where it is explained. The first one is the main topic.
+- links: "from" and "to" are ids of concepts, "relation" is a verb phrase of 1 to 4 words, so that concept, relation \
+and concept read as a true sentence. Every concept is connected to at least one other.""",
     "schema": """Make an outline with about {quanti} main points, in the order of the material.
-- punti: "testo" is the main idea in one short sentence, "pagina" is where it is explained.
-- figli: 2 to 5 key details for each point, each with its own "testo" and "pagina".""",
+- points: "text" is the main idea in one short sentence, "page" is where it is explained.
+- details: 2 to 5 key details for each point, each with its own "text" and "page".""",
     "flashcard": """Make about {quanti} flashcards on what matters most for a test.
-- fronte: one precise question, or a term to define. It must make sense without seeing the material.
-- retro: the answer, 30 words at most.
-- pagina: the page with the answer.
+- front: one precise question, or a term to define. It must make sense without seeing the material.
+- back: the answer, 30 words at most.
+- page: the page with the answer.
 One fact per card. No yes/no questions, no two cards about the same fact.""",
     "quiz": """Write about {quanti} multiple choice questions, from easier to harder.
-- testo: the question. It must make sense without seeing the material.
-- giusta: the correct answer.
-- sbagliate: exactly 3 wrong answers, believable and about as long as the correct one. Never "all of the above".
-- spiegazione: why the correct answer is right, in 1 or 2 sentences.
-- pagina: the page with the answer.""",
+- text: the question. It must make sense without seeing the material.
+- correct: the correct answer.
+- wrong: exactly 3 wrong answers, believable and about as long as the correct one. Never "all of the above".
+- explanation: why the correct answer is right, in 1 or 2 sentences.
+- page: the page with the answer.""",
 }
 
 ISTRUZIONI_MATERIALE = """You prepare study material for a high school or college student, from the text below only.
@@ -676,7 +680,7 @@ ISTRUZIONI_MATERIALE = """You prepare study material for a high school or colleg
 {compito}
 
 Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. Write in \
-clear English and keep formulas in plain text. "pagina" is always the number written in a PAGE line."""
+clear English and keep formulas in plain text. "page" is always the number written in a PAGE line."""
 
 
 def prepara_mappa(mappa: Mappa, pagine_vere: set[int]) -> dict:
