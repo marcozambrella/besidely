@@ -113,12 +113,15 @@ TABELLE = [
         PRIMARY KEY (primo, secondo)
     )""",
     # un gruppo studia sempre con le stesse persone e ha una streak sua, che calcola progressi.py.
-    # "codice" serve a chiedere di entrare. "foto" cambia a ogni foto nuova: così il sito sa quando riscaricarla
+    # "codice" serve a chiedere di entrare. "foto" cambia a ogni foto nuova: così il sito sa quando riscaricarla.
+    # "luogo" è vuoto finché nessuno lo sceglie, "mese_luogo" è il mese dell'ultimo cambio pagato
     """CREATE TABLE IF NOT EXISTS gruppi (
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
         codice TEXT UNIQUE NOT NULL,
         mascotte TEXT NOT NULL,
+        luogo TEXT NOT NULL DEFAULT '',
+        mese_luogo TEXT NOT NULL DEFAULT '',
         foto TEXT NOT NULL DEFAULT '',
         creatore TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         creato TEXT NOT NULL,
@@ -363,13 +366,14 @@ def togli_monete(db: Database, id_utente: str, quante: int) -> None:
 
 
 def leggi_elenco(nome_file: str) -> list[dict]:
-    """Cosmetici e mascotte dei gruppi stanno in due file letti sia dal sito sia dal server."""
+    """Cosmetici, mascotte e luoghi dei gruppi stanno in tre file letti sia dal sito sia dal server."""
     file_elenco = Path(__file__).parent.parent / "web" / "src" / nome_file
     return json.loads(file_elenco.read_text(encoding="utf-8"))
 
 
 CATALOGO = leggi_elenco("catalogo.json")
 MASCOTTE_GRUPPI = leggi_elenco("mascotte_gruppi.json")
+LUOGHI = leggi_elenco("luoghi.json")
 
 
 def trova_oggetto(id_oggetto: str) -> dict | None:

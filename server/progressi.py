@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from database import Database, nuovo_id
 from utenti import (
+    LUOGHI,
     MASCOTTE_GRUPPI,
     SOPRANNOME,
     aggiungi_monete,
@@ -27,6 +28,7 @@ from utenti import (
     immagine_banner,
     lascia_gruppo,
     sono_amici,
+    togli_monete,
     utente_corrente,
 )
 
@@ -66,6 +68,7 @@ AMICI_CON_STREAK = 5
 PERSONE_MINIME_GRUPPO = 3
 PERSONE_MASSIME_GRUPPO = 6
 GRUPPI_MASSIMI = 10  # creati dalla stessa persona
+PREZZO_LUOGO = 500  # monete per cambiare il luogo del gruppo. La prima scelta è gratis
 LUNGHEZZA_FOTO_GRUPPO = 100_000  # caratteri: circa 75 KB, una foto quadrata piccola
 # quante persone del gruppo devono studiare insieme perché la sua streak cresca: almeno la metà, mai meno di 2
 PERCENTO_PRESENTI_GRUPPO = 50
@@ -201,6 +204,11 @@ class ModificaGruppo(BaseModel):
     mascotte: str | None = None
     giorni_settimana: int | None = Field(default=None, ge=1, le=7)
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
+
+
+class SceltaLuogo(BaseModel):
+    luogo: str
+    prezzo: int  # quello che il sito ha mostrato a chi sceglie
 
 
 class CodiceGruppo(BaseModel):
@@ -823,6 +831,18 @@ def persone_visibili(db: Database, gruppo: dict, mio_stato: str, mio_ruolo: str)
     return persone
 
 
+def prezzo_del_luogo(gruppo: dict) -> int:
+    if gruppo["luogo"] == "":
+        return 0
+    return PREZZO_LUOGO
+
+
+def luogo_gia_cambiato(gruppo: dict) -> bool:
+    """Un solo cambio al mese. La prima scelta non è un cambio."""
+    # ">=" e non "==": se il fuso torna indietro la sera del primo del mese non si deve poter cambiare di nuovo
+    return gruppo["mese_luogo"] >= mese_di(oggi_in(gruppo["fuso"]))
+
+
 def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
     """Il gruppo come lo vede una persona. "gruppo" è quello di leggi_gruppo, con il fuso."""
     mio_ruolo = ruolo_nel_gruppo(gruppo, mio_posto)
@@ -835,6 +855,9 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
         "nome": gruppo["nome"],
         "codice": codice,
         "mascotte": gruppo["mascotte"],
+        "luogo": gruppo["luogo"],
+        "prezzo_luogo": prezzo_del_luogo(gruppo),
+        "luogo_gia_cambiato": luogo_gia_cambiato(gruppo),
         "foto": gruppo["foto"],
         "id_creatore": gruppo["creatore"],
         "mio_stato": mio_posto["stato"],
@@ -939,6 +962,13 @@ def controlla_mascotte(id_mascotte: str) -> None:
         if mascotte_gruppo["id"] == id_mascotte:
             return
     raise errore(404, "mascotte_sconosciuta", "This mascot doesn't exist.")
+
+
+def controlla_luogo(id_luogo: str) -> None:
+    for luogo in LUOGHI:
+        if luogo["id"] == id_luogo:
+            return
+    raise errore(404, "luogo_sconosciuto", "This place doesn't exist.")
 
 
 def cambia_obiettivo_gruppo(db: Database, id_gruppo: str, giorni: int) -> None:
@@ -1050,6 +1080,34 @@ def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends
         if dati.foto is not None:
             salva_foto_gruppo(db, id_gruppo, dati.foto)
         return rileggi_gruppo(db, id_gruppo, utente["id"])
+
+
+@router.post("/gruppi/{id_gruppo}/luogo")
+def scegli_luogo(id_gruppo: str, dati: SceltaLuogo, utente: dict = Depends(utente_corrente)) -> dict:
+    """La prima scelta è gratis, un cambio lo paga l'amministratore che lo chiede."""
+    controlla_luogo(dati.luogo)
+    with Database() as db:
+        # prima la persona e poi il gruppo, come dappertutto: due amministratori insieme si mettono in fila
+        blocca_utente(db, utente["id"])
+        apri_da_amministratore(db, id_gruppo, utente["id"])
+        gruppo = leggi_gruppo(db, id_gruppo)
+        if gruppo["luogo"] == dati.luogo:
+            raise errore(409, "stesso_luogo", "Your group is already here.")
+        prezzo = prezzo_del_luogo(gruppo)
+        if dati.prezzo != prezzo:
+            # un altro amministratore ha appena fatto la prima scelta: chi credeva fosse gratis non deve pagare
+            messaggio = f"Another admin just picked a place. Changing it costs {prezzo} coins."
+            raise errore(409, "prezzo_cambiato", messaggio)
+        if prezzo > 0:
+            if luogo_gia_cambiato(gruppo):
+                messaggio = "Your group already moved this month. You can change place again next month."
+                raise errore(409, "luogo_gia_cambiato", messaggio)
+            togli_monete(db, utente["id"], prezzo)
+            mese = mese_di(oggi_in(gruppo["fuso"]))
+            db.esegui("UPDATE gruppi SET mese_luogo = ? WHERE id = ?", (mese, id_gruppo))
+        db.esegui("UPDATE gruppi SET luogo = ? WHERE id = ?", (dati.luogo, id_gruppo))
+        monete = leggi_utente(db, utente["id"])["monete"]
+        return {"gruppo": rileggi_gruppo(db, id_gruppo, utente["id"]), "monete": monete}
 
 
 def salva_foto_gruppo(db: Database, id_gruppo: str, immagine: str) -> None:

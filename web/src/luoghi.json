@@ -1,0 +1,9 @@
+[
+  {"id": "gaming", "nome": "Gaming lounge"},
+  {"id": "lofi", "nome": "Lo-fi bedroom"},
+  {"id": "salotto", "nome": "Living room"},
+  {"id": "colosseo", "nome": "Colosseum, Rome"},
+  {"id": "parigi", "nome": "Eiffel Tower, Paris"},
+  {"id": "spagna", "nome": "Spanish Steps, Rome"},
+  {"id": "washington", "nome": "Washington, D.C."}
+]

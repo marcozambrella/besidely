@@ -1151,6 +1151,48 @@ def test_mascotte_del_gruppo():
     assert codice_di(client.post("/api/gruppi", json=dati, headers=capo_h)) == "mascotte_sconosciuta"
 
 
+def scegli_luogo(id_gruppo: str, intestazione: dict, luogo: str, prezzo: int):
+    dati = {"luogo": luogo, "prezzo": prezzo}
+    return client.post(f"/api/gruppi/{id_gruppo}/luogo", json=dati, headers=intestazione)
+
+
+def test_luogo_del_gruppo(orologio):
+    id_gruppo, persone = nuovo_gruppo("luogo", 3)
+    capo, capo_h = persone[0]
+    gruppo = leggi_gruppi(capo_h)[0]
+    assert [gruppo["luogo"], gruppo["prezzo_luogo"], gruppo["luogo_gia_cambiato"]] == ["", 0, False]
+    assert codice_di(scegli_luogo(id_gruppo, persone[1][1], "lofi", 0)) == "solo_amministratori"
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "luna", 0)) == "luogo_sconosciuto"
+
+    # la prima scelta è gratis e non conta come cambio del mese
+    risposta = scegli_luogo(id_gruppo, capo_h, "lofi", 0).json()
+    assert [risposta["gruppo"]["luogo"], risposta["gruppo"]["prezzo_luogo"], risposta["monete"]] == ["lofi", 500, 0]
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "lofi", 500)) == "stesso_luogo"
+    regala_monete(capo, 499)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "colosseo", 500)) == "monete_insufficienti"
+    # chi ha visto "gratis" un attimo prima non deve trovarsi a pagare
+    regala_monete(capo, 1200)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "colosseo", 0)) == "prezzo_cambiato"
+    assert leggi_utente(capo["id"])["monete"] == 1200
+
+    risposta = scegli_luogo(id_gruppo, capo_h, "colosseo", 500).json()
+    assert [risposta["gruppo"]["luogo"], risposta["monete"]] == ["colosseo", 700]
+    assert risposta["gruppo"]["luogo_gia_cambiato"]
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "parigi", 500)) == "luogo_gia_cambiato"
+    assert leggi_utente(capo["id"])["monete"] == 700
+
+    # il 31 gennaio alle 23:30 per il creatore è ancora gennaio, anche se in UTC è già febbraio
+    punta(orologio, "2026-01-31 23:30", NEW_YORK)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "parigi", 500)) == "luogo_gia_cambiato"
+    punta(orologio, "2026-02-01 00:10", NEW_YORK)
+    risposta = scegli_luogo(id_gruppo, capo_h, "parigi", 500).json()
+    assert [risposta["gruppo"]["luogo"], risposta["monete"]] == ["parigi", 200]
+    # tornare in un fuso dove è ancora gennaio non regala un altro cambio
+    regala_monete(capo, 500)
+    cambia_fuso(capo_h, LOS_ANGELES)
+    assert codice_di(scegli_luogo(id_gruppo, capo_h, "spagna", 500)) == "luogo_gia_cambiato"
+
+
 def test_foto_del_gruppo():
     id_gruppo, persone = nuovo_gruppo("foto", 2)
     capo_h = persone[0][1]
@@ -2292,6 +2334,26 @@ def test_inviti_insieme_non_superano_i_posti():
         chiamate.append((manda, ("POST", f"/api/gruppi/{id_gruppo}/invita", intestazione, dati)))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 3, 409: 5}
     assert len(leggi_gruppi(persone[0][1])[0]["persone"]) == 6
+
+
+def test_luogo_scelto_insieme_da_due_amministratori():
+    id_gruppo, persone = nuovo_gruppo("luogoinsieme", 3)
+    di_vice = f"/api/gruppi/{id_gruppo}/persone/{persone[1][0]['id']}"
+    client.patch(di_vice, json={"amministratore": True}, headers=persone[0][1])
+    for persona, _ in persone[:2]:
+        regala_monete(persona, 2000)
+    luoghi = ["gaming", "lofi", "salotto", "colosseo", "parigi", "spagna"]
+
+    # prima scelta: per uno è gratis, gli altri si fermano perché il prezzo non è più quello che hanno visto
+    # poi un cambio: uno solo paga
+    for prezzo, speso in [(0, 0), (500, 500)]:
+        chiamate = []
+        for numero in range(6):
+            luogo = luoghi[(numero + prezzo) % 6]
+            chiamate.append((scegli_luogo, (id_gruppo, persone[numero % 2][1], luogo, prezzo)))
+        assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 5}
+        insieme = leggi_utente(persone[0][0]["id"])["monete"] + leggi_utente(persone[1][0]["id"])["monete"]
+        assert insieme == 4000 - speso
 
 
 def test_tutti_escono_insieme():
