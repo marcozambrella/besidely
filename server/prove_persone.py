@@ -28,6 +28,7 @@ import progressi  # noqa: E402
 import utenti  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
+from nomi import nome_adatto  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
 
 client = TestClient(app)
@@ -228,6 +229,39 @@ def test_modifica_profilo():
     assert risposta["preferenze"] == dati["preferenze"]
     # quello che non si manda resta com'era
     assert risposta["anno"] == "junior"
+
+
+def test_nomi_vietati_e_nomi_innocui():
+    vietati = ["fuck", "xXfuckerXx", "Shit Squad", "sh1t", "$hit", "f u c k", "f.u.c.k", "fück", "dick69", "b1tches"]
+    for nome in vietati:
+        assert not nome_adatto(nome), nome
+    # parole normali che ne contengono una vietata, anche a cavallo di due parole
+    innocui = ["Class of 2027", "Therapist Club", "Yoshito", "Nazir", "Summa Cum Laude", "Hancock", "Rabbit Chess"]
+    innocui.extend(["Scunthorpe", "Niger", "Orbit Chem", "J.J.", "José", "李雷", "2027"])
+    for nome in innocui:
+        assert nome_adatto(nome), nome
+
+
+def test_soprannome_e_gruppo_passano_dal_filtro():
+    dati = {
+        "email": "parolaccia@example.com",
+        "password": "una-password-lunga",
+        "soprannome": "Sh1t",
+        "nascita": "2009-01-15",
+        "livello": "high_school",
+        "anno": "junior",
+    }
+    risposta = client.post("/api/registrati", json=dati)
+    assert risposta.status_code == 400
+    assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+
+    _, intestazione = nuovo_utente("educato")
+    risposta = client.patch("/api/io", json={"soprannome": "Shithead"}, headers=intestazione)
+    assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+    assert client.get("/api/io", headers=intestazione).json()["soprannome"] == "Sam"
+    gruppo = {"nome": "Bullshit Club", "invitati": ["uno", "due"]}
+    risposta = client.post("/api/gruppi", json=gruppo, headers=intestazione)
+    assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
 
 
 def test_non_si_indossa_quello_che_non_si_ha():

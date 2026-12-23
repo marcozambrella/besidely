@@ -16,6 +16,7 @@ from utenti import (
     SOPRANNOME,
     aggiungi_monete,
     blocca_utente,
+    controlla_nome,
     errore,
     immagine_banner,
     sono_amici,
@@ -803,6 +804,7 @@ def gruppi(utente: dict = Depends(utente_corrente)) -> list[dict]:
 
 @router.post("/gruppi")
 def crea_gruppo(dati: NuovoGruppo, utente: dict = Depends(utente_corrente)) -> dict:
+    controlla_nome(dati.nome)
     id_gruppo = nuovo_id()
     with Database() as db:
         blocca_utente(db, utente["id"])

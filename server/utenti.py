@@ -16,6 +16,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
 from limiti import cancella_vecchi, controlla_iscrizione, errore, impronta_rete, occupa_posto
+from nomi import nome_adatto
 
 router = APIRouter(prefix="/api")
 
@@ -225,6 +226,12 @@ def anni_compiuti(nascita: date) -> int:
     return anni
 
 
+def controlla_nome(nome: str) -> None:
+    """Per i nomi che vedono gli altri: soprannomi e gruppi."""
+    if not nome_adatto(nome):
+        raise errore(400, "nome_non_adatto", "This name isn't allowed here. Please pick a different one.")
+
+
 def cifra_password(password: str, sale: str) -> str:
     """scrypt è lento apposta: rende difficile provare tante password."""
     chiave = hashlib.scrypt(password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
@@ -354,6 +361,7 @@ def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
 def registrati(dati: Iscrizione, richiesta: Request) -> dict:
     if anni_compiuti(dati.nascita) < ETA_MINIMA:
         raise errore(403, "eta_minima", f"You must be {ETA_MINIMA} or older to use Besidely.")
+    controlla_nome(dati.soprannome)
 
     # può farsi aspettare, perché chiede a un altro servizio: va fatto prima di aprire il database
     rete = controlla_iscrizione(richiesta, dati.codice_giudici)
@@ -516,6 +524,8 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
     """Cambia solo i campi mandati dal sito."""
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
     modifiche = dati.model_dump(exclude_none=True)
+    if "soprannome" in modifiche:
+        controlla_nome(modifiche["soprannome"])
     with Database() as db:
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
