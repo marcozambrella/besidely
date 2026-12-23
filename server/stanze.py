@@ -717,7 +717,9 @@ def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
 
 def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     """I permessi possono essere cambiati tra la creazione del token e il collegamento."""
-    avvisa_livekit(stanza["codice"])
+    if chiamata_accesa():
+        chiamate_aperte.add(stanza["codice"])
+        avvisa_livekit(stanza["codice"])
 
 
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
@@ -1026,6 +1028,11 @@ SECONDI_PER_LIVEKIT = 5  # poi si lascia perdere: si riprova con `ricontrolla_ch
 
 # codici delle stanze da allineare su LiveKit. Le svuota un compito solo, in ordine
 coda_chiamata: asyncio.Queue = asyncio.Queue()
+RICONTROLLA = ""  # nella coda al posto di un codice: vedi `cerca_chiamate`
+
+# stanze con una chiamata in corso, per quanto ne sappiamo. Delle altre a LiveKit non si chiede niente: ci mette più di
+# un secondo a rispondere che non le conosce, e intanto chi aspetta un permesso resta in coda
+chiamate_aperte: set[str] = set()
 
 
 def chiamata_accesa() -> bool:
@@ -1064,7 +1071,7 @@ def accesso_chiamata(stanza: dict, persona: dict) -> dict | None:
 
 def avvisa_livekit(codice: str) -> None:
     """Prenota `allinea_chiamata` per questa stanza. Non aspetta la rete, quindi si può usare ovunque."""
-    if chiamata_accesa():
+    if codice in chiamate_aperte:
         coda_chiamata.put_nowait(codice)
 
 
@@ -1080,9 +1087,8 @@ def aggiorna_chiamata(stanza: dict) -> None:
 
 def ricontrolla_chiamate() -> None:
     """Ogni dieci secondi: rimedia ai guasti di rete e a chi, allontanato, si ricollega con un token rimasto valido."""
-    if coda_chiamata.empty():
-        for codice in stanze_aperte:
-            avvisa_livekit(codice)
+    if chiamata_accesa() and coda_chiamata.empty():
+        coda_chiamata.put_nowait(RICONTROLLA)
 
 
 async def segui_coda_chiamata() -> None:
@@ -1091,10 +1097,27 @@ async def segui_coda_chiamata() -> None:
         while True:
             codice = await coda_chiamata.get()
             try:
-                await asyncio.wait_for(allinea_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
+                await asyncio.wait_for(fai_lavoro_chiamata(livekit, codice), SECONDI_PER_LIVEKIT)
             except Exception as guasto:
                 # senza LiveKit manca la voce, ma la stanza deve continuare
                 registro.warning("chiamata, stanza %s: %r", codice, guasto)
+
+
+async def fai_lavoro_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
+    if codice == RICONTROLLA:
+        await cerca_chiamate(livekit)
+    else:
+        await allinea_chiamata(livekit, codice)
+
+
+async def cerca_chiamate(livekit: api.LiveKitAPI) -> None:
+    """Le chiamate in corso le dice LiveKit: un sito manomesso può collegarsi senza mandarci `voce_collegata`."""
+    elenco = await livekit.room.list_rooms(api.ListRoomsRequest())
+    for aperta in elenco.rooms:
+        if aperta.name in stanze_aperte:
+            chiamate_aperte.add(aperta.name)
+    for codice in chiamate_aperte:
+        avvisa_livekit(codice)
 
 
 async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
@@ -1102,10 +1125,13 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
     stanza = stanze_aperte.get(codice)
     if stanza is None:
         await se_esiste(livekit.room.delete_room(api.DeleteRoomRequest(room=codice)))
+        chiamate_aperte.discard(codice)
         return
     elenco = await se_esiste(livekit.room.list_participants(api.ListParticipantsRequest(room=codice)))
     if elenco is None:
+        chiamate_aperte.discard(codice)  # sono usciti tutti
         return
+    chiamate_aperte.add(codice)  # se qualcuno è entrato mentre LiveKit rispondeva di no alla domanda prima
     for partecipante in elenco.participants:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)

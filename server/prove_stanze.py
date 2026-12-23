@@ -1325,6 +1325,7 @@ def con_livekit(monkeypatch):
     monkeypatch.setattr(stanze, "LIVEKIT_API_SECRET", "segreto-finto-lungo-almeno-32-caratteri")
     # la coda si lega al server della prova in cui è usata: ognuna deve avere la sua
     monkeypatch.setattr(stanze, "coda_chiamata", asyncio.Queue())
+    monkeypatch.setattr(stanze, "chiamate_aperte", set())
 
 
 class LiveKitFinto:
@@ -1332,9 +1333,11 @@ class LiveKitFinto:
 
     def __init__(self):
         self.room = self
+        self.codice = None  # l'unica stanza con una chiamata
         self.in_chiamata = {}  # id utente -> sorgenti permesse
         self.revoche = {}  # id utente -> secondo: LiveKit rifiuta i token dati prima di allora
         self.richieste = []
+        self.cercate = []  # stanze di cui il nostro server ha chiesto chi c'è
         self.guasto = None
 
     def __call__(self, *chiavi):
@@ -1346,9 +1349,18 @@ class LiveKitFinto:
     async def __aexit__(self, *errore):
         return None
 
+    async def list_rooms(self, richiesta):
+        elenco = api.ListRoomsResponse()
+        if self.codice is not None:
+            elenco.rooms.append(api.Room(name=self.codice))
+        return elenco
+
     async def list_participants(self, richiesta):
+        self.cercate.append(richiesta.room)
         if self.guasto is not None:
             raise self.guasto
+        if richiesta.room != self.codice:
+            raise api.ServerError("not_found", "requested room does not exist", status=404)
         elenco = api.ListParticipantsResponse()
         for id_utente, sorgenti in self.in_chiamata.items():
             permesso = api.ParticipantPermission(can_publish_sources=sorgenti)
@@ -1369,10 +1381,12 @@ class LiveKitFinto:
 
     async def delete_room(self, richiesta):
         self.richieste.append(("chiudi", richiesta.room))
+        self.codice = None
 
     def collega(self, livekit: dict) -> None:
         """Come farebbe il sito: entra in chiamata con le sorgenti scritte nel token."""
         dati = apri_token(livekit)
+        self.codice = dati["video"]["room"]
         self.in_chiamata[dati["sub"]] = numeri(dati["video"]["canPublishSources"])
 
 
@@ -1387,7 +1401,7 @@ def svuota_coda(finto: LiveKitFinto) -> list:
     """Fa adesso i lavori in attesa e restituisce le richieste partite."""
     finto.richieste = []
     while not stanze.coda_chiamata.empty():
-        client.portal.call(stanze.allinea_chiamata, finto, stanze.coda_chiamata.get_nowait())
+        client.portal.call(stanze.fai_lavoro_chiamata, finto, stanze.coda_chiamata.get_nowait())
     return finto.richieste
 
 
@@ -1397,6 +1411,7 @@ def in_tre_in_chiamata():
     for amico in [ana, ben, cleo]:
         amico.canale.send_json({"tipo": "voce"})
         finto.collega(amico.ricevuto("voce")["livekit"])
+        amico.fa("voce_collegata")
     assert svuota_coda(finto) == []  # i token erano già giusti
     return finto, codice, ana, ben, cleo
 
@@ -1530,9 +1545,39 @@ def test_dopo_un_riavvio_i_permessi_si_riallineano(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     passano(1)
     stanze.stanze_aperte.clear()
+    stanze.chiamate_aperte.clear()
     finto.in_chiamata[ben.id] = numeri(ANCHE_SCHERMO)
     ana.entra(codice)
+    stanze.ricontrolla_chiamate()
     assert svuota_coda(finto) == [("permessi", ben.id)]
+
+
+def test_livekit_non_viene_disturbato_per_le_stanze_senza_chiamata(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    silenziosa, altro_host, altro_student, altra = in_tre()
+    finto.cercate = []
+    altro_host.fa("rispondi_permesso", id_utente=altro_student.id, cosa="schermo", concesso=True)
+    stanze.ricontrolla_chiamate()
+    assert svuota_coda(finto) == []
+    assert finto.cercate == [codice]
+
+    # un sito manomesso si collega senza dirlo: la chiamata si trova lo stesso
+    stanze.chiamate_aperte.clear()
+    finto.in_chiamata[cleo.id] = numeri(ANCHE_SCHERMO)
+    stanze.ricontrolla_chiamate()
+    assert svuota_coda(finto) == [("permessi", cleo.id)]
+
+
+def test_una_chiamata_finita_si_dimentica(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    finto.codice = None  # sono usciti tutti dalla chiamata, ma restano nella stanza
+    stanze.ricontrolla_chiamate()
+    svuota_coda(finto)
+    finto.cercate = []
+    stanze.ricontrolla_chiamate()
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
+    svuota_coda(finto)
+    assert finto.cercate == []
 
 
 def test_livekit_guasto_non_ferma_la_stanza(con_livekit, monkeypatch):
