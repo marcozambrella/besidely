@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, useFrame } from '@react-three/fiber'
 import { RoundedBox, useGLTF } from '@react-three/drei'
-import { CanvasTexture, MathUtils, SRGBColorSpace, TextureLoader, VideoTexture } from 'three'
+import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
 import { CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
+import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
 
 // ---------- Colori ----------
 
@@ -33,10 +34,6 @@ function coloreDi(
 // ---------- Montaggio ----------
 
 type Pezzi = Record<string, Object3D>
-
-function indirizzoModello(nome: string): string {
-  return '/modelli/' + nome + '.glb'
-}
 
 /** I nomi dei file che servono per vestire questo avatar: il corpo per primo, poi i capelli, poi gli accessori. */
 function modelliDi(avatar: Avatar): string[] {
@@ -175,45 +172,6 @@ function salta(quota: number): number {
   return 1 + 2.7 * t * t * t + 1.7 * t * t
 }
 
-function useImmagine(indirizzo: string): Texture | null {
-  const [immagine, setImmagine] = useState<Texture | null>(null)
-  useEffect(() => {
-    let attuale = true
-    const nuova = new TextureLoader().load(indirizzo, () => {
-      nuova.colorSpace = SRGBColorSpace
-      if (attuale) {
-        setImmagine(nuova)
-      }
-    })
-    return () => {
-      attuale = false
-      nuova.dispose()
-    }
-  }, [indirizzo])
-  return immagine
-}
-
-function useVideo(flusso: MediaStream): VideoTexture | null {
-  const [immagine, setImmagine] = useState<VideoTexture | null>(null)
-  useEffect(() => {
-    const video = document.createElement('video')
-    video.srcObject = flusso
-    video.muted = true
-    video.playsInline = true
-    const nuova = new VideoTexture(video)
-    nuova.colorSpace = SRGBColorSpace
-    video.onloadeddata = () => setImmagine(nuova)
-    video.play().catch(() => {
-      // il video si è già fermato: resta lo schermo spento
-    })
-    return () => {
-      video.srcObject = null
-      nuova.dispose()
-    }
-  }, [flusso])
-  return immagine
-}
-
 /** Le misure per far stare un'immagine intera dentro uno spazio, senza deformarla. */
 function adatta(immagine: Texture | null, larghezza: number, altezza: number): [number, number] {
   if (immagine === null) {
@@ -232,7 +190,7 @@ function adatta(immagine: Texture | null, larghezza: number, altezza: number): [
   return [altezza * proporzioni, altezza]
 }
 
-function Riquadro({
+export function Riquadro({
   immagine,
   larghezza,
   altezza,
@@ -403,7 +361,7 @@ function dondola(posa: Posa, nome: Giuntura, gradi: number): Posa {
 
 // ---------- L'avatar ----------
 
-interface ProprietaAvatar {
+export interface ProprietaAvatar {
   avatar: Avatar
   seduto?: boolean
   mano?: boolean // mano alzata
