@@ -199,6 +199,16 @@ def test_riassunto_e_ingresso():
     assert [stato["persone"][0]["ruolo"], stato["persone"][1]["ruolo"]] == ["host", "student"]
 
 
+def test_il_nome_della_stanza_passa_dal_filtro():
+    ana = Amico("Ana")
+    for nome, stato in [("Bullsh1t Club", 400), ("AP Bio, class of 2027", 200), ("Call with Ana", 200)]:
+        dati = {"nome": nome, "modalita": "flow"}
+        risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
+        assert risposta.status_code == stato, nome
+        if stato == 400:
+            assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
+
+
 def test_senza_token_valido_non_si_entra():
     ana = Amico("Ana")
     codice = ana.crea()
