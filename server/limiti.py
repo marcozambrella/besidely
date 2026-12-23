@@ -47,8 +47,8 @@ FUNZIONI_A_SETTIMANA = ["domanda"]
 # quanto userebbero 4 persone. Così aprire tanti account non serve a niente
 TETTO_RETE_CONSIGLIERE = 4 * TETTI_PERSONA["consigliere"]
 
-# richieste al giorno di tutta l'app: la quota basta per circa 250 pagine lette, o per 140 domande
-TETTO_APP = 250
+# richieste al giorno di tutta l'app: la quota gratuita basta per circa 400 domande, che costano 24 unità su 9.500
+TETTO_APP = 400
 
 # le funzioni che si possono provare senza account
 FUNZIONI_OSPITI = ["domanda", "mappa", "schema", "flashcard", "quiz", "consigliere"]
