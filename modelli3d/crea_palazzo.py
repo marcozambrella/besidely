@@ -822,7 +822,7 @@ def laghetto():
 
 # Nelle coordinate del sito: x, y in alto, z verso chi guarda. "larga" = i metri che si devono vedere anche sul telefono
 VISTE = {
-    "home": ((3, 7.2, 34), (0.6, 7.6, 0), 19),
+    "home": ((3, 7.6, 42), (0.9, 10.8, 0), 18),    # il tetto resta sotto la barra in alto
     "rooms": ((0, 11, 14), (0, 11, 0), 7),
     "aula": ((-11.15, 2.4, 6.6), (-11.15, 2.1, -4), 4.2),
     "friends": ((-2, 3.1, 11.5), (-2, 2.3, 0), 5.4),
@@ -833,7 +833,7 @@ VISTE = {
     "porta": ((-2, 3.2, 8.5), (-2, 3, 0), 4),
 }
 # dove sta la punta del cartello di ogni posto, nella home
-ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 18.8, 0), "shop": (5.1, 4.2, 1.4),
+ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 17.3, 0), "shop": (5.1, 4.2, 1.4),
              "fishing": (17.4, 1.2, 2), "profile": (-11.15, 9.7, 0)}
 
 
