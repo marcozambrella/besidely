@@ -1,15 +1,15 @@
-// Il negozio: da una parte la propria persona che si prova le cose, dall'altra gli scaffali divisi per rarità.
-// Si paga solo con le monete guadagnate studiando.
+// La bottega all'angolo del palazzo: il banco con i pacchetti, un armadio pieno con le cose belle in alto, e la
+// propria persona che si prova tutto. Si paga solo con le monete guadagnate studiando.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente, compraOggetto, ErroreServer, leggiNegozio } from './api.ts'
 import type { Negozio as Dati, Oggetto, Rarita, Utente } from './api.ts'
 import type { Gesto } from './Avatar3D.tsx'
-import { CartellinoRarita, Icona, Monete, Scena } from './Pezzi.tsx'
+import { Banco } from './Pacchetti.tsx'
+import { CartellinoRarita, FotoOggetto, Icona, Monete, Scena } from './Pezzi.tsx'
 import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { messaggioDi, RARITA } from './testi.ts'
-import './Poster.css'
 import './Negozio.css'
 
 const Camerino = lazy(async () => {
@@ -32,6 +32,14 @@ export default function Negozio() {
       .catch((guasto) => setErrore(messaggioDi(guasto)))
   }, [])
 
+  async function rileggi() {
+    try {
+      setNegozio(await leggiNegozio())
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+    }
+  }
+
   function prova(oggetto: Oggetto | null) {
     setScelto(oggetto)
     setErrore('')
@@ -50,7 +58,7 @@ export default function Negozio() {
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
       if (guasto instanceof ErroreServer && guasto.codice === 'gia_tuo') {
-        setNegozio(await leggiNegozio()) // comprato poco fa da un altro schermo
+        await rileggi() // comprato poco fa da un altro schermo
       }
     }
     setInvio(false)
@@ -92,7 +100,12 @@ export default function Negozio() {
       <div className="bottega">
         <main>
           {negozio === null && errore === '' && <p role="status">Opening the shop…</p>}
-          {negozio !== null && <Scaffali negozio={negozio} utente={utente} scelto={scelto} prova={prova} />}
+          {negozio !== null && (
+            <>
+              <Banco dopo={rileggi} />
+              <Armadio negozio={negozio} utente={utente} scelto={scelto} prova={prova} />
+            </>
+          )}
         </main>
         <aside className="camerino" aria-label="Fitting room">
           <div className="specchio">
@@ -119,7 +132,7 @@ export default function Negozio() {
             {scelto === null && (
               <p>
                 Pick anything to try it on.
-                <span className="lungo"> You earn 1 coin for every minute you study.</span>
+                <span className="lungo"> You earn coins for every minute you study.</span>
               </p>
             )}
             {scelto !== null && (
@@ -149,9 +162,26 @@ function eMio(negozio: Dati, oggetto: Oggetto): boolean {
   return oggetto.gratis || negozio.posseduti.includes(oggetto.id)
 }
 
-// ---------- Gli scaffali ----------
+// ---------- L'armadio ----------
 
-interface ProprietaScaffali {
+// dall'alto in basso. I segreti e i regali di compleanno non ci sono: non si comprano
+const RIPIANI: Rarita[] = ['leggendario', 'epico', 'raro', 'non_comune', 'comune']
+
+// le cose del negoziante, che riempiono i posti vuoti: non si comprano, quindi non hanno il cartellino
+const INGOMBRI: Record<string, string[]> = {
+  leggendario: ['/negozio/bottega/cactus.webp', '/oggetti/mappamondo.webp'],
+  non_comune: ['/negozio/bottega/matite.webp', '/negozio/bottega/scatole.webp'],
+  gratis: ['/negozio/bottega/lattine.webp'],
+}
+const SOPRA_ALL_ARMADIO = [
+  '/oggetti/pianta.webp',
+  '/negozio/bottega/scatole.webp',
+  '/oggetti/giradischi.webp',
+  '/negozio/bottega/lattine.webp',
+  '/oggetti/orologio.webp',
+]
+
+interface ProprietaArmadio {
   negozio: Dati
   utente: Utente
   scelto: Oggetto | null
@@ -159,31 +189,41 @@ interface ProprietaScaffali {
 }
 
 /** Tutti gli oggetti sono una scelta sola: dalla tastiera le frecce passano da uno all'altro, e Tab va alla cassa. */
-function Scaffali(props: ProprietaScaffali) {
+function Armadio(props: ProprietaArmadio) {
   const { oggetti } = props.negozio
   return (
-    <div role="radiogroup" aria-label="Things to try on">
-      {(Object.keys(RARITA) as Rarita[]).map((rarita) => (
-        <section key={rarita} aria-label={RARITA[rarita].nome}>
+    <div className="armadio" role="radiogroup" aria-label="Things to try on">
+      <div className="in-cima" aria-hidden="true">
+        {SOPRA_ALL_ARMADIO.map((foto) => (
+          <img key={foto} src={foto} width="224" height="224" alt="" />
+        ))}
+      </div>
+      {RIPIANI.map((rarita) => (
+        <section key={rarita} data-ripiano={rarita} aria-label={RARITA[rarita].nome}>
           <h2>
             <CartellinoRarita rarita={rarita} />
           </h2>
-          <Scaffale {...props} oggetti={oggetti.filter((uno) => uno.rarita === rarita && !uno.gratis)} />
+          <Ripiano
+            {...props}
+            nome={rarita}
+            oggetti={oggetti.filter((uno) => uno.rarita === rarita && uno.prezzo !== null && !uno.gratis)}
+          />
         </section>
       ))}
-      <section aria-label="Free for everyone">
+      <section data-ripiano="gratis" aria-label="Free for everyone">
         <h2>
-          <span className="rarita gratis">Free for everyone</span>
+          <span className="rarita gratis">Help yourself: free for everyone</span>
         </h2>
-        <Scaffale {...props} oggetti={oggetti.filter((uno) => uno.gratis)} />
+        <Ripiano {...props} nome="gratis" oggetti={oggetti.filter((uno) => uno.gratis)} />
       </section>
     </div>
   )
 }
 
-function Scaffale(props: ProprietaScaffali & { oggetti: Oggetto[] }) {
+function Ripiano(props: ProprietaArmadio & { nome: string; oggetti: Oggetto[] }) {
+  const ingombri = INGOMBRI[props.nome] ?? []
   return (
-    <ul className="mensola">
+    <ul className="ripiano">
       {props.oggetti.map((oggetto) => (
         <li key={oggetto.id}>
           <label className="posto">
@@ -208,20 +248,13 @@ function Scaffale(props: ProprietaScaffali & { oggetti: Oggetto[] }) {
           </label>
         </li>
       ))}
+      {ingombri.map((foto) => (
+        <li key={foto} className="ingombro" aria-hidden="true">
+          <img src={foto} width="224" height="224" alt="" loading="lazy" />
+        </li>
+      ))}
     </ul>
   )
-}
-
-/** Le foto le fa modelli3d/crea_modelli.py; i poster sono disegnati in Poster.css. */
-export function FotoOggetto({ oggetto }: { oggetto: Oggetto }) {
-  if (oggetto.posto === 'banner') {
-    return (
-      <span className="quadro">
-        <span className={'poster ' + oggetto.id} />
-      </span>
-    )
-  }
-  return <img src={'/negozio/' + oggetto.id + '.webp'} width="288" height="288" alt="" loading="lazy" />
 }
 
 function Cartellino({ oggetto, mio, addosso }: { oggetto: Oggetto; mio: boolean; addosso: boolean }) {
@@ -233,7 +266,7 @@ function Cartellino({ oggetto, mio, addosso }: { oggetto: Oggetto; mio: boolean;
   }
   return (
     <span className="prezzo">
-      <Monete quante={oggetto.prezzo} />
+      <Monete quante={oggetto.prezzo!} />
     </span>
   )
 }
@@ -251,7 +284,7 @@ function Cassa(props: {
 }) {
   const { oggetto, utente, mio, invio } = props
   const addosso = haAddosso(utente, oggetto)
-  const mancano = oggetto.prezzo - utente.monete
+  const mancano = oggetto.prezzo! - utente.monete // sugli scaffali tutto ha un prezzo
   const eUnPoster = oggetto.posto === 'banner'
 
   let frase = 'Trying it on.'
@@ -275,7 +308,7 @@ function Cassa(props: {
       <div className="azioni">
         {!mio && (
           <button className="bottone sole" disabled={invio || mancano > 0} onClick={props.compra}>
-            Buy for <Monete quante={oggetto.prezzo} />
+            Buy for <Monete quante={oggetto.prezzo!} />
           </button>
         )}
         {mio && !addosso && (

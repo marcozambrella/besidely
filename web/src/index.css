@@ -784,6 +784,18 @@ img {
 .rarita[data-rarita='leggendario'] {
   color: var(--inchiostro);
 }
+[data-rarita='segreto'] {
+  --colore-rarita: #17132e;
+}
+.rarita[data-rarita='segreto'] i:nth-child(odd) {
+  background: #8fe3ff;
+}
+.rarita[data-rarita='segreto'] i:nth-child(even) {
+  background: #ff9ecb;
+}
+[data-rarita='compleanno'] {
+  --colore-rarita: #a83a68;
+}
 
 /* ---------- Il palco: i personaggi in 3D su un ripiano a sinistra, un cartellino a destra ---------- */
 
