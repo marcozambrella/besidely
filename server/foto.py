@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from limiti import errore
+from database import Database
+from limiti import conta_richiesta, errore
 
 CARTELLA = Path(__file__).parent / "modelli_foto"
 
@@ -22,6 +23,11 @@ CARTELLA = Path(__file__).parent / "modelli_foto"
 # 35, e dopo il secondo ne restano fermate 8
 SOGLIA_PICCOLO = 0.5
 SOGLIA_GRANDE = 0.5
+
+# quante al giorno per persona, tra banner e foto dei gruppi: ogni controllo occupa il server per quasi un secondo,
+# un ricorso per sei
+FOTO_AL_GIORNO = 10
+RICORSI_AL_GIORNO = 3
 
 # punti per lato: il sito manda foto da 1000 al massimo. Una enorme riempirebbe la memoria del server
 LATO_MASSIMO = 2000
@@ -112,4 +118,13 @@ def controlla_foto(id_utente: str, immagine: str, ricorso: bool) -> None:
 
     "ricorso" è vero quando la persona chiede il secondo controllo. Se non lancia errori, la foto si può salvare.
     """
+    with Database() as db:
+        if ricorso:
+            contata = conta_richiesta(db, id_utente, "ricorso_foto", RICORSI_AL_GIORNO)
+            messaggio = f"You can ask for {RICORSI_AL_GIORNO} second checks a day. Try again tomorrow."
+        else:
+            contata = conta_richiesta(db, id_utente, "foto", FOTO_AL_GIORNO)
+            messaggio = f"You can upload {FOTO_AL_GIORNO} photos a day. Try again tomorrow."
+    if not contata:
+        raise errore(429, "troppe_foto", messaggio)
     CONTROLLORE.submit(esamina, id_utente, immagine, ricorso).result()

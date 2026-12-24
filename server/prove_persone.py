@@ -387,6 +387,38 @@ def test_foto_che_non_si_aprono():
     assert client.get("/api/io", headers=intestazione).json()["banner"] == ""
 
 
+def test_quante_foto_al_giorno(monkeypatch):
+    def sospetta(_) -> float:
+        return 1
+
+    def innocua(_) -> float:
+        return 0
+
+    monkeypatch.setattr(foto, "voto_piccolo", sospetta)
+    monkeypatch.setattr(foto, "voto_grande", innocua)
+    id_gruppo, (primo, secondo) = nuovo_gruppo("fotoconto", 2)
+
+    def carica(colore: str, ricorso: bool, chi: dict = primo[1]):
+        return client.patch("/api/io", json={"banner": una_foto(colore), "ricorso": ricorso}, headers=chi)
+
+    for _ in range(foto.FOTO_AL_GIORNO - 1):
+        assert codice_di(carica("blue", False)) == "foto_fermata"
+    # la foto del gruppo sta nello stesso conto del banner
+    dati = {"foto": una_foto("blue")}
+    assert codice_di(client.patch("/api/gruppi/" + id_gruppo, json=dati, headers=primo[1])) == "foto_fermata"
+    risposta = carica("blue", False)
+    assert risposta.status_code == 429
+    assert codice_di(risposta) == "troppe_foto"
+
+    # i ricorsi si contano a parte: chi ha finito le foto può ancora far ricontrollare l'ultima
+    for _ in range(foto.RICORSI_AL_GIORNO):
+        assert carica("blue", True).status_code == 200
+    assert codice_di(carica("blue", True)) == "troppe_foto"
+    # il conto è di ogni persona, e togliere la foto o scegliere un banner del catalogo non è un caricamento
+    assert codice_di(carica("blue", False, secondo[1])) == "foto_fermata"
+    assert client.patch("/api/io", json={"banner": ""}, headers=primo[1]).status_code == 200
+
+
 def test_foto_fermata_e_ricorso(monkeypatch):
     controlli = []
 
@@ -404,6 +436,7 @@ def test_foto_fermata_e_ricorso(monkeypatch):
 
     monkeypatch.setattr(foto, "voto_piccolo", piccolo)
     monkeypatch.setattr(foto, "voto_grande", grande)
+    monkeypatch.setattr(foto, "RICORSI_AL_GIORNO", 10)
     utente, intestazione = nuovo_utente("ricorso")
 
     def carica(colore: str, ricorso: bool):
