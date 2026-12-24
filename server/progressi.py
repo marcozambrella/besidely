@@ -100,7 +100,6 @@ TABELLE = [
         monete_extra INTEGER NOT NULL DEFAULT 0,
         in_gruppo INTEGER NOT NULL DEFAULT 0,
         stato TEXT NOT NULL DEFAULT 'aperta',
-        nota TEXT NOT NULL DEFAULT '',
         riepilogo TEXT NOT NULL DEFAULT ''
     )""",
     # una riga per ogni giorno di una persona, nel suo fuso orario.
@@ -139,10 +138,6 @@ class NuovaSessione(BaseModel):
     id_corso: str | None = None
     minuti_previsti: int = Field(default=0, ge=0, le=600)  # 0 nella stanza vuota, che non ha una durata
     codice_stanza: str = Field(default="", max_length=20)
-
-
-class FineSessione(BaseModel):
-    nota: str = Field(default="", max_length=500)
 
 
 class Obiettivo(BaseModel):
@@ -487,7 +482,7 @@ def pescata_gratis(db: Database, utente: dict) -> bool:
     return studiato_oggi(db, utente)
 
 
-def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessione) -> dict:
+def chiudi_sessione(db: Database, utente: dict, sessione: dict) -> dict:
     """Paga le monete e salva il riepilogo da mostrare."""
     dettaglio = {"tempo": sessione["monete"], "moltiplicatore": sessione["monete_extra"], "gruppo": 0}
     if sessione["in_gruppo"]:
@@ -506,8 +501,8 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
         "pescata_gratis": pescata_gratis(db, utente),
     }
     db.esegui(
-        "UPDATE sessioni SET stato = 'finita', nota = ?, riepilogo = ? WHERE id = ?",
-        (fine.nota, json.dumps(riepilogo), sessione["id"]),
+        "UPDATE sessioni SET stato = 'finita', riepilogo = ? WHERE id = ?",
+        (json.dumps(riepilogo), sessione["id"]),
     )
     return riepilogo
 
@@ -540,7 +535,7 @@ def inizia_sessione(dati: NuovaSessione, utente: dict = Depends(utente_corrente)
 
         # una sola sessione attiva per persona: quella di prima si chiude e viene pagata
         for vecchia in sessioni_aperte(db, utente["id"]):
-            chiudi_sessione(db, utente, vecchia, FineSessione())
+            chiudi_sessione(db, utente, vecchia)
 
         id_sessione = nuovo_id()
         adesso = testo_ora()
@@ -576,7 +571,7 @@ def battito(id_sessione: str, utente: dict = Depends(utente_corrente)) -> dict:
 
 
 @router.post("/sessioni/{id_sessione}/fine")
-def fine_sessione(id_sessione: str, dati: FineSessione, utente: dict = Depends(utente_corrente)) -> dict:
+def fine_sessione(id_sessione: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
         utente = blocca_utente(db, utente["id"])
         sessione = trova_sessione(db, id_sessione, utente["id"])
@@ -584,7 +579,7 @@ def fine_sessione(id_sessione: str, dati: FineSessione, utente: dict = Depends(u
             # doppio clic o rete che ripete la richiesta: stesso riepilogo, nessuna moneta in più
             return json.loads(sessione["riepilogo"])
         conta_tempo(db, utente, sessione)
-        return chiudi_sessione(db, utente, sessione, dati)
+        return chiudi_sessione(db, utente, sessione)
 
 
 # --- Studiare insieme ---
@@ -1567,7 +1562,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
         for sessione in sessioni_aperte(db, utente["id"]):
             if secondi_da(sessione["ultimo_battito"]) > MINUTI_ABBANDONO * 60:
                 # ha chiuso il browser senza finire: le monete del tempo studiato gli spettano lo stesso
-                chiudi_sessione(db, utente, sessione, FineSessione())
+                chiudi_sessione(db, utente, sessione)
 
         streak = streak_di(db, utente)
         tempo = calendario(db, utente)

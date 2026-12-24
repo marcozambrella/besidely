@@ -393,9 +393,11 @@ def test_posta_spenta_o_guasta(monkeypatch, caplog):
     spenta = chiedi_collegamento("senzaposta@example.com")
     assert spenta.status_code == 503
     assert spenta.json()["detail"]["codice"] == "email_spenta"
+    assert client.get("/api/salute").json()["posta"] is False
 
     # se Brevo rifiuta, la persona riceve la solita risposta e nel registro non finiscono né l'email né la chiave
     accendi_posta(monkeypatch, stato=401)
+    assert client.get("/api/salute").json()["posta"] is True
     assert chiedi_collegamento("senzaposta@example.com").status_code == 200
     assert "errore 401" in caplog.text
 
@@ -1345,7 +1347,7 @@ def quanti_oggetti(aula: dict) -> int:
 
 def test_un_oggetto_al_giorno_nella_propria_aula(orologio):
     utente, intestazione = nuovo_utente("oggettisolo")
-    vuota = {"mese": "2026-01", "oggetti": [], "oggetti_totali": 12, "oggetto_di_oggi": None}
+    vuota = {"mese": "2026-01", "oggetti": [], "oggetti_totali": aule.OGGETTI_TOTALI, "oggetto_di_oggi": None}
     assert leggi_progressi(intestazione)["stanza_mese"] == vuota
 
     # si può segnare quante volte si vuole: finché non ha studiato abbastanza non arriva niente, dopo ne arriva uno
@@ -1403,6 +1405,29 @@ def test_oggetti_a_caso_divisi_per_tipo(monkeypatch):
         assert tipi == {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}
         aule_piene.add(tuple(sorted(avuti)))
     assert len(aule_piene) == 3  # per caso uguali: una volta su milioni
+
+
+def test_un_mese_di_studio_riempie_l_aula():
+    """Con il catalogo vero: tutti i posti che si possono riempire, nessun doppione, ognuno al posto del suo tipo."""
+    utente, _ = nuovo_utente("oggettiveri")
+    with Database() as db:
+        aula = aule.aula_di(db, [utente["id"]])
+        for giorno in range(1, 32):
+            aule.dai_oggetto(db, aula, date(2026, 1, giorno))
+        stanza = aule.stanza_mese(db, aula, date(2026, 1, 31))
+    avuti = stanza["oggetti"]
+    assert len(avuti) == len(set(avuti)) == stanza["oggetti_totali"]
+
+    tipo_di = {}
+    nel_catalogo = Counter()
+    for oggetto in aule.OGGETTI:
+        tipo_di[oggetto["id"]] = oggetto["tipo"]
+        nel_catalogo[oggetto["tipo"]] += 1
+    nell_aula = Counter()
+    for oggetto in avuti:
+        nell_aula[tipo_di[oggetto]] += 1
+    for tipo, posti in aule.PUNTI.items():
+        assert nell_aula[tipo] == min(posti, nel_catalogo[tipo])
 
 
 def test_il_catalogo_degli_oggetti_e_scritto_bene():
