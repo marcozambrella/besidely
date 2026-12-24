@@ -579,11 +579,14 @@ export function pesca(gratis: boolean) {
 
 export interface Documento {
   id: string
-  titolo: string
+  id_gruppo: string | null // null = è solo mio
   id_corso: string | null
-  pronto: boolean
+  titolo: string
+  pronto: boolean // finché non lo è, i compagni non lo vedono
   creato: string
+  caricato_da: string // soprannome
   pagine: number
+  posso_toglierlo: boolean
 }
 
 export interface Scambio {
@@ -637,13 +640,19 @@ export function leggiDocumenti() {
   return chiama<Documento[]>('GET', '/documenti')
 }
 
-export function creaDocumento(titolo: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso })
+/** Con un gruppo lo vedono e lo interrogano tutti i membri. */
+export function creaDocumento(titolo: string, idCorso?: string, idGruppo?: string) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso, id_gruppo: idGruppo })
 }
 
 /** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
 export function mandaPagina(id: string, numero: number, pagina: { testo: string } | { immagine: string }) {
   return chiama('PUT', '/documenti/' + id + '/pagine/' + numero, pagina)
+}
+
+/** Il testo di una pagina citata, per chi non ha il PDF perché l'ha caricato un compagno. */
+export function leggiPagina(id: string, numero: number) {
+  return chiama<{ numero: number; testo: string }>('GET', '/documenti/' + id + '/pagine/' + numero)
 }
 
 export function chiudiDocumento(id: string) {
@@ -658,7 +667,10 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
   return chiama<RispostaDocumento>('POST', '/documenti/' + id + '/domanda', { domanda, precedenti })
 }
 
-/** Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz` */
+/**
+ * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
+ * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
+ */
 export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
@@ -671,11 +683,13 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
+  id_gruppo: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number
+  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  posso_cambiarlo: boolean
 }
 
 export interface Carta {
@@ -688,10 +702,12 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
+  id_gruppo: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: (Carta & { scade: string })[]
+  posso_cambiarlo: boolean
 }
 
 export interface CartaDaRipassare extends Carta {
