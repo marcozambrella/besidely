@@ -69,9 +69,9 @@ MASSIMO_TRATTI_FOGLIO = 1_500
 MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1, "oggetti": 1}
 # Questi cambiano qualcosa che resta: chi va veloce aspetta, perché un rifiuto lascerebbe gli altri a prima
-PAUSE_CON_ATTESA = ["mostra", "foglio"]
+PAUSE_CON_ATTESA = ["mostra", "foglio", "oggetti"]
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -156,6 +156,8 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
         "conta_alle": ora_adesso(),  # vedi `conta_open_room`
+        "stanza_mese": None,  # gli oggetti nella scena, vedi `aggiorna_oggetti`
+        "oggetti_per": [],  # chi c'era quando li abbiamo chiesti
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
@@ -170,6 +172,8 @@ SOLO_IN_MEMORIA = [
     "foglio_schermo",
     "punti_lavagna",
     "conta_alle",
+    "stanza_mese",
+    "oggetti_per",
     "da_salvare",
     "salvata_alle",
 ]
@@ -289,6 +293,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "richieste": stanza["richieste"],
         "timer": modalita.timer_pubblico(stanza),
         "gioco": modalita.gioco_pubblico(stanza),
+        "stanza_mese": stanza["stanza_mese"],
     }
 
 
@@ -328,6 +333,7 @@ def cambia(stanza: dict) -> None:
     """Da chiamare dopo ogni modifica alla stanza: sistema le conseguenze, segna da salvare e avvisa tutti."""
     ferma_schermo_senza_permesso(stanza)
     controlla_fine(stanza)
+    controlla_oggetti(stanza)
     aggiorna_chiamata(stanza)
     stanza["da_salvare"] = True
     manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
@@ -363,6 +369,35 @@ async def segna_studio_insieme(stanza: dict, presenti: list[str]) -> None:
     except Exception:
         # senza database si perde il bonus, ma il gruppo deve poter andare avanti lo stesso
         registro.exception("studio insieme, stanza %s", stanza["codice"])
+    await aggiorna_oggetti(stanza)  # può esserne appena arrivato uno
+
+
+def controlla_oggetti(stanza: dict) -> None:
+    """Gli oggetti nella scena dipendono da chi è collegato e da chi comanda: se cambiano, si richiedono."""
+    adesso_ci_sono = [chi_comanda(stanza)] + collegati(stanza)
+    if adesso_ci_sono != stanza["oggetti_per"]:
+        stanza["oggetti_per"] = adesso_ci_sono
+        fai_intanto(aggiorna_oggetti(stanza))
+
+
+async def aggiorna_oggetti(stanza: dict) -> None:
+    """Li sceglie progressi.py: quelli del gruppo, della coppia di amici o di chi comanda."""
+    presenti = collegati(stanza)
+    if not presenti:
+        return
+    chiesti_per = stanza["oggetti_per"]
+    leggi = progressi.stanza_da_mostrare
+    try:
+        nuova = await asyncio.to_thread(leggi, stanza["id_gruppo"], presenti, chi_comanda(stanza))
+    except Exception:
+        # la scena resta com'è: senza oggetti si studia lo stesso
+        registro.exception("oggetti, stanza %s", stanza["codice"])
+        return
+    if stanza["oggetti_per"] != chiesti_per:
+        return  # intanto è entrato o uscito qualcuno: arriva già la risposta giusta
+    if nuova != stanza["stanza_mese"]:
+        stanza["stanza_mese"] = nuova
+        cambia(stanza)
 
 
 def conta_open_room(stanza: dict) -> None:
@@ -772,6 +807,11 @@ def su_ci_sono(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
         cambia(stanza)
 
 
+def su_oggetti(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """Ha chiuso la sua sessione e ha vinto un oggetto: se la stanza mostra i suoi, deve comparire subito."""
+    fai_intanto(aggiorna_oggetti(stanza))
+
+
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
     """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
     return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
@@ -1059,6 +1099,7 @@ AZIONI = {
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
     "ci_sono": (MessaggioVuoto, su_ci_sono),
+    "oggetti": (MessaggioVuoto, su_oggetti),
     "foglio": (MessaggioFoglio, su_foglio),
     "tratto": (MessaggioTratto, su_tratto),
     "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
@@ -1335,6 +1376,8 @@ def leggi_stanza(codice: str) -> dict | None:
         # bianco che una stanza in cui non si entra più
         stanza["fogli"].append(nuovo_foglio())
     stanza["conta_alle"] = ora_adesso()
+    stanza["stanza_mese"] = None
+    stanza["oggetti_per"] = []
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza

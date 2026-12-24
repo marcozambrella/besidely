@@ -1450,6 +1450,82 @@ def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
     assert bonus == [3, 3, 0]
 
 
+def oggetti_in_scena(codice: str) -> list[str]:
+    client.portal.call(finiscono_i_lavori)
+    return stato_di(codice)["stanza_mese"]["oggetti"]
+
+
+def regala(amico: Amico, oggetto: str) -> None:
+    """Un oggetto nella stanza personale, come se lo avesse vinto questo mese."""
+    mese = client.get("/api/progressi", headers=amico.intestazione).json()["stanza_mese"]["mese"]
+    with Database() as db:
+        db.esegui("INSERT INTO oggetti_stanza (id_utente, mese, oggetto) VALUES (?, ?, ?)", (amico.id, mese, oggetto))
+
+
+def test_gli_oggetti_sono_quelli_della_streak_giusta():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    regala(ana, "lampada")
+    regala(ben, "pianta")
+    diventano_amici(ana, ben)
+    codice = ana.crea("libera")
+    ana.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # da sola: i suoi
+
+    ben.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # con Ben non c'è ancora una streak: restano quelli di chi comanda
+
+    # appena il giorno insieme conta, la scena passa agli oggetti della coppia, e il primo è appena arrivato
+    apre_sessione(ana, codice, 270, "libera")
+    apre_sessione(ben, codice, 270, "libera")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    della_coppia = client.get("/api/amici", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
+    assert len(della_coppia) == 1
+    assert oggetti_in_scena(codice) == della_coppia
+    assert ben.ricevuto("stato")["stato"]["stanza_mese"]["oggetti"] == della_coppia
+
+    cleo.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # in tre: di chi comanda
+    ana.fa("ruolo", id_utente=ben.id, ruolo="host")
+    assert oggetti_in_scena(codice) == ["pianta"]
+
+    # Ben vince un oggetto chiudendo la sua sessione: il sito lo dice e la scena si aggiorna
+    regala(ben, "poster")
+    assert oggetti_in_scena(codice) == ["pianta"]
+    ben.fa("oggetti")
+    assert oggetti_in_scena(codice) == ["pianta", "poster"]
+
+
+def test_nella_stanza_del_gruppo_ci_sono_gli_oggetti_del_gruppo():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    regala(ana, "lampada")
+    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    ana.entra(codice)
+    assert oggetti_in_scena(codice) == []
+    ben.entra(codice)
+    apre_sessione(ana, codice, 270, "libera")
+    apre_sessione(ben, codice, 270, "libera")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    del_gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
+    assert len(del_gruppo) == 1
+    assert oggetti_in_scena(codice) == del_gruppo
+
+
+def test_senza_database_la_scena_resta_senza_oggetti(monkeypatch):
+    def rotta(id_gruppo: str | None, id_presenti: list[str], id_host: str | None) -> dict:
+        raise ConnectionError("database spento")
+
+    monkeypatch.setattr(progressi, "stanza_da_mostrare", rotta)
+    codice, ana, ben, cleo = in_tre("libera")
+    client.portal.call(finiscono_i_lavori)
+    assert stato_di(codice)["stanza_mese"] is None
+    ana.fa("chat", testo="hi")
+    assert ben.ricevuto("chat")["testo"] == "hi"
+
+
 def test_la_modalita_libera_conta_come_studio():
     codice, ana, ben, cleo = in_tre("libera")
     # senza "minuti_previsti": la stanza vuota non ha una durata
