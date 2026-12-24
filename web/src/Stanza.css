@@ -555,6 +555,22 @@
 .stanza-cassetto .riga-codice {
   flex: 1 1 17rem;
 }
+.stanza-musica {
+  display: grid;
+  gap: 0.7rem;
+}
+.stanza-musica .bottone[aria-pressed='true'] {
+  background: var(--sole);
+}
+.stanza-musica label {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-weight: 900;
+}
+.stanza-musica input {
+  flex: 1;
+}
 .stanza-ascolta {
   position: absolute;
   bottom: calc(100% + 0.4rem);
