@@ -723,8 +723,9 @@ ISTRUZIONI_MATERIALE = """You prepare study material for a high school or colleg
 
 {compito}
 
-Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. Write in \
-clear English and keep formulas in plain text. "page" is always the number written in a PAGE line."""
+Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. Write \
+everything in the main language of the text, whatever it is, in simple and clear words: never translate it into \
+English. Keep formulas in plain text. "page" is always the number written in a PAGE line."""
 
 
 def prepara_mappa(mappa: Mappa, pagine_vere: set[int]) -> dict:

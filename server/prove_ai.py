@@ -532,6 +532,8 @@ def test_schema(modello):
     modello.risposte = [{"points": [{"text": "Plants make sugar.", "page": 1, "details": figli}]}]
     schema = genera(io, carica(io, PAGINE), "schema").json()
     assert schema["punti"][0]["figli"] == [{"testo": "It needs light.", "pagina": 1}]
+    # chi studia in un'altra lingua non deve ritrovarsi il materiale in inglese
+    assert "in the main language of the text" in modello.richieste[0]["messages"][0]["content"]
 
 
 def test_le_flashcard_diventano_un_mazzo(modello):
