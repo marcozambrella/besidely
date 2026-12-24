@@ -55,6 +55,11 @@ PREZZI = {
 }
 # ogni giorno ce ne sono 10.000 gratis per tutta l'app: ci fermiamo un po' prima
 NEURONI_AL_GIORNO = 9500
+MINUTI_AL_GIORNO = 24 * 60
+# Quando Cloudflare dice che la quota è finita si riprova ogni tanto, con la domanda di uno studente.
+# Un rifiuto non costa neuroni, quindi bastano pochi minuti. Meno di 10 no: la chiamata più lenta può durarne 9,
+# e finché non si sa com'è andata non deve provarci un altro
+MINUTI_PAUSA = 10
 # una pagina scansionata, mandata intera e a strisce, vale circa 1.450 token
 TOKEN_IMMAGINE = 1500
 # con meno di così non si riesce più a fare neanche una domanda
@@ -103,15 +108,20 @@ TABELLE = [
         risposta TEXT NOT NULL,
         PRIMARY KEY (id_documento, domanda)
     )""",
-    # una riga per ogni chiamata al modello: serve a non superare la quota gratuita del giorno
-    """CREATE TABLE IF NOT EXISTS chiamate_ai (
+    # una riga per ogni chiamata al modello, con l'ora: serve a non superare la quota gratuita
+    """CREATE TABLE IF NOT EXISTS spese_ai (
         id TEXT PRIMARY KEY,
-        giorno TEXT NOT NULL,
+        quando TEXT NOT NULL,
         funzione TEXT NOT NULL,
         modello TEXT NOT NULL,
         token_entrata INTEGER NOT NULL,
         token_uscita INTEGER NOT NULL,
         neuroni REAL NOT NULL
+    )""",
+    # c'è una riga sola, e solo quando Cloudflare ha detto che la quota è finita: da che ora si può riprovare
+    """CREATE TABLE IF NOT EXISTS pausa_ai (
+        id INTEGER PRIMARY KEY,
+        riprova TEXT NOT NULL
     )""",
     # un mazzo nasce a mano oppure dalle flashcard di un documento. Quello di un documento di gruppo è del gruppo
     """CREATE TABLE IF NOT EXISTS mazzi (
@@ -302,12 +312,16 @@ def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndar
     return trovati
 
 
-# ---------- Quota: i neuroni spesi oggi da tutta l'app ----------
+# ---------- Quota: i neuroni spesi da tutta l'app nelle ultime 24 ore ----------
+
+# Cloudflare scrive che la quota riparte a mezzanotte UTC, ma il 24 dicembre non è andata così: sembrava contare
+# le ultime 24 ore. Contandole anche noi non superiamo la quota in nessuno dei due casi
 
 
-def giorno_quota() -> str:
-    """Cloudflare azzera il conto a mezzanotte UTC, per tutti."""
-    return datetime.now(timezone.utc).date().isoformat()
+def ora_tra(minuti: int) -> str:
+    """L'ora UTC tra tot minuti, oppure tot minuti fa se il numero è negativo."""
+    momento = datetime.now(timezone.utc) + timedelta(minutes=minuti)
+    return momento.isoformat(timespec="seconds")
 
 
 def costo_in_neuroni(modello: str, token_entrata: int, token_uscita: int) -> float:
@@ -317,9 +331,11 @@ def costo_in_neuroni(modello: str, token_entrata: int, token_uscita: int) -> flo
 
 def neuroni_rimasti() -> float:
     with Database() as db:
-        conto = db.leggi_uno("SELECT SUM(neuroni) AS spesi FROM chiamate_ai WHERE giorno = ?", (giorno_quota(),))
+        conto = db.leggi_uno(
+            "SELECT SUM(neuroni) AS spesi FROM spese_ai WHERE quando > ?", (ora_tra(-MINUTI_AL_GIORNO),)
+        )
     if conto["spesi"] is None:
-        # oggi nessuno ha ancora usato l'AI
+        # nelle ultime 24 ore nessuno ha usato l'AI
         return NEURONI_AL_GIORNO
     return NEURONI_AL_GIORNO - conto["spesi"]
 
@@ -328,11 +344,11 @@ def salva_chiamata(id_chiamata: str, funzione: str, modello: str, token_entrata:
     neuroni = costo_in_neuroni(modello, token_entrata, token_uscita)
     with Database() as db:
         db.esegui(
-            """INSERT INTO chiamate_ai (id, giorno, funzione, modello, token_entrata, token_uscita, neuroni)
+            """INSERT INTO spese_ai (id, quando, funzione, modello, token_entrata, token_uscita, neuroni)
                VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (id) DO UPDATE SET token_entrata = excluded.token_entrata,
                    token_uscita = excluded.token_uscita, neuroni = excluded.neuroni""",
-            (id_chiamata, giorno_quota(), funzione, modello, token_entrata, token_uscita, neuroni),
+            (id_chiamata, ora_tra(0), funzione, modello, token_entrata, token_uscita, neuroni),
         )
 
 
@@ -348,27 +364,47 @@ def prenota_chiamata(funzione: str, modello: str, token_entrata: int, token_usci
 
 def annulla_chiamata(id_chiamata: str) -> None:
     with Database() as db:
-        db.esegui("DELETE FROM chiamate_ai WHERE id = ?", (id_chiamata,))
+        db.esegui("DELETE FROM spese_ai WHERE id = ?", (id_chiamata,))
 
 
-def segna_quota_finita() -> None:
-    """Cloudflare dice basta prima di noi, per esempio se qualcuno ha usato la stessa chiave dal suo computer."""
+def metti_pausa(minuti: int) -> None:
+    """Per tot minuti nessuno chiama Cloudflare, poi una richiesta riprova. Con 0 riprova subito la prossima."""
     with Database() as db:
         db.esegui(
-            """INSERT INTO chiamate_ai (id, giorno, funzione, modello, token_entrata, token_uscita, neuroni)
-               VALUES (?, ?, 'quota finita', '', 0, 0, ?)""",
-            (nuovo_id(), giorno_quota(), NEURONI_AL_GIORNO),
+            """INSERT INTO pausa_ai (id, riprova) VALUES (1, ?)
+               ON CONFLICT (id) DO UPDATE SET riprova = excluded.riprova""",
+            (ora_tra(minuti),),
         )
+
+
+def togli_pausa() -> None:
+    with Database() as db:
+        db.esegui("DELETE FROM pausa_ai")
+
+
+def tocca_a_me_riprovare() -> bool:
+    """Se la quota è finita ferma tutti con un errore, tranne una richiesta ogni tanto: quella riceve True."""
+    with Database() as db:
+        # chi riesce a spostare l'ora ha il turno: due richieste insieme non possono riuscirci tutte e due
+        comando = db.esegui(
+            "UPDATE pausa_ai SET riprova = ? WHERE riprova <= ?", (ora_tra(MINUTI_PAUSA), ora_tra(0))
+        )
+        if comando.rowcount == 1:
+            return True
+        if db.leggi_uno("SELECT riprova FROM pausa_ai") is not None:
+            raise errore(429, "quota_finita", QUOTA_FINITA)
+    return False
 
 
 @router.get("/ai/stato")
 def stato_ai() -> dict:
     """Il sito la chiede prima di mostrare i pulsanti dell'AI."""
-    domani = datetime.now(timezone.utc).date() + timedelta(days=1)
+    with Database() as db:
+        # finiti i minuti di pausa i pulsanti tornano, altrimenti nessuno potrebbe riprovare
+        pausa = db.leggi_uno("SELECT riprova FROM pausa_ai WHERE riprova > ?", (ora_tra(0),))
     return {
         "accesa": os.environ.get("AI_ACCESA", "") == "1",
-        "quota_finita": neuroni_rimasti() < NEURONI_MINIMI,
-        "riparte": domani.isoformat() + "T00:00:00+00:00",
+        "quota_finita": pausa is not None or neuroni_rimasti() < NEURONI_MINIMI,
     }
 
 
@@ -402,7 +438,7 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
     # "quota gratuita del giorno finita": la documentazione dice codice 3036, ma il 24 dicembre è arrivato 4006.
     # La frase è la stessa, quindi si guarda quella
     if risposta.status_code == 429 and "daily free allocation" in risposta.text:
-        segna_quota_finita()
+        metti_pausa(MINUTI_PAUSA)
         raise errore(429, "quota_finita", QUOTA_FINITA)
     # nel registro del server vanno solo i codici, mai il testo dello studente
     print("Cloudflare ha risposto", risposta.status_code, re.findall(r'"code":\s*(\d+)', risposta.text))
@@ -413,12 +449,19 @@ def chiama_e_conta(funzione: str, percorso: str, corpo: dict, token_entrata: int
     """Prenota la spesa stimata, chiama il modello e poi scrive la spesa vera."""
     modello = corpo["model"]
     id_chiamata = prenota_chiamata(funzione, modello, token_entrata, token_uscita)
+    sto_riprovando = False
     try:
+        sto_riprovando = tocca_a_me_riprovare()
         risposta = chiama_cloudflare(percorso, corpo)
-    except HTTPException:
+    except HTTPException as problema:
         # il modello non ha lavorato: la spesa prenotata si toglie
         annulla_chiamata(id_chiamata)
+        if sto_riprovando and problema.detail["codice"] != "quota_finita":
+            # un guasto non dice se la quota è riaperta: il turno passa subito al prossimo
+            metti_pausa(0)
         raise
+    if sto_riprovando:
+        togli_pausa()
     # se la risposta non dice quanti token ha usato resta valida la stima
     uso = risposta.get("usage")
     if uso:

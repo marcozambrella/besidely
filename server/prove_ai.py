@@ -7,6 +7,8 @@ import base64
 import json
 import os
 import tempfile
+import threading
+import time
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -195,11 +197,16 @@ class ModelloFinto:
         return {"choices": [{"message": {"content": risposta}}], "usage": uso}
 
 
+# quella vera, da rimettere al suo posto quando si vuole fingere solo la rete
+CHIAMA_CLOUDFLARE_VERA = appunti.chiama_cloudflare
+
+
 @pytest.fixture
 def modello(monkeypatch):
     """AI accesa, quota e limiti intatti, modello finto."""
     with Database() as db:
-        db.esegui("DELETE FROM chiamate_ai")
+        db.esegui("DELETE FROM spese_ai")
+        db.esegui("DELETE FROM pausa_ai")
         db.esegui("DELETE FROM uso_giornaliero")
         db.esegui("DELETE FROM prove_ospiti")
     finto = ModelloFinto()
@@ -290,7 +297,7 @@ def test_errori_di_cloudflare(monkeypatch):
         with pytest.raises(HTTPException) as lanciato:
             appunti.chiama_cloudflare("v1/chat/completions", {})
         assert lanciato.value.detail["codice"] == codice
-    # dopo il primo caso il sito sa che per oggi è finita
+    # dopo il primo caso il sito sa che la quota è finita
     assert client.get("/api/ai/stato").json()["quota_finita"] is True
 
 
@@ -1300,6 +1307,171 @@ def test_un_errore_non_consuma_la_prova(modello):
     assert client.post("/api/prova/quiz", json={"pagine": PAGINE}).status_code == 502
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+
+
+# ---------- Quota che finisce e si riapre ----------
+
+
+class CloudflareFinta:
+    """Prende il posto di httpx2.post, cioè della rete: dice "quota finita" finché la prova non la riapre."""
+
+    def __init__(self):
+        self.stato = "finita"
+        self.chiamate = 0
+
+    def post(self, indirizzo: str, headers: dict, json: dict, timeout: int) -> httpx2.Response:
+        self.chiamate += 1
+        if self.stato == "finita":
+            return httpx2.Response(429, text='{"errors": [{"code": 4006, "message": "daily free allocation"}]}')
+        if self.stato == "guasta":
+            return httpx2.Response(500, text="")
+        if "/run/" in indirizzo:
+            vettori = []
+            for _ in json["input"]:
+                vettori.append({"embedding": [1.0, 2.0, 3.0]})
+            return httpx2.Response(200, json={"result": {"data": vettori}})
+        testo = '{"quotes": [], "found": false, "answer": ""}'
+        return httpx2.Response(200, json={"choices": [{"message": {"content": testo}}]})
+
+
+@pytest.fixture
+def cloudflare(modello, monkeypatch, orologio):
+    """La rete finta al posto del modello finto, così si provano anche gli errori veri di Cloudflare."""
+    finta = CloudflareFinta()
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", finta.post)
+    orologio.ora = datetime(2027, 1, 18, 12, 0, tzinfo=timezone.utc)
+    return finta
+
+
+def quota_finita() -> bool:
+    return client.get("/api/ai/stato").json()["quota_finita"]
+
+
+def codice_di(risposta) -> str:
+    """Il codice dell'errore, oppure un testo vuoto se è andata bene."""
+    if risposta.status_code == 200:
+        return ""
+    return risposta.json()["detail"]["codice"]
+
+
+def test_dopo_un_rifiuto_si_riprova_ogni_dieci_minuti(cloudflare, orologio):
+    io = iscrivi("riapre@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    # minuti dopo le 12, stato di Cloudflare, errore atteso, quante chiamate sono partite in tutto
+    passi = [
+        (0, "finita", "quota_finita", 1),
+        (1, "finita", "quota_finita", 1),
+        # anche se intanto ha riaperto, prima dei dieci minuti non si chiama
+        (9, "aperta", "quota_finita", 1),
+        (10, "finita", "quota_finita", 2),
+        (19, "aperta", "quota_finita", 2),
+    ]
+    for minuti, stato, errore_atteso, chiamate in passi:
+        orologio.ora = datetime(2027, 1, 18, 12, minuti, tzinfo=timezone.utc)
+        cloudflare.stato = stato
+        assert codice_di(chiedi(io, id_documento, "What do mitochondria do?")) == errore_atteso
+        assert cloudflare.chiamate == chiamate
+        assert quota_finita() is True
+
+    # passati i dieci minuti il sito rimette i pulsanti, e la prima domanda riapre per tutti
+    orologio.ora = datetime(2027, 1, 18, 12, 20, tzinfo=timezone.utc)
+    assert quota_finita() is False
+    assert codice_di(chiedi(io, id_documento, "What do mitochondria do?")) == ""
+    assert codice_di(chiedi(io, id_documento, "When did the Revolution begin?")) == ""
+    assert quota_finita() is False
+
+
+def test_un_guasto_non_dice_se_la_quota_e_riaperta(cloudflare, orologio):
+    appunti.metti_pausa(0)
+    cloudflare.stato = "guasta"
+    for chiamate in [1, 2]:
+        with pytest.raises(HTTPException) as lanciato:
+            appunti.chiedi_testo("domanda", MESSAGGI, 500, None)
+        # il turno passa subito al prossimo, senza aspettare altri dieci minuti
+        assert lanciato.value.detail["codice"] == "ai_non_risponde"
+        assert cloudflare.chiamate == chiamate
+
+
+def test_due_richieste_insieme_una_sola_riprova(cloudflare, monkeypatch):
+    appunti.metti_pausa(0)
+    cloudflare.stato = "aperta"
+    partenza = threading.Barrier(8)
+    rispondi = cloudflare.post
+
+    def rispondi_piano(*valori, **opzioni) -> httpx2.Response:
+        # Cloudflare ci mette un po': intanto arrivano tutte le altre
+        time.sleep(1)
+        return rispondi(*valori, **opzioni)
+
+    monkeypatch.setattr(appunti.httpx2, "post", rispondi_piano)
+    esiti = []
+
+    def domanda() -> None:
+        partenza.wait()
+        try:
+            appunti.chiedi_testo("domanda", MESSAGGI, 500, None)
+            esiti.append("risposta")
+        except HTTPException as problema:
+            esiti.append(problema.detail["codice"])
+
+    fili = []
+    for _ in range(8):
+        filo = threading.Thread(target=domanda)
+        fili.append(filo)
+        filo.start()
+    for filo in fili:
+        filo.join()
+    assert sorted(esiti) == ["quota_finita"] * 7 + ["risposta"]
+    assert cloudflare.chiamate == 1
+    # è andata bene: adesso passano tutti
+    appunti.chiedi_testo("domanda", MESSAGGI, 500, None)
+    assert cloudflare.chiamate == 2
+
+
+def test_chi_trova_chiuso_non_perde_niente(cloudflare):
+    id_gruppo, [ann, ben] = gruppo_di_prova("chiuso", 2)
+    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    da_leggere = client.post("/api/documenti", json={"titolo": "Scan"}, headers=ben).json()["id"]
+    pagina = f"/api/documenti/{da_leggere}/pagine/1"
+    prova = {"pagine": PAGINE, "domanda": "How can I remember more?"}
+    # la prima richiesta trova il rifiuto di Cloudflare, tutte le altre la pausa
+    risposte = [chiedi(ben, id_documento, "What do mitochondria do?"), genera(ben, id_documento, "quiz")]
+    risposte.append(client.put(pagina, json={"immagine": foto_di_prova(100, 100)}, headers=ben))
+    risposte.append(consiglio(ben, "How can I remember more?"))
+    for funzione in ["domanda", "mappa", "consigliere"]:
+        risposte.append(client.post("/api/prova/" + funzione, json=prova))
+    for risposta in risposte:
+        assert codice_di(risposta) == "quota_finita"
+        assert risposta.json()["detail"]["messaggio"] == limiti.QUOTA_FINITA
+    assert cloudflare.chiamate == 1
+
+    with Database() as db:
+        assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+        # qui ci sono i conti di persone, reti, gruppi, ospiti e di tutta l'app
+        assert db.leggi_uno("SELECT SUM(usati) AS usati FROM uso_giornaliero")["usati"] == 0
+        # nessuna spesa segnata: il modello non ha lavorato
+        assert db.leggi_tutti("SELECT * FROM spese_ai") == []
+
+
+def test_le_spese_valgono_24_ore_anche_a_cavallo_di_mezzanotte(modello, orologio):
+    # un milione di token in entrata costa 9.091 neuroni, 40.000 ne costano 364
+    orologio.ora = datetime(2027, 1, 18, 23, 50, tzinfo=timezone.utc)
+    appunti.salva_chiamata("grossa", "domanda", appunti.MODELLO_TESTI, 1_000_000, 0)
+    orologio.ora = datetime(2027, 1, 19, 0, 10, tzinfo=timezone.utc)
+    appunti.salva_chiamata("piccola", "domanda", appunti.MODELLO_TESTI, 40_000, 0)
+    assert appunti.neuroni_rimasti() == pytest.approx(9500 - 9091 - 363.64)
+    assert quota_finita() is True
+
+    # la spesa vera arriva dopo la stima, ma l'ora resta quella della partenza
+    orologio.ora = datetime(2027, 1, 19, 23, 49, tzinfo=timezone.utc)
+    appunti.salva_chiamata("grossa", "domanda", appunti.MODELLO_TESTI, 1_000_000, 0)
+    assert quota_finita() is True
+    orologio.ora = datetime(2027, 1, 19, 23, 50, tzinfo=timezone.utc)
+    assert quota_finita() is False
+    assert appunti.neuroni_rimasti() == pytest.approx(9500 - 363.64)
+    orologio.ora = datetime(2027, 1, 20, 0, 10, tzinfo=timezone.utc)
+    assert appunti.neuroni_rimasti() == 9500
 
 
 # ---------- Documento ed esempi della pagina demo ----------
