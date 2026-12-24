@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from database import Database, nuovo_id
+from foto import controlla_foto
 from utenti import (
     LUOGHI,
     MASCOTTE_GRUPPI,
@@ -21,7 +22,6 @@ from utenti import (
     aggiungi_monete,
     blocca_gruppo,
     blocca_utente,
-    controlla_immagine,
     controlla_nome_di,
     coppia,
     errore,
@@ -209,6 +209,7 @@ class ModificaGruppo(BaseModel):
     mascotte: str | None = None
     giorni_settimana: int | None = Field(default=None, ge=OBIETTIVO_MINIMO, le=7)
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
+    ricorso: bool = False  # chiede il secondo controllo per una foto fermata: vedi foto.py
 
 
 class SceltaLuogo(BaseModel):
@@ -1175,7 +1176,7 @@ def modifica_gruppo(id_gruppo: str, dati: ModificaGruppo, utente: dict = Depends
     if dati.mascotte is not None:
         controlla_mascotte(dati.mascotte)
     if dati.foto:
-        controlla_immagine(dati.foto)
+        controlla_foto(utente["id"], dati.foto, dati.ricorso)
     with Database() as db:
         apri_da_amministratore(db, id_gruppo, utente["id"])
         if dati.nome is not None:
