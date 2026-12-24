@@ -15,12 +15,6 @@
   background: none;
   cursor: pointer;
 }
-/* Nell'aula sta con la scelta della modalità e scorre via con lei: più giù ci sono i PDF, che hanno il loro pannello */
-.avvio > .cerchietto {
-  position: sticky;
-  grid-column: 1 / -1;
-  justify-self: end;
-}
 /* la scritta è un cartellino con la punta verso la faccina */
 .cerchietto > span {
   position: relative;
