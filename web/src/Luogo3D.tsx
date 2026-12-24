@@ -638,7 +638,7 @@ function altezzaScritta(persona: ProprietaAvatar): number {
 
 /**
  * Tiene ogni scritta della pagina sopra il suo punto della scena, dentro la parte libera. Se due si coprirebbero,
- * quella di chi sta dietro sale. `scritte` ha un figlio per posto.
+ * quella di chi sta dietro sale, e se in alto non c'è posto si sposta di lato. `scritte` ha un figlio per posto.
  */
 function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camera: Camera, tela: Size) {
   const daDavanti = [...punti]
@@ -652,16 +652,21 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const alto = elemento.offsetHeight + STACCO
     const { x, y } = dove.clone().project(camera)
     const aSinistra = libero.x + largo / 2
-    const centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
+    let centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
     let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
     let coperta = true
-    while (coperta) {
+    for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
       for (const altra of posate) {
         const siToccano = Math.abs(altra.centro - centro) < (altra.largo + largo) / 2
         if (siToccano && sotto > altra.sopra && sotto - alto < altra.sotto) {
-          sotto = altra.sopra
           coperta = true
+          if (altra.sopra - alto >= libero.y) {
+            sotto = altra.sopra
+          } else {
+            const lontano = (altra.largo + largo) / 2
+            centro = centro < altra.centro ? altra.centro - lontano : altra.centro + lontano
+          }
         }
       }
     }
