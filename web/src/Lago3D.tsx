@@ -495,7 +495,7 @@ function Anelli({ orologio }: { orologio: RefOrologio }) {
 
 // ---------- L'esplosione d'acqua ----------
 
-const GOCCE = 420
+const GOCCE = 520
 const SPUMA = '#b9e8ee'
 const PESO = 9 // quanto in fretta ricadono
 
@@ -504,12 +504,12 @@ function lancioDi(numero: number) {
   const caso = (Math.sin(numero * 127.1) * 43758.5) % 1
   const altro = (Math.sin(numero * 311.7) * 24634.6) % 1
   const giro = numero * 2.4
-  const fuori = 0.3 + Math.abs(caso) * 1.9
+  const fuori = 0.2 + Math.abs(caso) * 2.6
   return {
     x: Math.cos(giro) * fuori,
-    y: 6.4 - fuori * 1.6 + Math.abs(altro) * 1.6,
+    y: 4 + Math.abs(altro) * 3 - fuori * 0.3,
     z: Math.sin(giro) * fuori,
-    misura: 0.015 + Math.abs(altro) ** 2 * 0.045,
+    misura: 0.012 + Math.abs((caso * 7.3) % 1) ** 2 * 0.04,
     dopo: Math.abs(caso) * 0.18, // non partono tutte insieme
   }
 }
@@ -536,7 +536,7 @@ function Colonna({ orologio }: { orologio: RefOrologio }) {
     const giu = MathUtils.smoothstep(da, 0.45, 1.1)
     colonna.scale.set(
       0.5 + 0.5 * su + 0.5 * giu,
-      Math.max(0.01, 2.2 * su * (1 - giu)),
+      Math.max(0.01, 1.7 * su * (1 - giu)),
       0.5 + 0.5 * su + 0.5 * giu,
     )
     const materiale = colonna.material as MeshStandardMaterial
