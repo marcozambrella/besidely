@@ -5,14 +5,14 @@ import hmac
 import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Annotated
 from zoneinfo import available_timezones
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from database import Database, adesso, nuovo_id
+from aule import cambia_fuso, cancella_aula_di, cancella_aule_con, cancella_aule_insieme
+from database import Database, adesso, leggi_file_del_sito, nuovo_id
 from foto import controlla_foto
 from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
@@ -367,15 +367,9 @@ def togli_monete(db: Database, id_utente: str, quante: int) -> None:
         raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
 
 
-def leggi_elenco(nome_file: str) -> list[dict]:
-    """Cosmetici, mascotte e luoghi dei gruppi stanno in tre file letti sia dal sito sia dal server."""
-    file_elenco = Path(__file__).parent.parent / "web" / "src" / nome_file
-    return json.loads(file_elenco.read_text(encoding="utf-8"))
-
-
-CATALOGO = leggi_elenco("catalogo.json")
-MASCOTTE_GRUPPI = leggi_elenco("mascotte_gruppi.json")
-LUOGHI = leggi_elenco("luoghi.json")
+CATALOGO = leggi_file_del_sito("catalogo.json")
+MASCOTTE_GRUPPI = leggi_file_del_sito("mascotte_gruppi.json")
+LUOGHI = leggi_file_del_sito("luoghi.json")
 
 
 def trova_oggetto(id_oggetto: str) -> dict | None:
@@ -561,6 +555,8 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
     if "banner" in modifiche and modifiche["banner"].startswith("data:"):
         controlla_foto(utente["id"], modifiche["banner"], dati.ricorso)
     with Database() as db:
+        if "fuso" in modifiche:
+            cambia_fuso(db, utente["id"], modifiche["fuso"])
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
             modifiche["avatar"] = json.dumps(modifiche["avatar"])
@@ -585,6 +581,7 @@ def cancella_account(utente: dict = Depends(utente_corrente)) -> dict:
         creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ? ORDER BY id", (utente["id"],))
         for gruppo in creati:
             lascia_gruppo(db, gruppo["id"], utente["id"])
+        cancella_aule_con(db, utente["id"])
         db.esegui("DELETE FROM utenti WHERE id = ?", (utente["id"],))
     return {"ok": True}
 
@@ -665,6 +662,7 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
+    cancella_aula_di(db, [primo, secondo])
 
 
 @router.post("/amici")
@@ -760,6 +758,7 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
     with Database() as db:
         controlla_persona(db, id_utente)
         togli_amicizia(db, utente["id"], id_utente)
+        cancella_aule_insieme(db, utente["id"], id_utente)
         db.esegui("INSERT INTO blocchi (da, a) VALUES (?, ?) ON CONFLICT DO NOTHING", (utente["id"], id_utente))
     return {"ok": True}
 
