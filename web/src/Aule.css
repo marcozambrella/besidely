@@ -285,7 +285,7 @@ p.nome-luogo {
 
 /* gli oggetti stanno in piedi sul bordo del ripiano, davanti al luogo */
 .arnesi {
-  scroll-margin-bottom: 6rem; /* nel tour non finisce sotto alla navigazione del telefono */
+  scroll-margin-top: 1rem; /* nel tour il bordo giallo non tocca lo schermo */
   --sale: 3.2rem;
   position: relative;
   display: grid;
