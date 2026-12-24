@@ -17,7 +17,7 @@ import progressi
 import stanze
 import utenti
 from database import crea_tabelle
-from posta import INDIRIZZO_SITO
+from posta import INDIRIZZO_SITO, posta_accesa
 
 MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
 # l'ordine conta: le tabelle si collegano a quelle dei moduli prima. aule.py ha solo tabelle, senza rotte
@@ -56,5 +56,8 @@ def dati_sbagliati(richiesta: Request, guasto: RequestValidationError) -> JSONRe
 
 @app.get("/api/salute")
 def salute() -> dict:
-    """Il sito la chiama per svegliare il server gratuito, che dopo 15 minuti si addormenta."""
-    return {"ok": True}
+    """Il sito la chiama per svegliare il server gratuito, che dopo 15 minuti si addormenta.
+
+    "posta" dice se le email partono: senza, il sito non mostra "Forgot your password?".
+    """
+    return {"ok": True, "posta": posta_accesa()}
