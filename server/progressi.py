@@ -16,6 +16,14 @@ from pydantic import BaseModel, Field
 import aule
 from database import Database, nuovo_id
 from foto import controlla_foto
+from numeri import (
+    MINUTI_PAGATI,
+    MINUTI_SCATTO,
+    MOLTIPLICATORI,
+    PERCENTO_GRUPPO,
+    PREZZO_LUOGO,
+    SECONDI_GIORNATA,
+)
 from utenti import (
     LUOGHI,
     MASCOTTE_GRUPPI,
@@ -37,13 +45,11 @@ from utenti import (
 
 router = APIRouter(prefix="/api")
 
-# --- Numeri del gioco: si cambiano solo qui ---
+# --- Regole del gioco: monete, prezzi e probabilità stanno in numeri.py ---
 
 MODALITA = "^(sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim|libera)$"
 
 # tempo
-# studiati in tutto in un giorno perché valga, in ogni modalità e anche in più volte
-SECONDI_GIORNATA = 10 * 60
 # il primo battito parte qualche secondo dopo il timer: senza tolleranza dieci minuti varrebbero nove
 TOLLERANZA = 30
 # una scheda in secondo piano manda un battito al minuto: i buchi più lunghi di così non si contano
@@ -51,14 +57,6 @@ SECONDI_BUCO = 120
 MINUTI_ABBANDONO = 10
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
 SECONDI_ONLINE = 180
-
-# monete
-# una moneta al minuto, uguale per tutte le modalità, per il moltiplicatore. Sale ogni mezz'ora studiata nella
-# giornata, non nella sessione: una pausa o un cambio di modalità non lo azzera
-MINUTI_SCATTO = 30
-MOLTIPLICATORI = [1, 1.25, 1.5, 1.75, 2]  # l'ultimo resta fino ai minuti pagati
-MINUTI_PAGATI = 180  # al giorno: oltre si studia lo stesso, ma lasciare acceso non rende
-PERCENTO_GRUPPO = 10  # in più per chi studia insieme
 
 # streak
 OBIETTIVO_DI_PARTENZA = 3  # giorni a settimana, per chi non ha ancora scelto
@@ -72,7 +70,6 @@ AMICI_CON_STREAK = 5
 PERSONE_MINIME_GRUPPO = 3
 PERSONE_MASSIME_GRUPPO = 6
 GRUPPI_MASSIMI = 10  # creati dalla stessa persona
-PREZZO_LUOGO = 500  # monete per cambiare il luogo del gruppo. La prima scelta è gratis
 LUNGHEZZA_FOTO_GRUPPO = 100_000  # caratteri: circa 75 KB, una foto quadrata piccola
 
 # elenchi mostrati nel sito

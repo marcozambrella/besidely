@@ -679,7 +679,15 @@ def test_fine_due_volte_paga_una_volta(orologio):
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
 
 
-def test_moltiplicatore_e_tetto_delle_monete():
+@pytest.fixture
+def monete_fisse(monkeypatch):
+    """Così le prove controllano la regola, e i numeri del gioco si possono cambiare senza toccarle."""
+    monkeypatch.setattr(progressi, "MINUTI_SCATTO", 30)
+    monkeypatch.setattr(progressi, "MOLTIPLICATORI", [1, 1.25, 1.5, 1.75, 2])
+    monkeypatch.setattr(progressi, "MINUTI_PAGATI", 180)
+
+
+def test_moltiplicatore_e_tetto_delle_monete(monete_fisse):
     # minuti di oggi: monete base, monete in più, quanto vale il prossimo minuto, tra quanto sale
     casi = {
         0: [0, 0, 1, 30],
@@ -698,7 +706,7 @@ def test_moltiplicatore_e_tetto_delle_monete():
         assert [monete["base"], monete["extra"], progressi.moltiplicatore(minuti), prossimo] == casi[minuti], minuti
 
 
-def test_il_moltiplicatore_sale_nella_giornata(orologio):
+def test_il_moltiplicatore_sale_nella_giornata(orologio, monete_fisse):
     """Una pausa, una sessione nuova o un'altra modalità non lo fanno ripartire."""
     _, intestazione = nuovo_utente("moltiplica")
     prima = studia(orologio, intestazione, 20, "sprint")
@@ -2037,10 +2045,10 @@ def test_compra_oggetto_inventato():
 
 def test_pescata_pagata():
     utente, intestazione = nuovo_utente("pesca_pagata")
-    regala_monete(utente, 150)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
 
     stato = client.get("/api/pesca", headers=intestazione).json()
-    assert stato["prezzo"] == negozio.PREZZO_PESCATA == 150
+    assert stato["prezzo"] == negozio.PREZZO_PESCATA
     assert list(stato["probabilita"]) == ["monete"] + negozio.RARITA
     assert stato["gratis_disponibile"] is False  # oggi non ha ancora studiato
     assert stato["mancano_alla_garanzia"] == 10
@@ -2064,14 +2072,14 @@ def test_pescata_pagata():
 
 def test_pesca_senza_monete():
     utente, intestazione = nuovo_utente("pesca_senza_monete")
-    regala_monete(utente, 149)
+    regala_monete(utente, negozio.PREZZO_PESCATA - 1)
     pescate_a_vuoto(utente, 9)
     risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
     assert risposta.status_code == 409
     assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
 
     # non è cambiato niente, nemmeno il conto verso la garanzia
-    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 149
+    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == negozio.PREZZO_PESCATA - 1
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
 
@@ -2108,7 +2116,7 @@ def test_pescata_gratis_una_al_giorno_dopo_aver_studiato(orologio):
 
 def test_decima_pescata_garantita():
     utente, intestazione = nuovo_utente("pesca_garanzia")
-    regala_monete(utente, 150)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
     pescate_a_vuoto(utente, 9)
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
@@ -2123,7 +2131,7 @@ def test_doppione_restituisce_monete():
     with Database() as db:
         for oggetto in oggetti_da_pescare():
             negozio.dai_oggetto(db, utente["id"], oggetto["id"])
-    regala_monete(utente, 150)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
     # con la garanzia esce di sicuro un oggetto, e questa persona li ha già tutti
     pescate_a_vuoto(utente, 9)
 
@@ -2227,21 +2235,26 @@ def test_il_doppione_nello_stesso_pacchetto(monkeypatch):
     doppioni = []
     for carta in carte:
         doppioni.append([carta["doppione"], carta["monete"]])
-    assert doppioni == [[False, 0], [True, 200], [True, 200]]
+    resa = negozio.MONETE_DOPPIONE["raro"]
+    assert doppioni == [[False, 0], [True, resa], [True, resa]]
 
 
 def leggi_pacchetti(intestazione: dict) -> dict:
     return client.get("/api/pacchetti", headers=intestazione).json()
 
 
-def senza_scelta(monkeypatch) -> None:
-    """Dentro i pacchetti non esce mai un pacchetto "scelta"."""
+def pacchetti_fissi(monkeypatch) -> None:
+    """Prezzi che non cambiano con quelli del gioco, e dentro mai un pacchetto "scelta"."""
+    prezzi = {"piccolo": 400, "grande": 900, "raro": 1200, "missione": None, "scelta": None}
     for pacchetto in negozio.PACCHETTI:
+        monkeypatch.setitem(pacchetto, "prezzo", prezzi[pacchetto["tipo"]])
         monkeypatch.setitem(pacchetto, "probabilita_scelta", 0)
+    missioni = {2: "missione", 5: "scelta", 10: "missione"}
+    monkeypatch.setattr(negozio, "MISSIONI", missioni)
 
 
 def test_compra_un_pacchetto(monkeypatch):
-    senza_scelta(monkeypatch)
+    pacchetti_fissi(monkeypatch)
     utente, intestazione = nuovo_utente("pacchetto")
     regala_monete(utente, 899)
     stato = leggi_pacchetti(intestazione)
@@ -2284,7 +2297,7 @@ def ha_studiato_ore(utente: dict, ore: float) -> None:
 
 
 def test_missioni(monkeypatch):
-    senza_scelta(monkeypatch)
+    pacchetti_fissi(monkeypatch)
     utente, intestazione = nuovo_utente("missioni")
     ha_studiato_ore(utente, 1.99)
     stato = leggi_pacchetti(intestazione)
@@ -2309,7 +2322,8 @@ def test_missioni(monkeypatch):
     assert leggi_pacchetti(intestazione)["ore"] == 5
 
 
-def test_scegliere_un_oggetto_tra_quelli_usciti():
+def test_scegliere_un_oggetto_tra_quelli_usciti(monkeypatch):
+    pacchetti_fissi(monkeypatch)
     utente, intestazione = nuovo_utente("scelta")
     _, estraneo_h = nuovo_utente("sceltaestraneo")
     ha_studiato_ore(utente, 5)
@@ -3390,7 +3404,8 @@ def test_pescata_gratis_usata_piu_volte_insieme(lento, monkeypatch):
     assert leggi_utente(utente["id"])["pescate_senza_raro"] == 1
 
 
-def test_missione_e_scelta_usate_piu_volte_insieme():
+def test_missione_e_scelta_usate_piu_volte_insieme(monkeypatch):
+    pacchetti_fissi(monkeypatch)
     utente, intestazione = nuovo_utente("missioneinsieme")
     ha_studiato_ore(utente, 5)
     chiamate = []
@@ -3413,7 +3428,7 @@ def test_pacchetti_comprati_insieme_con_monete_per_due(monkeypatch):
     def carte_uguali(sorte, pacchetto: dict, posseduti: list[str]) -> list[dict]:
         return [pescata_sempre_uguale(sorte, 0, posseduti)]
 
-    senza_scelta(monkeypatch)
+    pacchetti_fissi(monkeypatch)
     monkeypatch.setattr(negozio, "estrai_pacchetto", carte_uguali)
     utente, intestazione = nuovo_utente("pacchettiinsieme")
     regala_monete(utente, 900)
