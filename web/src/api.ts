@@ -120,7 +120,6 @@ export interface Utente {
   anno: Anno
   fuso: string
   codice_amico: string
-  nome_da_cambiare: boolean // vero = prima di tutto il resto il sito fa scegliere un soprannome nuovo
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
@@ -240,6 +239,7 @@ export interface Amico {
   streak_insieme: number
   settimana_insieme: Settimana
   stanza_mese: StanzaMese
+  id_aula: string // la stanza di noi due
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
 }
 
@@ -310,10 +310,6 @@ export function bloccaAmico(id: string) {
   return chiama('POST', '/amici/' + id + '/blocca')
 }
 
-export function segnalaAmico(id: string, motivo: string) {
-  return chiama('POST', '/amici/' + id + '/segnala', { motivo })
-}
-
 /** Propone quanti giorni a settimana studiare insieme. Lo stesso numero proposto dall'altro vuol dire sì. */
 export function proponiObiettivo(idAmico: string, giorniSettimana: number) {
   return chiama<Amico>('POST', '/amici/' + idAmico + '/obiettivo', { giorni_settimana: giorniSettimana })
@@ -326,6 +322,34 @@ export function togliProposta(idAmico: string) {
 
 export function leggiProfilo(id: string) {
   return chiama<Profilo>('GET', '/profilo/' + id)
+}
+
+// ---------- Aule ----------
+
+/** La stanza che resta: una per ogni insieme di persone, con i suoi oggetti e i suoi materiali. */
+export interface Aula {
+  id: string | null // null = la mia, da solo: è così ovunque ci sia un `id_aula`
+  tipo: 'solo' | 'amici' | 'gruppo'
+  id_gruppo: string | null
+  nome: string // solo per i gruppi: le altre le chiama aule.ts
+  persone: PersonaVicina[] // ci sono anch'io
+  luogo: string // l'ultimo scelto, vuoto se non ci si è mai entrati
+  stanza_mese: StanzaMese
+  streak: number | null // null per tre o più amici senza gruppo
+  fatta_oggi: boolean | null
+  codice_stanza: string | null // la chiamata aperta adesso
+  dentro: string[] // gli id di chi è collegato in questo momento
+  ultima_volta: string | null
+}
+
+/** Prima dove c'è qualcuno, poi la mia, poi dall'ultima usata. */
+export function leggiAule() {
+  return chiama<Aula[]>('GET', '/aule')
+}
+
+/** L'aula di queste persone e me: se c'è già risponde con quella. Errore: non_amici. */
+export function apriAula(persone: string[]) {
+  return chiama<Aula>('POST', '/aule', { persone })
 }
 
 // ---------- Gruppi ----------
@@ -360,6 +384,7 @@ export interface Gruppo {
   fatta_oggi: boolean
   settimana: Settimana
   stanza_mese: StanzaMese
+  id_aula: string | null // null se non sono membro
   codice_stanza: string | null // la stanza del gruppo già aperta. Può essere vuota: chi c'è lo dice leggiStanza
 }
 
@@ -606,7 +631,7 @@ export function pesca(gratis: boolean) {
 
 export interface Documento {
   id: string
-  id_gruppo: string | null // null = è solo mio
+  id_aula: string | null // null = è solo mio
   id_corso: string | null
   titolo: string
   pronto: boolean // finché non lo è, i compagni non lo vedono
@@ -667,9 +692,9 @@ export function leggiDocumenti() {
   return chiama<Documento[]>('GET', '/documenti')
 }
 
-/** Con un gruppo lo vedono e lo interrogano tutti i membri. */
-export function creaDocumento(titolo: string, idCorso?: string, idGruppo?: string) {
-  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso, id_gruppo: idGruppo })
+/** Lo vede e lo interroga chi è di quell'aula. */
+export function creaDocumento(titolo: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_aula: idAula })
 }
 
 /** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
@@ -818,9 +843,9 @@ export interface ImpostazioniStanza {
 export interface NuovaStanza {
   nome: string
   modalita: Modalita
-  luogo?: string // un id di luoghi.json. Nella stanza di un gruppo vale quello del gruppo
+  luogo?: string // un id di luoghi.json. Nell'aula di un gruppo vale quello del gruppo
   id_corso?: string
-  id_gruppo?: string // stanza del gruppo: solo lì cresce la sua streak. Non si può aggiungere dopo
+  id_aula?: string | null // null = da solo
   impostazioni?: ImpostazioniStanza
 }
 

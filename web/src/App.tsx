@@ -3,14 +3,17 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
-import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
+import { Entra, Iscriviti } from './Accesso.tsx'
 import Amici from './Amici.tsx'
+import AulaAperta from './AulaAperta.tsx'
+import Aule from './Aule.tsx'
+import Casa from './Casa.tsx'
 import { ChiamateInArrivo } from './ChiamateInArrivo.tsx'
-import Esplora from './Esplora.tsx'
 import { Filtri } from './Filtri.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Negozio from './Negozio.tsx'
+import { Palazzo } from './Palazzo.tsx'
 import Pesca from './Pesca.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
@@ -25,18 +28,12 @@ import { messaggioDi } from './testi.ts'
 const Demo = lazy(() => import('./Demo.tsx'))
 // la stanza porta con sé LiveKit e il 3D: si scarica solo quando serve
 const PaginaStanza = lazy(() => import('./PaginaStanza.tsx'))
-const ApriStanza = lazy(async () => {
-  const pagina = await import('./PaginaStanza.tsx')
-  return { default: pagina.ApriStanza }
-})
-
-// questi due portano con sé il lettore di PDF
-const Appunti = lazy(() => import('./Appunti.tsx'))
+// questa porta con sé il lettore di PDF
 const DocumentoAperto = lazy(() => import('./DocumentoAperto.tsx'))
 
 const NIENTE = {} // le preferenze di chi non è ancora entrato
 
-const CASA = '/friends' // la home arriva dopo: per ora si parte dagli amici
+const CASA = '/'
 
 // chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
 let partenza = CASA
@@ -59,7 +56,15 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route path="*" element={<ConAccesso />} />
+        <Route
+          path="*"
+          element={
+            <>
+              <Palazzo />
+              <ConAccesso />
+            </>
+          }
+        />
       </Routes>
     </BrowserRouter>
   )
@@ -147,25 +152,22 @@ function ConAccesso() {
       </Routes>
     )
   }
-  if (utente.nome_da_cambiare) {
-    return <NomeNuovo fatto={setUtente} />
-  }
   const scelte = { preferenze: leggiPreferenze(salvate), preferisci, errore: erroreScelte }
   return (
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
       <ContestoPreferenze value={scelte}>
         <Suspense fallback={<p className="risveglio">Opening…</p>}>
           <Routes>
+            <Route path="/" element={<Casa />} />
+            <Route path="/rooms" element={<Aule />} />
+            <Route path="/rooms/:id" element={<AulaAperta key={pathname} />} />
             <Route path="/friends" element={<Amici />} />
             <Route path="/groups" element={<Gruppi />} />
             <Route path="/groups/:id" element={<Gruppo />} />
-            <Route path="/explore" element={<Esplora />} />
             <Route path="/stats" element={<Statistiche />} />
             <Route path="/shop" element={<Negozio />} />
             <Route path="/fish" element={<Pesca />} />
-            <Route path="/notes" element={<Appunti />} />
             <Route path="/notes/:id" element={<DocumentoAperto key={pathname} />} />
-            <Route path="/room" element={<ApriStanza />} />
             <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
             <Route path="/profile" element={<Profilo />} />
             <Route path="/profile/:id" element={<Profilo />} />
@@ -174,7 +176,7 @@ function ConAccesso() {
         </Suspense>
         <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
         {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
-        {utente.preferenze.tour !== true && !pathname.startsWith('/room') && <Tour />}
+        {utente.preferenze.tour !== true && !pathname.startsWith('/room/') && <Tour />}
         <Fotografo />
       </ContestoPreferenze>
     </ContestoUtente>

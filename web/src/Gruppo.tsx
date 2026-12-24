@@ -102,7 +102,11 @@ export default function Gruppo() {
     setErrore('')
     try {
       // un gruppo ha una stanza sola: se è già aperta, il server dà il codice di quella
-      const { codice } = await creaStanza({ nome: insieme.nome, modalita: 'libera', id_gruppo: insieme.id })
+      const { codice } = await creaStanza({
+        nome: insieme.nome,
+        modalita: 'libera',
+        id_aula: insieme.id_aula,
+      })
       const { persone } = await leggiStanza(codice)
       const chiama = []
       for (const altra of insieme.persone) {

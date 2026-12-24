@@ -6,7 +6,7 @@ import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
 import type { Oggetto, Pesca as Dati, Pescata, Rarita, Utente } from './api.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
 import { FotoOggetto } from './Negozio.tsx'
-import { CartellinoRarita, Monete, Scena } from './Pezzi.tsx'
+import { CartellinoRarita, Icona, Monete, Scena } from './Pezzi.tsx'
 import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
@@ -81,9 +81,14 @@ export default function Pesca() {
 
   return (
     <Scena
-      luogo="lofi"
+      luogo="fishing"
       titolo="Fishing"
       classe="pesca"
+      prima={
+        <Link className="chiudi" to="/shop" aria-label="Back to the shop">
+          <Icona disegno="M15 5l-7 7 7 7" />
+        </Link>
+      }
       accanto={
         <p className="borsellino">
           <span className="nascosto">You have </span>

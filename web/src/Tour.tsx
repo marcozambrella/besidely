@@ -1,4 +1,4 @@
-// Il giro in cinque passi per chi entra la prima volta: Sid accompagna, un riflettore mostra di cosa parla.
+// Il giro in sei passi per chi entra la prima volta: Sid accompagna, un riflettore mostra di cosa parla.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { cambiaUtente } from './api.ts'
@@ -15,18 +15,19 @@ interface Passo {
   fiamme?: boolean // chi è appena entrato non ne ha ancora una da illuminare: si disegnano nel cartellino
 }
 
+// l'ultimo passo lascia la persona dove si comincia a studiare
 const PASSI: Passo[] = [
   {
-    pagina: '/friends',
-    cerca: '.posto-libero',
-    titolo: "Hi, I'm Sid. Friends go here",
-    testo: 'Add a friend with their code. After that, you can each see when the other is studying, and what.',
+    pagina: '/',
+    cerca: '.navigazione',
+    titolo: "Hi, I'm Sid. Welcome in",
+    testo: 'Every page is a place in this building. Tap a place, or use this bar, and we go there.',
   },
   {
     pagina: '/friends',
-    titolo: 'Every friendship has a flame',
-    testo:
-      'It grows with every day you study together. You two agree on how many days a week keep it burning.',
+    cerca: '.posto-libero',
+    titolo: 'Friends sit on the steps',
+    testo: 'Add a friend with their code. Your flame grows with every day you two study together.',
     fiamme: true,
   },
   {
@@ -40,13 +41,21 @@ const PASSI: Passo[] = [
     cerca: '.personaggi',
     titolo: "That's you, and that's me",
     testo:
-      'I get happier and stronger as your streak grows. You can change your clothes, hair and poster whenever you like.',
+      'I get happier and stronger as your streak grows. Change your look here, and take this tour again from Settings.',
   },
   {
-    pagina: '/explore',
-    cerca: '.navigazione a[href="/explore"]',
-    titolo: 'Every door is in Explore',
-    testo: 'The whole app is on this page. Come back here to take this tour again.',
+    pagina: '/rooms',
+    cerca: '.vano',
+    titolo: 'A room for every set of friends',
+    testo:
+      'One is just yours. There is another for each friend and each group. A lit window means someone is in there now.',
+  },
+  {
+    pagina: '/rooms/me',
+    cerca: '.arnesi',
+    titolo: 'Pick a place and a way to study',
+    testo:
+      'Standard is studying the way you always do. The others add a timer or a game. Ten minutes and today counts.',
   },
 ]
 

@@ -1,9 +1,9 @@
-// Notes: il ripiano con i miei PDF e quelli dei miei gruppi. Il PDF aperto sta in DocumentoAperto.tsx.
+// Il ripiano con i PDF di un'aula: li vede chi ne fa parte. Il PDF aperto sta in DocumentoAperto.tsx.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
-import { eliminaDocumento, leggiDocumenti, leggiGruppi } from './api.ts'
-import type { Documento, Gruppo } from './api.ts'
+import { useNavigate } from 'react-router'
+import { eliminaDocumento, leggiDocumenti } from './api.ts'
+import type { Aula, Documento } from './api.ts'
 import { elencaLibri, eliminaConversazione, eliminaLibro, messaggioLibro } from './archivio.ts'
 import type { Libro } from './archivio.ts'
 import { useUtente } from './contesto.ts'
@@ -11,7 +11,7 @@ import { abbina } from './documenti.ts'
 import type { Appunto } from './documenti.ts'
 import { NuovoDocumento } from './NuovoDocumento.tsx'
 import type { DaAggiungere } from './NuovoDocumento.tsx'
-import { Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Finestra, Icona } from './Pezzi.tsx'
 import './Appunti.css'
 
 const NIENTE_ARCHIVIO = "This browser doesn't let us store PDFs. A private window can cause this."
@@ -30,14 +30,11 @@ function statoDi(appunto: Appunto): string {
   return documento!.pagine + ' pages, added by ' + documento!.caricato_da
 }
 
-export default function Appunti() {
+export default function Appunti({ aula }: { aula: Aula }) {
   const { utente } = useUtente()
   const vai = useNavigate()
-  const [parametri, setParametri] = useSearchParams()
-  const diChi = parametri.get('group') ?? '' // vuoto = i miei
   const [libri, setLibri] = useState<Libro[] | null>(null)
   const [documenti, setDocumenti] = useState<Documento[]>([])
-  const [gruppi, setGruppi] = useState<Gruppo[]>([])
   const [nuovo, setNuovo] = useState<DaAggiungere | null>(null)
   const [scelto, setScelto] = useState<Appunto | null>(null)
   const [errore, setErrore] = useState('') // del server
@@ -48,20 +45,18 @@ export default function Appunti() {
   const carica = useCallback(async () => {
     // i libri stanno qui: si vedono subito, anche se il server dorme
     try {
-      setLibri(await elencaLibri())
+      setLibri(await elencaLibri(utente.id))
     } catch {
       setLibri([])
       setErroreLibri(NIENTE_ARCHIVIO)
     }
     try {
-      const [nuoviDocumenti, nuoviGruppi] = await Promise.all([leggiDocumenti(), leggiGruppi()])
-      setDocumenti(nuoviDocumenti)
-      setGruppi(nuoviGruppi.filter((gruppo) => gruppo.mio_stato === 'membro'))
+      setDocumenti(await leggiDocumenti())
       setErrore('')
     } catch (guasto) {
       setErrore(messaggioLibro(guasto))
     }
-  }, [])
+  }, [utente.id])
 
   useEffect(() => {
     const primo = setTimeout(carica, 0)
@@ -100,15 +95,11 @@ export default function Appunti() {
     await carica()
   }
 
-  const tutti = abbina(libri ?? [], documenti)
-  const miei = tutti.filter((appunto) => (appunto.idGruppo ?? '') === diChi)
-  const voci = [{ valore: '', testo: 'Mine' }]
-  for (const gruppo of gruppi) {
-    voci.push({ valore: gruppo.id, testo: gruppo.nome })
-  }
+  const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
 
   return (
-    <Scena luogo="lofi" titolo="Notes" posti={miei.length + 1} classe="appunti">
+    <section className="appunti" style={{ '--posti': qui.length + 1 } as React.CSSProperties}>
+      <h2>{aula.tipo === 'solo' ? 'Your PDFs' : 'PDFs in this room'}</h2>
       {[errore, erroreLibri].map(
         (frase) =>
           frase !== '' && (
@@ -125,18 +116,6 @@ export default function Appunti() {
             </div>
           ),
       )}
-      {gruppi.length > 0 && (
-        <div className="di-chi">
-          <Scelta
-            titolo="Whose notes"
-            nome="di-chi"
-            voci={voci}
-            scelto={diChi}
-            cambia={(id) => setParametri(id === '' ? {} : { group: id }, { replace: true })}
-          />
-        </div>
-      )}
-
       <ul
         className={trascina ? 'mensola trascina' : 'mensola'}
         onDragOver={(evento) => {
@@ -173,7 +152,7 @@ export default function Appunti() {
             />
           </div>
         </li>
-        {miei.map((appunto) => (
+        {qui.map((appunto) => (
           <li className="posto" key={appunto.id}>
             <div className="figura">
               <Copertina appunto={appunto}>
@@ -195,8 +174,7 @@ export default function Appunti() {
       {nuovo !== null && (
         <NuovoDocumento
           inizio={nuovo}
-          gruppi={gruppi}
-          idGruppo={diChi}
+          aula={aula}
           fatto={(id) => vai('/notes/' + id)}
           chiudi={() => {
             setNuovo(null)
@@ -207,7 +185,7 @@ export default function Appunti() {
       {scelto !== null && (
         <Opzioni
           appunto={scelto}
-          gruppo={gruppi.find((gruppo) => gruppo.id === scelto.idGruppo)}
+          insieme={aula.tipo !== 'solo'}
           chiudi={() => setScelto(null)}
           togli={() => togli(scelto)}
           accendi={() => {
@@ -216,7 +194,7 @@ export default function Appunti() {
           }}
         />
       )}
-    </Scena>
+    </section>
   )
 }
 
@@ -248,7 +226,7 @@ function Copertina({ appunto, children }: { appunto: Appunto; children: ReactNod
 
 interface ProprietaOpzioni {
   appunto: Appunto
-  gruppo?: Gruppo
+  insieme: boolean // lo vedono anche altri
   chiudi: () => void
   togli: () => Promise<void>
   accendi: () => void
@@ -258,7 +236,7 @@ function megabyte(byte: number): string {
   return Math.max(byte / 1_000_000, 0.1).toFixed(1) + ' MB'
 }
 
-function Opzioni({ appunto, gruppo, chiudi, togli, accendi }: ProprietaOpzioni) {
+function Opzioni({ appunto, insieme, chiudi, togli, accendi }: ProprietaOpzioni) {
   const { libro, documento } = appunto
   const [sicuro, setSicuro] = useState(false)
   const [errore, setErrore] = useState('')
@@ -273,15 +251,14 @@ function Opzioni({ appunto, gruppo, chiudi, togli, accendi }: ProprietaOpzioni) 
   }
 
   let cosaSparisce = 'Its highlights go with it, and there is no way back.'
-  if (suoDelServer && gruppo === undefined) {
+  if (suoDelServer && !insieme) {
     cosaSparisce = 'Its highlights, your questions and what the AI made from it go too. Flashcards stay.'
   }
-  if (suoDelServer && gruppo !== undefined) {
-    cosaSparisce =
-      'It disappears for everyone in ' + gruppo.nome + ', with what the AI made. Flashcards stay.'
+  if (suoDelServer && insieme) {
+    cosaSparisce = 'It disappears for everyone in this room, with what the AI made. Flashcards stay.'
   }
   if (documento !== null && !suoDelServer) {
-    cosaSparisce = 'Only your copy of the PDF and your highlights go. The group keeps the document.'
+    cosaSparisce = 'Only your copy of the PDF and your highlights go. The room keeps the document.'
   }
 
   return (
@@ -293,10 +270,8 @@ function Opzioni({ appunto, gruppo, chiudi, togli, accendi }: ProprietaOpzioni) 
           </li>
         )}
         {libro === null && <li>{documento!.pagine} pages. The PDF file isn't in this browser.</li>}
-        {documento !== null && gruppo !== undefined && (
-          <li>
-            Shared with {gruppo.nome}, added by {documento.caricato_da}
-          </li>
+        {documento !== null && insieme && (
+          <li>Everyone in this room can read it. Added by {documento.caricato_da}.</li>
         )}
         {documento === null && libro!.copiaVietata && (
           <li>The publisher doesn't allow copying, so the AI stays off for it.</li>

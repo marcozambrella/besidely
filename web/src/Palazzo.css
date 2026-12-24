@@ -1,0 +1,32 @@
+/* Il palazzo dietro alle pagine */
+
+.palazzo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#5a4b8c, #c07a86 62%, #f0b27a); /* il cielo: il modello non ce l'ha */
+}
+.palazzo > img,
+.palazzo > .vivo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.palazzo > .nuova {
+  animation: arriva 0.45s both;
+}
+.palazzo > .vivo {
+  background: inherit;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.palazzo > .vivo.pronto {
+  opacity: 1;
+}
+@keyframes arriva {
+  from {
+    opacity: 0;
+  }
+}
