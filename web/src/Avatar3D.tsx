@@ -12,7 +12,7 @@ import type { Figura } from './animazioni.ts'
 import { CAPELLI, coloreFelpa, COLORI_CAPELLI, indossati, PELLI } from './aspetto.ts'
 import { FERME } from './attese.ts'
 import type { NomeAttesa } from './attese.ts'
-import { dritto, FACCIA_FERMA, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
+import { dritto, FACCIA_FERMA, misuraManica, misuraTesta, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
@@ -66,6 +66,10 @@ const AGGANCI = {
 // Quelli calzati fino alla fronte schiacciano i capelli; un fiocco o una corona ci stanno sopra
 const CALZATI = ['berretto', 'cappellino', 'cilindro', 'cappello_da_laurea', 'cappello_da_mago']
 
+// Il fiocco è appoggiato sui capelli lisci: su quelli più gonfi sale di qualche centimetro, o ci affonda
+const RIALZO_FIOCCO: Record<string, number> = { ciuffo: 0.06, lunghi: 0.055, ricci: 0.05 }
+const VERSO_FIOCCO = new Vector3(0.36, 0.77, 0.53) // dal centro della testa a dove sta il fiocco
+
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
 function copia(modello: Object3D, colori: Record<string, string>): Object3D {
   const copiato = modello.clone(true)
@@ -98,15 +102,16 @@ function trovaPezzi(radice: Object3D): Pezzi {
   return pezzi
 }
 
-/** Mette da parte la stoffa di un pezzo del braccio: si allunga lei sola, non quello che ci è attaccato. */
-function separaManica(pezzi: Pezzi, nome: string) {
+/** Mette da parte la stoffa di un pezzo del braccio: si allunga lei sola, non quello che ci è attaccato (`dopo`). */
+function separaManica(pezzi: Pezzi, nome: string, dopo: string) {
   const manica = new Group()
   manica.matrixAutoUpdate = false
   for (const figlio of [...pezzi[nome].children]) {
-    if (pezzi[figlio.name] === undefined || figlio.name === '') {
+    if (figlio.name !== dopo) {
       manica.add(figlio)
     }
   }
+  misuraManica(manica, pezzi[dopo].userData.riposo)
   pezzi[nome].add(manica)
   pezzi['manica_' + nome] = manica
 }
@@ -132,8 +137,9 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   const corpo = copia(modelli[0], colori)
   const pezzi = trovaPezzi(corpo)
   pezzi.corpo = corpo
-  for (const nome of ['braccio_sx', 'braccio_dx', 'avambraccio_sx', 'avambraccio_dx']) {
-    separaManica(pezzi, nome)
+  for (const lato of ['sx', 'dx']) {
+    separaManica(pezzi, 'braccio_' + lato, 'avambraccio_' + lato)
+    separaManica(pezzi, 'avambraccio_' + lato, 'mano_' + lato)
   }
 
   const capelli = copia(modelli[1], colori)
@@ -155,8 +161,26 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
       aggiunta.position.set(0, -0.06, 0.012) // nel palmo
       pezzi.tazza = aggiunta
     }
+    if (accessorio.id === 'mantello') {
+      pezzi.mantello = aggiunta
+    }
+    if (accessorio.id === 'fiocco') {
+      aggiunta.position.copy(VERSO_FIOCCO).multiplyScalar(RIALZO_FIOCCO[avatar.capelli ?? ''] ?? 0)
+    }
   })
+  misuraTesta(pezzi)
   return pezzi
+}
+
+const MANTELLO = { alto: 0.455, sotto: 0.225 } // metri sopra e sotto il bacino, come in crea_modelli.py
+
+/** Da seduti il mantello si raccoglie sulla seduta; per terra non va mai sotto il pavimento. */
+function raccogliMantello(pezzi: Pezzi, seduto: number) {
+  const pavimento = pezzi.corpo.position.y + pezzi.busto.position.y - 0.03
+  const sotto = Math.min(pavimento, MathUtils.lerp(MANTELLO.sotto, 0.02, seduto))
+  const quanto = MathUtils.clamp((MANTELLO.alto + sotto) / (MANTELLO.alto + MANTELLO.sotto), 0.5, 1)
+  pezzi.mantello.scale.y = quanto
+  pezzi.mantello.position.y = MANTELLO.alto * (1 - quanto) // il collo resta dov'è
 }
 
 // ---------- Le pose della mascotte ----------
@@ -727,6 +751,9 @@ export function Avatar3D(props: ProprietaAvatar) {
     const alta = persona.perTerra ? 0 : (props.seduta ?? SEDUTA_NORMALE)
     const lontana = persona.perTerra ? 0 : (props.dietro ?? 0)
     posaPersona(pezzi, ricorda.figura, ricorda.faccia, vita, alta, lontana)
+    if (pezzi.mantello !== undefined) {
+      raccogliMantello(pezzi, ricorda.figura.seduto)
+    }
 
     if (pezzi.tazza !== undefined) {
       pezzi.tazza.quaternion.copy(dritto(pezzi, 'sx')) // il braccio si muove, la tazza no: il caffè non cade
@@ -890,6 +917,23 @@ interface ProprietaMascotteGruppo {
   calma?: boolean
 }
 
+/** I due tentacoli alti del polpo: su quando è sveglio, giù quando dorme, a grandi onde quando è contento. */
+function ondeggia(pezzi: Pezzi, tempo: number, dorme: boolean, contento: boolean) {
+  let giu = 0
+  let largo = 0.1
+  let svelto = 1.8
+  if (dorme) {
+    giu = 0.75
+    largo = 0.02
+  } else if (contento) {
+    largo = 0.28
+    svelto = 5
+  }
+  const onda = Math.sin(tempo * svelto) * largo
+  pezzi.tentacolo_sx.rotation.z = -giu + onda
+  pezzi.tentacolo_dx.rotation.z = giu + onda
+}
+
 /** La mascotte scelta da un gruppo: stessi nomi dei pezzi di Sid, quindi stesse pose. */
 export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMascotteGruppo) {
   const pezzi = usePezzi(indirizzoModello('gruppo_' + quale))
@@ -919,6 +963,13 @@ export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMasc
     }
     if (dorme) {
       chiudiOcchi(pezzi)
+    }
+    if (pezzi.tentacolo_sx !== undefined) {
+      const contento = Boolean(gesto) || (livello !== undefined && livello >= 4)
+      ondeggia(pezzi, fermo ? 0 : tempo, dorme, contento)
+    }
+    if (quale === 'fantasmino' && !fermo) {
+      pezzi.corpo.position.y += Math.sin(tempo * 1.4) * 0.03 // vola: non tocca mai terra
     }
   })
 
