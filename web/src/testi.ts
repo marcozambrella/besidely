@@ -17,9 +17,9 @@ export function quantiMembri(gruppo: Gruppo): number {
   return gruppo.persone.filter((persona) => persona.stato === 'membro').length
 }
 
-/** Da 1 a 7 giorni a settimana, per Scelta. */
+/** Da 2 a 7 giorni a settimana, per Scelta: meno di 2 non si può. */
 export const VOCI_GIORNI: { valore: string; testo: string }[] = []
-for (let giorni = 1; giorni <= 7; giorni++) {
+for (let giorni = 2; giorni <= 7; giorni++) {
   VOCI_GIORNI.push({ valore: String(giorni), testo: String(giorni) })
 }
 
