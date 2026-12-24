@@ -177,16 +177,12 @@ export function FotoGruppo({ gruppo }: { gruppo: Gruppo }) {
 
 // ---------- Scegliere la mascotte ----------
 
-// Questi tre modelli non sono ancora nel sito: quando arrivano in public/modelli si toglie la lista
-const SENZA_MODELLO = ['panda_rosso', 'polpo', 'fantasmino']
-
 export function SceltaMascotte({ scelta, cambia }: { scelta: string; cambia: (id: string) => void }) {
-  const pronte = mascotte.filter((voce) => !SENZA_MODELLO.includes(voce.id))
   return (
     <fieldset className="scelta mascotte">
       <legend>Mascot</legend>
       <div>
-        {pronte.map((voce) => (
+        {mascotte.map((voce) => (
           <label key={voce.id}>
             <input
               type="radio"
