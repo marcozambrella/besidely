@@ -5,7 +5,8 @@ import type { Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts
 import { Icona } from './Pezzi.tsx'
 import './Materiali.css'
 
-type Apri = (pagina: number) => void
+/** La frase c'è solo nelle citazioni: chi apre la pagina può segnarla. */
+export type Apri = (pagina: number, frase?: string) => void
 
 function Pagina({ numero, apri }: { numero: number; apri: Apri }) {
   return (
@@ -25,7 +26,8 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
         <p>{props.risposta.risposta}</p>
         {props.risposta.citazioni.map((citazione) => (
           <blockquote key={citazione.pagina + citazione.frase}>
-            {citazione.frase} <Pagina numero={citazione.pagina} apri={props.apri} />
+            {citazione.frase}{' '}
+            <Pagina numero={citazione.pagina} apri={(numero) => props.apri(numero, citazione.frase)} />
           </blockquote>
         ))}
       </div>

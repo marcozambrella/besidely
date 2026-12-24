@@ -1,25 +1,27 @@
-// Schermata dei libri: libreria, lettore PDF, evidenziazioni e vista testo con lettura ad alta voce.
-// Dall'alto in basso: Libri (libreria) > Lettore > VistaPagine e Pagina > VistaTesto > pannelli > STILE.
+// Il lettore di PDF: pagine, evidenziazioni, ricerca e vista testo con lettura ad alta voce.
+// Dall'alto in basso: Lettore > VistaPagine e Pagina > VistaTesto > pannelli.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { TextLayer } from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import {
-  aggiungiLibro,
   apriPdf,
   elencaEvidenziazioni,
-  elencaLibri,
   eliminaEvidenziazione,
-  eliminaLibro,
   leggiFile,
   leggiTesto,
+  messaggioLibro,
   salvaEvidenziazione,
   salvaLibro,
+  trovaFrase,
   trovaRettangoli,
 } from './archivio.ts'
 import type { Evidenziazione, Libro, Rettangolo, TestoPagina, TipoEvidenziazione } from './archivio.ts'
 import { PannelloLettura, Righello } from './Lettura.tsx'
+import { Icona } from './Pezzi.tsx'
 import { usePreferenze } from './preferenze.ts'
 import { ciSonoVoci, useParlante } from './voce.ts'
+import './Lettore.css'
 
 // Ogni tipo ha un nome, un'etichetta corta e un motivo diverso: si distinguono anche senza colore
 const TIPI: { id: TipoEvidenziazione; nome: string; etichetta: string }[] = [
@@ -44,188 +46,36 @@ type Bozza = { pagina: number; testo: string; rettangoli: Rettangolo[] }
 // Punto del libro da raggiungere: y va da 0 (cima della pagina) a 1 (fondo)
 type Punto = { pagina: number; y: number }
 
-type Risultato = { pagina: number; prima: string; parola: string; dopo: string; rettangoli: Rettangolo[] }
+// Un pezzo di testo trovato con la ricerca, oppure la frase citata dall'AI. Inizio e fine contano nella pagina
+type Trovato = { pagina: number; inizio: number; fine: number; rettangoli: Rettangolo[] }
 
 type NomePannello = 'indice' | 'evidenziazioni' | 'ricerca' | 'lettura'
 
-function messaggioDi(errore: unknown): string {
-  if (errore instanceof DOMException && errore.name === 'QuotaExceededError') {
-    return 'There is not enough space left in this browser. Remove a book and try again.'
-  }
-  if (errore instanceof Error) {
-    return errore.message
-  }
-  return 'Something went wrong. Try again.'
-}
-
-// ---------- Libreria ----------
-
-export default function Libri() {
-  const [libri, setLibri] = useState<Libro[] | null>(null) // null = li sto ancora leggendo
-  const [aperto, setAperto] = useState<Libro | null>(null)
-  const [daEliminare, setDaEliminare] = useState<Libro | null>(null)
-  const [stato, setStato] = useState('')
-  const [errori, setErrori] = useState<string[]>([])
-  const [trascina, setTrascina] = useState(false)
-  const sceltaFile = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    function archivioChiuso() {
-      setErrori(['This browser does not let us store books. A private window can cause this.'])
-    }
-    elencaLibri().then(setLibri, archivioChiuso)
-  }, [])
-
-  async function ricarica() {
-    setLibri(await elencaLibri())
-  }
-
-  async function aggiungi(fileScelti: File[]) {
-    const problemi: string[] = []
-    setErrori([])
-    // Chiede al browser di non cancellare i libri quando lo spazio è poco
-    navigator.storage?.persist?.()
-    for (const file of fileScelti) {
-      setStato('Adding ' + file.name + '...')
-      const giaPresente = libri?.some(
-        (libro) => libro.peso === file.size && file.name.startsWith(libro.titolo),
-      )
-      if (giaPresente) {
-        problemi.push(file.name + ': this book is already in your library.')
-        continue
-      }
-      try {
-        await aggiungiLibro(file)
-      } catch (errore) {
-        problemi.push(file.name + ': ' + messaggioDi(errore))
-      }
-    }
-    setStato('')
-    setErrori(problemi)
-    await ricarica()
-  }
-
-  async function elimina(libro: Libro) {
-    setDaEliminare(null)
-    await eliminaLibro(libro.id)
-    setStato(libro.titolo + ' was deleted.')
-    await ricarica()
-  }
-
-  async function chiudiLettore() {
-    await ricarica()
-    setAperto(null)
-  }
-
-  if (aperto) {
-    return (
-      <div className="libri">
-        <style>{STILE}</style>
-        <Lettore libro={aperto} suChiudi={chiudiLettore} />
-      </div>
-    )
-  }
-
-  return (
-    <div className="libri">
-      <style>{STILE}</style>
-      <main
-        className={trascina ? 'libreria trascina' : 'libreria'}
-        onDragOver={(evento) => {
-          evento.preventDefault()
-          setTrascina(true)
-        }}
-        onDragLeave={() => setTrascina(false)}
-        onDrop={(evento) => {
-          evento.preventDefault()
-          setTrascina(false)
-          aggiungi(Array.from(evento.dataTransfer.files))
-        }}
-      >
-        <h1>Books</h1>
-        <p>
-          Your books live in this browser only: we never upload the files. If you clear your browsing data
-          they are gone, so keep the originals. On a shared computer, delete them when you finish.
-        </p>
-        <div className="aggiungi">
-          <button className="principale" onClick={() => sceltaFile.current?.click()}>
-            Add a PDF
-          </button>
-          <span>or drop it anywhere on this page</span>
-          <input
-            ref={sceltaFile}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            hidden
-            onChange={(evento) => {
-              aggiungi(Array.from(evento.target.files ?? []))
-              evento.target.value = '' // così si può riscegliere lo stesso file
-            }}
-          />
-        </div>
-        <p role="status">{stato}</p>
-        <div role="alert">
-          {errori.map((errore) => (
-            <p key={errore} className="errore">
-              {errore}
-            </p>
-          ))}
-        </div>
-
-        {libri !== null && libri.length === 0 && (
-          <p>No books yet. Add a textbook chapter, a handout or your notes.</p>
-        )}
-        <ul className="scaffale">
-          {libri?.map((libro) => (
-            <li key={libro.id}>
-              <button className="libro" onClick={() => setAperto(libro)}>
-                <img src={libro.copertina} alt="" />
-                <strong>{libro.titolo}</strong>
-                <span>
-                  Page {libro.pagina} of {libro.pagine}
-                </span>
-                <progress value={libro.pagina} max={libro.pagine} aria-hidden="true" />
-              </button>
-              <button onClick={() => setDaEliminare(libro)} aria-label={'Delete ' + libro.titolo}>
-                Delete
-              </button>
-            </li>
-          ))}
-        </ul>
-      </main>
-
-      {daEliminare && (
-        <dialog
-          ref={(finestra) => {
-            // showModal tiene il focus dentro la finestra e la chiude con Esc
-            if (finestra && !finestra.open) {
-              finestra.showModal()
-            }
-          }}
-          onClose={() => setDaEliminare(null)}
-          aria-labelledby="titolo-elimina"
-        >
-          <h2 id="titolo-elimina">Delete this book?</h2>
-          <p>
-            "{daEliminare.titolo}" and its highlights will be removed from this browser. This cannot be
-            undone.
-          </p>
-          <div className="scelte">
-            <button onClick={() => setDaEliminare(null)}>Keep it</button>
-            <button className="principale" onClick={() => elimina(daEliminare)}>
-              Delete
-            </button>
-          </div>
-        </dialog>
-      )}
-    </div>
-  )
-}
+const STRUMENTI: { id: NomePannello; nome: string; disegno: string }[] = [
+  { id: 'indice', nome: 'Contents', disegno: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11' },
+  { id: 'evidenziazioni', nome: 'Highlights', disegno: 'M14 4l6 6-8 8H6v-6zM11 7l6 6M4 21h9' },
+  {
+    id: 'ricerca',
+    nome: 'Search',
+    disegno: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13M15.5 15.5L20 20',
+  },
+  { id: 'lettura', nome: 'Reading options', disegno: 'M4 7h8M17 7h3M4 17h3M12 17h8M14.5 4.5v5M9.5 14.5v5' },
+]
 
 // ---------- Lettore ----------
 
-function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
+/** Una citazione da raggiungere. `volta` cambia a ogni tocco: la stessa si può riaprire. */
+export type Meta = { pagina: number; frase: string; volta: number }
+
+type DatiLettore = {
+  libro: Libro
+  meta: Meta | null
+  suChiudi: () => void
+  attrezzi?: ReactNode // in fondo alla barra
+  children?: ReactNode // accanto alle pagine
+}
+
+export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLettore) {
   const [documento, setDocumento] = useState<PDFDocumentProxy | null>(null)
   const [errore, setErrore] = useState('')
   const [pagina, setPagina] = useState(libro.pagina)
@@ -236,7 +86,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   const [evidenziazioni, setEvidenziazioni] = useState<Evidenziazione[]>([])
   const [bozza, setBozza] = useState<Bozza | null>(null)
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
-  const [risultato, setRisultato] = useState<Risultato | null>(null)
+  const [trovato, setTrovato] = useState<Trovato | null>(null)
   const [avviso, setAvviso] = useState('')
 
   // Apre il file e lo chiude quando si esce
@@ -254,7 +104,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
         setDocumento(aperto)
         setEvidenziazioni(await elencaEvidenziazioni(libro.id))
       } catch (problema) {
-        setErrore(messaggioDi(problema))
+        setErrore(messaggioLibro(problema))
       }
     }
     apri()
@@ -269,6 +119,34 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     const attesa = setTimeout(() => salvaLibro({ ...libro, pagina, aperto: Date.now() }), 400)
     return () => clearTimeout(attesa)
   }, [libro, pagina])
+
+  // La frase citata dall'AI: si va alla sua pagina e la si segna. In una scansione il testo non c'è: basta la pagina
+  useEffect(() => {
+    if (documento === null || meta === null) {
+      return
+    }
+    let superato = false
+    async function vai(aperto: PDFDocumentProxy, cercata: Meta) {
+      const letta = await leggiTesto(aperto, cercata.pagina)
+      if (superato) {
+        return
+      }
+      const posto = trovaFrase(letta.testo, cercata.frase)
+      setPagina(cercata.pagina)
+      if (posto === null) {
+        setTrovato(null)
+        setPunto({ pagina: cercata.pagina, y: 0 })
+      } else {
+        const rettangoli = trovaRettangoli(letta, posto.inizio, posto.fine)
+        setTrovato({ ...posto, pagina: cercata.pagina, rettangoli })
+        setPunto({ pagina: cercata.pagina, y: rettangoli[0].y })
+      }
+    }
+    vai(documento, meta).catch((problema) => setAvviso(messaggioLibro(problema)))
+    return () => {
+      superato = true
+    }
+  }, [documento, meta])
 
   async function chiudi() {
     await salvaLibro({ ...libro, pagina, aperto: Date.now() })
@@ -296,9 +174,12 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   function apriPannello(nome: NomePannello) {
     if (pannello === nome) {
       setPannello(null)
-    } else {
-      setPannello(nome)
+      return
     }
+    if (nome === 'lettura' && !vistaTesto) {
+      cambiaVista() // le scelte di lettura si vedono solo sul testo
+    }
+    setPannello(nome)
   }
 
   function chiudiPannello() {
@@ -318,7 +199,7 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
       setEvidenziazioni([...evidenziazioni, nuova])
       setAvviso('Saved as ' + trovaTipo(tipo).nome + '.')
     } catch (problema) {
-      setAvviso(messaggioDi(problema))
+      setAvviso(messaggioLibro(problema))
     }
   }
 
@@ -376,151 +257,150 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
 
   if (errore) {
     return (
-      <main className="libreria">
+      <main className="lettore">
+        <header className="cruscotto">
+          <Indietro suChiudi={suChiudi} />
+          <h1>{libro.titolo}</h1>
+        </header>
         <p role="alert" className="errore">
           {errore}
         </p>
-        <button onClick={suChiudi}>Back to books</button>
       </main>
     )
   }
 
   return (
     <div className="lettore">
-      <header className="barra">
-        <button onClick={chiudi}>Back</button>
+      <header className="cruscotto">
+        <Indietro suChiudi={chiudi} />
         <h1>{libro.titolo}</h1>
         <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vaiA} />
-        {!vistaTesto && (
-          <div className="gruppo" role="group" aria-label="Zoom">
-            <button onClick={() => cambiaZoom(-0.25)} disabled={zoom <= 0.5} aria-label="Zoom out">
-              −
+        <div className="strumenti">
+          <button aria-pressed={vistaTesto} aria-label="Text view" title="Text view" onClick={cambiaVista}>
+            <Icona disegno="M4 6h16M4 10h16M4 14h16M4 18h9" />
+            <span>Text view</span>
+          </button>
+          {STRUMENTI.map((strumento) => (
+            <button
+              key={strumento.id}
+              id={'apri-' + strumento.id}
+              aria-expanded={pannello === strumento.id}
+              aria-label={strumento.nome}
+              title={strumento.nome}
+              onClick={() => apriPannello(strumento.id)}
+            >
+              <Icona disegno={strumento.disegno} />
+              <span>{strumento.nome}</span>
             </button>
-            <output>{Math.round(zoom * 100)}%</output>
-            <button onClick={() => cambiaZoom(0.25)} disabled={zoom >= 3} aria-label="Zoom in">
-              +
-            </button>
-          </div>
-        )}
-        <div className="gruppo">
-          <button aria-pressed={vistaTesto} onClick={cambiaVista}>
-            Text view
-          </button>
-          <button
-            id="apri-lettura"
-            aria-expanded={pannello === 'lettura'}
-            onClick={() => {
-              if (pannello !== 'lettura' && !vistaTesto) {
-                cambiaVista() // le scelte di lettura si vedono solo sul testo
-              }
-              apriPannello('lettura')
-            }}
-          >
-            Reading
-          </button>
-          <button
-            id="apri-indice"
-            aria-expanded={pannello === 'indice'}
-            onClick={() => apriPannello('indice')}
-          >
-            Contents
-          </button>
-          <button
-            id="apri-evidenziazioni"
-            aria-expanded={pannello === 'evidenziazioni'}
-            onClick={() => apriPannello('evidenziazioni')}
-          >
-            Highlights
-          </button>
-          <button
-            id="apri-ricerca"
-            aria-expanded={pannello === 'ricerca'}
-            onClick={() => apriPannello('ricerca')}
-          >
-            Search
-          </button>
+          ))}
         </div>
+        {attrezzi}
       </header>
       <p role="status" className="nascosto">
         {avviso}
       </p>
 
-      {documento === null && <p className="attesa">Opening the book...</p>}
-      {documento !== null && (
-        <div className="corpo">
-          {vistaTesto ? (
+      <div className="piano">
+        {pannello !== null && documento !== null && (
+          <aside className="pannello" aria-label="Side panel">
+            <button className="chiudi" aria-label="Close panel" onClick={chiudiPannello}>
+              <Icona disegno="M6 6l12 12M18 6L6 18" />
+            </button>
+            {pannello === 'indice' && <Indice documento={documento} suVai={vaiA} />}
+            {pannello === 'ricerca' && (
+              <Ricerca
+                documento={documento}
+                suVai={(uno) => {
+                  setTrovato(uno)
+                  vaiA(uno.pagina, uno.rettangoli[0]?.y)
+                }}
+              />
+            )}
+            {pannello === 'evidenziazioni' && (
+              <ElencoEvidenziazioni
+                evidenziazioni={evidenziazioni}
+                scelta={scelta}
+                suVai={(una) => vaiA(una.pagina, una.rettangoli[0]?.y)}
+                suModifica={modifica}
+                suCancella={cancella}
+              />
+            )}
+            {pannello === 'lettura' && (
+              <>
+                <h2>Reading options</h2>
+                <PannelloLettura />
+              </>
+            )}
+          </aside>
+        )}
+
+        {/* se l'editore vieta la copia il testo resta qui: si può leggere e segnare, non portare via */}
+        <div
+          className="foglietti"
+          onCopy={libro.copiaVietata ? (evento) => evento.preventDefault() : undefined}
+        >
+          {documento === null && <p className="attesa">Opening the PDF…</p>}
+          {documento !== null && vistaTesto && (
             <VistaTesto
               documento={documento}
               pagina={pagina}
               evidenziazioni={evidenziazioni}
+              trovato={trovato}
               suPagina={vaiA}
               suBozza={setBozza}
             />
-          ) : (
-            <VistaPagine
-              documento={documento}
-              pagina={pagina}
-              punto={punto}
-              zoom={zoom}
-              evidenziazioni={evidenziazioni}
-              bozza={bozza}
-              risultato={risultato}
-              suPagina={setPagina}
-              suBozza={setBozza}
-              suScelta={(id) => {
-                setScelta(id)
-                setPannello('evidenziazioni')
-              }}
-            />
           )}
-
-          {pannello !== null && (
-            <aside className="pannello" aria-label="Side panel">
-              <button className="chiudi" onClick={chiudiPannello}>
-                Close
-              </button>
-              {pannello === 'indice' && <Indice documento={documento} suVai={vaiA} />}
-              {pannello === 'ricerca' && (
-                <Ricerca
-                  documento={documento}
-                  suVai={(trovato) => {
-                    setRisultato(trovato)
-                    vaiA(trovato.pagina, trovato.rettangoli[0]?.y)
-                  }}
-                />
-              )}
-              {pannello === 'evidenziazioni' && (
-                <ElencoEvidenziazioni
-                  evidenziazioni={evidenziazioni}
-                  scelta={scelta}
-                  suVai={(una) => vaiA(una.pagina, una.rettangoli[0]?.y)}
-                  suModifica={modifica}
-                  suCancella={cancella}
-                />
-              )}
-              {pannello === 'lettura' && (
-                <>
-                  <h2>Reading</h2>
-                  <PannelloLettura />
-                </>
-              )}
-            </aside>
+          {documento !== null && !vistaTesto && (
+            <>
+              <VistaPagine
+                documento={documento}
+                pagina={pagina}
+                punto={punto}
+                zoom={zoom}
+                evidenziazioni={evidenziazioni}
+                bozza={bozza}
+                trovato={trovato}
+                suPagina={setPagina}
+                suBozza={setBozza}
+                suScelta={(id) => {
+                  setScelta(id)
+                  setPannello('evidenziazioni')
+                }}
+              />
+              <div className="zoom" role="group" aria-label="Zoom">
+                <button onClick={() => cambiaZoom(-0.25)} disabled={zoom <= 0.5} aria-label="Zoom out">
+                  <Icona disegno="M6 12h12" />
+                </button>
+                <output>{Math.round(zoom * 100)}%</output>
+                <button onClick={() => cambiaZoom(0.25)} disabled={zoom >= 3} aria-label="Zoom in">
+                  <Icona disegno="M6 12h12M12 6v12" />
+                </button>
+              </div>
+            </>
           )}
+          {bozza && <BarraEvidenzia bozza={bozza} suSalva={evidenzia} suChiudi={() => setBozza(null)} />}
         </div>
-      )}
-
-      {bozza && <BarraEvidenzia bozza={bozza} suSalva={evidenzia} suChiudi={() => setBozza(null)} />}
+        {children}
+      </div>
     </div>
+  )
+}
+
+export function Indietro({ suChiudi }: { suChiudi: () => void }) {
+  return (
+    <button className="indietro" aria-label="Back to Notes" onClick={suChiudi}>
+      <Icona disegno="M14 5l-7 7 7 7" />
+    </button>
   )
 }
 
 type DatiVaiAPagina = { pagina: number; pagine: number; suVai: (numero: number) => void }
 
-function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
+export function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
   const [scritto, setScritto] = useState<string | null>(null) // null = mostra la pagina letta
   return (
     <form
-      className="gruppo"
+      className="vai-a-pagina"
       onSubmit={(evento) => {
         evento.preventDefault()
         suVai(Number(scritto ?? pagina))
@@ -533,7 +413,7 @@ function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
         disabled={pagina <= 1}
         aria-label="Previous page"
       >
-        ‹
+        <Icona disegno="M14 6l-6 6 6 6" />
       </button>
       <label>
         <span className="nascosto">Go to page</span>
@@ -554,7 +434,7 @@ function VaiAPagina({ pagina, pagine, suVai }: DatiVaiAPagina) {
         disabled={pagina >= pagine}
         aria-label="Next page"
       >
-        ›
+        <Icona disegno="M10 6l6 6-6 6" />
       </button>
     </form>
   )
@@ -670,12 +550,12 @@ function BarraEvidenzia({ bozza, suSalva, suChiudi }: DatiBarra) {
 
   return (
     <div className="barra-evidenzia" ref={barra} role="region" aria-label="Highlight the selected text">
-      <p className="citazione">“{bozza.testo}”</p>
-      <div className="gruppo">
+      <p className="scelto">“{bozza.testo}”</p>
+      <div className="fila">
         {TIPI.map((tipo, posto) => (
           <button
             key={tipo.id}
-            className={'tipo ' + tipo.id}
+            className={'tipo segno-' + tipo.id}
             onMouseDown={(evento) => evento.preventDefault()} // non perde la selezione
             onClick={() => suSalva(tipo.id, nota)}
             aria-keyshortcuts={String(posto + 1)}
@@ -684,8 +564,8 @@ function BarraEvidenzia({ bozza, suSalva, suChiudi }: DatiBarra) {
           </button>
         ))}
       </div>
-      <div className="gruppo">
-        <label className="nota">
+      <div className="fila">
+        <label className="campo">
           <span className="nascosto">Note, optional</span>
           <input
             value={nota}
@@ -693,7 +573,9 @@ function BarraEvidenzia({ bozza, suSalva, suChiudi }: DatiBarra) {
             placeholder="Add a note first (optional)"
           />
         </label>
-        <button onClick={suChiudi}>Cancel</button>
+        <button className="bottone chiaro piccolo" onClick={suChiudi}>
+          Cancel
+        </button>
       </div>
     </div>
   )
@@ -720,7 +602,7 @@ type DatiVistaPagine = {
   zoom: number
   evidenziazioni: Evidenziazione[]
   bozza: Bozza | null
-  risultato: Risultato | null
+  trovato: Trovato | null
   suPagina: (numero: number) => void
   suBozza: (bozza: Bozza | null) => void
   suScelta: (id: string) => void
@@ -855,7 +737,7 @@ function VistaPagine(dati: DatiVistaPagine) {
       ref={area}
       tabIndex={0}
       role="region"
-      aria-label="Book pages"
+      aria-label="Pages"
       onScroll={ricordaPosizione}
     >
       {fogli}
@@ -875,7 +757,7 @@ function Pagina({
   larghezza,
   evidenziazioni,
   bozza,
-  risultato,
+  trovato,
   suScelta,
   suForma,
 }: DatiPagina) {
@@ -928,7 +810,7 @@ function Pagina({
         viewport: vista,
       })
       await testo.render()
-      // Tiene ferma la selezione quando il mouse passa sul bianco (vedi .fine in STILE)
+      // Tiene ferma la selezione quando il mouse passa sul bianco (vedi .fine in Lettore.css)
       const fine = document.createElement('div')
       fine.className = 'fine'
       postoTesto.current?.append(fine)
@@ -955,16 +837,16 @@ function Pagina({
       <div className="segni" aria-hidden="true">
         {mie.map((una) =>
           una.rettangoli.map((rettangolo, posto) => (
-            <span key={una.id + posto} className={'segno ' + una.tipo} style={inPercento(rettangolo)} />
+            <span key={una.id + posto} className={'segno segno-' + una.tipo} style={inPercento(rettangolo)} />
           )),
         )}
         {bozza?.pagina === numero &&
           bozza.rettangoli.map((rettangolo, posto) => (
-            <span key={posto} className="segno bozza" style={inPercento(rettangolo)} />
+            <span key={posto} className="segno segno-bozza" style={inPercento(rettangolo)} />
           ))}
-        {risultato?.pagina === numero &&
-          risultato.rettangoli.map((rettangolo, posto) => (
-            <span key={posto} className="segno trovato" style={inPercento(rettangolo)} />
+        {trovato?.pagina === numero &&
+          trovato.rettangoli.map((rettangolo, posto) => (
+            <span key={posto} className="segno segno-trovato" style={inPercento(rettangolo)} />
           ))}
       </div>
       <div
@@ -977,7 +859,7 @@ function Pagina({
       {mie.map((una) => (
         <button
           key={una.id}
-          className={'linguetta tipo ' + una.tipo}
+          className={'linguetta tipo segno-' + una.tipo}
           style={{ top: una.rettangoli[0].y * 100 + '%' }}
           onClick={() => suScelta(una.id)}
           aria-label={trovaTipo(una.tipo).nome + ': ' + una.testo}
@@ -1032,11 +914,13 @@ type DatiVistaTesto = {
   documento: PDFDocumentProxy
   pagina: number
   evidenziazioni: Evidenziazione[]
+  trovato: Trovato | null
   suPagina: (numero: number) => void
   suBozza: (bozza: Bozza | null) => void
 }
 
-function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: DatiVistaTesto) {
+function VistaTesto(dati: DatiVistaTesto) {
+  const { documento, pagina, evidenziazioni, trovato, suPagina, suBozza } = dati
   const { preferenze } = usePreferenze()
   const [contenuto, setContenuto] = useState<(TestoPagina & { pagina: number }) | null>(null)
   const [attuale, setAttuale] = useState(0) // posto della frase da leggere
@@ -1080,7 +964,7 @@ function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: Da
 
   function guasto() {
     setLegge(false)
-    setErrore('Your browser could not read aloud. Try another voice in the Reading panel.')
+    setErrore('Your browser could not read aloud. Try another voice in Reading options.')
   }
 
   const daDire = legge && caricato && frase !== undefined
@@ -1097,6 +981,11 @@ function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: Da
     document.querySelector('.frase.attuale')?.scrollIntoView({ block: 'nearest' })
     // le frasi dipendono da contenuto; suPagina fa sempre la stessa cosa
   }, [legge, attuale, contenuto, pagina]) // oxlint-disable-line react/exhaustive-deps
+
+  // la frase cercata si porta in vista appena la sua pagina è pronta
+  useEffect(() => {
+    area.current?.querySelector('.frase.trovata')?.scrollIntoView({ block: 'center' })
+  }, [contenuto, trovato])
 
   // Anche qui si evidenzia selezionando: dalle lettere si risale alla posizione sulla pagina
   useEffect(() => {
@@ -1151,10 +1040,14 @@ function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: Da
                   const evidenziata = evidenziazioneDi(una, pagina, evidenziazioni)
                   let classe = 'frase'
                   if (evidenziata) {
-                    classe += ' segno ' + evidenziata.tipo
+                    classe += ' segno segno-' + evidenziata.tipo
                   }
                   if (una === frase && legge) {
                     classe += ' attuale'
+                  }
+                  const inMezzo = trovato !== null && una.inizio < trovato.fine && una.fine > trovato.inizio
+                  if (inMezzo && trovato.pagina === pagina) {
+                    classe += ' trovata'
                   }
                   return (
                     <span
@@ -1180,16 +1073,27 @@ function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: Da
         </p>
       )}
       <div className="barra-voce" role="group" aria-label="Read aloud">
-        <button onClick={() => setAttuale(attuale - 1)} disabled={attuale === 0}>
-          Previous sentence
+        <button
+          className="bottone chiaro piccolo"
+          onClick={() => setAttuale(attuale - 1)}
+          disabled={attuale === 0}
+          aria-label="Previous sentence"
+        >
+          Back
         </button>
-        <button className="principale" onClick={leggiOFerma}>
+        <button className="bottone piccolo" onClick={leggiOFerma}>
           {legge ? 'Pause' : 'Read aloud'}
         </button>
-        <button onClick={() => setAttuale(attuale + 1)} disabled={attuale + 1 >= frasi.length}>
-          Next sentence
+        <button
+          className="bottone chiaro piccolo"
+          onClick={() => setAttuale(attuale + 1)}
+          disabled={attuale + 1 >= frasi.length}
+          aria-label="Next sentence"
+        >
+          Next
         </button>
         <button
+          className="bottone chiaro piccolo"
           disabled={frase === undefined}
           onClick={() => {
             setLegge(false)
@@ -1257,13 +1161,10 @@ function Indice({ documento, suVai }: { documento: PDFDocumentProxy; suVai: (num
 
 const MASSIMO_RISULTATI = 200
 
-function Ricerca({
-  documento,
-  suVai,
-}: {
-  documento: PDFDocumentProxy
-  suVai: (risultato: Risultato) => void
-}) {
+type Risultato = Trovato & { prima: string; parola: string; dopo: string } // la parola con quello che ha intorno
+
+function Ricerca(dati: { documento: PDFDocumentProxy; suVai: (risultato: Risultato) => void }) {
+  const { documento, suVai } = dati
   const [parola, setParola] = useState('')
   const [risultati, setRisultati] = useState<Risultato[]>([])
   const [stato, setStato] = useState('')
@@ -1294,6 +1195,8 @@ function Ricerca({
         const fine = inizio + cercata.length
         trovati.push({
           pagina: numero,
+          inizio,
+          fine,
           prima: letta.testo.slice(Math.max(0, inizio - 40), inizio),
           parola: letta.testo.slice(inizio, fine),
           dopo: letta.testo.slice(fine, fine + 40),
@@ -1320,14 +1223,14 @@ function Ricerca({
     <>
       <h2>Search</h2>
       <form
-        className="gruppo"
+        className="riga-codice"
         role="search"
         onSubmit={(evento) => {
           evento.preventDefault()
           cerca()
         }}
       >
-        <label>
+        <label className="campo">
           <span className="nascosto">Word or phrase</span>
           <input
             type="search"
@@ -1336,10 +1239,10 @@ function Ricerca({
             onChange={(evento) => setParola(evento.target.value)}
           />
         </label>
-        <button>Search</button>
+        <button className="bottone">Search</button>
       </form>
       <p role="status">{stato}</p>
-      <ol className="elenco">
+      <ol className="trovati">
         {risultati.map((risultato, posto) => (
           <li key={posto}>
             <button onClick={() => suVai(risultato)}>
@@ -1375,14 +1278,14 @@ function ElencoEvidenziazioni({ evidenziazioni, scelta, suVai, suModifica, suCan
   return (
     <>
       <h2>Highlights</h2>
-      {ordinate.length === 0 && <p>Select some text in the book to highlight it.</p>}
-      <ul className="elenco">
+      {ordinate.length === 0 && <p>Select some text on a page to highlight it.</p>}
+      <ul className="segnate">
         {ordinate.map((una) => (
           <li key={una.id} id={'scheda-' + una.id} tabIndex={-1} className="scheda">
-            <label>
+            <label className="campo">
               <span className="nascosto">Type</span>
               <select
-                className={'tipo ' + una.tipo}
+                className={'tipo segno-' + una.tipo}
                 value={una.tipo}
                 onChange={(evento) => suModifica({ ...una, tipo: evento.target.value as TipoEvidenziazione })}
               >
@@ -1394,17 +1297,23 @@ function ElencoEvidenziazioni({ evidenziazioni, scelta, suVai, suModifica, suCan
               </select>
             </label>
             <blockquote>{una.testo}</blockquote>
-            <label>
-              Note
+            <label className="campo">
+              <span>Note</span>
               <textarea
                 rows={2}
                 defaultValue={una.nota}
                 onBlur={(evento) => suModifica({ ...una, nota: evento.target.value })}
               />
             </label>
-            <div className="gruppo">
-              <button onClick={() => suVai(una)}>Go to page {una.pagina}</button>
-              <button onClick={() => suCancella(una.id)} aria-label={'Delete highlight: ' + una.testo}>
+            <div className="fila">
+              <button className="bottone chiaro piccolo" onClick={() => suVai(una)}>
+                Page {una.pagina}
+              </button>
+              <button
+                className="link"
+                onClick={() => suCancella(una.id)}
+                aria-label={'Delete highlight: ' + una.testo}
+              >
                 Delete
               </button>
             </div>
@@ -1414,143 +1323,3 @@ function ElencoEvidenziazioni({ evidenziazioni, scelta, suVai, suModifica, suCan
     </>
   )
 }
-
-// ---------- Aspetto minimo ----------
-// Solo struttura e colori neutri: lo stile vero arriva dopo. Niente animazioni, quindi nulla da ridurre.
-
-const STILE = `
-.libri {
-  --l-testo: var(--testo, #1d1d1f);
-  --l-fondo: var(--fondo, #ffffff);
-  --l-tenue: var(--fondo-tenue, #f1f1ef);
-  --l-bordo: var(--bordo, #8a8a86);
-  --l-accento: var(--accento, #1d4ed8);
-  color: var(--l-testo);
-  background: var(--l-fondo);
-  text-align: start;
-  font-size: 1rem;
-  line-height: 1.5;
-}
-.libri * { box-sizing: border-box; }
-.libri :is(h1, h2, h3, p, ul, ol) { margin: 0; }
-.libri button, .libri input, .libri select, .libri textarea {
-  min-height: 40px;
-  padding: 6px 12px;
-  font: inherit;
-  color: var(--l-testo);
-  background: var(--l-fondo);
-  border: 1px solid var(--l-bordo);
-  border-radius: 6px;
-}
-.libri button { cursor: pointer; }
-.libri button:disabled { opacity: 0.5; cursor: default; }
-.libri button.principale, .libri button:is([aria-pressed='true'], [aria-expanded='true']) {
-  color: var(--l-fondo);
-  background: var(--l-accento);
-  border-color: var(--l-accento);
-}
-.libri :focus-visible { outline: 3px solid var(--l-accento); outline-offset: 2px; }
-.libri :is(.pagine, .scorri):focus-visible { outline-offset: -3px; }
-.libri .nascosto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.libri .errore { padding: 8px 12px; border-inline-start: 4px solid #b3261e; background: var(--l-tenue); }
-.libri .gruppo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-
-/* Libreria */
-.libreria { min-height: 100dvh; max-width: 1100px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 16px; align-content: start; }
-.libreria.trascina { outline: 3px dashed var(--l-accento); outline-offset: -8px; }
-.libreria > p { max-width: 65ch; }
-.aggiungi { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.scaffale { list-style: none; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.scaffale li { display: grid; gap: 6px; align-content: start; }
-.libri .libro { display: grid; gap: 6px; padding: 8px; text-align: start; align-content: start; }
-.libro img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: top; background: #fff; border: 1px solid var(--l-bordo); }
-.libro strong { overflow-wrap: anywhere; }
-.libro progress { width: 100%; accent-color: var(--l-accento); }
-.libri dialog { max-width: min(420px, calc(100% - 32px)); padding: 20px; color: inherit; background: var(--l-fondo); border: 1px solid var(--l-bordo); border-radius: 8px; }
-.libri dialog::backdrop { background: rgb(0 0 0 / 0.5); }
-.scelte { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-
-/* Lettore */
-.lettore { height: 100dvh; display: flex; flex-direction: column; }
-.barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px; border-bottom: 1px solid var(--l-bordo); }
-.barra h1 { flex: 1 1 120px; min-width: 0; font-size: 1rem; letter-spacing: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.barra input { width: 72px; }
-.attesa { padding: 24px; }
-.corpo { flex: 1; min-height: 0; display: flex; }
-.pannello { width: 340px; overflow: auto; padding: 16px; border-inline-start: 1px solid var(--l-bordo); display: grid; gap: 12px; align-content: start; }
-.pannello .chiudi { justify-self: end; width: auto; height: auto; }
-.pannello label { display: grid; gap: 4px; }
-.pannello form label { flex: 1; }
-.pannello form input { width: 100%; }
-.pannello .elenco, .pannello .indice { list-style: none; padding: 0; display: grid; gap: 8px; }
-.pannello .indice .indice { padding-inline-start: 16px; margin-top: 8px; }
-.pannello :is(.elenco, .indice) button { text-align: start; }
-.pannello .indice button, .pannello ol button { width: 100%; overflow-wrap: anywhere; }
-.scheda { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--l-bordo); border-radius: 6px; }
-.scheda blockquote { margin: 0; overflow-wrap: anywhere; }
-.scheda textarea { width: 100%; }
-
-/* Pagine */
-.pagine { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 8px 8px 40vh; background: var(--l-tenue); }
-.foglio { position: relative; margin: 0 auto 12px; background: #fff; border: 1px solid var(--l-bordo); box-sizing: content-box; }
-.libri .pagine .foglio { box-sizing: content-box; }
-.tela canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.segni { position: absolute; inset: 0; }
-.libri .segni .segno { position: absolute; box-sizing: content-box; mix-blend-mode: multiply; }
-
-/* Tipi di evidenziazione: colore più motivo (riga piena, doppia, ondulata, tratteggiata) */
-.idea { --tinta: #f7e463; --riga: solid; }
-.definizione { --tinta: #a9d8f5; --riga: double; --spessore: 4px; }
-.domanda { --tinta: #efbfd9; --riga: dotted; }
-.esempio { --tinta: #a5e3cb; --riga: dashed; }
-.segno { background: var(--tinta); border-bottom: var(--spessore, 2px) var(--riga) #333; }
-.segno.bozza { background: rgb(29 78 216 / 0.25); border: 0; }
-.segno.trovato { background: #ffd08a; border: 2px solid #8a4b00; }
-.libri .tipo { color: #1d1d1f; background: var(--tinta); border-color: #333; border-bottom: 4px var(--riga) #333; }
-.libri .linguetta { position: absolute; z-index: 2; left: 0; min-height: 24px; min-width: 28px; padding: 0 4px; font-size: 12px; line-height: 1.4; border-radius: 0 4px 4px 0; }
-
-/* Testo invisibile sopra la pagina: regole che TextLayer di PDF.js si aspetta */
-.testo-pdf { position: absolute; inset: 0; z-index: 1; overflow: clip; line-height: 1; letter-spacing: normal; word-spacing: normal; transform-origin: 0 0; text-size-adjust: none; --min-font-size: 1; }
-.testo-pdf :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
-.testo-pdf span {
-  --font-height: 0;
-  --scale-x: 1;
-  --rotate: 0deg;
-  z-index: 1;
-  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
-  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
-}
-.testo-pdf .markedContent { display: contents; }
-.testo-pdf ::selection { color: transparent; background: rgb(29 78 216 / 0.35); }
-.testo-pdf br::selection { background: transparent; }
-.testo-pdf[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
-.testo-pdf[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
-.testo-pdf[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
-/* Mentre si trascina copre il bianco: senza, la selezione salta a tutta la pagina */
-.testo-pdf .fine { position: absolute; inset: 100% 0 0; user-select: none; }
-.testo-pdf:active .fine { top: 0; }
-
-.barra-evidenzia { position: fixed; z-index: 3; inset: auto 0 0; margin: 0 auto; max-width: 720px; padding: 12px; display: grid; gap: 8px; background: var(--l-fondo); border: 1px solid var(--l-bordo); border-radius: 8px 8px 0 0; }
-.barra-evidenzia .citazione { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.barra-evidenzia .nota { flex: 1; }
-.barra-evidenzia .nota input { width: 100%; }
-
-/* Vista testo */
-.vista-testo { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.scorri { flex: 1; min-height: 0; overflow: auto; }
-.libri .testo-pagina { min-height: 100%; margin: 0; padding: 24px 16px 40vh; border-radius: 0; }
-.testo-pagina > .lettura-testo { max-width: var(--larghezza); margin: 0 auto; font-size: 1.25rem; }
-.testo-pagina p { margin-bottom: 1em; }
-.frase.segno { color: #1d1d1f; box-decoration-break: clone; }
-.frase.attuale { color: #1d1d1f; background: #ffd08a; outline: 2px solid #8a4b00; }
-.barra-voce { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px; background: var(--l-fondo); border-top: 1px solid var(--l-bordo); }
-
-@media (max-width: 760px) {
-  .corpo { flex-direction: column; }
-  .pannello { width: 100%; height: 50%; border-inline-start: 0; border-top: 2px solid var(--l-bordo); }
-  .barra { gap: 6px; }
-  .barra h1 { position: absolute; clip-path: inset(50%); } /* resta per i lettori di schermo */
-  .libri .barra button { padding: 6px; font-size: 0.8rem; }
-  .libri .barra input { width: 56px; padding: 6px; }
-}
-`
