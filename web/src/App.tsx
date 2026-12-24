@@ -1,9 +1,9 @@
 // Il punto di partenza del sito: sveglia il server, guarda se la persona è già entrata e sceglie la schermata.
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
-import { Entra, Iscriviti } from './Accesso.tsx'
+import { Dimenticata, Entra, Iscriviti, NuovaPassword } from './Accesso.tsx'
 import Amici from './Amici.tsx'
 import AulaAperta from './AulaAperta.tsx'
 import Aule from './Aule.tsx'
@@ -78,6 +78,7 @@ function DaCapo() {
 function ConAccesso() {
   const { pathname } = useLocation()
   const { entra } = useStrada()
+  const vai = useNavigate()
   const [utente, setUtente] = useState<Utente | null>(null)
   const [aspetta, setAspetta] = useState(haAccesso)
   const [errore, setErrore] = useState('')
@@ -128,6 +129,16 @@ function ConAccesso() {
     salvaTraPoco(nuove, (guasto) => setErroreScelte(messaggioDi(guasto)))
   }
 
+  /** Con la password nuova si è già dentro, anche se qui era entrato un altro account. */
+  function rientra(chi: Utente) {
+    setUtente(chi)
+    setAspetta(false)
+    vai(CASA, { replace: true })
+  }
+
+  if (pathname === '/new-password') {
+    return <NuovaPassword entra={rientra} />
+  }
   if (aspetta) {
     return (
       <Risveglio
@@ -144,6 +155,7 @@ function ConAccesso() {
       <Routes>
         <Route path="/login" element={<Entra entra={setUtente} />} />
         <Route path="/join" element={<Iscriviti entra={setUtente} />} />
+        <Route path="/forgot-password" element={<Dimenticata />} />
         <Route path="*" element={<Navigate to="/join" replace />} />
       </Routes>
     )
