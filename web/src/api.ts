@@ -638,8 +638,11 @@ export interface Documento {
   creato: string
   caricato_da: string // soprannome
   pagine: number
+  materiali: TipoMateriale[] // quelli che ci sono già
   posso_toglierlo: boolean
 }
+
+export type TipoMateriale = 'mappa' | 'schema' | 'flashcard' | 'quiz'
 
 export interface Scambio {
   domanda: string
@@ -650,10 +653,11 @@ export interface RispostaDocumento {
   risposta: string
   citazioni: { pagina: number; frase: string }[]
   trovata: boolean
+  pericolo?: boolean // come in RispostaConsigliere. Manca nelle risposte salvate prima del 24/12
 }
 
 export interface Mappa {
-  nodi: { id: string; testo: string; pagina: number }[]
+  nodi: { id: string; testo: string; pagina: number | null }[] // null nelle idee scritte a mano
   archi: { da: string; a: string; relazione: string }[]
 }
 
@@ -723,7 +727,7 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
  * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
  * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
  */
-export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
+export function generaMateriale(id: string, tipo: TipoMateriale) {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
 
@@ -735,12 +739,12 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  da_ripassare: number // sempre le mie: in un'aula le carte sono uguali per tutti, i progressi no
   posso_cambiarlo: boolean
 }
 
@@ -754,7 +758,7 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
@@ -771,8 +775,9 @@ export function leggiMazzi() {
   return chiama<Mazzo[]>('GET', '/mazzi')
 }
 
-export function creaMazzo(nome: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_corso: idCorso })
+/** Lo vede e lo ripassa chi è di quell'aula, ognuno con i suoi progressi. */
+export function creaMazzo(nome: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_aula: idAula })
 }
 
 export function apriMazzo(id: string) {
@@ -802,11 +807,55 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
   })
 }
 
+// ---------- Mappe fatte a mano ----------
+
+export interface MappaMia {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  creata_da: string // soprannome
+  posso_cambiarla: boolean
+}
+
+export interface MappaAperta {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  posso_cambiarla: boolean
+  mappa: Mappa
+}
+
+export function leggiMappe() {
+  return chiama<MappaMia[]>('GET', '/mappe')
+}
+
+export function creaMappa(nome: string, idAula: string | null, mappa: Mappa) {
+  return chiama<{ id: string }>('POST', '/mappe', { nome, id_aula: idAula, mappa })
+}
+
+export function apriMappa(id: string) {
+  return chiama<MappaAperta>('GET', '/mappe/' + id)
+}
+
+/** Con `mappa` si manda sempre tutto il disegno. */
+export function cambiaMappa(id: string, modifica: { nome?: string; mappa?: Mappa }) {
+  return chiama('PATCH', '/mappe/' + id, modifica)
+}
+
+export function eliminaMappa(id: string) {
+  return chiama('DELETE', '/mappe/' + id)
+}
+
 // ---------- Consigliere e prova senza account ----------
 
 export interface RispostaConsigliere {
   risposta: string
   fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  modalita: Modalita | null // quella che consiglia
   pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
 }
 

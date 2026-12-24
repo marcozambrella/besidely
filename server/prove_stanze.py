@@ -984,9 +984,18 @@ def apre_sessione(amico: Amico, codice: str, secondi: int, modalita_scelta: str 
     dati = {"modalita": modalita_scelta, "codice_stanza": codice}
     risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
     id_sessione = risposta.json()["id_sessione"]
+    ha_gia_studiato(amico, id_sessione, secondi)
+    return id_sessione
+
+
+def ha_gia_studiato(amico: Amico, id_sessione: str, secondi: int) -> None:
     with Database() as db:
         db.esegui("UPDATE sessioni SET secondi = ?, monete = 30 WHERE id = ?", (secondi, id_sessione))
-    return id_sessione
+        db.esegui(
+            """INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)
+               ON CONFLICT (id_utente, giorno) DO UPDATE SET secondi = excluded.secondi""",
+            (amico.id, progressi.oggi_in("America/New_York").isoformat(), secondi),
+        )
 
 
 def finiscono_insieme(host: Amico, amici: list[Amico]) -> None:
@@ -1003,8 +1012,7 @@ def test_chi_finisce_insieme_riceve_il_bonus_di_gruppo():
     """Con il vero progressi.py: dalla fine del timer alle monete."""
     codice, ana, ben, cleo = in_tre()
     sessioni = {}
-    # Ana e Ben hanno studiato un blocco intero, Cleo solo un minuto
-    for amico, secondi in [(ana, 900), (ben, 900), (cleo, 60)]:
+    for amico, secondi in [(ana, 600), (ben, 600), (cleo, 60)]:
         sessioni[amico.id] = apre_sessione(amico, codice, secondi)
     finiscono_insieme(ana, [ana, ben, cleo])
     bonus = {}
@@ -1636,19 +1644,18 @@ def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
     raise AssertionError("Ben non è tra gli amici di Ana")
 
 
-def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
+def test_vale_da_dieci_minuti_senza_aspettare_che_si_esca():
     """Con il vero progressi.py: streak di coppia, streak del gruppo e bonus."""
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     codice = studia_insieme(ana, id_gruppo)
     sessioni = {}
-    # il server perdona mezzo minuto: chi resta cinque minuti li ha di sicuro al controllo prima di uscire
-    for amico, secondi in [(ana, 270), (ben, 200), (cleo, 60)]:
+    # il server perdona mezzo minuto: chi resta dieci minuti li ha di sicuro al controllo prima di uscire
+    for amico, secondi in [(ana, 570), (ben, 500), (cleo, 60)]:
         amico.entra(codice)
         sessioni[amico.id] = apre_sessione(amico, codice, secondi, "libera")
 
     assert streak_dopo_mezzo_minuto(ana, ben) == [0, 0]
-    with Database() as db:
-        db.esegui("UPDATE sessioni SET secondi = 270 WHERE id = ?", (sessioni[ben.id],))
+    ha_gia_studiato(ben, sessioni[ben.id], 570)
     assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]
     assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]  # rifatto: non conta doppio
 
@@ -1667,7 +1674,7 @@ def oggetti_in_scena(codice: str) -> list[str]:
 
 def studiano_abbastanza(codice: str, *amici: Amico) -> None:
     for amico in amici:
-        apre_sessione(amico, codice, 270, "libera")
+        apre_sessione(amico, codice, 570, "libera")
     passano(30)
     client.portal.call(finiscono_i_lavori)
 

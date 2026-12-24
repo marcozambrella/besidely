@@ -105,9 +105,9 @@ def batti(orologio: Orologio, intestazione: dict, id_sessione: str, minuti: int)
         client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
 
 
-def studia(orologio: Orologio, intestazione: dict, minuti: int, **fine) -> dict:
+def studia(orologio: Orologio, intestazione: dict, minuti: int, modalita: str = "flow", **fine) -> dict:
     """Una sessione intera da soli: restituisce il riepilogo finale."""
-    id_sessione = inizia(intestazione)
+    id_sessione = inizia(intestazione, modalita=modalita)
     batti(orologio, intestazione, id_sessione, minuti)
     return client.post(f"/api/sessioni/{id_sessione}/fine", json=fine, headers=intestazione).json()
 
@@ -119,7 +119,10 @@ def segna_studio(stanza: str, presenti: list[str], id_gruppo: str | None = None)
             aula = aule.aula_di(db, presenti)
         else:
             aula = aule.aula_del_gruppo(db, id_gruppo)
-    progressi.segna_studio(stanza, presenti, aula["id"])
+    id_aula = "cancellata"  # il gruppo può non esserci più mentre la stanza è ancora aperta
+    if aula is not None:
+        id_aula = aula["id"]
+    progressi.segna_studio(stanza, presenti, id_aula)
 
 
 def studia_in_aula(orologio: Orologio, utente: dict, intestazione: dict) -> dict:
@@ -617,59 +620,61 @@ def test_una_moneta_al_minuto(orologio):
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 25
 
 
-def test_sprint_vale_un_blocco_anche_se_parte_in_ritardo(orologio):
-    _, intestazione = nuovo_utente("sprint")
-    id_sessione = inizia(intestazione, modalita="sprint")
-    batti(orologio, intestazione, id_sessione, 14)
+def test_dieci_minuti_valgono_anche_se_il_battito_parte_in_ritardo(orologio):
+    _, intestazione = nuovo_utente("ritardo")
+    id_sessione = inizia(intestazione)
+    batti(orologio, intestazione, id_sessione, 9)
     orologio.avanti(secondi=40)
     riepilogo = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
     assert riepilogo["streak"] == 1
 
 
-def test_pochi_minuti_non_fanno_streak(orologio):
-    _, intestazione = nuovo_utente("pochi")
-    riepilogo = studia(orologio, intestazione, 10, risposte_giuste=20, ha_spiegato=True)
-    assert riepilogo["monete"] == 10
-    assert riepilogo["streak"] == 0
-    assert riepilogo["pescata_gratis"] is False
+MODALITA = progressi.MODALITA.strip("^()$").split("|")
 
 
-def sessione_libera(orologio: Orologio, intestazione: dict, minuti: int) -> dict:
-    # la stanza vuota non ha una durata: il sito può non mandarla
-    dati = {"modalita": "libera"}
-    id_sessione = client.post("/api/sessioni", json=dati, headers=intestazione).json()["id_sessione"]
-    batti(orologio, intestazione, id_sessione, minuti)
-    return client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
-
-
-def test_stanza_vuota_vale_dopo_cinque_minuti(orologio):
-    _, intestazione = nuovo_utente("vuota")
-    poco = sessione_libera(orologio, intestazione, 4)
-    assert [poco["minuti"], poco["monete"], poco["streak"]] == [4, 0, 0]
-    assert poco["pescata_gratis"] is False
+@pytest.mark.parametrize("modalita", MODALITA)
+def test_dieci_minuti_in_ogni_modalita(orologio, modalita):
+    """Anche in due volte: conta la giornata, e i minuti si pagano tutti."""
+    _, intestazione = nuovo_utente(f"dieci{modalita.replace('_', '')}")
+    poco = studia(orologio, intestazione, 9, modalita)
+    assert [poco["minuti"], poco["monete"], poco["streak"], poco["pescata_gratis"]] == [9, 9, 0, False]
     assert leggi_progressi(intestazione)["studiato_oggi"] is False
-
-    abbastanza = sessione_libera(orologio, intestazione, 5)
-    assert [abbastanza["minuti"], abbastanza["monete"], abbastanza["streak"]] == [5, 5, 1]
-    assert abbastanza["pescata_gratis"] is True
-    # le altre modalità chiedono sempre 15 minuti
-    _, altro_h = nuovo_utente("nonvuota")
-    assert studia(orologio, altro_h, 5)["streak"] == 0
+    ancora = studia(orologio, intestazione, 1, modalita)
+    assert [ancora["minuti"], ancora["monete"], ancora["streak"], ancora["pescata_gratis"]] == [1, 1, 1, True]
+    assert leggi_progressi(intestazione)["studiato_oggi"] is True
 
 
-def test_stanza_vuota_insieme(orologio):
-    mia, mia_h = nuovo_utente("vuotamia")
-    teo, teo_h = nuovo_utente("vuotateo")
+def test_dieci_minuti_a_cavallo_della_mezzanotte(orologio):
+    _, intestazione = nuovo_utente("cavallocorto")
+    punta(orologio, "2026-04-14 23:54", NEW_YORK)
+    assert studia(orologio, intestazione, 11)["streak"] == 1
+    assert giorni_studiati(intestazione) == ["2026-04-15"]
+    # chi era qui da due ore invece ha già avuto ieri: per oggi gli servono altri dieci minuti
+    _, altro_h = nuovo_utente("cavallolungo")
+    punta(orologio, "2026-04-15 22:00", NEW_YORK)
+    id_sessione = inizia(altro_h)
+    batti(orologio, altro_h, id_sessione, 125)
+    assert giorni_studiati(altro_h) == ["2026-04-15"]
+    batti(orologio, altro_h, id_sessione, 5)
+    assert giorni_studiati(altro_h) == ["2026-04-15", "2026-04-16"]
+
+
+def test_insieme_servono_dieci_minuti_nella_stanza(orologio):
+    mia, mia_h = nuovo_utente("insiememia")
+    teo, teo_h = nuovo_utente("insiemeteo")
     diventa_amici(mia, teo)
-    sessioni = [(inizia(mia_h, "VUOTA", "libera"), mia_h), (inizia(teo_h, "VUOTA", "libera"), teo_h)]
-    for minuti, streak in [(4, 0), (1, 1)]:
+    # Teo ha già studiato per conto suo: per la streak insieme contano solo i minuti in questa stanza
+    studia(orologio, teo_h, 30)
+    # il secondo giro è un'altra modalità, quindi un'altra sessione: i minuti si sommano
+    for modalita, minuti, streak in [("sprint", 9, 0), ("flow", 1, 1)]:
+        sessioni = [(inizia(mia_h, "DUE", modalita), mia_h), (inizia(teo_h, "DUE", modalita), teo_h)]
         for _ in range(minuti):
             orologio.avanti(minuti=1)
             for id_sessione, intestazione in sessioni:
                 client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
-        # senza timer si può contare più volte: il giorno resta uno
-        segna_studio("VUOTA", [mia["id"], teo["id"]])
-        segna_studio("VUOTA", [mia["id"], teo["id"]])
+        # si può contare quante volte si vuole: il giorno resta uno
+        segna_studio("DUE", [mia["id"], teo["id"]])
+        segna_studio("DUE", [mia["id"], teo["id"]])
         assert client.get("/api/amici", headers=mia_h).json()[0]["streak_insieme"] == streak
 
 
@@ -694,31 +699,52 @@ def test_fine_due_volte_paga_una_volta(orologio):
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
 
 
-def test_tetto_delle_monete_in_un_giorno(orologio):
-    assert progressi.monete_dei_minuti(180) == 180
-    assert progressi.monete_dei_minuti(200) == 190
-    assert progressi.monete_dei_minuti(300) == 240
-    assert progressi.monete_dei_minuti(900) == 240
+def test_moltiplicatore_e_tetto_delle_monete():
+    # minuti di oggi: monete base, monete in più, quanto vale il prossimo minuto, tra quanto sale
+    casi = {
+        0: [0, 0, 1, 30],
+        29: [29, 0, 1, 1],
+        30: [30, 0, 1.25, 30],
+        60: [60, 7, 1.5, 30],
+        90: [90, 22, 1.75, 30],
+        120: [120, 45, 2, None],
+        239: [239, 164, 2, None],
+        240: [240, 165, 0, None],
+        1440: [240, 165, 0, None],
+    }
+    for minuti in casi:
+        monete = progressi.monete_dei_minuti(minuti)
+        prossimo = progressi.minuti_al_prossimo(minuti)
+        assert [monete["base"], monete["extra"], progressi.moltiplicatore(minuti), prossimo] == casi[minuti], minuti
 
-    _, intestazione = nuovo_utente("tetto")
-    assert studia(orologio, intestazione, 170)["monete"] == 170
-    assert studia(orologio, intestazione, 30)["monete"] == 20
-    assert studia(orologio, intestazione, 150)["monete"] == 50
-    assert studia(orologio, intestazione, 15)["monete"] == 0
+
+def test_il_moltiplicatore_sale_nella_giornata(orologio):
+    """Una pausa, una sessione nuova o un'altra modalità non lo fanno ripartire."""
+    _, intestazione = nuovo_utente("moltiplica")
+    prima = studia(orologio, intestazione, 20, "sprint")
+    assert prima["dettaglio_monete"] == {"tempo": 20, "moltiplicatore": 0, "gruppo": 0}
+    orologio.avanti(minuti=90)
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["moltiplicatore"], progresso["minuti_al_prossimo"]] == [1, 10]
+
+    id_sessione = inizia(intestazione, modalita="libera")
+    batti(orologio, intestazione, id_sessione, 9)
+    orologio.avanti(minuti=1)
+    battito = client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione).json()
+    assert battito == {"minuti": 10, "minuti_oggi": 30, "moltiplicatore": 1.25, "minuti_al_prossimo": 30}
+    batti(orologio, intestazione, id_sessione, 30)
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
+    # quiz e spiegazioni non pagano più: il sito può ancora mandarli
+    assert fine["dettaglio_monete"] == {"tempo": 40, "moltiplicatore": 7, "gruppo": 0}
+    assert fine["monete"] == 47
+
+    # dopo quattro ore le monete di oggi sono finite, domani si riparte
+    assert studia(orologio, intestazione, 200)["monete"] == 405 - 67
+    assert leggi_progressi(intestazione)["moltiplicatore"] == 0
+    assert studia(orologio, intestazione, 30)["monete"] == 0
     orologio.avanti(giorni=1)
-    assert studia(orologio, intestazione, 15)["monete"] == 15
-
-
-def test_bonus_con_massimo_al_giorno(orologio):
-    _, intestazione = nuovo_utente("bonus")
-    primo = studia(orologio, intestazione, 15, risposte_giuste=5, ha_spiegato=True)
-    assert primo["dettaglio_monete"] == {"tempo": 15, "quiz": 15, "spiegazione": 20, "gruppo": 0}
-    secondo = studia(orologio, intestazione, 15, risposte_giuste=5, ha_spiegato=True)
-    assert secondo["dettaglio_monete"]["quiz"] == 15
-    assert secondo["dettaglio_monete"]["spiegazione"] == 0
-    studia(orologio, intestazione, 15, risposte_giuste=5)
-    quarto = studia(orologio, intestazione, 15, risposte_giuste=5)
-    assert quarto["dettaglio_monete"]["quiz"] == 0
+    assert leggi_progressi(intestazione)["moltiplicatore"] == 1
+    assert studia(orologio, intestazione, 30, risposte_giuste=5, ha_spiegato=True)["monete"] == 30
 
 
 def test_nuova_sessione_chiude_e_paga_quella_vecchia(orologio):
@@ -1488,7 +1514,7 @@ def nuovo_gruppo(prefisso: str, quanti: int) -> tuple[str, list]:
 
 
 def studiano_insieme(orologio: Orologio, persone: list, stanza: str, id_gruppo: str | None) -> None:
-    """Un blocco intero nella stessa stanza, poi la stanza avvisa che è finita."""
+    """Un quarto d'ora nella stessa stanza, poi la stanza avvisa che è finita."""
     presenti = []
     sessioni = []
     for persona, intestazione in persone:
@@ -2841,9 +2867,8 @@ def test_fine_chiamata_piu_volte_insieme_paga_una_volta(lento):
     # chi arriva dopo riceve lo stesso riepilogo del primo
     for risposta in risposte:
         assert risposta.json() == risposte[0].json()
-    attese = 15 + progressi.BONUS_QUIZ + progressi.BONUS_SPIEGAZIONE
-    assert risposte[0].json()["monete"] == attese
-    assert leggi_utente(utente["id"])["monete"] == attese
+    assert risposte[0].json()["monete"] == 15
+    assert leggi_utente(utente["id"])["monete"] == 15
 
 
 def test_battito_e_fine_insieme(lento):
@@ -3199,7 +3224,7 @@ def test_sessione_a_cavallo_della_mezzanotte(orologio):
     assert riepilogo["monete"] == 30
     assert riepilogo["streak"] == 1
 
-    # ogni battito va nel giorno in cui arriva, e il blocco conta per il giorno in cui finisce
+    # ogni battito va nel giorno in cui arriva
     assert leggi_progressi(intestazione)["calendario"] == [
         {"giorno": "2026-04-14", "minuti": 9, "stato": "iniziato", "materie": [{"materia": None, "minuti": 9}]},
         {"giorno": "2026-04-15", "minuti": 21, "stato": "studiato", "materie": [{"materia": None, "minuti": 21}]},

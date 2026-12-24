@@ -1,0 +1,278 @@
+/* Gli attrezzi di studio: il pannello di lato con la sua linguetta, e quello che c'è dentro */
+
+/* ---------- Il pannello accanto ai PDF dell'aula ---------- */
+
+/* una linguetta attaccata al bordo dello schermo, all'altezza dei PDF: niente a che vedere con il cerchietto */
+.linguetta-studio {
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.2rem;
+  padding: 0.4rem 1.2rem 0.5rem;
+  border: 0;
+  border-radius: 0.9rem 0 0 0.9rem;
+  font: 900 1.05rem/1.2 var(--testi);
+  color: #fff;
+  background: var(--blu);
+  box-shadow: 0 0.28rem 0 var(--blu-scuro);
+  cursor: pointer;
+}
+.linguetta-studio:hover {
+  padding-right: 1.8rem;
+}
+:is(.linguetta-studio, .pannello-studio)[hidden] {
+  display: none;
+}
+.pannello-studio {
+  --largo: 27rem;
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 6; /* sopra alla navigazione del telefono, sotto alle chiamate in arrivo */
+  display: flex;
+  width: var(--largo);
+  padding: 1.1rem 1.2rem 0.9rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: -0.3rem 0 0 rgb(0 0 0 / 0.28);
+  animation: pannello-arriva 0.2s ease-out;
+}
+@keyframes pannello-arriva {
+  from {
+    transform: translateX(3rem);
+    opacity: 0;
+  }
+}
+.pannello-studio > .chiudi {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+}
+.pannello-studio .attrezzi-studio > header {
+  padding-right: 3.2rem;
+}
+/* i PDF si stringono: nessuno resta nascosto sotto al pannello */
+.appunti:has(.pannello-studio:not([hidden])) .mensola {
+  padding-right: 28.5rem;
+}
+.pannello-studio:has(.largo) {
+  width: min(70rem, 100%);
+}
+@media (max-width: 60rem) {
+  .pannello-studio {
+    width: 100%;
+    box-shadow: none;
+  }
+  .appunti:has(.pannello-studio:not([hidden])) .mensola {
+    padding-right: 1.5rem;
+  }
+}
+
+/* accanto a un PDF aperto, "Bigger" copre le pagine */
+.aiuto-ai:has(.largo) {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: auto;
+}
+
+/* ---------- Dentro ---------- */
+
+.attrezzi-studio {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.attrezzi-studio > header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 2.6rem;
+}
+.attrezzi-studio > header h2 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.corpo-studio {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 -0.6rem;
+  padding: 0.6rem; /* il segno del fuoco non si taglia */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+}
+.corpo-studio > .bottone,
+.modo > .bottone {
+  justify-self: start;
+}
+.corpo-studio h3 {
+  font: 400 1.2rem/1.3 var(--titoli);
+}
+
+/* i quattro attrezzi: fogli da prendere, due per riga */
+.scaffale {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+:is(.scaffale, .gia-fatti) button {
+  display: grid;
+  width: 100%;
+  border: 0;
+  font: 700 1rem/1.35 var(--testi);
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.scaffale button {
+  height: 100%;
+  align-content: start;
+  gap: 0.15rem;
+  padding: 0.9rem 1rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--carta-scura);
+  box-shadow: 0 0.28rem 0 #b7a783;
+}
+.scaffale button:hover {
+  background: var(--sole);
+  box-shadow: 0 0.28rem 0 #b27c10;
+}
+.scaffale svg {
+  width: 1.9rem;
+  height: 1.9rem;
+  margin-bottom: 0.35rem;
+}
+.scaffale strong {
+  font-size: 1.1rem;
+}
+.scaffale small,
+.gia-fatti small {
+  font-size: 0.92rem;
+}
+
+.gia-fatti {
+  display: grid;
+}
+.gia-fatti li + li {
+  border-top: 2px solid var(--carta-scura);
+}
+.gia-fatti button {
+  grid-template-columns: auto 1fr;
+  gap: 0 0.9rem;
+  align-items: center;
+  padding: 0.7rem 0.4rem 0.8rem;
+  border-radius: 0.6rem;
+  background: none;
+}
+.gia-fatti button:hover {
+  background: var(--carta-scura);
+}
+.gia-fatti svg {
+  grid-row: 1 / 3;
+}
+.gia-fatti strong {
+  overflow-wrap: anywhere;
+}
+.gia-fatti small {
+  grid-column: 2;
+}
+
+.modo {
+  display: grid;
+  gap: 0.8rem;
+}
+.modo + .modo {
+  padding-top: 1.1rem;
+  border-top: 2px solid var(--carta-scura);
+}
+.modo > small {
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+/* ---------- Mappe a mano ---------- */
+
+.idea {
+  display: grid;
+  gap: 0.8rem;
+  justify-items: start;
+}
+.idea .campo {
+  width: 100%;
+}
+.editore {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+button.concetto {
+  border: 0;
+  font: 900 1rem/1.25 var(--testi);
+  cursor: pointer;
+}
+button.concetto:hover {
+  filter: brightness(1.2);
+}
+button.concetto[aria-pressed='true'] {
+  outline: 3px solid var(--blu);
+  outline-offset: 3px;
+}
+/* quello che si può fare con l'idea toccata resta in vista mentre la mappa scorre */
+.attorno {
+  position: sticky;
+  bottom: -0.6rem;
+  z-index: 1;
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.9rem 1rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--carta-scura);
+}
+.della-mappa summary {
+  font-weight: 900;
+  cursor: pointer;
+}
+.della-mappa .idea {
+  padding-top: 0.8rem;
+}
+
+/* ---------- Mazzi ---------- */
+
+.mazzo {
+  display: grid;
+  gap: 1.1rem;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mazzo > :is(.area-lettura, .idea) {
+  width: 100%;
+}
+.carte-scritte {
+  display: grid;
+}
+.carte-scritte li {
+  position: relative;
+  padding: 0.7rem 3.2rem 0.8rem 0;
+}
+.carte-scritte li + li {
+  border-top: 2px solid var(--carta-scura);
+}
+.carte-scritte .chiudi {
+  position: absolute;
+  top: 0.6rem;
+  right: 0;
+  color: var(--inchiostro);
+  background: none;
+}
+.carte-scritte .chiudi:hover {
+  background: var(--carta-scura);
+}
