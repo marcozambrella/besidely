@@ -96,7 +96,7 @@ export default function Gruppo() {
   )
   if (gruppo === null) {
     return (
-      <Scena luogo={LUOGO_INIZIALE} titolo="Group" prima={indietro}>
+      <Scena luogo={LUOGO_INIZIALE} titolo="Group" prima={indietro} posti={1}>
         {errore !== '' && (
           <p className="errore avviso" role="alert">
             {errore}
@@ -110,6 +110,10 @@ export default function Gruppo() {
   const comando = gruppo.mio_ruolo !== 'membro'
   const inGruppo = gruppo.persone.filter((altra) => altra.stato !== 'richiesta')
   const liberi = POSTI - inGruppo.length // le richieste non occupano posti
+  let posti = 1 + gruppo.persone.length // la mascotte e le persone
+  if (comando && liberi > 0) {
+    posti += 1
+  }
   let persona: PersonaGruppo | undefined
   if (aperta !== null && typeof aperta === 'object') {
     persona = gruppo.persone.find((altra) => altra.id === aperta.persona)
@@ -120,6 +124,7 @@ export default function Gruppo() {
       luogo={gruppo.luogo === '' ? LUOGO_INIZIALE : gruppo.luogo}
       titolo={gruppo.nome}
       prima={indietro}
+      posti={posti}
       accanto={
         comando && (
           <button className="bottone sole" onClick={() => setAperta('luogo')}>
@@ -141,7 +146,7 @@ export default function Gruppo() {
               nome={gruppo.nome}
             />
             {gruppo.foto !== '' && <FotoGruppo gruppo={gruppo} />}
-            <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} alta={76} />
+            <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} />
           </div>
           <div className="etichetta">
             <button className="apri nome" onClick={() => setAperta('scheda')}>

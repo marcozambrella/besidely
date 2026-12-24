@@ -54,7 +54,7 @@ export default function Gruppi() {
   }
 
   return (
-    <Scena luogo="gaming" titolo="Groups">
+    <Scena luogo="gaming" titolo="Groups" posti={(gruppi ?? []).length + 2}>
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}
@@ -120,7 +120,7 @@ function PostoGruppo({ gruppo, fai }: { gruppo: Gruppo; fai: (azione: () => Prom
         />
         {gruppo.foto !== '' && <FotoGruppo gruppo={gruppo} />}
         {gruppo.mio_stato === 'membro' && (
-          <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} alta={58} />
+          <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} />
         )}
       </div>
       <div className="etichetta">
