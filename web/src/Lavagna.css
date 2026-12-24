@@ -1,0 +1,149 @@
+/* La lavagna: una riga di attrezzi e il foglio, che prende tutto lo spazio che resta */
+
+.lavagna {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+}
+.lavagna-barra,
+.lavagna-attrezzi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.lavagna-barra :is(fieldset, [role='group']) {
+  display: flex;
+  align-items: center;
+  padding: 0.15rem;
+  border-radius: 0.8rem;
+  background: var(--carta-scura);
+}
+.lavagna-barra [role='group'] > span {
+  padding: 0 0.3rem;
+  white-space: nowrap;
+}
+.lavagna-barra :is(button, label) {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  place-items: center;
+  gap: 0.4rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.65rem;
+  font: 900 1.05rem/1 var(--testi);
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.lavagna-barra > button {
+  background: var(--carta-scura);
+}
+.lavagna-barra :is(button, label):hover {
+  background: #e0cfa9;
+}
+.lavagna-barra :is(button, fieldset):disabled {
+  opacity: 0.45;
+}
+.lavagna-barra [type='radio'] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.lavagna-barra label:has([type='radio']:checked) {
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.lavagna-barra label:has([type='radio']:focus-visible) {
+  outline: 3px solid var(--sole);
+  box-shadow: 0 0 0 5px var(--inchiostro);
+}
+.lavagna-campione {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+.lavagna-spessore {
+  width: 1.4rem;
+  border-radius: 1rem;
+  background: currentColor;
+}
+.lavagna-barra .lavagna-dito {
+  padding: 0 0.6rem;
+}
+.lavagna-dito input {
+  accent-color: var(--inchiostro);
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.lavagna-barra .lavagna-apri {
+  display: none;
+}
+.lavagna-avviso {
+  font-size: 0.95rem;
+  font-weight: 900;
+}
+.lavagna-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: #cfc6b0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lavagna-area canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lavagna-area video {
+  position: absolute;
+}
+.lavagna-nome {
+  position: absolute;
+  margin: 0.6rem 0 0 0.6rem;
+  padding: 0.1rem 0.6rem 0.2rem;
+  border-radius: 0.6rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  color: var(--carta);
+  background: var(--inchiostro);
+  pointer-events: none;
+}
+
+/* sul telefono gli attrezzi stanno dietro un pulsante: aperti coprono un pezzo di foglio, chiusi niente */
+@media (max-width: 60rem) {
+  .lavagna-barra .lavagna-apri {
+    display: grid;
+    padding: 0 0.8rem;
+  }
+  .lavagna-barra .lavagna-apri[aria-expanded='true'] {
+    background: var(--sole);
+  }
+  .lavagna-attrezzi {
+    display: none;
+  }
+  .lavagna-attrezzi.aperti {
+    position: absolute;
+    inset: 3.2rem 0 auto;
+    z-index: 1;
+    display: flex;
+    padding: 0.6rem;
+    border-radius: 0.9rem;
+    background: var(--carta);
+    box-shadow: 0 0.4rem 0 rgb(0 0 0 / 0.28);
+  }
+}

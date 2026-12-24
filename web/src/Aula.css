@@ -1,48 +1,12 @@
-/* L'aula riempie il riquadro che la contiene: foto in alto, asse, e sotto la fascia pulita dei nomi */
+/* Le persone sull'asse. Il riquadro finisce sul bordo dell'asse: i nomi stanno sotto, fuori dal riquadro */
 
-.aula-stanza {
-  --fascia: 4.6rem; /* sotto l'asse, per i nomi */
-  --foto-fino-a: 100%;
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
-  overflow: hidden;
-  color: var(--scritta);
-  background: var(--parete);
-}
-.aula-stanza .panorama {
-  height: calc(100% - var(--fascia));
-  background-position: center 30%;
-}
-/* qui la foto finisce sull'asse: resta nitida in alto e si sfoca solo dietro le persone */
-.aula-stanza .panorama::before {
-  -webkit-mask: linear-gradient(transparent 30%, #000 62%);
-  mask: linear-gradient(transparent 30%, #000 62%);
-}
-.aula-stanza .panorama::after {
-  background: linear-gradient(transparent 45%, var(--parete) 115%);
-}
-.aula-stanza::before {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  z-index: -1;
-  height: var(--fascia);
-  background: linear-gradient(
-    var(--ripiano) 0.7rem,
-    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
-    rgb(0 0 0 / 0.2) 0.9rem,
-    transparent 2.2rem
-  );
-  background-color: var(--fronte);
-}
-.aula-ripiano {
+.aula {
   container-type: size;
   position: absolute;
-  inset: 0 0 calc(var(--fascia) - 0.7rem);
+  inset: 0 0 calc(var(--nomi) - 0.7rem); /* --nomi: quanto è alta la fascia dei nomi */
 }
 /* un metro della scena, in pixel: lo stesso conto di Inquadra in Scene3D.tsx */
-.aula-ripiano > * {
+.aula > * {
   --metro: min(100cqh / var(--alto), 100cqw / var(--largo));
 }
 .aula-tela {
@@ -52,11 +16,10 @@
 .aula-nome {
   position: absolute;
   left: calc(50% + var(--x) * var(--metro));
-  top: calc(100% + 0.35rem);
+  top: calc(100% + 0.3rem);
   display: grid;
   justify-items: center;
-  width: max-content;
-  max-width: calc(var(--metro) * 1.25);
+  width: calc(var(--metro) * 1.25);
   line-height: 1.25;
   text-align: center;
   transform: translateX(-50%);
@@ -64,18 +27,61 @@
 .aula-nome strong {
   max-width: 100%;
   overflow: hidden;
+  font-size: 1.1rem;
+  font-weight: 900;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.aula-nome small {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+/* la seconda fila ha davanti la prima: il nome va sopra la testa, su una targhetta scura */
 .aula-nome.dietro {
   top: auto;
   bottom: calc(var(--metro) * 2.42);
+  width: auto;
+  max-width: calc(var(--metro) * 1.25);
   padding: 0 0.6rem 0.15rem;
   border-radius: 0.5rem;
   color: var(--carta);
   background: var(--inchiostro);
 }
-.aula-ripiano [role='log'] {
+
+.aula-nome.dietro small {
+  display: none; /* non c'è posto: la mano alzata si vede, il resto è nel pannello */
+}
+
+/* il cuscino libero: tutto il posto si può toccare, non solo la scritta */
+.aula-invita {
+  display: grid;
+  align-content: start;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  font: 900 1.1rem/1.25 var(--testi);
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.aula-invita .posto-libero {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.3rem + var(--metro) * 0.3); /* parte dal cuscino */
+  width: calc(var(--metro) * 0.66);
+  height: calc(var(--metro) * 0.95);
+  transform: translateX(-50%);
+}
+.aula-invita:hover .posto-libero {
+  background: rgb(0 0 0 / 0.3);
+}
+.dietro .aula-invita .posto-libero {
+  top: calc(100% + 0.2rem);
+  bottom: auto;
+  height: calc(var(--metro) * 1.1);
+}
+
+.aula [role='log'] {
   position: absolute;
   inset: 0;
   pointer-events: none;

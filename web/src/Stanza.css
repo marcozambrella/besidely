@@ -1,0 +1,680 @@
+/* La stanza riempie lo schermo: il luogo con le persone sul ripiano, e sotto l'asse i nomi e i comandi.
+   Chat e pannelli stanno di lato, sul telefono sotto: aprendoli la scena si stringe, non viene coperta. */
+
+.stanza {
+  --testa: 6.2rem; /* insegna, tempo, uscita */
+  --nomi: 4.4rem; /* la fascia dei nomi, sotto l'asse */
+  --comandi: 5.2rem;
+  --lato: 26rem; /* il pannello con i suoi margini */
+  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sotto i nomi */
+  --foto-fino-a: calc(var(--palco) - var(--nomi));
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--scritta);
+  background: var(--parete);
+}
+.stanza[data-lato='chiuso'] {
+  --lato: 0rem;
+}
+.stanza::before {
+  content: '';
+  position: absolute;
+  inset: var(--foto-fino-a) 0 0;
+  z-index: -1;
+  background: linear-gradient(
+    var(--ripiano) 0.7rem,
+    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
+    rgb(0 0 0 / 0.2) 0.9rem,
+    transparent 2.5rem
+  );
+  background-color: var(--fronte);
+}
+/* la foto resta nitida in alto e si sfoca dietro le persone */
+.stanza .panorama {
+  height: var(--foto-fino-a);
+  background-position: center 25%;
+}
+.stanza .panorama::before {
+  -webkit-mask: linear-gradient(transparent 35%, #000 65%);
+  mask: linear-gradient(transparent 35%, #000 65%);
+}
+.stanza .panorama::after {
+  background: linear-gradient(transparent 50%, var(--parete) 120%);
+}
+
+/* ---------- In alto ---------- */
+
+.stanza-testata {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  padding: 1.2rem 1.5rem 0;
+}
+.stanza-testata .insegna {
+  min-width: 0;
+}
+.stanza-testata h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* il tempo, con i pulsanti di chi lo comanda */
+.stanza-tempo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.6rem;
+  padding: 0.3rem 0.8rem 0.4rem 1.2rem;
+  border-radius: 1rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+}
+.stanza-tempo p {
+  max-width: 11rem;
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.stanza-orologio span {
+  white-space: nowrap;
+}
+.stanza-orologio strong {
+  display: block;
+  font: 400 1.7rem/1.1 var(--titoli);
+  font-variant-numeric: tabular-nums;
+}
+.stanza-orologio strong:empty {
+  display: none;
+}
+.stanza-tempo .bottone {
+  min-height: 2.75rem;
+}
+.stanza-tempo .chiudi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: auto;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  padding: 0 0.8rem;
+  font: 900 1rem/1 var(--testi);
+  background: var(--carta);
+}
+.stanza-testata .stanza-scelte {
+  flex: none;
+  margin-left: auto;
+}
+.stanza-esci {
+  flex: none;
+  min-height: 3.5rem;
+}
+
+/* scelte e comandi: la stessa forma della navigazione del sito */
+:is(.stanza-scelte, .stanza-barra) {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-radius: 1rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+}
+:is(.stanza-scelte, .stanza-barra) > button:not(.bottone) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 2.75rem;
+  min-height: 2.9rem;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 0.75rem;
+  font: 900 1rem/1.15 var(--testi);
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+:is(.stanza-scelte, .stanza-barra) > button:not(.bottone):hover {
+  box-shadow: inset 0 0 0 5rem rgb(255 255 255 / 0.14); /* schiarisce qualunque sfondo abbia sotto */
+}
+:is(.stanza-scelte, .stanza-barra) > button:is([aria-pressed='true'], [aria-expanded='true'], .chiama) {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.stanza-barra > button.riaggancia {
+  background: var(--rosso);
+}
+.stanza-barra > span {
+  align-self: center;
+  padding: 0 1rem;
+}
+
+/* ---------- La scena ---------- */
+
+.stanza-palco {
+  position: absolute;
+  inset: var(--testa) var(--lato) auto 0;
+  height: calc(var(--palco) - var(--testa));
+}
+.stanza-tela {
+  position: absolute;
+  inset: 0 0 var(--nomi);
+}
+.stanza-reazioni {
+  position: absolute;
+  left: 1.5rem;
+  bottom: calc(var(--nomi) + 1rem);
+  pointer-events: none;
+}
+.stanza-reazioni p {
+  width: fit-content;
+  margin-top: 0.3rem;
+  padding: 0.3rem 0.9rem 0.45rem;
+  border-radius: 1rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+.stanza-vuoto {
+  position: absolute;
+  inset: 30% 0 auto;
+  width: fit-content;
+  max-width: min(30rem, 100% - 2rem);
+  margin: 0 auto;
+  padding: 1rem 1.4rem;
+  border-radius: 1.1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+/* quanto forte parla qualcuno */
+.stanza-livello {
+  display: block;
+  width: 4.5rem;
+  height: 0.45rem;
+  margin-top: 0.25rem;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.28);
+}
+.stanza-livello span {
+  display: block;
+  height: 100%;
+  background: var(--sole);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* ---------- Gli avvisi, sopra alla foto ---------- */
+
+.stanza-avvisi {
+  position: absolute;
+  inset: calc(var(--testa) - 0.6rem) var(--lato) auto 0;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+.stanza-avviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  width: fit-content;
+  max-width: 34rem;
+  margin: 0 auto 0.5rem;
+  padding: 0.5rem 1rem 0.6rem;
+  border-radius: 0.9rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow:
+    0 0 0 3px var(--sole),
+    0 0.4rem 0 3px rgb(0 0 0 / 0.3);
+  pointer-events: auto;
+}
+.stanza-finestra {
+  display: grid;
+  gap: 0.9rem;
+}
+.stanza-finestra:not([open]) {
+  display: none;
+}
+.stanza-finestra strong {
+  font: 400 1.6rem/1 var(--titoli);
+}
+
+/* ---------- Il pannello ---------- */
+
+.stanza-lato {
+  position: absolute;
+  inset: var(--testa) 1.5rem 1.2rem auto;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: 23.5rem;
+  color: var(--inchiostro);
+  pointer-events: none; /* sotto un pannello corto si vede, e si tocca, la stanza */
+}
+.stanza-lato > * {
+  pointer-events: auto;
+}
+.stanza-lato .stanza-scelte {
+  flex: none;
+}
+.stanza-lato .stanza-scelte > button {
+  flex: 1 0 auto;
+  padding: 0 0.6rem;
+}
+.stanza-pannello {
+  min-height: 0;
+  padding: 1.1rem 1.2rem 1.3rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+}
+.stanza-pannello:has(.stanza-chat) {
+  flex: 0 1 32rem;
+}
+.stanza .bottone.piccolo {
+  min-height: 2.75rem; /* si preme anche col dito */
+}
+
+.stanza .codice strong {
+  display: block;
+  font-size: 1.5rem;
+  white-space: nowrap;
+}
+.stanza .codice .bottone {
+  flex: none;
+}
+
+/* chi c'è: a sinistra il ritratto, accanto il resto */
+.stanza-persone li {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 0.2rem;
+  min-height: 4.8rem;
+  padding: 0.4rem 0 0.4rem 4.2rem;
+}
+.stanza-persone .ritratto {
+  --alta: 4rem;
+  position: absolute;
+  left: 0.3rem;
+  top: 0.4rem;
+}
+.stanza-persone .ritratto.vuoto {
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.5rem;
+}
+/* un elenco senza ritratti: punti, argomenti */
+.stanza-persone li:not(:has(.ritratto)) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-height: 0;
+  padding-left: 0;
+}
+.stanza-persone li + li {
+  border-top: 2px solid var(--carta-scura);
+}
+.stanza-persone strong {
+  font-size: 1.1rem;
+  font-weight: 900;
+}
+.stanza-persone small {
+  font-size: 0.92rem;
+}
+.stanza-persone .stanza-livello {
+  background: var(--carta-scura);
+}
+.stanza-persone .stanza-livello span {
+  background: var(--verde);
+}
+.stanza-persone .bottone {
+  justify-self: start;
+}
+.stanza summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-weight: 900;
+  color: var(--blu);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.stanza details[open] > :last-child {
+  padding-bottom: 0.6rem;
+}
+
+/* la chat */
+.stanza-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  height: 100%;
+}
+.stanza-chat [role='log'] {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-height: 5rem;
+  overflow: auto;
+}
+.stanza-chat [role='log'] p {
+  max-width: 90%;
+  padding: 0.4rem 0.8rem 0.5rem;
+  border-radius: 0.9rem 0.9rem 0.9rem 0.2rem;
+  background: #fff;
+}
+.stanza-chat [role='log'] p.mia {
+  align-self: flex-end;
+  border-radius: 0.9rem 0.9rem 0.2rem 0.9rem;
+  background: #ffe9b0;
+}
+.stanza-chat strong {
+  font-weight: 900;
+}
+
+/* lo studio, e gli altri moduli uno sotto l'altro */
+.stanza-studio {
+  display: grid;
+  gap: 0.9rem;
+}
+.stanza-studio > .bottone {
+  justify-self: start;
+}
+.stanza-studio h3 {
+  font-size: 1.3rem;
+}
+.stanza-risposte {
+  display: grid;
+  gap: 0.6rem;
+}
+.stanza-risposte .bottone {
+  justify-content: flex-start;
+  text-align: left;
+}
+.stanza-risposte .bottone:disabled {
+  opacity: 1;
+}
+.stanza-risposte .giusta {
+  --fondo: var(--verde);
+  --sotto: #123f30;
+}
+.stanza-punteggio {
+  padding: 0.5rem 1rem 0.6rem;
+  border-radius: 0.8rem;
+  font: 400 1.3rem/1.2 var(--titoli);
+  text-align: center;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.stanza-carta {
+  display: grid;
+  place-content: center;
+  gap: 0.6rem;
+  min-height: 10rem;
+  padding: 1.2rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 1.1rem;
+  text-align: center;
+  background: #fff;
+  box-shadow: 0.3rem 0.3rem 0 var(--sole);
+}
+.stanza-voti {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+.stanza-spunta input {
+  accent-color: var(--inchiostro);
+  width: 1.5rem;
+  min-height: 1.5rem;
+}
+.stanza-spunta {
+  min-height: 2.75rem;
+}
+.stanza-file {
+  position: relative;
+}
+.stanza-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.stanza-file:has(:focus-visible) {
+  outline: 3px solid var(--sole);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--inchiostro);
+}
+
+/* ---------- I comandi ---------- */
+
+.stanza-comandi {
+  position: absolute;
+  inset: auto var(--lato) 0 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  height: var(--comandi);
+}
+.stanza-barra {
+  margin-bottom: 0.6rem;
+}
+.stanza-cassetto {
+  position: absolute;
+  bottom: calc(100% + 0.2rem);
+  max-width: calc(100% - 1.6rem);
+  padding: 0.8rem 1rem 1.1rem;
+}
+.stanza-cassetto .riga-codice {
+  flex: 1 1 17rem;
+}
+.stanza-ascolta {
+  position: absolute;
+  bottom: calc(100% + 0.4rem);
+}
+
+/* la porta: la foto riempie lo schermo, e chi c'è già dentro si vede */
+.stanza-porta {
+  --foto-fino-a: 105dvh;
+}
+.stanza-dentro {
+  --alta: 7rem;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+/* ---------- Lavagna e schermo condiviso ---------- */
+
+.stanza-foglio {
+  position: absolute;
+  inset: 0 1.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border-radius: 1.1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.4rem 0 rgb(0 0 0 / 0.28);
+}
+
+/* chiuso il pannello restano le sue linguette, in alto a destra: il foglio comincia sotto */
+.stanza[data-lato='chiuso'] .stanza-foglio {
+  top: 4.6rem;
+}
+
+/* una chiamata che arriva mentre si è qui: al centro della scena, non sopra al pannello */
+@media (min-width: 60.01rem) {
+  .stanza[data-lato='aperto'] ~ .chiamate {
+    right: 26rem;
+  }
+}
+
+/* quando la testata si fa stretta, dei suoi pulsanti resta il disegno */
+@media (max-width: 80rem) {
+  :is(.stanza-esci, .stanza-tempo .chiudi) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stanza-esci {
+    padding: 0 0.9rem;
+  }
+  .stanza-tempo .chiudi {
+    padding: 0;
+  }
+}
+
+/* ---------- Schermi stretti: la scena in alto, il pannello sotto, i comandi sotto il pollice ---------- */
+
+@media (max-width: 60rem) {
+  .stanza,
+  .stanza[data-lato='chiuso'] {
+    --testa: 8.2rem;
+    --nomi: 4.5rem;
+    --comandi: calc(4.6rem + env(safe-area-inset-bottom));
+    --schede: 4rem;
+    --lato: 0rem;
+    --palco: 52dvh;
+  }
+  .stanza[data-lato='chiuso'] {
+    --palco: calc(100dvh - var(--comandi) - var(--schede));
+  }
+  .stanza .panorama {
+    background-position: center top;
+  }
+  /* sopra le teste c'è aria: la scena sale fin dietro la seconda riga dell'insegna */
+  .stanza-palco {
+    top: calc(var(--testa) - 1.6rem);
+    height: calc(var(--palco) - var(--testa) + 1.6rem);
+  }
+  /* ma non con due file: là in alto ci sono i nomi di chi sta dietro */
+  .stanza-palco:has(.dietro) {
+    top: var(--testa);
+    height: calc(var(--palco) - var(--testa));
+  }
+  .stanza-testata {
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.6rem;
+    padding: 0.8rem 0.8rem 0;
+  }
+  .stanza-testata .insegna {
+    flex: 1 0 calc(100% - 4rem); /* nella prima riga solo l'uscita, accanto */
+  }
+  .stanza-esci {
+    order: 1;
+    min-height: 3rem;
+    padding: 0 0.7rem;
+  }
+  .stanza-testata .stanza-scelte {
+    order: 2;
+    margin: 0;
+  }
+  .stanza-tempo {
+    order: 3;
+    flex: 1;
+    justify-content: flex-end;
+    min-width: 0;
+    min-height: 0;
+    padding: 0.2rem 0.5rem 0.2rem 0.9rem;
+  }
+  .stanza-tempo .stanza-orologio {
+    margin-right: auto;
+  }
+  .stanza-orologio strong {
+    font-size: 1.4rem;
+  }
+  /* chi non comanda legge "The host starts the session.": dice già tutto */
+  .stanza-orologio:has(+ p) {
+    display: none;
+  }
+  .stanza-tempo p {
+    max-width: none;
+  }
+  .stanza-lato {
+    inset: var(--palco) 0.8rem calc(var(--comandi) + 0.6rem);
+    width: auto;
+  }
+  .stanza[data-lato='chiuso'] .stanza-lato {
+    bottom: auto;
+  }
+  .stanza-pannello:has(.stanza-chat) {
+    flex: 1;
+  }
+
+  .stanza-comandi {
+    inset: auto 0 0;
+    height: auto;
+  }
+  .stanza-barra {
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--comandi);
+    margin: 0;
+    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
+    border-radius: 1.1rem 1.1rem 0 0;
+    box-shadow: 0 -0.25rem 0 rgb(0 0 0 / 0.25);
+  }
+  .stanza-barra > button:not(.bottone) {
+    flex: 1;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0 0.1rem;
+    font-size: 0.75rem;
+  }
+  .stanza-barra > button:not(.chiama) {
+    white-space: nowrap;
+  }
+  .stanza-barra > span {
+    flex: 1;
+    padding: 0 0.4rem;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  .stanza-cassetto {
+    bottom: calc(100% + 0.6rem);
+    width: calc(100% - 1.6rem);
+    max-width: 34rem;
+  }
+  .stanza-foglio,
+  .stanza[data-lato='chiuso'] .stanza-foglio {
+    inset: 2.1rem 0.8rem 0.6rem;
+  }
+}
+
+/* il telefono girato, o la pagina molto ingrandita: tutto più basso */
+@media (max-height: 34rem) and (min-width: 60.01rem) {
+  .stanza {
+    --testa: 4.6rem;
+    --nomi: 3rem;
+    --comandi: 4rem;
+  }
+  .stanza-testata {
+    padding-top: 0.6rem;
+  }
+  .stanza .aula-nome small {
+    display: none;
+  }
+}

@@ -1,8 +1,6 @@
-// Le persone della stanza sedute sui cuscini, sul ripiano davanti alla foto del luogo.
+// Le persone della stanza sedute sui cuscini, sul ripiano davanti alla foto del luogo. Riempie chi la contiene.
 // Serve finché un luogo non ha il suo modello 3D: allora la scena la disegna Luogo3D.
 import type { ReactNode } from 'react'
-import type { ProprietaAvatar } from './Avatar3D.tsx'
-import { Panorama } from './Pezzi.tsx'
 import { Classe } from './Scene3D.tsx'
 import type { InClasse } from './Scene3D.tsx'
 import { useStretto } from './schermo.ts'
@@ -12,7 +10,8 @@ const DAVANTI = 3 // quanti ne stanno in prima fila su uno schermo stretto
 const PASSO = 1.3 // metri tra una persona e l'altra
 const PASSO_STRETTO = 1.15
 
-export interface Presente extends ProprietaAvatar {
+/** Chi sta squillando non è ancora qui: senza avatar si vede solo il suo cuscino. */
+export interface Presente extends Omit<InClasse, 'x' | 'dietro'> {
   id: string
   nome: string
   accanto?: ReactNode // sotto il nome
@@ -44,11 +43,14 @@ function disponi(quanti: number, stretto: boolean): Posto[] {
   return posti
 }
 
-/** `libero` è quello che si legge sotto l'ultimo cuscino, vuoto: manca quando la stanza è piena. */
-export function Aula(props: { luogo: string; persone: Presente[]; libero?: ReactNode }) {
-  const { luogo, persone, libero } = props
+/**
+ * `libero` è quello che si legge sotto l'ultimo cuscino, vuoto: manca quando la stanza è piena. Su uno schermo
+ * stretto, con la prima fila al completo, si toglie: le persone resterebbero troppo piccole.
+ */
+export function Aula({ persone, libero }: { persone: Presente[]; libero?: ReactNode }) {
   const stretto = useStretto()
-  const quanti = persone.length + (libero === undefined ? 0 : 1)
+  const conLibero = libero !== undefined && !(stretto && persone.length >= DAVANTI)
+  const quanti = persone.length + (conLibero ? 1 : 0)
   const posti = disponi(quanti, stretto)
 
   let larghezza = 3 // metri: con poche persone la scena non si stringe di più
@@ -58,7 +60,7 @@ export function Aula(props: { luogo: string; persone: Presente[]; libero?: React
     const posto = posti[numero]
     larghezza = Math.max(larghezza, Math.abs(posto.x) * 2 + PASSO)
     if (posto.dietro) {
-      altezza = 2.75
+      altezza = 2.85 // sopra le teste c'è anche il nome
     }
     const persona = persone[numero]
     if (persona === undefined) {
@@ -73,40 +75,43 @@ export function Aula(props: { luogo: string; persone: Presente[]; libero?: React
 
   const misure = { '--largo': larghezza, '--alto': altezza } as React.CSSProperties
   return (
-    <div className="aula-stanza" data-luogo={luogo} style={misure}>
-      <Panorama luogo={luogo} />
-      <div className="aula-ripiano">
-        <div className="aula-tela" role="img" aria-label={'3D room with ' + elenco(persone)}>
-          <Classe persone={sedute} largo={larghezza} alto={altezza} />
+    <div className="aula" style={misure}>
+      <div className="aula-tela" role="img" aria-label={'3D room with ' + elenco(persone)}>
+        <Classe persone={sedute} largo={larghezza} alto={altezza} />
+      </div>
+      {persone.map((persona, numero) => (
+        <div key={persona.id} className={classeNome(posti[numero])} style={ascissa(posti[numero])}>
+          <strong>{persona.nome}</strong>
+          {persona.accanto}
         </div>
-        {persone.map((persona, numero) => (
-          <div key={persona.id} className={classeNome(posti[numero])} style={ascissa(posti[numero])}>
-            <strong>{persona.nome}</strong>
-            {persona.accanto}
-          </div>
-        ))}
-        {libero !== undefined && (
-          <div className={classeNome(posti[quanti - 1])} style={ascissa(posti[quanti - 1])}>
-            {libero}
-          </div>
+      ))}
+      {conLibero && (
+        <div className={classeNome(posti[quanti - 1])} style={ascissa(posti[quanti - 1])}>
+          {libero}
+        </div>
+      )}
+      <div role="log" aria-label="Reactions">
+        {persone.map(
+          (persona, numero) =>
+            persona.dice !== undefined && (
+              <p key={persona.id} className="fumetto" style={ascissa(posti[numero])}>
+                <span className="nascosto">{persona.nome}:</span> {persona.dice}
+              </p>
+            ),
         )}
-        <div role="log" aria-label="Reactions">
-          {persone.map(
-            (persona, numero) =>
-              persona.dice !== undefined && (
-                <p key={persona.id} className="fumetto" style={ascissa(posti[numero])}>
-                  <span className="nascosto">{persona.nome}:</span> {persona.dice}
-                </p>
-              ),
-          )}
-        </div>
       </div>
     </div>
   )
 }
 
 function elenco(persone: Presente[]): string {
-  return persone.map((persona) => persona.nome).join(', ')
+  const nomi = []
+  for (const persona of persone) {
+    if (persona.avatar !== null) {
+      nomi.push(persona.nome)
+    }
+  }
+  return nomi.join(', ')
 }
 
 function classeNome(posto: Posto): string {

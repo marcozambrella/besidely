@@ -5,7 +5,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { FOGLIO_SCHERMO } from './api.ts'
 import type { Punto, StrumentoTratto, Tratto } from './api.ts'
+import { Icona } from './Pezzi.tsx'
 import { FIGURE, LARGHEZZA_FOGLIO, PROPORZIONI_FOGLIO, coloraTratto, creaForma, percorso } from './tratti.ts'
+import './Lavagna.css'
 
 const ZOOM_MASSIMO = 8
 const MASSIMO_FOGLI = 20 // quanti ne accetta il server
@@ -18,13 +20,17 @@ const MASSIMO_PUNTI = 2900 // il server ne accetta 3000 per tratto: un po' prima
 
 type Strumento = StrumentoTratto | 'gomma'
 
-const STRUMENTI: { valore: Strumento; nome: string }[] = [
-  { valore: 'penna', nome: 'Pen' },
-  { valore: 'evidenziatore', nome: 'Highlighter' },
-  { valore: 'linea', nome: 'Line' },
-  { valore: 'rettangolo', nome: 'Rectangle' },
-  { valore: 'cerchio', nome: 'Circle' },
-  { valore: 'gomma', nome: 'Eraser' },
+const STRUMENTI: { valore: Strumento; nome: string; disegno: string }[] = [
+  { valore: 'penna', nome: 'Pen', disegno: 'M4 20l1.2-5L16.5 3.7l3.8 3.8L9 18.8zM14 6.2l3.8 3.8' },
+  {
+    valore: 'evidenziatore',
+    nome: 'Highlighter',
+    disegno: 'M9 13l7-9 5 4-7 9zM9 13l-2 4 2 1.5 5-1.5M7 17l-4 3.5h5',
+  },
+  { valore: 'linea', nome: 'Line', disegno: 'M5 19L19 5' },
+  { valore: 'rettangolo', nome: 'Rectangle', disegno: 'M4 6h16v12H4z' },
+  { valore: 'cerchio', nome: 'Circle', disegno: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17' },
+  { valore: 'gomma', nome: 'Eraser', disegno: 'M9 20l-5.5-5.5L14 4l6.5 6.5L11 20zM8.5 9.5L15 16M9 20h11' },
 ]
 const COLORI = [
   { valore: '#1b1b1f', nome: 'Black' },
@@ -40,6 +46,15 @@ const SPESSORI = [
   { valore: 0.016, nome: 'Thick' },
 ]
 const INGROSSA_EVIDENZIATORE = 4
+
+const ICONE = {
+  attrezzi: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
+  annulla: 'M8 4.5L3.5 9 8 13.5M4 9h10a5.5 5.5 0 0 1 0 11h-4',
+  intera: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  indietro: 'M15 5l-7 7 7 7',
+  avanti: 'M9 5l7 7-7 7',
+  nuova: 'M6 3h8l5 5v13H6zM14 3v5h5M12.5 11.5v6M9.5 14.5h6',
+}
 
 interface Proprieta {
   foglio: number // quello aperto, da 1; FOGLIO_SCHERMO insieme a `schermo`
@@ -201,6 +216,7 @@ export default function Lavagna(proprieta: Proprieta) {
   const [strumento, setStrumento] = useState<Strumento>('penna')
   const [colore, setColore] = useState(COLORI[0].valore)
   const [spessore, setSpessore] = useState(SPESSORI[1].valore)
+  const [attrezzi, setAttrezzi] = useState(false) // aperti: conta solo sul telefono, vedi Lavagna.css
   const [ditoScrive, setDitoScrive] = useState(true) // si spegne da solo quando compare una penna
 
   const [area, setArea] = useState<Misura>({ larghezza: 0, altezza: 0 })
@@ -522,6 +538,7 @@ export default function Lavagna(proprieta: Proprieta) {
     if (evento.button !== 0) {
       return // tasto destro o pulsante della penna
     }
+    setAttrezzi(false)
     evento.currentTarget.setPointerCapture(evento.pointerId)
     const penna = evento.pointerType === 'pen'
 
@@ -648,100 +665,131 @@ export default function Lavagna(proprieta: Proprieta) {
 
   return (
     <section className="lavagna" aria-label="Whiteboard">
-      <style>{STILE}</style>
-
       <div className="lavagna-barra">
-        <fieldset disabled={!puoScrivere}>
-          <legend>Tool</legend>
-          {STRUMENTI.map((voce) => (
-            <label key={voce.valore}>
-              <input
-                type="radio"
-                name={nomeGruppo + 'strumento'}
-                checked={strumento === voce.valore}
-                onChange={() => setStrumento(voce.valore)}
-              />
-              {voce.nome}
-            </label>
-          ))}
-        </fieldset>
+        {puoScrivere && (
+          <button
+            type="button"
+            className="lavagna-apri"
+            aria-expanded={attrezzi}
+            onClick={() => setAttrezzi(!attrezzi)}
+          >
+            <Icona disegno={ICONE.attrezzi} />
+            Tools
+          </button>
+        )}
+        {puoScrivere && (
+          <div className={attrezzi ? 'lavagna-attrezzi aperti' : 'lavagna-attrezzi'}>
+            <fieldset>
+              <legend className="nascosto">Tool</legend>
+              {STRUMENTI.map((voce) => (
+                <label key={voce.valore} title={voce.nome}>
+                  <input
+                    type="radio"
+                    name={nomeGruppo + 'strumento'}
+                    checked={strumento === voce.valore}
+                    onChange={() => setStrumento(voce.valore)}
+                  />
+                  <Icona disegno={voce.disegno} />
+                  <span className="nascosto">{voce.nome}</span>
+                </label>
+              ))}
+            </fieldset>
 
-        <fieldset disabled={!puoScrivere || strumento === 'gomma'}>
-          <legend>Color</legend>
-          {COLORI.map((voce) => (
-            <label key={voce.valore}>
-              <input
-                type="radio"
-                name={nomeGruppo + 'colore'}
-                checked={colore === voce.valore}
-                onChange={() => setColore(voce.valore)}
-              />
-              <span className="lavagna-campione" style={{ background: voce.valore }} />
-              {voce.nome}
-            </label>
-          ))}
-        </fieldset>
+            <fieldset disabled={strumento === 'gomma'}>
+              <legend className="nascosto">Color</legend>
+              {COLORI.map((voce) => (
+                <label key={voce.valore} title={voce.nome}>
+                  <input
+                    type="radio"
+                    name={nomeGruppo + 'colore'}
+                    checked={colore === voce.valore}
+                    onChange={() => setColore(voce.valore)}
+                  />
+                  <span className="lavagna-campione" style={{ background: voce.valore }} />
+                  <span className="nascosto">{voce.nome}</span>
+                </label>
+              ))}
+            </fieldset>
 
-        <fieldset disabled={!puoScrivere || strumento === 'gomma'}>
-          <legend>Thickness</legend>
-          {SPESSORI.map((voce) => (
-            <label key={voce.valore}>
-              <input
-                type="radio"
-                name={nomeGruppo + 'spessore'}
-                checked={spessore === voce.valore}
-                onChange={() => setSpessore(voce.valore)}
-              />
-              {voce.nome}
-            </label>
-          ))}
-        </fieldset>
+            <fieldset disabled={strumento === 'gomma'}>
+              <legend className="nascosto">Thickness</legend>
+              {SPESSORI.map((voce) => (
+                <label key={voce.valore} title={voce.nome}>
+                  <input
+                    type="radio"
+                    name={nomeGruppo + 'spessore'}
+                    checked={spessore === voce.valore}
+                    onChange={() => setSpessore(voce.valore)}
+                  />
+                  <span className="lavagna-spessore" style={{ height: voce.valore * 800 }} />
+                  <span className="nascosto">{voce.nome}</span>
+                </label>
+              ))}
+            </fieldset>
 
-        <button type="button" onClick={annulla} disabled={!puoScrivere || ultimoMio === null}>
-          Undo my last stroke
-        </button>
-        {navigator.maxTouchPoints > 0 && (
-          <label>
-            <input
-              type="checkbox"
-              checked={ditoScrive}
-              disabled={!puoScrivere}
-              onChange={(evento) => setDitoScrive(evento.target.checked)}
-            />
-            Draw with finger
-          </label>
+            {navigator.maxTouchPoints > 0 && (
+              <label className="lavagna-dito">
+                <input
+                  type="checkbox"
+                  checked={ditoScrive}
+                  onChange={(evento) => setDitoScrive(evento.target.checked)}
+                />
+                Draw with finger
+              </label>
+            )}
+          </div>
+        )}
+        {puoScrivere && (
+          <button type="button" title="Undo my last stroke" onClick={annulla} disabled={ultimoMio === null}>
+            <Icona disegno={ICONE.annulla} />
+            <span className="nascosto">Undo my last stroke</span>
+          </button>
         )}
 
-        <div role="group" aria-label="Zoom">
+        <div className="lavagna-zoom" role="group" aria-label="Zoom">
           <button type="button" aria-label="Zoom out" onClick={() => ingrandisci(0.8)}>
             −
           </button>
           <button type="button" aria-label="Zoom in" onClick={() => ingrandisci(1.25)}>
             +
           </button>
-          <button type="button" onClick={() => ingrandisci(1 / ZOOM_MASSIMO)}>
-            Fit page
+          <button type="button" title="Fit page" onClick={() => ingrandisci(1 / ZOOM_MASSIMO)}>
+            <Icona disegno={ICONE.intera} />
+            <span className="nascosto">Fit page</span>
           </button>
         </div>
 
         {foglio !== FOGLIO_SCHERMO && (
           <div role="group" aria-label="Pages">
             {suFoglio && (
-              <button type="button" onClick={() => suFoglio(foglio - 1)} disabled={foglio <= 1}>
-                Previous page
+              <button
+                type="button"
+                title="Previous page"
+                onClick={() => suFoglio(foglio - 1)}
+                disabled={foglio <= 1}
+              >
+                <Icona disegno={ICONE.indietro} />
+                <span className="nascosto">Previous page</span>
               </button>
             )}
             <span>
-              Page {foglio} of {quantiFogli}
+              <span className="nascosto">Page</span> {foglio} of {quantiFogli}
             </span>
             {suFoglio && foglio < quantiFogli && (
-              <button type="button" onClick={() => suFoglio(foglio + 1)}>
-                Next page
+              <button type="button" title="Next page" onClick={() => suFoglio(foglio + 1)}>
+                <Icona disegno={ICONE.avanti} />
+                <span className="nascosto">Next page</span>
               </button>
             )}
             {suFoglio && foglio === quantiFogli && (
-              <button type="button" onClick={() => suFoglio(foglio + 1)} disabled={foglio >= MASSIMO_FOGLI}>
-                New page
+              <button
+                type="button"
+                title="New page"
+                onClick={() => suFoglio(foglio + 1)}
+                disabled={foglio >= MASSIMO_FOGLI}
+              >
+                <Icona disegno={ICONE.nuova} />
+                <span className="nascosto">New page</span>
               </button>
             )}
           </div>
@@ -805,29 +853,3 @@ export default function Lavagna(proprieta: Proprieta) {
     </section>
   )
 }
-
-// Aspetto minimo e provvisorio: quello vero arriva con lo stile definitivo
-const STILE = `
-.lavagna { display: flex; flex-direction: column; gap: 8px; height: 100%; color: var(--testo, #1b1b1f); }
-.lavagna-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.lavagna-barra fieldset, .lavagna-barra [role='group'] {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
-  margin: 0; padding: 0 8px; border: 1px solid var(--bordo, #b8b8c0); border-radius: 8px;
-}
-.lavagna-barra label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
-.lavagna-barra button { min-width: 44px; min-height: 44px; }
-.lavagna-barra button:disabled, .lavagna-barra fieldset:disabled { opacity: 0.6; }
-.lavagna-campione { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--bordo, #b8b8c0); }
-.lavagna-avviso { margin: 0; min-height: 1.5em; }
-.lavagna-area {
-  position: relative; flex: 1; min-height: 240px; overflow: hidden; background: var(--fondo, #e9e9ee);
-  touch-action: none; user-select: none; -webkit-user-select: none;
-}
-.lavagna-area:focus-visible { outline: 3px solid var(--accento, #1565c0); }
-.lavagna-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.lavagna-area video { position: absolute; }
-.lavagna-nome {
-  position: absolute; margin: 10px 0 0 10px; padding: 1px 8px; border-radius: 10px; font-size: 14px;
-  white-space: nowrap; pointer-events: none; color: #ffffff; background: #1b1b1f;
-}
-`

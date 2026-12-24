@@ -1,8 +1,7 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
-// L'aspetto, in fondo al file, è provvisorio e usa i colori di index.css.
 import { Component, Suspense, useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import type { ChangeEvent, FormEvent, MouseEvent, ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
 import {
@@ -20,6 +19,7 @@ import {
   votaCarta,
 } from './api.ts'
 import type {
+  Avatar,
   Documento,
   Esame,
   EsitoSessione,
@@ -40,6 +40,8 @@ import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
+import { Icona, Panorama } from './Pezzi.tsx'
+import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import {
@@ -51,6 +53,8 @@ import {
   useStanza,
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
+import { useStretto } from './schermo.ts'
+import './Stanza.css'
 
 type Sessione = ReturnType<typeof useSessione>
 
@@ -64,6 +68,25 @@ const LATO_SFONDO = 1600 // pixel
 const CARATTERI_SFONDO = 400_000 // il limite del server
 
 const NOTE_CI_SEI = [659, 880] // hertz
+
+const ICONE = {
+  esci: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',
+  chiudi: 'M6 6l12 12M18 6L6 18',
+  avvia: 'M7 4.5v15l12-7.5z',
+  pausa: 'M8 5v14M16 5v14',
+  avanti: 'M5 5v14l10-7zM19 5v14',
+  piu: 'M12 4v16M4 12h16',
+  microfono: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+  muto: 'M9 6a3 3 0 0 1 6 0v4.5M9 9.5V11a3 3 0 0 0 4.5 2.6M5.5 11a6.5 6.5 0 0 0 10.4 5.2M12 17.5V21M4 3l16 18',
+  chiama:
+    'M5 4h4l1.5 4.5-2.3 1.8a13 13 0 0 0 5.5 5.5l1.8-2.3L20 15v4a1.6 1.6 0 0 1-1.7 1.6A16 16 0 0 1 3.4 5.7 1.6 1.6 0 0 1 5 4',
+  riaggancia: 'M3 15.5v-2.2c5-5 13-5 18 0v2.2l-4.5 1-1-3.2c-2.3-.7-4.7-.7-7 0l-1 3.2z',
+  mano:
+    'M7.5 13V6a1.5 1.5 0 0 1 3 0v5M10.5 11V4.5a1.5 1.5 0 0 1 3 0V11M13.5 11V6a1.5 1.5 0 0 1 3 0v6' +
+    'M16.5 12V9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1c-2 0-3.5-.8-4.6-2.5L4.3 14a1.5 1.5 0 0 1 2.5-1.6L7.5 13',
+  reagisci: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M8.3 14a4.3 4.3 0 0 0 7.4 0M9 9.5v.1M15 9.5v.1',
+  mostra: 'M3.5 4h17v10h-17zM12 14v7M8 9h8',
+}
 
 const FRASI_MODALITA: Record<Modalita, string> = {
   sprint: 'One short push, everyone together.',
@@ -173,12 +196,13 @@ interface Voce<Valore> {
   nome: string
 }
 
-/** Pulsanti tra cui uno solo è scelto: le viste della stanza e i pannelli di lato. */
+/** Pulsanti tra cui uno solo è scelto: le viste della stanza e i pannelli di lato. null = nessuno, è tutto chiuso. */
 function Scelte<Valore extends string>(proprieta: {
   titolo: string
   voci: Voce<Valore>[]
-  scelta: Valore
+  scelta: Valore | null
   suScelta: (valore: Valore) => void
+  children?: ReactNode
 }) {
   return (
     <div className="stanza-scelte" role="group" aria-label={proprieta.titolo}>
@@ -192,17 +216,13 @@ function Scelte<Valore extends string>(proprieta: {
           {voce.nome}
         </button>
       ))}
+      {proprieta.children}
     </div>
   )
 }
 
 /** Un file dal computer o dalla galleria del telefono, che si apre anche con la tastiera. */
-function SceltaFile(proprieta: {
-  nome: string
-  tipi: string
-  spento?: boolean
-  suFile: (file: File) => void
-}) {
+function SceltaFile(proprieta: { nome: string; tipi: string; suFile: (file: File) => void }) {
   function suCambio(evento: ChangeEvent<HTMLInputElement>) {
     const file = evento.target.files![0]
     if (file !== undefined) {
@@ -211,14 +231,26 @@ function SceltaFile(proprieta: {
     evento.target.value = '' // così si può scegliere di nuovo lo stesso
   }
   return (
-    <label className="stanza-file">
+    <label className="bottone chiaro stanza-file">
       {proprieta.nome}
-      <input type="file" accept={proprieta.tipi} disabled={proprieta.spento} onChange={suCambio} />
+      <input type="file" accept={proprieta.tipi} onChange={suCambio} />
     </label>
   )
 }
 
 // ---------- Prima di entrare ----------
+
+/** Quello che si vede da fuori: un cartellino davanti alla foto del luogo. */
+function Porta({ luogo, children }: { luogo: string; children: ReactNode }) {
+  return (
+    <div className="scena stanza-porta" data-luogo={luogo}>
+      <Panorama luogo={luogo} />
+      <main className="cartellino porta-stanza">{children}</main>
+    </div>
+  )
+}
+
+const LUOGO_ATTESA = 'lofi' // finché non si sa quale luogo è
 
 /** Chi c'è e cosa si fa, prima di entrare con un codice. */
 export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnnulla: () => void }) {
@@ -240,13 +272,12 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
   // chiesto e non quello della stanza: chi scrive "otter 4821" trova OTTER-4821
   if (letta === null || letta.chiesto !== codice) {
     return (
-      <div className="stanza-porta">
-        <style>{STILE}</style>
+      <Porta luogo={LUOGO_ATTESA}>
         <p role="status">{errore === '' ? 'Looking for the room…' : errore}</p>
-        <button type="button" onClick={suAnnulla}>
+        <button type="button" className="bottone chiaro" onClick={suAnnulla}>
           Back
         </button>
-      </div>
+      </Porta>
     )
   }
 
@@ -256,23 +287,37 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
     dentro.push(persona.soprannome)
   }
   return (
-    <div className="stanza-porta">
-      <style>{STILE}</style>
+    <Porta luogo={riassunto.luogo}>
       <h1>{riassunto.nome}</h1>
       <p>
         {NOMI_MODALITA[riassunto.modalita]}. {FRASI_MODALITA[riassunto.modalita]}
       </p>
+      <div className="stanza-dentro">
+        {riassunto.persone.map((persona) => (
+          <Ritratto
+            key={persona.soprannome}
+            soggetto={{ avatar: persona.avatar }}
+            nome={persona.soprannome}
+          />
+        ))}
+      </div>
       <p>{dentro.length === 0 ? 'Nobody is inside right now.' : 'Inside: ' + dentro.join(', ')}</p>
       {riassunto.posti_liberi === 0 && <p>This room is full.</p>}
-      <div className="stanza-fila">
-        <button type="button" autoFocus disabled={riassunto.posti_liberi === 0} onClick={suEntra}>
+      <div className="fila">
+        <button
+          type="button"
+          className="bottone sole"
+          autoFocus
+          disabled={riassunto.posti_liberi === 0}
+          onClick={suEntra}
+        >
           Join room
         </button>
-        <button type="button" onClick={suAnnulla}>
+        <button type="button" className="bottone chiaro" onClick={suAnnulla}>
           Not now
         </button>
       </div>
-    </div>
+    </Porta>
   )
 }
 
@@ -306,7 +351,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const stanza = useStanza(codice, io)
   const sessione = useSessione(stanza, io, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
-  const [pannello, setPannello] = useState<Pannello>(chiama.length > 0 ? 'chiama' : 'persone')
+  const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
   const [problema, setProblema] = useState('')
   const [chatLetta, setChatLetta] = useState(0)
@@ -315,13 +360,14 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
+  const stretto = useStretto()
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
     setSchermoVisto(schermoDi)
     if (schermoDi !== null && schermoDi !== io) {
-      setPalco('schermo')
+      apriVista('schermo')
     }
     if (schermoDi === null && palco === 'schermo') {
       setPalco('luogo')
@@ -344,11 +390,25 @@ export default function Stanza(proprieta: ProprietaStanza) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [collegamento])
 
-  function apriPannello(nuovo: Pannello) {
+  /** Su uno schermo stretto lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro. */
+  function apriVista(nuova: Palco) {
+    setPalco(nuova)
+    if (stretto && nuova !== 'luogo') {
+      apriPannello(null)
+    }
+  }
+
+  function apriPannello(nuovo: Pannello | null) {
     if (pannello === 'chat') {
       setChatLetta(stanza.chat.length)
     }
     setPannello(nuovo)
+  }
+
+  function chiudiPannello(evento: MouseEvent<HTMLButtonElement>) {
+    apriPannello(null)
+    // questo pulsante sparisce: chi usa la tastiera riparte dalla prima linguetta
+    evento.currentTarget.parentElement!.querySelector('button')!.focus()
   }
 
   /** Fa una cosa che può andare storta, e se succede lo dice. */
@@ -376,13 +436,12 @@ export default function Stanza(proprieta: ProprietaStanza) {
     const fuori = collegamento === 'rifiutato'
     const motivo = stanza.avviso === null ? "You can't enter this room." : stanza.avviso.messaggio
     return (
-      <div className="stanza-porta">
-        <style>{STILE}</style>
+      <Porta luogo={LUOGO_ATTESA}>
         <p role="status">{fuori ? motivo : 'Joining the room… The first time it can take a minute.'}</p>
-        <button type="button" onClick={esci}>
+        <button type="button" className="bottone chiaro" onClick={esci}>
           Back
         </button>
-      </div>
+      </Porta>
     )
   }
 
@@ -408,40 +467,60 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const comune = { stanza, stato, io, ioPersona }
 
   return (
-    <div className="stanza">
-      <style>{STILE}</style>
+    <div className="stanza" data-luogo={stato.luogo} data-lato={pannello === null ? 'chiuso' : 'aperto'}>
+      <Panorama luogo={stato.luogo} />
 
       <header className="stanza-testata">
-        <h1>{stato.nome}</h1>
-        <Orologio stato={stato} scarto={stanza.scarto} />
-        <button type="button" disabled={esco} onClick={esci}>
-          Leave room
+        <div className="insegna">
+          <h1>{stato.nome}</h1>
+        </div>
+        {stato.modalita !== 'libera' && (
+          <div className="stanza-tempo">
+            <Orologio stato={stato} scarto={stanza.scarto} />
+            <ComandiTimer {...comune} />
+          </div>
+        )}
+        <Scelte titolo="View" voci={viste} scelta={palco} suScelta={apriVista} />
+        <button type="button" className="bottone chiaro stanza-esci" disabled={esco} onClick={esci}>
+          <Icona disegno={ICONE.esci} />
+          <span>Leave room</span>
         </button>
       </header>
 
       <Avvisi {...comune} problema={problema} suChiudi={() => setProblema('')} />
 
-      <main className="stanza-corpo">
+      <main>
         <section className="stanza-palco" aria-label="View">
-          <Scelte titolo="View" voci={viste} scelta={palco} suScelta={setPalco} />
           {palco === 'luogo' && <Scena {...comune} posti={posti} suInvita={() => apriPannello('chiama')} />}
           {palco !== 'luogo' && <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />}
         </section>
 
         <section className="stanza-lato" aria-label="Panel">
-          <Scelte titolo="Panel" voci={pannelli} scelta={pannello} suScelta={apriPannello} />
-          <div className="stanza-pannello">
-            {pannello === 'persone' && <Persone {...comune} />}
-            {pannello === 'chat' && <Chat {...comune} />}
-            {pannello === 'studio' && <Studio {...comune} sessione={sessione} prova={prova} />}
-            {pannello === 'chiama' && <Chiama {...comune} prova={prova} />}
-          </div>
+          <Scelte titolo="Panel" voci={pannelli} scelta={pannello} suScelta={apriPannello}>
+            {pannello !== null && (
+              <button type="button" aria-label="Close panel" onClick={chiudiPannello}>
+                <Icona disegno={ICONE.chiudi} />
+              </button>
+            )}
+          </Scelte>
+          {pannello !== null && (
+            <div className="cartellino stanza-pannello">
+              {pannello === 'persone' && <Persone {...comune} />}
+              {pannello === 'chat' && <Chat {...comune} />}
+              {pannello === 'studio' && <Studio {...comune} sessione={sessione} prova={prova} />}
+              {pannello === 'chiama' && <Chiama {...comune} prova={prova} />}
+            </div>
+          )}
         </section>
       </main>
 
       <footer className="stanza-comandi">
-        {cassetto === 'reagisci' && <Reazioni stanza={stanza} />}
-        {cassetto === 'mostra' && <Mostra {...comune} prova={prova} suFatto={() => setCassetto(null)} />}
+        {cassetto !== null && (
+          <div className="cartellino stanza-cassetto">
+            {cassetto === 'reagisci' && <Reazioni stanza={stanza} />}
+            {cassetto === 'mostra' && <Mostra {...comune} prova={prova} suFatto={() => setCassetto(null)} />}
+          </div>
+        )}
         <Comandi {...comune} cassetto={cassetto} suCassetto={setCassetto} prova={prova} />
       </footer>
 
@@ -460,10 +539,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
 
 function Orologio({ stato, scarto }: { stato: StatoStanza; scarto: number }) {
   useSecondi()
-  const { timer, modalita } = stato
-  if (modalita === 'libera') {
-    return null
-  }
+  const { timer } = stato
   let tempo = ''
   if (!staFerma(stato)) {
     // senza una fine, come in Flow, si conta in avanti
@@ -529,7 +605,11 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
       {stato.turno === io && (
         <div className="stanza-avviso">
           <p role="status">You have the floor.</p>
-          <button type="button" onClick={() => stanza.invia('passa_turno', { id_utente: null })}>
+          <button
+            type="button"
+            className="bottone sole"
+            onClick={() => stanza.invia('passa_turno', { id_utente: null })}
+          >
             I'm done
           </button>
         </div>
@@ -542,12 +622,14 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
             </p>
             <button
               type="button"
+              className="bottone sole"
               onClick={() => stanza.invia('rispondi_permesso', { id_utente, cosa, concesso: true })}
             >
               Allow
             </button>
             <button
               type="button"
+              className="bottone chiaro"
               onClick={() => stanza.invia('rispondi_permesso', { id_utente, cosa, concesso: false })}
             >
               Not now
@@ -560,7 +642,7 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
         {problema !== '' && (
           <div className="stanza-avviso">
             <p>{problema}</p>
-            <button type="button" onClick={suChiudi}>
+            <button type="button" className="bottone chiaro" onClick={suChiudi}>
               OK
             </button>
           </div>
@@ -594,7 +676,7 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
   return (
     <dialog
       ref={finestra}
-      className="stanza-finestra"
+      className="cartellino finestra stanza-finestra"
       aria-labelledby="ancora-qui"
       onCancel={(evento) => {
         evento.preventDefault() // anche chi preme Esc è qui
@@ -606,7 +688,7 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
       <p>
         The call closes for you in <strong>{orologio(mancano)}</strong>. You stay in the room.
       </p>
-      <button type="button" autoFocus onClick={proprieta.suRisposta}>
+      <button type="button" className="bottone sole" autoFocus onClick={proprieta.suRisposta}>
         I'm here
       </button>
     </dialog>
@@ -699,6 +781,22 @@ function useImmagine(indirizzo: string | null): HTMLImageElement | null {
   return caricata
 }
 
+const ORDINE = ['1st', '2nd', '3rd', '4th', '5th', '6th']
+
+/** Sotto il nome sul ripiano ci sta poco: solo quello che serve sapere guardando la scena. */
+function comeSta(stato: StatoStanza, persona: PersonaStanza): string {
+  if (!persona.collegato) {
+    return 'Reconnecting…'
+  }
+  if (persona.mano_alzata) {
+    return 'Hand up, ' + ORDINE[stato.coda_mani.indexOf(persona.id)]
+  }
+  if (stato.turno === persona.id) {
+    return 'Talking now'
+  }
+  return ''
+}
+
 interface ProprietaScena extends Comune {
   posti: (string | null)[]
   suInvita: () => void
@@ -748,22 +846,35 @@ function SuiCuscini({ stanza, stato, io, posti, suInvita }: ProprietaScena) {
       nome: persona.id === io ? 'You' : persona.soprannome,
       seduto: persona.id !== chiSpiegaAdesso(stato),
       dice,
+      accanto: (
+        <>
+          <small>{comeSta(stato, persona)}</small>
+          {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
+        </>
+      ),
     })
+  }
+  // a chi sta squillando si tiene pronto il cuscino
+  for (const invito of stato.inviti) {
+    if (persone.length < POSTI) {
+      persone.push({ avatar: null, id: invito.id, nome: invito.soprannome, accanto: <small>ringing…</small> })
+    }
   }
   let libero
   if (persone.length < POSTI) {
     libero = (
       <button type="button" className="aula-invita" onClick={suInvita}>
+        <span className="posto-libero">
+          <Icona disegno={ICONE.piu} />
+        </span>
         Call a friend
       </button>
     )
   }
   return (
-    <div className="stanza-scena">
-      <SenzaScena>
-        <Aula luogo={stato.luogo} persone={persone} libero={libero} />
-      </SenzaScena>
-    </div>
+    <SenzaScena>
+      <Aula persone={persone} libero={libero} />
+    </SenzaScena>
   )
 }
 
@@ -787,7 +898,7 @@ function NelLuogo({ stanza, stato, posti }: ProprietaScena) {
   }
 
   return (
-    <div className="stanza-scena">
+    <>
       <div className="stanza-tela" role="img" aria-label={'3D room with ' + nomi.join(', ')}>
         <SenzaScena key={stato.luogo}>
           <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
@@ -810,7 +921,7 @@ function NelLuogo({ stanza, stato, posti }: ProprietaScena) {
           </p>
         ))}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -877,10 +988,11 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
         suTratto={stanza.scrivi}
         suCancella={stanza.cancella}
       />
-      <div className="stanza-fila">
+      <div className="fila">
         {!posso && (
           <button
             type="button"
+            className="bottone sole piccolo"
             disabled={chiesto}
             onClick={() => stanza.invia('chiedi_permesso', { cosa: permesso })}
           >
@@ -895,12 +1007,20 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
           />
         )}
         {posso && !suSchermo && stanza.sfondo !== null && (
-          <button type="button" onClick={() => stanza.invia('foglio', { foglio, sfondo: null })}>
+          <button
+            type="button"
+            className="bottone chiaro piccolo"
+            onClick={() => stanza.invia('foglio', { foglio, sfondo: null })}
+          >
             Remove picture
           </button>
         )}
         {decidoIo && (
-          <button type="button" onClick={() => confirm('Erase everything here?') && stanza.pulisci(foglio)}>
+          <button
+            type="button"
+            className="bottone chiaro piccolo"
+            onClick={() => confirm('Erase everything here?') && stanza.pulisci(foglio)}
+          >
             Erase all
           </button>
         )}
@@ -932,6 +1052,7 @@ function Persone({ stanza, stato, io, ioPersona }: Comune) {
             <strong>{persona.soprannome}</strong>
             {persona.id === io && ' (you)'} <small>{descriviPersona(stato, persona)}</small>
           </p>
+          <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
           {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
           {persona.id !== io && (
             <Gestisci stanza={stanza} stato={stato} io={io} ioPersona={ioPersona} persona={persona} />
@@ -1053,10 +1174,12 @@ function Gestisci({ stanza, stato, io, ioPersona, persona }: Comune & { persona:
   }
   return (
     <details>
-      <summary>Options for {soprannome}</summary>
-      <div className="stanza-fila">
+      <summary>
+        Options<span className="nascosto"> for {soprannome}</span>
+      </summary>
+      <div className="fila">
         {azioni.map((azione) => (
-          <button key={azione.nome} type="button" onClick={azione.fai}>
+          <button key={azione.nome} type="button" className="bottone chiaro piccolo" onClick={azione.fai}>
             {azione.nome}
           </button>
         ))}
@@ -1067,7 +1190,7 @@ function Gestisci({ stanza, stato, io, ioPersona, persona }: Comune & { persona:
 
 // ---------- Chat ----------
 
-function Chat({ stanza, stato }: Comune) {
+function Chat({ stanza, stato, io }: Comune) {
   const [testo, setTesto] = useState('')
   const [perso, setPerso] = useState(false)
   const righe = useRef<HTMLDivElement>(null)
@@ -1094,13 +1217,17 @@ function Chat({ stanza, stato }: Comune) {
       <div ref={righe} role="log" aria-label="Chat" tabIndex={0}>
         {stanza.chat.length === 0 && <p>No messages yet. They disappear when you leave the room.</p>}
         {stanza.chat.map((riga) => (
-          <p key={riga.numero}>
+          <p key={riga.numero} className={riga.da === io ? 'mia' : ''}>
             <strong>{nomeDi(stato, riga.da)}:</strong> {riga.testo}
           </p>
         ))}
       </div>
-      {perso && <p role="alert">Not sent: you are offline. Try again in a moment.</p>}
-      <form onSubmit={manda} className="stanza-fila">
+      {perso && (
+        <p className="errore" role="alert">
+          Not sent: you are offline. Try again in a moment.
+        </p>
+      )}
+      <form onSubmit={manda} className="campo riga-codice">
         <input
           aria-label="Message"
           placeholder={zitti ? 'Chat opens again at the next break' : 'Message'}
@@ -1109,7 +1236,7 @@ function Chat({ stanza, stato }: Comune) {
           disabled={zitti}
           onChange={(evento) => setTesto(evento.target.value)}
         />
-        <button type="submit" disabled={zitti}>
+        <button type="submit" className="bottone" disabled={zitti}>
           Send
         </button>
       </form>
@@ -1122,6 +1249,7 @@ function Chat({ stanza, stato }: Comune) {
 interface DaChiamare {
   id: string
   soprannome: string
+  avatar: Avatar
 }
 
 /** Nella stanza di un gruppo si chiama il gruppo, nelle altre gli amici. */
@@ -1181,13 +1309,19 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
   }
 
   return (
-    <div>
-      <p>
-        Room code: <strong>{stato.codice}</strong>{' '}
-        <button type="button" onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}>
+    <div className="stanza-studio">
+      <div className="codice">
+        <p>
+          Room code: <strong>{stato.codice}</strong>
+        </p>
+        <button
+          type="button"
+          className="bottone chiaro piccolo"
+          onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
+        >
           Copy code
         </button>
-      </p>
+      </div>
       {amici === null && <p>Loading…</p>}
       {amici !== null && amici.length === 0 && <p>Add some friends first, or share the code.</p>}
       <ul className="stanza-persone">
@@ -1197,9 +1331,11 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
               <p>
                 <strong>{amico.soprannome}</strong> <small role="status">{comeVa(amico.id)}</small>
               </p>
+              <Ritratto soggetto={{ avatar: amico.avatar }} nome={amico.soprannome} />
               {trovaPersona(stato, amico.id) === null && (
                 <button
                   type="button"
+                  className="bottone sole piccolo"
                   disabled={squillano.includes(amico.id)}
                   onClick={() => prova(() => chiama(amico.id))}
                 >
@@ -1236,15 +1372,17 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
   }
 
   return (
-    <div className="stanza-fila" role="group" aria-label="Controls">
+    <div className="stanza-barra" role="group" aria-label="Controls">
       {chiamata.stato === 'assente' && <span>Voice is off in this room</span>}
       {chiamata.stato === 'spenta' && (
-        <button type="button" onClick={stanza.entraInVoce}>
+        <button type="button" className="chiama" onClick={stanza.entraInVoce}>
+          <Icona disegno={ICONE.chiama} />
           Join call{quanti}
         </button>
       )}
       {chiamata.stato === 'persa' && (
-        <button type="button" onClick={stanza.entraInVoce}>
+        <button type="button" className="chiama" onClick={stanza.entraInVoce}>
+          <Icona disegno={ICONE.chiama} />
           Rejoin call{quanti}
         </button>
       )}
@@ -1256,17 +1394,8 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
           aria-pressed={chiamata.microfono}
           onClick={() => prova(() => chiamata.accendiMicrofono(!chiamata.microfono))}
         >
+          <Icona disegno={chiamata.microfono ? ICONE.microfono : ICONE.muto} />
           {chiamata.microfono ? 'Mic on' : 'Mic off'}
-        </button>
-      )}
-      {chiamata.stato === 'accesa' && (
-        <button type="button" onClick={() => chiamata.spegni()}>
-          Leave call
-        </button>
-      )}
-      {chiamata.stato === 'accesa' && chiamata.audioBloccato && (
-        <button type="button" onClick={() => chiamata.sbloccaAudio()}>
-          Tap to hear the others
         </button>
       )}
       <button
@@ -1274,23 +1403,37 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
         aria-pressed={ioPersona.mano_alzata}
         onClick={() => stanza.invia('mano', { alzata: !ioPersona.mano_alzata })}
       >
+        <Icona disegno={ICONE.mano} />
         {ioPersona.mano_alzata ? 'Lower hand' : 'Raise hand'}
       </button>
       <button type="button" aria-expanded={cassetto === 'reagisci'} onClick={() => apri('reagisci')}>
+        <Icona disegno={ICONE.reagisci} />
         React
       </button>
       <button type="button" aria-expanded={cassetto === 'mostra'} onClick={() => apri('mostra')}>
+        <Icona disegno={ICONE.mostra} />
         Show
       </button>
+      {chiamata.stato === 'accesa' && (
+        <button type="button" className="riaggancia" onClick={() => chiamata.spegni()}>
+          <Icona disegno={ICONE.riaggancia} />
+          Leave call
+        </button>
+      )}
+      {chiamata.stato === 'accesa' && chiamata.audioBloccato && (
+        <button type="button" className="bottone sole stanza-ascolta" onClick={() => chiamata.sbloccaAudio()}>
+          Tap to hear the others
+        </button>
+      )}
     </div>
   )
 }
 
 function Reazioni({ stanza }: { stanza: StanzaAperta }) {
   return (
-    <div className="stanza-fila" role="group" aria-label="Reactions">
+    <div className="fila" role="group" aria-label="Reactions">
       {Object.keys(REAZIONI).map((nome) => (
-        <button key={nome} type="button" onClick={() => stanza.reagisci(nome)}>
+        <button key={nome} type="button" className="bottone chiaro" onClick={() => stanza.reagisci(nome)}>
           {REAZIONI[nome].testo}
         </button>
       ))}
@@ -1312,9 +1455,9 @@ function Mostra({ stanza, ioPersona, prova, suFatto }: Comune & { prova: Prova; 
   }
 
   return (
-    <div className="stanza-cassetto" role="group" aria-label="Show something">
+    <div className="fila" role="group" aria-label="Show something">
       <form
-        className="stanza-fila"
+        className="campo riga-codice"
         onSubmit={(evento) => {
           evento.preventDefault()
           mostra(() => stanza.mostraCartello(cartello))
@@ -1328,39 +1471,50 @@ function Mostra({ stanza, ioPersona, prova, suFatto }: Comune & { prova: Prova; 
           required
           onChange={(evento) => setCartello(evento.target.value)}
         />
-        <button type="submit">Hold it up</button>
+        <button type="submit" className="bottone sole">
+          Hold it up
+        </button>
       </form>
-      <div className="stanza-fila">
-        <SceltaFile
-          nome="Photo"
-          tipi="image/*"
-          suFile={(file) => mostra(async () => stanza.mostraFoto(await leggiFoto(file)))}
-        />
-        <button type="button" disabled={!inVoce} onClick={() => mostra(() => stanza.mostraVideo(null))}>
+      <SceltaFile
+        nome="Photo"
+        tipi="image/*"
+        suFile={(file) => mostra(async () => stanza.mostraFoto(await leggiFoto(file)))}
+      />
+      {inVoce && (
+        <button
+          type="button"
+          className="bottone chiaro"
+          onClick={() => mostra(() => stanza.mostraVideo(null))}
+        >
           Live camera
         </button>
+      )}
+      {inVoce && (
         <SceltaFile
           nome="Video from this device"
           tipi="video/*"
-          spento={!inVoce}
           suFile={(file) => mostra(() => stanza.mostraVideo(file))}
         />
-        {siPuoCondividere && stanza.posso('schermo') && (
-          <button type="button" disabled={!inVoce} onClick={() => mostra(stanza.condividiSchermo)}>
-            Share screen
-          </button>
-        )}
-        {siPuoCondividere && !stanza.posso('schermo') && (
-          <button type="button" onClick={() => stanza.invia('chiedi_permesso', { cosa: 'schermo' })}>
-            Ask to share your screen
-          </button>
-        )}
-        {ioPersona.mostra !== null && (
-          <button type="button" onClick={() => mostra(stanza.mettiVia)}>
-            Put it away
-          </button>
-        )}
-      </div>
+      )}
+      {inVoce && siPuoCondividere && stanza.posso('schermo') && (
+        <button type="button" className="bottone chiaro" onClick={() => mostra(stanza.condividiSchermo)}>
+          Share screen
+        </button>
+      )}
+      {siPuoCondividere && !stanza.posso('schermo') && (
+        <button
+          type="button"
+          className="bottone chiaro"
+          onClick={() => stanza.invia('chiedi_permesso', { cosa: 'schermo' })}
+        >
+          Ask to share your screen
+        </button>
+      )}
+      {ioPersona.mostra !== null && (
+        <button type="button" className="bottone chiaro" onClick={() => mostra(stanza.mettiVia)}>
+          Put it away
+        </button>
+      )}
       {!inVoce && <p>Join the call to show video or share your screen.</p>}
     </div>
   )
@@ -1385,7 +1539,6 @@ function Studio({
     <div className="stanza-studio">
       <h2>{NOMI_MODALITA[stato.modalita]}</h2>
       <p>{FRASI_MODALITA[stato.modalita]}</p>
-      {!libera && <ComandiTimer {...comune} />}
       {'domanda' in stato.gioco && (
         <PannelloQuiz {...comune} gioco={stato.gioco as GiocoQuiz} prova={prova} />
       )}
@@ -1432,23 +1585,25 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
   }
   if (staFerma(stato)) {
     return (
-      <button type="button" onClick={() => manda('avvia')}>
+      <button type="button" className="bottone sole" onClick={() => manda('avvia')}>
         {timer.fase === 'fine' ? 'Start again' : 'Start'}
       </button>
     )
   }
   const siFerma = modalita !== 'exam_sim' || impostazioni.pause_libere === true
   return (
-    <div className="stanza-fila">
+    <>
       {siFerma && (
-        <button type="button" onClick={() => manda(timer.in_pausa ? 'avvia' : 'pausa')}>
-          {timer.in_pausa ? 'Resume' : 'Pause'}
+        <button type="button" className="chiudi" onClick={() => manda(timer.in_pausa ? 'avvia' : 'pausa')}>
+          <Icona disegno={timer.in_pausa ? ICONE.avvia : ICONE.pausa} />
+          <span>{timer.in_pausa ? 'Resume' : 'Pause'}</span>
         </button>
       )}
-      <button type="button" onClick={() => manda('salta')}>
-        {modalita === 'flow' ? 'Finish' : 'Skip ahead'}
+      <button type="button" className="chiudi" onClick={() => manda('salta')}>
+        <Icona disegno={ICONE.avanti} />
+        <span>{modalita === 'flow' ? 'Finish' : 'Skip ahead'}</span>
       </button>
-    </div>
+    </>
   )
 }
 
@@ -1478,16 +1633,17 @@ function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
   }
   return (
     <form
+      className="stanza-studio"
       onSubmit={(evento) => {
         evento.preventDefault()
         prova(async () => setNiente((await sessione.concludi(nota)) === null))
       }}
     >
-      <label>
-        What will you remember? (optional)
+      <label className="campo">
+        <span>What will you remember? (optional)</span>
         <textarea value={nota} maxLength={500} onChange={(evento) => setNota(evento.target.value)} />
       </label>
-      <button type="submit" disabled={!pronta}>
+      <button type="submit" className="bottone sole" disabled={!pronta}>
         {pronta ? 'Collect coins' : 'Counting…'}
       </button>
     </form>
@@ -1547,9 +1703,9 @@ function Prepara({ stanza, conQuiz, prova }: { stanza: StanzaAperta; conQuiz: bo
     return <p>You need a deck of cards first: create one, or make it from your notes.</p>
   }
   return (
-    <form className="stanza-fila" onSubmit={usa}>
-      <label>
-        Play with
+    <form className="stanza-studio" onSubmit={usa}>
+      <label className="campo">
+        <span>Play with</span>
         <select value={scelto} required onChange={(evento) => setScelto(evento.target.value)}>
           <option value="">Choose…</option>
           {mazzi.map((mazzo) => (
@@ -1564,7 +1720,9 @@ function Prepara({ stanza, conQuiz, prova }: { stanza: StanzaAperta; conQuiz: bo
           ))}
         </select>
       </label>
-      <button type="submit">Use it</button>
+      <button type="submit" className="bottone">
+        Use it
+      </button>
     </form>
   )
 }
@@ -1613,11 +1771,11 @@ function PannelloQuiz({
   }
 
   return (
-    <div>
+    <div className="stanza-studio">
       {ferma && guido && <Prepara stanza={stanza} conQuiz prova={prova} />}
       {ferma && <p>{gioco.totale === 0 ? 'No questions yet.' : gioco.totale + ' questions ready.'}</p>}
       {domanda !== null && (
-        <div>
+        <div className="stanza-studio">
           <p>
             Question {numero} of {gioco.totale}
             {diChi}
@@ -1628,7 +1786,7 @@ function PannelloQuiz({
               <button
                 key={posizione}
                 type="button"
-                className={esito !== null && esito.giusta === posizione ? 'stanza-giusta' : ''}
+                className={esito !== null && esito.giusta === posizione ? 'bottone giusta' : 'bottone chiaro'}
                 disabled={risposto || esito !== null}
                 onClick={() => rispondi(posizione)}
               >
@@ -1645,7 +1803,7 @@ function PannelloQuiz({
         </div>
       )}
       {aSquadre && (
-        <p>
+        <p className="stanza-punteggio">
           Team A {gioco.punti_squadre.A} : {gioco.punti_squadre.B} Team B
         </p>
       )}
@@ -1661,7 +1819,11 @@ function PannelloQuiz({
                 {aSquadre ? 'Team ' + squadra : puntiDi(persona) + ' points'}
               </p>
               {aSquadre && ferma && guido && (
-                <button type="button" onClick={() => stanza.invia('gioco', sposta)}>
+                <button
+                  type="button"
+                  className="bottone chiaro piccolo"
+                  onClick={() => stanza.invia('gioco', sposta)}
+                >
                   Move to team {altra}
                 </button>
               )}
@@ -1701,11 +1863,11 @@ function PannelloCarte({
   }
 
   return (
-    <div>
+    <div className="stanza-studio">
       {ferma && ioPersona.ruolo !== 'student' && <Prepara stanza={stanza} conQuiz={false} prova={prova} />}
       {ferma && <p>{gioco.totale === 0 ? 'No cards yet.' : gioco.totale + ' cards ready.'}</p>}
       {carta !== null && (
-        <div>
+        <div className="stanza-studio">
           <p>
             Card {gioco.numero} of {gioco.totale}
           </p>
@@ -1714,16 +1876,22 @@ function PannelloCarte({
             {carta.retro !== null && <p>{carta.retro}</p>}
           </div>
           {carta.retro === null && (
-            <button type="button" disabled={girata} onClick={() => stanza.invia('gioco', { azione: 'gira' })}>
+            <button
+              type="button"
+              className="bottone sole"
+              disabled={girata}
+              onClick={() => stanza.invia('gioco', { azione: 'gira' })}
+            >
               {girata ? 'Waiting for the others…' : 'Flip'}
             </button>
           )}
           {carta.retro !== null && (
-            <div className="stanza-fila" role="group" aria-label="How well did you know it?">
+            <div className="stanza-voti" role="group" aria-label="How well did you know it?">
               {VOTI.map(({ voto, nome }) => (
                 <button
                   key={voto}
                   type="button"
+                  className="bottone chiaro"
                   disabled={gioco.hanno_votato.includes(io)}
                   onClick={() => vota(voto)}
                 >
@@ -1752,11 +1920,11 @@ function PannelloSpiega({ stanza, stato, io, gioco }: Comune & { gioco: GiocoSpi
     }
   }
   return (
-    <div>
+    <div className="stanza-studio">
       {titolo !== '' && <h3>{titolo}</h3>}
       {prossimi.length > 0 && <p>Next: {prossimi.join(', ')}</p>}
       <form
-        className="stanza-fila"
+        className="campo riga-codice"
         onSubmit={(evento) => {
           evento.preventDefault()
           stanza.invia('gioco', { azione: 'argomento', testo: argomento })
@@ -1769,7 +1937,9 @@ function PannelloSpiega({ stanza, stato, io, gioco }: Comune & { gioco: GiocoSpi
           maxLength={120}
           onChange={(evento) => setArgomento(evento.target.value)}
         />
-        <button type="submit">{gioco.argomenti[io] === undefined ? 'Save topic' : 'Change topic'}</button>
+        <button type="submit" className="bottone">
+          {gioco.argomenti[io] === undefined ? 'Save topic' : 'Change topic'}
+        </button>
       </form>
       <ul className="stanza-persone">
         {Object.keys(gioco.argomenti).map((id) => (
@@ -1843,14 +2013,14 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
     <details>
       <summary>Change study mode</summary>
       <form
-        className="stanza-cassetto"
+        className="stanza-studio"
         onSubmit={(evento) => {
           evento.preventDefault()
           stanza.invia('modalita', { modalita, impostazioni })
         }}
       >
-        <label>
-          Mode
+        <label className="campo">
+          <span>Mode</span>
           <select value={modalita} onChange={(evento) => scegli(evento.target.value as Modalita)}>
             {(Object.keys(NOMI_MODALITA) as Modalita[]).map((chiave) => (
               <option key={chiave} value={chiave}>
@@ -1860,8 +2030,8 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
           </select>
         </label>
         {(NUMERI[modalita] ?? []).map(({ campo, nome, minimo, massimo, normale }) => (
-          <label key={modalita + campo}>
-            {nome}
+          <label key={modalita + campo} className="campo">
+            <span>{nome}</span>
             <input
               type="number"
               min={minimo}
@@ -1874,8 +2044,8 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
         ))}
         {conEsame && (
           <>
-            <label>
-              Exam
+            <label className="campo">
+              <span>Exam</span>
               <select
                 value={impostazioni.esame ?? 'sat'}
                 onChange={(evento) => cambia({ esame: evento.target.value })}
@@ -1887,8 +2057,8 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
                 ))}
               </select>
             </label>
-            <label>
-              Extra time
+            <label className="campo">
+              <span>Extra time</span>
               <select
                 value={impostazioni.tempo_extra ?? '1'}
                 onChange={(evento) => cambia({ tempo_extra: evento.target.value as '1' | '1.5' | '2' })}
@@ -1898,7 +2068,7 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
                 <option value="2">Double time</option>
               </select>
             </label>
-            <label>
+            <label className="fila stanza-spunta">
               <input
                 type="checkbox"
                 checked={impostazioni.pause_libere ?? false}
@@ -1908,109 +2078,10 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
             </label>
           </>
         )}
-        <button type="submit">Switch</button>
+        <button type="submit" className="bottone">
+          Switch
+        </button>
       </form>
     </details>
   )
 }
-
-// ---------- Aspetto minimo e provvisorio ----------
-
-const STILE = `
-.stanza, .stanza-porta, .stanza-chiamate {
-  color: var(--inchiostro); font-size: 16px; line-height: 1.4; text-align: left; color-scheme: light;
-}
-.stanza {
-  position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px;
-  box-sizing: border-box; background: var(--carta);
-}
-.stanza p, .stanza-porta p, .stanza-chiamate p { margin: 0; }
-.stanza h1, .stanza-porta h1 { font-size: 20px; line-height: 1.2; margin: 0; letter-spacing: 0; color: inherit; }
-.stanza h2 { font-size: 20px; margin: 0; color: inherit; }
-.stanza h3 { font-size: 18px; margin: 8px 0; }
-.stanza button, .stanza-porta button, .stanza-chiamate button, .stanza-file, .stanza summary {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
-  box-sizing: border-box; padding: 4px 14px; border: 2px solid var(--inchiostro);
-  border-radius: 10px; background: #ffffff; color: inherit; font: inherit; cursor: pointer;
-}
-.stanza button[aria-pressed='true'], .stanza button[aria-expanded='true'] {
-  background: var(--blu); color: #ffffff;
-}
-.stanza button:disabled, .stanza-file:has(:disabled) { opacity: 0.6; cursor: default; }
-.stanza-file:focus-within {
-  outline: 3px solid var(--sole); outline-offset: 2px; box-shadow: 0 0 0 7px var(--inchiostro);
-}
-.stanza input, .stanza select, .stanza textarea {
-  min-height: 44px; max-width: 100%; box-sizing: border-box; padding: 4px 10px;
-  border: 2px solid var(--inchiostro); border-radius: 10px;
-  background: #ffffff; color: inherit; font: inherit;
-}
-.stanza input[type='checkbox'], .stanza input[type='radio'] { min-height: 0; width: 24px; height: 24px; }
-.stanza .stanza-file input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; }
-.stanza-file { position: relative; }
-.stanza-fila, .stanza-scelte { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.stanza-fila > input { flex: 1; min-width: 140px; }
-.stanza-testata { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.stanza-testata h1 { flex: 1; overflow-wrap: anywhere; }
-.stanza-orologio { font-variant-numeric: tabular-nums; }
-.stanza .stanza-avviso, .stanza-chiamate .stanza-avviso {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; padding: 6px 12px;
-  border-radius: 10px; background: #ffffff; border: 2px solid var(--blu);
-}
-.stanza-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 390px; gap: 8px; }
-.stanza-palco, .stanza-lato { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.stanza-pannello { flex: 1; min-height: 0; overflow: auto; padding: 8px; } /* spazio per il bordo di chi ha il fuoco */
-.stanza-scena, .stanza-foglio {
-  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px;
-}
-.stanza-foglio { overflow: auto; }
-.stanza-foglio .lavagna { height: auto; flex: 1 0 auto; }
-.stanza-foglio .lavagna-area { min-height: min(60dvh, 560px); }
-.stanza-foglio > .stanza-fila { padding: 4px; }
-.stanza-tela { flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; background: #cdd6da; }
-.stanza-reazioni { position: absolute; left: 12px; bottom: 12px; pointer-events: none; }
-.stanza-reazioni p {
-  width: fit-content; margin-top: 4px; padding: 4px 12px; border-radius: 14px; background: #ffffff;
-}
-.stanza .stanza-vuoto { margin: auto; padding: 24px; text-align: center; }
-.stanza-persone { list-style: none; margin: 0; padding: 0; }
-.stanza-persone li { padding: 8px 0; border-bottom: 1px solid #1d2b3333; }
-.stanza-persone details[open] summary { margin-bottom: 8px; }
-.stanza-livello {
-  display: block; width: 80px; height: 6px; margin: 4px 0; border-radius: 3px; background: #1d2b3322;
-  overflow: hidden;
-}
-.stanza-livello span {
-  display: block; height: 100%; background: var(--blu); transform: scaleX(0);
-  transform-origin: left;
-}
-.stanza-chat { height: 100%; display: flex; flex-direction: column; gap: 8px; }
-.stanza-chat [role='log'] { flex: 1; min-height: 80px; overflow: auto; overflow-wrap: anywhere; }
-.stanza-studio, .stanza-cassetto { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.stanza-studio .stanza-cassetto { margin-top: 10px; }
-.stanza-studio label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.stanza-studio > div, .stanza-studio > form { width: 100%; }
-.stanza-risposte { display: grid; gap: 8px; }
-.stanza .stanza-risposte button:disabled { opacity: 1; }
-.stanza-risposte .stanza-giusta { border-color: #2e7d32; background: #dff3e0; }
-.stanza-carta { padding: 16px; border-radius: 14px; background: #ffffff; margin-bottom: 8px; }
-.stanza-comandi { display: flex; flex-direction: column; gap: 8px; }
-.stanza-porta {
-  max-width: 480px; margin: 0 auto; padding: 48px 16px; display: flex; flex-direction: column; gap: 12px;
-}
-.stanza-porta > button { align-self: flex-start; }
-.stanza-finestra {
-  max-width: 360px; margin: auto; padding: 24px; border: 2px solid var(--inchiostro); border-radius: 16px;
-  color: var(--inchiostro); background: #ffffff;
-}
-.stanza .stanza-finestra p { margin: 8px 0; }
-.stanza-chiamate { position: fixed; top: 8px; left: 8px; right: 8px; z-index: 10; max-width: 560px; margin: 0 auto; }
-
-@media (max-width: 760px) {
-  .stanza { position: static; min-height: 100dvh; }
-  .stanza-corpo { grid-template-columns: 1fr; }
-  .stanza-scena { height: 45dvh; flex: none; }
-  .stanza-foglio { flex: none; overflow: visible; }
-  .stanza-comandi { position: sticky; bottom: 0; padding: 8px 0; background: var(--carta); }
-}
-`

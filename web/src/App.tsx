@@ -24,8 +24,10 @@ const ApriStanza = lazy(async () => {
   return { default: pagina.ApriStanza }
 })
 
+const CASA = '/friends' // la home arriva dopo: per ora si parte dagli amici
+
 // chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
-let partenza = '/friends' // la home arriva dopo: per ora si parte dagli amici
+let partenza = CASA
 if (window.location.pathname.startsWith('/room/')) {
   partenza = window.location.pathname
 }
@@ -92,6 +94,13 @@ function ConAccesso() {
     window.addEventListener(ACCESSO_SCADUTO, esce)
     return () => window.removeEventListener(ACCESSO_SCADUTO, esce)
   }, [])
+
+  // il collegamento vale una volta sola: arrivati alla stanza, da lì in poi si riparte da casa
+  useEffect(() => {
+    if (utente !== null && pathname === partenza) {
+      partenza = CASA
+    }
+  }, [utente, pathname])
 
   // le impostazioni di lettura valgono per tutta la pagina
   useEffect(() => {
