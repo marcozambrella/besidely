@@ -102,7 +102,7 @@ export default function Statistiche() {
               <StanzaMese
                 titolo="Your own room"
                 stanza={dati.progressi.stanza_mese}
-                come="A new thing shows up after each session that counts."
+                come="A new thing shows up each day you study in it."
               />
             </div>
           </main>
