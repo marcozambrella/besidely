@@ -225,6 +225,190 @@ def test_freno_ai_tentativi_di_accesso():
     assert client.post("/api/accedi", json=giuste).status_code == 200
 
 
+# --- Password dimenticata ---
+
+
+class PostaFinta:
+    """Sta al posto di Brevo: tiene le email invece di spedirle."""
+
+    def __init__(self, stato: int = 201):
+        self.stato = stato
+        self.email = []
+
+    def post(self, indirizzo: str, json: dict, headers: dict, timeout: int):
+        assert indirizzo == "https://api.brevo.com/v3/smtp/email"
+        assert headers == {"api-key": "chiave-di-prova"}
+        self.email.append(json)
+        return httpx2.Response(self.stato, json={})
+
+
+def accendi_posta(monkeypatch, stato: int = 201) -> PostaFinta:
+    posta = PostaFinta(stato)
+    monkeypatch.setenv("BREVO_API_KEY", "chiave-di-prova")
+    monkeypatch.setenv("EMAIL_MITTENTE", "besidely@example.com")
+    monkeypatch.setattr(httpx2, "post", posta.post)
+    return posta
+
+
+def chiedi_collegamento(email: str):
+    return client.post("/api/password/dimenticata", json={"email": email})
+
+
+def gettone_di(email: dict) -> str:
+    """Il gettone scritto nel collegamento di un'email."""
+    dopo = email["textContent"].split("http://localhost:5173/new-password#")[1]
+    return dopo.split("\n")[0]
+
+
+def cambia_password(gettone: str, password: str = "una-password-nuova"):
+    return client.post("/api/password/nuova", json={"gettone": gettone, "password": password})
+
+
+def test_password_dimenticata(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    _, vecchio_telefono = nuovo_utente("dimentica")
+    # le maiuscole e gli spazi non contano, come quando si entra
+    assert chiedi_collegamento(" Dimentica@Example.com ").json() == {"ok": True}
+    assert len(posta.email) == 1
+    email = posta.email[0]
+    assert email["to"] == [{"email": "dimentica@example.com"}]
+    assert email["sender"] == {"name": "Besidely", "email": "besidely@example.com"}
+    gettone = gettone_di(email)
+    assert gettone in email["htmlContent"]
+    with Database() as db:
+        salvati = db.leggi_tutti("SELECT impronta FROM password_dimenticate")
+    assert gettone not in str(salvati)
+
+    # finché il collegamento non si usa non cambia niente
+    assert client.get("/api/io", headers=vecchio_telefono).status_code == 200
+    # una password troppo corta non consuma il collegamento
+    assert cambia_password(gettone, "corta").status_code == 422
+    dentro = cambia_password(gettone)
+    assert dentro.status_code == 200
+    assert dentro.json()["utente"]["email"] == "dimentica@example.com"
+
+    # si è già dentro, e gli altri dispositivi sono fuori
+    nuovo_telefono = {"Authorization": "Bearer " + dentro.json()["token"]}
+    assert client.get("/api/io", headers=nuovo_telefono).status_code == 200
+    assert client.get("/api/io", headers=vecchio_telefono).status_code == 401
+    vecchia = {"email": "dimentica@example.com", "password": "una-password-lunga"}
+    nuova = {"email": "dimentica@example.com", "password": "una-password-nuova"}
+    assert client.post("/api/accedi", json=vecchia).status_code == 401
+    assert client.post("/api/accedi", json=nuova).status_code == 200
+
+    # vale una volta sola
+    di_nuovo = cambia_password(gettone)
+    assert di_nuovo.status_code == 410
+    assert di_nuovo.json()["detail"]["codice"] == "collegamento_scaduto"
+
+
+def test_password_dimenticata_non_dice_chi_e_iscritto(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("iscritta")
+    for _ in range(3):
+        iscritta = chiedi_collegamento("iscritta@example.com")
+        sconosciuta = chiedi_collegamento("sconosciuta@example.com")
+        assert iscritta.status_code == sconosciuta.status_code == 200
+        assert iscritta.json() == sconosciuta.json()
+    # anche il limite arriva nello stesso momento
+    iscritta = chiedi_collegamento("iscritta@example.com")
+    sconosciuta = chiedi_collegamento("sconosciuta@example.com")
+    assert iscritta.status_code == sconosciuta.status_code == 429
+    assert iscritta.json() == sconosciuta.json()
+    assert iscritta.json()["detail"]["codice"] == "troppi_tentativi"
+    assert len(posta.email) == 3
+    for email in posta.email:
+        assert email["to"] == [{"email": "iscritta@example.com"}]
+
+
+def test_password_dimenticata_limite_della_rete(monkeypatch):
+    accendi_posta(monkeypatch)
+    for numero in range(utenti.COLLEGAMENTI_PER_RETE):
+        assert chiedi_collegamento(f"tante{numero}@example.com").status_code == 200
+    assert chiedi_collegamento("ancora@example.com").status_code == 429
+
+
+def test_collegamento_scaduto(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    utente, _ = nuovo_utente("tardi")
+    chiedi_collegamento("tardi@example.com")
+    with Database() as db:
+        salvato = db.leggi_uno("SELECT scade FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))
+        mancano = datetime.fromisoformat(salvato["scade"]) - datetime.now(timezone.utc)
+        assert timedelta(minutes=29) < mancano <= timedelta(minutes=30)
+        db.esegui("UPDATE password_dimenticate SET scade = ?", (utenti.momento_fa(1),))
+    assert cambia_password(gettone_di(posta.email[0])).status_code == 410
+    assert cambia_password("inventato").status_code == 410
+
+    # chiederne un altro toglie quelli scaduti
+    chiedi_collegamento("tardi@example.com")
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))) == 1
+    assert cambia_password(gettone_di(posta.email[1])).status_code == 200
+
+
+def test_usare_un_collegamento_annulla_gli_altri(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("dueemail")
+    chiedi_collegamento("dueemail@example.com")
+    chiedi_collegamento("dueemail@example.com")
+    # vale anche la prima email: può arrivare tardi, quando la persona ne ha già chiesta un'altra
+    assert cambia_password(gettone_di(posta.email[0])).status_code == 200
+    assert cambia_password(gettone_di(posta.email[1])).status_code == 410
+
+
+def test_password_nuova_toglie_il_blocco_dei_tentativi(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("bloccata")
+    sbagliate = {"email": "bloccata@example.com", "password": "indovino"}
+    for _ in range(6):
+        fermato = client.post("/api/accedi", json=sbagliate)
+    assert fermato.status_code == 429
+    chiedi_collegamento("bloccata@example.com")
+    cambia_password(gettone_di(posta.email[0]))
+    giuste = {"email": "bloccata@example.com", "password": "una-password-nuova"}
+    assert client.post("/api/accedi", json=giuste).status_code == 200
+
+
+def test_collegamenti_usati_insieme(monkeypatch):
+    """Quattro richieste nello stesso istante, con due collegamenti della stessa persona: ne passa una sola."""
+    posta = accendi_posta(monkeypatch)
+    utente, _ = nuovo_utente("insieme")
+    chiedi_collegamento("insieme@example.com")
+    chiedi_collegamento("insieme@example.com")
+    chiamate = []
+    for posto in range(4):
+        gettone = gettone_di(posta.email[posto % 2])
+        chiamate.append((cambia_password, (gettone, f"una-password-nuova-{posto}")))
+    stati = []
+    for risposta in tutte_insieme(chiamate):
+        stati.append(risposta.status_code)
+    assert sorted(stati) == [200, 410, 410, 410]
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM accessi WHERE id_utente = ?", (utente["id"],))) == 1
+
+
+def test_posta_spenta_o_guasta(monkeypatch, caplog):
+    nuovo_utente("senzaposta")
+    spenta = chiedi_collegamento("senzaposta@example.com")
+    assert spenta.status_code == 503
+    assert spenta.json()["detail"]["codice"] == "email_spenta"
+
+    # se Brevo rifiuta, la persona riceve la solita risposta e nel registro non finiscono né l'email né la chiave
+    accendi_posta(monkeypatch, stato=401)
+    assert chiedi_collegamento("senzaposta@example.com").status_code == 200
+    assert "errore 401" in caplog.text
+
+    def non_risponde(*valori, **opzioni):
+        raise httpx2.ConnectTimeout("senzaposta@example.com chiave-di-prova")
+
+    monkeypatch.setattr(httpx2, "post", non_risponde)
+    assert chiedi_collegamento("senzaposta@example.com").status_code == 200
+    assert "Brevo non risponde: ConnectTimeout" in caplog.text
+    assert "senzaposta" not in caplog.text
+    assert "chiave-di-prova" not in caplog.text
+
+
 def test_fuso_inventato_rifiutato():
     dati = {
         "email": "fuso@example.com",
@@ -2458,6 +2642,7 @@ def limiti_puliti(monkeypatch):
     monkeypatch.setenv("TURNSTILE_SECRET", "")
     monkeypatch.setenv("CODICE_GIUDICI", "")
     monkeypatch.setenv("PROXYCHECK_KEY", "")
+    monkeypatch.setenv("BREVO_API_KEY", "")
     monkeypatch.setattr(limiti.httpx2, "post", niente_rete)
     monkeypatch.setattr(limiti.httpx2, "get", niente_rete)
     with Database() as db:

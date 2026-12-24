@@ -9,14 +9,15 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from zoneinfo import available_timezones
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from aule import cambia_fuso, cancella_aula_di, cancella_aule_con, cancella_aule_insieme
 from database import Database, adesso, leggi_file_del_sito, nuovo_id
 from foto import controlla_foto
-from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
+from limiti import cancella_vecchi, codice_giudici_giusto, conta_richiesta, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
+from posta import INDIRIZZO_SITO, posta_accesa, spedisci
 
 router = APIRouter(prefix="/api")
 
@@ -28,6 +29,11 @@ MINUTI_DI_ATTESA = 15
 TENTATIVI_PER_PERSONA = 5  # stessa email dalla stessa rete
 TENTATIVI_PER_RETE = 50  # tante email dalla stessa rete: alto, perché una scuola intera ha una rete sola
 TENTATIVI_PER_EMAIL = 50  # stessa email da tante reti
+
+# password dimenticata: quanto vale il collegamento, e quanti se ne possono chiedere al giorno
+MINUTI_COLLEGAMENTO = 30
+COLLEGAMENTI_PER_EMAIL = 3
+COLLEGAMENTI_PER_RETE = 20
 
 CORSI_MASSIMI = 20
 LUNGHEZZA_PREFERENZE = 4000
@@ -75,6 +81,12 @@ TABELLE = [
         email TEXT NOT NULL,
         rete TEXT NOT NULL,
         quando TEXT NOT NULL
+    )""",
+    # i collegamenti spediti a chi ha dimenticato la password. Anche qui si salva solo l'impronta
+    """CREATE TABLE IF NOT EXISTS password_dimenticate (
+        impronta TEXT PRIMARY KEY,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        scade TEXT NOT NULL
     )""",
     # solo gli oggetti comprati o pescati: quelli gratis del catalogo sono di tutti
     """CREATE TABLE IF NOT EXISTS posseduti (
@@ -182,6 +194,15 @@ class Iscrizione(BaseModel):
 class Credenziali(BaseModel):
     email: str = Field(max_length=200)
     password: str = Field(max_length=200)
+
+
+class EmailDimenticata(BaseModel):
+    email: str = Field(max_length=200)
+
+
+class PasswordNuova(BaseModel):
+    gettone: str = Field(max_length=100)
+    password: str = Field(min_length=8, max_length=200)
 
 
 class Avatar(BaseModel):
@@ -511,6 +532,76 @@ def esci(authorization: str = Header(default="")) -> dict:
     with Database() as db:
         db.esegui("DELETE FROM accessi WHERE impronta = ?", (impronta_token(token),))
     return {"ok": True}
+
+
+# --- Password dimenticata ---
+
+
+def manda_collegamento(email: str) -> None:
+    """Se l'email ha un account, le spedisce il collegamento per scegliere una password nuova."""
+    gettone = secrets.token_urlsafe(32)
+    scade = datetime.now(timezone.utc) + timedelta(minutes=MINUTI_COLLEGAMENTO)
+    with Database() as db:
+        db.esegui("DELETE FROM password_dimenticate WHERE scade <= ?", (adesso(),))
+        utente = db.leggi_uno("SELECT id FROM utenti WHERE email = ?", (email,))
+        if utente is None:
+            return
+        db.esegui(
+            "INSERT INTO password_dimenticate (impronta, id_utente, scade) VALUES (?, ?, ?)",
+            (impronta_token(gettone), utente["id"], scade.isoformat(timespec="seconds")),
+        )
+    # il gettone sta dopo "#" perché il browser quella parte non la manda a nessun server
+    testo = (
+        "Hi,\n\n"
+        "Someone asked to reset the password of your Besidely account. To choose a new one, open this link:\n\n"
+        f"{INDIRIZZO_SITO}/new-password#{gettone}\n\n"
+        f"It works once and expires in {MINUTI_COLLEGAMENTO} minutes. "
+        "If it wasn't you, ignore this email: your password stays the same."
+    )
+    spedisci(email, "Reset your Besidely password", testo)
+
+
+@router.post("/password/dimenticata")
+def password_dimenticata(dati: EmailDimenticata, richiesta: Request, dopo: BackgroundTasks) -> dict:
+    if not posta_accesa():
+        raise errore(503, "email_spenta", "Password reset by email isn't available yet.")
+    email = dati.email.strip().lower()
+    with Database() as db:
+        # si conta anche se l'email non ha un account: altrimenti dal limite si capirebbe chi è iscritto
+        contata = conta_richiesta(db, impronta_rete(richiesta), "password", COLLEGAMENTI_PER_RETE)
+        if contata:
+            contata = conta_richiesta(db, impronta_token(email), "password", COLLEGAMENTI_PER_EMAIL)
+        if not contata:
+            raise errore(429, "troppi_tentativi", "Too many password resets for today. Try again tomorrow.")
+    # parte dopo la risposta: così nemmeno il tempo di attesa dice se l'email ha un account
+    dopo.add_task(manda_collegamento, email)
+    return {"ok": True}
+
+
+@router.post("/password/nuova")
+def password_nuova(dati: PasswordNuova) -> dict:
+    """Cambia la password e fa entrare. Tutti gli altri dispositivi vengono scollegati."""
+    scaduto = errore(410, "collegamento_scaduto", "This link has expired or was already used. Ask for a new one.")
+    impronta = impronta_token(dati.gettone)
+    with Database() as db:
+        collegamento = db.leggi_uno(
+            "SELECT id_utente FROM password_dimenticate WHERE impronta = ? AND scade > ?", (impronta, adesso())
+        )
+        if collegamento is None:
+            raise scaduto
+        utente = blocca_utente(db, collegamento["id_utente"])
+        usato = db.esegui("DELETE FROM password_dimenticate WHERE impronta = ?", (impronta,))
+        if usato.rowcount == 0:
+            # lo stesso collegamento è stato usato mentre aspettavamo il nostro turno
+            raise scaduto
+        password = cifra_password(dati.password, secrets.token_hex(16))
+        db.esegui("UPDATE utenti SET password = ? WHERE id = ?", (password, utente["id"]))
+        db.esegui("DELETE FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))
+        db.esegui("DELETE FROM accessi WHERE id_utente = ?", (utente["id"],))
+        # chi si era bloccato provando password sbagliate può rientrare subito
+        db.esegui("DELETE FROM tentativi_accesso WHERE email = ?", (utente["email"],))
+        token = crea_accesso(db, utente["id"])
+    return {"token": token, "utente": scheda_utente(utente)}
 
 
 @router.get("/io")
