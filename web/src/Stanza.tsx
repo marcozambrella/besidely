@@ -36,6 +36,7 @@ import type {
 } from './api.ts'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
+import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import { NOMI_MODALITA } from './modalita.ts'
 import {
@@ -717,8 +718,31 @@ function gestoDi(reazioni: Reazione[], id: string): Gesto | null {
   return gesto
 }
 
+/** L'immagine pronta da disegnare. null finché non è arrivata. */
+function useImmagine(indirizzo: string | null): HTMLImageElement | null {
+  const [caricata, setCaricata] = useState<HTMLImageElement | null>(null)
+
+  useEffect(() => {
+    if (indirizzo === null) {
+      return
+    }
+    const nuova = new Image()
+    nuova.onload = () => setCaricata(nuova)
+    nuova.src = indirizzo
+    return () => {
+      nuova.onload = null // intanto la pagina è cambiata
+    }
+  }, [indirizzo])
+
+  if (caricata === null || caricata.src !== indirizzo) {
+    return null
+  }
+  return caricata
+}
+
 function Scena(proprieta: { stanza: StanzaAperta; stato: StatoStanza; posti: (string | null)[] }) {
   const { stanza, stato, posti } = proprieta
+  const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   let chiSpiega: string | null = null
   if ('chi' in stato.gioco) {
     chiSpiega = stato.gioco.chi
@@ -755,6 +779,7 @@ function Scena(proprieta: { stanza: StanzaAperta; stato: StatoStanza; posti: (st
                 quale={stato.luogo}
                 persone={sedute}
                 spiega={spiega}
+                lavagna={lavagna}
                 schermo={stanza.chiamata!.schermo}
               />
             </Suspense>
