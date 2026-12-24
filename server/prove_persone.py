@@ -88,8 +88,8 @@ def orologio(monkeypatch):
     return finto
 
 
-def inizia(intestazione: dict, stanza: str = "", modalita: str = "flow") -> str:
-    dati = {"modalita": modalita, "minuti_previsti": 25, "codice_stanza": stanza}
+def inizia(intestazione: dict, stanza: str = "", modalita: str = "flow", corso: str | None = None) -> str:
+    dati = {"modalita": modalita, "minuti_previsti": 25, "codice_stanza": stanza, "id_corso": corso}
     return client.post("/api/sessioni", json=dati, headers=intestazione).json()["id_sessione"]
 
 
@@ -563,6 +563,145 @@ def test_sessione_di_un_altro_non_si_tocca(orologio):
     _, altro = nuovo_utente("altrui")
     id_sessione = inizia(mio)
     assert client.post(f"/api/sessioni/{id_sessione}/battito", headers=altro).status_code == 404
+
+
+# --- Minuti per materia e per modalità ---
+
+
+def nuovo_corso(intestazione: dict, materia: str, nome: str = "Class") -> str:
+    dati = {"nome": nome, "materia": materia, "tipo": "regular"}
+    return client.post("/api/corsi", json=dati, headers=intestazione).json()["id"]
+
+
+def somma_minuti(voci: list[dict]) -> int:
+    totale = 0
+    for voce in voci:
+        totale += voce["minuti"]
+    return totale
+
+
+def studia_corso(orologio, intestazione: dict, minuti: int, modalita: str, corso: str | None) -> None:
+    id_sessione = inizia(intestazione, modalita=modalita, corso=corso)
+    batti(orologio, intestazione, id_sessione, minuti)
+    client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione)
+
+
+def test_minuti_per_materia_e_modalita(orologio):
+    utente, intestazione = nuovo_utente("statistiche")
+    amico, amico_h = nuovo_utente("statisticheamico")
+    diventa_amici(utente, amico)
+    vuoto = leggi_progressi(intestazione)
+    assert [vuoto["per_materia"], vuoto["per_modalita"]] == [[], []]
+
+    # due corsi della stessa materia si sommano
+    algebra = nuovo_corso(intestazione, "Math", "Algebra 2")
+    geometria = nuovo_corso(intestazione, "Math", "Geometry")
+    chimica = nuovo_corso(intestazione, "Science", "Chemistry")
+    studia_corso(orologio, intestazione, 20, "flow", algebra)
+    studia_corso(orologio, intestazione, 25, "pomodoro", geometria)
+    studia_corso(orologio, intestazione, 30, "flow", chimica)
+    # le sessioni troppo corte per la streak stanno già nei minuti del calendario: ci sono anche qui
+    studia_corso(orologio, intestazione, 4, "libera", None)
+    # una sessione ancora aperta conta fino all'ultimo battito
+    batti(orologio, intestazione, inizia(intestazione, modalita="pomodoro"), 6)
+
+    progresso = leggi_progressi(intestazione)
+    assert progresso["per_materia"] == [
+        {"materia": "Math", "minuti": 45},
+        {"materia": "Science", "minuti": 30},
+        {"materia": None, "minuti": 10},
+    ]
+    assert progresso["per_modalita"] == [
+        {"modalita": "flow", "minuti": 50},
+        {"modalita": "pomodoro", "minuti": 31},
+        {"modalita": "libera", "minuti": 4},
+    ]
+    assert somma_minuti(progresso["calendario"]) == 85
+
+    # cancellando un corso i suoi minuti restano, senza materia
+    client.delete(f"/api/corsi/{chimica}", headers=intestazione)
+    assert leggi_progressi(intestazione)["per_materia"] == [
+        {"materia": "Math", "minuti": 45},
+        {"materia": None, "minuti": 40},
+    ]
+
+    # l'amico vede solo i suoi, e nella scheda dell'altro non ci sono
+    assert leggi_progressi(amico_h)["per_materia"] == []
+    schede = [client.get(f"/api/profilo/{utente['id']}", headers=amico_h).json()]
+    schede.append(client.get("/api/amici", headers=amico_h).json()[0])
+    for scheda in schede:
+        assert scheda["id"] == utente["id"]
+        assert "per_materia" not in scheda and "per_modalita" not in scheda
+
+
+def test_minuti_divisi_al_confine_dei_35_giorni(orologio):
+    _, intestazione = nuovo_utente("confine")
+    corso = nuovo_corso(intestazione, "Math")
+    # dalle 23:30 all'1:00: 29 minuti nel primo giorno e 61 nel secondo
+    punta(orologio, "2026-04-14 23:30", NEW_YORK)
+    studia_corso(orologio, intestazione, 90, "flow", corso)
+    # chiuso il browser senza finire: la sessione si chiude settimane dopo, ma i minuti restano di quel giorno
+    abbandonata = inizia(intestazione, modalita="sprint")
+    batti(orologio, intestazione, abbandonata, 20)
+    punta(orologio, "2026-05-10 12:00", NEW_YORK)
+    studia_corso(orologio, intestazione, 10, "flow", None)
+
+    attesi = [
+        ("2026-05-18 12:00", [{"materia": "Math", "minuti": 90}, {"materia": None, "minuti": 30}]),
+        ("2026-05-19 12:00", [{"materia": "Math", "minuti": 61}, {"materia": None, "minuti": 30}]),
+        ("2026-05-20 12:00", [{"materia": None, "minuti": 10}]),
+        ("2026-06-20 12:00", []),
+    ]
+    for momento, per_materia in attesi:
+        punta(orologio, momento, NEW_YORK)
+        progresso = leggi_progressi(intestazione)
+        assert progresso["per_materia"] == per_materia
+        assert somma_minuti(progresso["per_modalita"]) == somma_minuti(progresso["calendario"])
+
+
+def test_minuti_divisi_uguali_a_un_conto_fatto_a_parte(orologio):
+    """Storie a caso: ogni battito si segna anche qui, con il suo giorno, e alla fine si confrontano i due conti."""
+    caso = random.Random(35)
+    for numero in range(4):
+        _, intestazione = nuovo_utente(f"storia{numero}")
+        corsi = {None: None}
+        for materia in ["Math", "Science", "History"]:
+            corsi[materia] = nuovo_corso(intestazione, materia)
+        segnati = []
+        punta(orologio, "2026-02-01 12:00", NEW_YORK)
+        for _ in range(40):
+            orologio.avanti(minuti=caso.randint(5, 3500))
+            materia = caso.choice(list(corsi))
+            modalita = caso.choice(["flow", "sprint", "libera"])
+            id_sessione = inizia(intestazione, modalita=modalita, corso=corsi[materia])
+            for _ in range(caso.randint(0, 12)):
+                secondi = caso.randint(20, 120)
+                orologio.avanti(secondi=secondi)
+                client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
+                giorno = orologio.adesso.astimezone(ZoneInfo(NEW_YORK)).date()
+                segnati.append((giorno, materia, modalita, secondi))
+
+        oggi = orologio.adesso.astimezone(ZoneInfo(NEW_YORK)).date()
+        materie = Counter()
+        modi = Counter()
+        for giorno, materia, modalita, secondi in segnati:
+            if giorno > oggi - timedelta(days=35):
+                materie[materia] += secondi
+                modi[modalita] += secondi
+        assert materie.total() < sum(segnato[3] for segnato in segnati)  # una parte è più vecchia di 35 giorni
+
+        progresso = leggi_progressi(intestazione)
+        totale = somma_minuti(progresso["calendario"])
+        # i secondi che avanzano ogni giorno il calendario non li mostra: qui si perdono in proporzione
+        persi = materie.total() / 60 - totale
+        for campo, voci, conto in [
+            ("materia", progresso["per_materia"], materie),
+            ("modalita", progresso["per_modalita"], modi),
+        ]:
+            assert somma_minuti(voci) == totale
+            assert len(voci) == len(conto)
+            for voce in voci:
+                assert abs(voce["minuti"] - conto[voce[campo]] / 60) <= persi + len(voci)
 
 
 # --- Streak ---

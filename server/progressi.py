@@ -1519,6 +1519,56 @@ def calendario(db: Database, utente: dict) -> list[dict]:
     return giorni
 
 
+def dividi_minuti(minuti_totali: int, secondi: Counter, campo: str) -> list[dict]:
+    """Divide i minuti in proporzione ai secondi, dalla voce più lunga. Sotto il minuto una voce non compare."""
+    voci = []
+    if minuti_totali == 0 or secondi.total() == 0:
+        return voci
+    restano = minuti_totali
+    for nome, quanti in secondi.most_common():
+        minuti = minuti_totali * quanti // secondi.total()
+        if minuti == 0 and len(voci) > 0:
+            break
+        voci.append({campo: nome, "minuti": minuti})
+        restano -= minuti
+    # i pochi minuti persi arrotondando vanno alla più lunga: la somma deve essere quella del calendario
+    voci[0]["minuti"] += restano
+    return voci
+
+
+def minuti_divisi(db: Database, utente: dict, giorni: list[dict]) -> dict:
+    """Gli stessi minuti del calendario, divisi per materia e per modalità. Li vede solo la persona stessa."""
+    primo = oggi_di(utente) - timedelta(days=GIORNI_CALENDARIO)
+    periodo = db.leggi_uno(
+        "SELECT COALESCE(SUM(secondi), 0) AS secondi FROM giorni WHERE id_utente = ? AND giorno > ?",
+        (utente["id"], primo.isoformat()),
+    )
+    sessioni = db.leggi_tutti(
+        """SELECT sessioni.modalita, sessioni.secondi, corsi.materia FROM sessioni
+           LEFT JOIN corsi ON corsi.id = sessioni.id_corso
+           WHERE sessioni.id_utente = ? ORDER BY sessioni.inizio DESC""",
+        (utente["id"],),
+    )
+    # ogni secondo sta sia in un giorno sia in una sessione, e di sessioni se ne fa una alla volta: quelli del periodo
+    # sono i più recenti. L'ultima sessione che ci sta può essere cominciata prima, e allora ne conta solo un pezzo
+    restano = periodo["secondi"]
+    materie = Counter()
+    modalita = Counter()
+    for sessione in sessioni:
+        secondi = min(sessione["secondi"], restano)
+        restano -= secondi
+        materie[sessione["materia"]] += secondi  # None se la sessione è senza corso o il corso è stato cancellato
+        modalita[sessione["modalita"]] += secondi
+
+    minuti_totali = 0
+    for giorno in giorni:
+        minuti_totali += giorno["minuti"]
+    return {
+        "per_materia": dividi_minuti(minuti_totali, materie, "materia"),
+        "per_modalita": dividi_minuti(minuti_totali, modalita, "modalita"),
+    }
+
+
 @router.get("/progressi")
 def progressi(utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
@@ -1530,6 +1580,8 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
 
         oggi = oggi_di(utente)
         streak = streak_di(db, utente)
+        giorni = calendario(db, utente)
+        divisi = minuti_divisi(db, utente, giorni)
 
         streak_amici = []
         for amicizia in leggi_amicizie(db, utente["id"]):
@@ -1553,7 +1605,9 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "settimana": streak["settimana"],
             "minuti_oggi": secondi_del_giorno(db, utente["id"], oggi) // 60,
             "obiettivo_minuti": utente["obiettivo_minuti"],
-            "calendario": calendario(db, utente),
+            "calendario": giorni,
+            "per_materia": divisi["per_materia"],
+            "per_modalita": divisi["per_modalita"],
             "mascotte": mascotte(streak["streak"]),
             "stanza_mese": stanza_personale(db, utente),
             "streak_amici": streak_amici,
