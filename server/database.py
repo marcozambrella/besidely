@@ -5,6 +5,7 @@ L'SQL si scrive una volta sola, con i segnaposto "?".
 """
 
 import os
+import queue
 import secrets
 import sqlite3
 from datetime import datetime, timezone
@@ -19,6 +20,48 @@ load_dotenv()
 INDIRIZZO = os.environ.get("DATABASE_URL", "")
 FILE_LOCALE = os.environ.get("FILE_DATABASE", "besidely.db")
 
+if INDIRIZZO == "" and os.environ.get("RENDER", "") == "true":
+    # su Render il file locale sparisce a ogni riavvio, e con lui tutti gli account: meglio non partire
+    raise RuntimeError("Manca DATABASE_URL: aggiungila alle variabili d'ambiente su Render e riavvia.")
+
+# Le connessioni a PostgreSQL già aperte, pronte per la prossima richiesta. Aprirne una cifrata costa circa
+# 9 millisecondi di processore, riusarla meno di uno, e su Render abbiamo solo un decimo di processore.
+# Si riprende sempre l'ultima restituita: è quella che più facilmente è ancora viva.
+CONNESSIONI_DA_TENERE = 10
+connessioni_libere: queue.LifoQueue = queue.LifoQueue(CONNESSIONI_DA_TENERE)
+
+
+def prendi_connessione() -> psycopg.Connection:
+    """Una connessione libera, oppure una nuova."""
+    while True:
+        try:
+            connessione = connessioni_libere.get_nowait()
+        except queue.Empty:
+            # con l'indirizzo "pooler" di Neon ogni operazione può finire su una sessione diversa di PostgreSQL:
+            # prepare_threshold=None evita di contare su richieste preparate in quella di prima
+            return psycopg.connect(INDIRIZZO, row_factory=dict_row, prepare_threshold=None, connect_timeout=15)
+        # dopo 5 minuti senza richieste Neon si addormenta e chiude le connessioni: qui si scopre quali
+        if e_viva(connessione):
+            return connessione
+        connessione.close()
+
+
+def e_viva(connessione: psycopg.Connection) -> bool:
+    try:
+        connessione.execute("SELECT 1")
+    except psycopg.OperationalError:
+        return False
+    return True
+
+
+def restituisci_connessione(connessione: psycopg.Connection) -> None:
+    if connessione.closed:
+        return
+    try:
+        connessioni_libere.put_nowait(connessione)
+    except queue.Full:
+        connessione.close()
+
 
 class Database:
     """Si usa così: with Database() as db: db.esegui(...)
@@ -28,7 +71,7 @@ class Database:
 
     def __enter__(self):
         if INDIRIZZO:
-            self.connessione = psycopg.connect(INDIRIZZO, row_factory=dict_row)
+            self.connessione = prendi_connessione()
         else:
             self.connessione = sqlite3.connect(FILE_LOCALE)
             self.connessione.row_factory = sqlite3.Row
@@ -37,11 +80,19 @@ class Database:
         return self
 
     def __exit__(self, tipo_errore, errore, traccia):
-        if tipo_errore is None:
-            self.connessione.commit()
+        try:
+            if tipo_errore is None:
+                self.connessione.commit()
+            else:
+                self.connessione.rollback()
+        except Exception:
+            # chissà in che stato è rimasta: non va riusata
+            self.connessione.close()
+            raise
+        if INDIRIZZO:
+            restituisci_connessione(self.connessione)
         else:
-            self.connessione.rollback()
-        self.connessione.close()
+            self.connessione.close()
 
     def esegui(self, sql: str, valori: tuple = ()):
         """Esegue un comando e restituisce il cursore."""

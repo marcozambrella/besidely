@@ -1,20 +1,11 @@
 /* Iscriversi ed entrare: a sinistra i personaggi sul ripiano, a destra il modulo. Sul telefono uno sotto l'altro. */
 
 .accesso {
-  --ripiano-a: 34rem; /* dove passa l'asse, dall'alto */
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
   grid-template-rows: auto 1fr;
   column-gap: 3rem;
   padding: 0 max(2rem, calc((100% - 78rem) / 2)) 2rem;
-}
-.accesso::before {
-  content: '';
-  position: absolute;
-  inset: var(--ripiano-a) 0 0;
-  z-index: -1;
-  background: linear-gradient(var(--ripiano) 0.7rem, rgb(0 0 0 / 0.28) 0.7rem 0.9rem, transparent 0.9rem);
-  background-color: var(--fronte);
 }
 .accesso .testata {
   padding: 1.6rem 0 0;
@@ -30,13 +21,6 @@
   grid-row: 1;
   grid-column: 1;
   align-self: start;
-}
-.personaggi {
-  position: absolute;
-  left: 0;
-  top: 8rem;
-  width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
-  height: calc(var(--ripiano-a) - 8rem + 0.7rem);
 }
 .motto {
   margin-top: calc(var(--ripiano-a) + 2.2rem);
@@ -103,7 +87,6 @@
 
 @media (max-width: 56rem) {
   .accesso {
-    --ripiano-a: 17rem;
     display: block;
     padding: 0 1rem 1.5rem;
   }
@@ -112,11 +95,6 @@
   }
   .marchio {
     font-size: 1.6rem;
-  }
-  .personaggi {
-    top: 4.6rem;
-    width: 100%;
-    height: calc(var(--ripiano-a) - 4.6rem + 0.6rem);
   }
   .accoglienza {
     position: static;

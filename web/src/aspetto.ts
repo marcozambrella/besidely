@@ -29,3 +29,22 @@ export const COLORI_CAPELLI: Record<string, { nome: string; colore: string }> = 
   biondo: { nome: 'Blond', colore: '#DDAE62' },
   menta: { nome: 'Mint', colore: '#7FB8A4' },
 }
+
+// Per felpa, maniche e pantaloni
+export const COLORI_VESTITI: { nome: string; colore: string }[] = [
+  { nome: 'Cream', colore: '#F3E7D3' },
+  { nome: 'Mustard', colore: '#D3A24C' },
+  { nome: 'Rust', colore: '#BC6350' },
+  { nome: 'Brick', colore: '#8E3B32' },
+  { nome: 'Plum', colore: '#7A4E57' },
+  { nome: 'Rose', colore: '#C98BA0' },
+  { nome: 'Sage', colore: '#6C8468' },
+  { nome: 'Teal', colore: '#2F6166' },
+  { nome: 'Blue', colore: '#4F7390' },
+  { nome: 'Denim', colore: '#3F5573' },
+  { nome: 'Sand', colore: '#D9C7A5' },
+  { nome: 'Charcoal', colore: '#33363D' },
+]
+
+// Gli oggetti del catalogo che hanno già il modello; gli altri per ora non si vedono addosso
+export const ACCESSORI_PRONTI = ['berretto', 'cappello_da_laurea', 'cappello_da_mago', 'occhiali_tondi']

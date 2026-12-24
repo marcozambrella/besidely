@@ -1,0 +1,85 @@
+# Tutto quello che serve a Render per mettere online Besidely, con il piano gratuito.
+# Su Render: New > Blueprint, si sceglie questo repo e Render chiede i valori segnati con "sync: false".
+# Li chiede solo la prima volta: una variabile segreta aggiunta qui dopo va scritta a mano nella pagina del servizio.
+# Campi disponibili: https://render.com/docs/blueprint-spec
+#
+# I due indirizzi onrender.com vengono dai nomi dei servizi. Se un nome è già preso Render ci aggiunge qualche lettera:
+# in quel caso vanno corretti INDIRIZZO_SITO e VITE_SERVER.
+
+services:
+  - type: web
+    name: besidely-server
+    runtime: python
+    plan: free # 512 MB di memoria e un decimo di processore, si addormenta dopo 15 minuti senza visite
+    region: ohio # la stessa del database su Neon
+    rootDir: server
+    # --compile-bytecode prepara i file di Python adesso, altrimenti li rifarebbe a ogni risveglio: 33 secondi invece di 13
+    buildCommand: uv sync --locked --no-dev --compile-bytecode
+    # un processo solo: le stanze aperte vivono nella sua memoria, un secondo processo non le vedrebbe.
+    # nel registro solo i guasti: ogni visita ci scriverebbe l'indirizzo di chi la fa, che noi non conserviamo
+    startCommand: >-
+      uv run --no-sync uvicorn app:app --host 0.0.0.0 --port $PORT
+      --workers 1 --ws-max-size 600000 --log-level warning
+    # non legge il database: Render la chiama ogni pochi secondi e Neon non si addormenterebbe mai
+    healthCheckPath: /api/salute
+    buildFilter:
+      paths:
+        - server/**
+        - web/src/*.json # catalogo, luoghi e mascotte li legge anche il server
+      ignoredPaths:
+        - server/prove_*.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.16
+      - key: INDIRIZZO_SITO
+        value: https://besidely.onrender.com
+      # indirizzo di Neon, quello con "-pooler" nel nome
+      - key: DATABASE_URL
+        sync: false
+      # nasconde gli indirizzi di rete salvati. Se cambia, le reti già contate sembrano tutte nuove
+      - key: SEGRETO_INDIRIZZI
+        generateValue: true
+      # 1 accende l'AI. Va cambiata qui e non nella pagina di Render, che al prossimo aggiornamento tornerebbe a questa
+      - key: AI_ACCESA
+        value: "0"
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      # comincia con wss://
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: PROXYCHECK_KEY
+        sync: false
+      # lungo e casuale: chi lo indovina non ha limiti
+      - key: CODICE_GIUDICI
+        sync: false
+
+  - type: web
+    name: besidely
+    runtime: static
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_SERVER
+        value: https://besidely-server.onrender.com
+      # i pacchetti li installa già il comando qui sopra
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+    routes:
+      # le pagine le sceglie il sito: qualunque indirizzo apre index.html
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # questi file cambiano nome quando cambia il contenuto: il browser può tenerli per sempre
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

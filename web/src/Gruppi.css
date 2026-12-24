@@ -1,0 +1,90 @@
+/* I gruppi: la polaroid accanto alla mascotte, la scelta della mascotte e quella del luogo */
+
+.polaroid {
+  position: absolute;
+  left: calc(50% - 7rem);
+  bottom: -0.2rem;
+  width: 4.4rem;
+  height: 5.2rem;
+  padding: 0.3rem 0.3rem 1rem;
+  object-fit: cover;
+  background: #fffdf8;
+  box-shadow: 0 0.2rem 0.4rem rgb(0 0 0 / 0.4);
+  transform: rotate(-7deg);
+}
+
+.scelta.mascotte > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr));
+}
+.scelta.mascotte label {
+  --alta: 5rem;
+  padding: 0.4rem 0.2rem;
+  font-size: 0.9rem;
+}
+
+.scelta.luoghi > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+}
+.scelta.luoghi label {
+  justify-items: stretch;
+  gap: 0.3rem;
+  padding: 0.35rem 0.35rem 0.45rem;
+  text-align: center;
+  line-height: 1.25;
+}
+.scelta.luoghi img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 0.45rem;
+  object-fit: cover;
+}
+
+.scelta label:has(:disabled) {
+  opacity: 0.5;
+}
+
+.carica {
+  position: relative;
+}
+.carica input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.carica:has(:focus-visible) {
+  outline: 3px solid var(--sole);
+  box-shadow: 0 0 0 5px var(--inchiostro);
+}
+
+.elenco {
+  display: grid;
+  gap: 0.4rem;
+}
+.elenco li {
+  --alta: 3.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.3rem 0.8rem 0.4rem 0.4rem;
+  border-radius: 0.8rem;
+  background: var(--carta-scura);
+}
+.elenco strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 46rem) {
+  .polaroid {
+    left: calc(50% - 5.4rem);
+    width: 3.4rem;
+    height: 4.1rem;
+    padding: 0.25rem 0.25rem 0.8rem;
+  }
+}

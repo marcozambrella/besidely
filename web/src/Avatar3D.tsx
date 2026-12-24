@@ -6,13 +6,10 @@ import { RoundedBox, useGLTF } from '@react-three/drei'
 import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
-import { CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
+import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
 import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
 
 // ---------- Colori ----------
-
-// Gli oggetti del catalogo che hanno già il modello; gli altri per ora non si vedono addosso
-const ACCESSORI_PRONTI = ['berretto', 'cappello_da_laurea', 'cappello_da_mago', 'occhiali_tondi']
 
 const FELPA = '#4F7390' // se il profilo non ha un colore
 const PANTALONI = '#3F5573'
@@ -356,6 +353,10 @@ function vivi(pezzi: Pezzi, tempo: number, respiro: number, voce: number, salta:
   pezzi.corpo.position.y = salta ? Math.abs(Math.sin(tempo * 6)) * 0.09 : 0
 }
 
+function chiudiOcchi(pezzi: Pezzi) {
+  pezzi.occhi.scale.y = 0.1
+}
+
 /** La stessa posa con una giuntura girata di qualche grado in più. */
 function dondola(posa: Posa, nome: Giuntura, gradi: number): Posa {
   const angoli = posa[nome] ?? {}
@@ -460,6 +461,15 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
         )}
     </>
   )
+}
+
+/** Carica i modelli di un avatar senza disegnarlo, e avvisa quando ci sono. Va dentro Suspense. */
+export function PreparaAvatar({ avatar, pronto }: { avatar: Avatar; pronto: () => void }) {
+  useGLTF(modelliDi(avatar), false)
+  useEffect(() => {
+    pronto()
+  }, [pronto])
+  return null
 }
 
 function posaPerMostrare(inMano: InMano, da: number): Posa {
@@ -577,20 +587,26 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
 
 interface ProprietaMascotteGruppo {
   quale: string // id in mascotte_gruppi.json
+  livello?: number // l'umore, da 0 a 5: a 0 dorme, dal 4 in su festeggia
   gesto?: Gesto | null
   calma?: boolean
 }
 
 /** La mascotte scelta da un gruppo: stessi nomi dei pezzi di Sid, quindi stesse pose. */
-export function MascotteGruppo3D({ quale, gesto, calma }: ProprietaMascotteGruppo) {
+export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMascotteGruppo) {
   const pezzi = usePezzi(indirizzoModello('gruppo_' + quale))
   const [fermo] = useState(() => vuoleCalma(calma))
+  const dorme = livello === 0
 
   useFrame(({ clock }, passati) => {
     const tempo = clock.elapsedTime
     let posa: Posa = POSE.in_piedi
-    if (gesto) {
+    if (dorme) {
+      posa = { ...posa, testa: { x: 10, y: 8 } }
+    } else if (gesto) {
       posa = { ...posa, ...POSE[gesto] }
+    } else if (livello !== undefined && livello >= 4) {
+      posa = { ...posa, ...POSE.festeggia }
     }
     if (!fermo) {
       posa = dondola(posa, 'busto', Math.sin(tempo * 2) * 1.6)
@@ -600,6 +616,9 @@ export function MascotteGruppo3D({ quale, gesto, calma }: ProprietaMascotteGrupp
     muoviBocca(pezzi, gesto ? 0.7 : 0)
     if (!fermo) {
       vivi(pezzi, tempo, Math.sin(tempo * 1.9) * 0.008, 0, gesto === 'festeggia')
+    }
+    if (dorme) {
+      chiudiOcchi(pezzi)
     }
   })
 

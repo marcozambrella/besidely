@@ -1,5 +1,6 @@
 // Piccole frasi che servono in più schermate, per scriverle sempre uguali.
 import { ErroreServer } from './api.ts'
+import type { Gruppo } from './api.ts'
 
 export function giorniScritti(giorni: number): string {
   if (giorni === 7) {
@@ -9,6 +10,17 @@ export function giorniScritti(giorni: number): string {
     return '1 day a week'
   }
   return giorni + ' days a week'
+}
+
+/** Solo chi è entrato davvero: gli invitati e chi aspetta non contano. */
+export function quantiMembri(gruppo: Gruppo): number {
+  return gruppo.persone.filter((persona) => persona.stato === 'membro').length
+}
+
+/** Da 1 a 7 giorni a settimana, per Scelta. */
+export const VOCI_GIORNI: { valore: string; testo: string }[] = []
+for (let giorni = 1; giorni <= 7; giorni++) {
+  VOCI_GIORNI.push({ valore: String(giorni), testo: String(giorni) })
 }
 
 /** Quello che si dice alla persona quando qualcosa non va. */

@@ -269,6 +269,8 @@ img {
   max-height: calc(100dvh - 2rem);
   border: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
 }
 .finestra::backdrop {
   background: rgb(13 22 27 / 0.62);
@@ -317,7 +319,7 @@ img {
   min-height: 100dvh;
   color: var(--scritta);
   background: var(--parete);
-  overflow: hidden;
+  overflow: clip; /* con hidden i pezzi "sticky" non resterebbero in vista */
 }
 .scena[data-luogo='lofi'] {
   --parete: #5e2b38;
@@ -442,14 +444,14 @@ img {
 /* ---------- Ripiani: ogni persona è un pupazzetto, il nome sta sulla fascia sotto ---------- */
 
 .mensola {
-  --figura: 14rem;
+  --figura: 15rem;
   --asse: 0.9rem;
   --nomi: 5.6rem;
   --riga: calc(var(--figura) + var(--asse) + var(--nomi));
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(10.9rem, 1fr));
   grid-auto-rows: var(--riga);
   align-content: start;
   padding: 2.5rem max(1.5rem, calc((100% - 78rem) / 2)) 1rem;
@@ -463,8 +465,9 @@ img {
   background:
     linear-gradient(
         var(--ripiano) 0 calc(var(--asse) - 3px),
-        rgb(0 0 0 / 0.28) calc(var(--asse) - 3px) var(--asse),
-        transparent var(--asse) calc(100% - 3rem),
+        rgb(0 0 0 / 0.3) calc(var(--asse) - 3px) var(--asse),
+        rgb(0 0 0 / 0.2) var(--asse),
+        transparent calc(var(--asse) + 1.6rem) calc(100% - 3rem),
         rgb(0 0 0 / 0.1)
       )
       0 0 / 100% var(--riga),
@@ -504,20 +507,6 @@ img {
   padding: 0.4rem 0.4rem 0;
   min-width: 0;
 }
-.posto .nome {
-  max-width: 100%;
-  font-size: 1.15rem;
-  font-weight: 900;
-  line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.posto .stato {
-  max-width: 100%;
-  font-size: 0.95rem;
-  line-height: 1.35;
-}
 /* tutto il posto si può toccare, non solo il nome */
 .posto .apri {
   position: static;
@@ -527,6 +516,27 @@ img {
   color: inherit;
   background: none;
   cursor: pointer;
+}
+.posto .nome {
+  max-width: 100%;
+  max-height: 2.9rem; /* due righe: i nomi dei gruppi arrivano a 30 lettere */
+  font-size: 1.15rem;
+  font-weight: 900;
+  line-height: 1.25;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.posto .stato {
+  max-width: 100%;
+  max-height: 2.7rem; /* due righe: i nomi dei corsi possono essere lunghi */
+  font-size: 0.95rem;
+  line-height: 1.4;
+  overflow: hidden;
+  text-wrap: balance;
+}
+.posto .link {
+  color: inherit;
 }
 .posto .apri::after {
   content: '';
@@ -552,8 +562,8 @@ img {
 }
 
 .ritratto {
-  width: calc(var(--alta, 14rem) * 0.78);
-  height: var(--alta, 14rem);
+  width: calc(var(--alta, 15rem) * 0.78);
+  height: var(--alta, 15rem);
   object-fit: contain;
   object-position: bottom;
 }
@@ -578,6 +588,149 @@ img {
 }
 .fiamma svg {
   overflow: visible;
+}
+
+/* ---------- Il palco: i personaggi in 3D su un ripiano a sinistra, un cartellino a destra ---------- */
+
+.palco {
+  --ripiano-a: 34rem; /* dove passa l'asse, dall'alto */
+}
+.palco::before {
+  content: '';
+  position: absolute;
+  inset: var(--ripiano-a) 0 0;
+  z-index: -1;
+  background: linear-gradient(
+    var(--ripiano) 0.7rem,
+    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
+    rgb(0 0 0 / 0.2) 0.9rem,
+    transparent 2.5rem
+  );
+  background-color: var(--fronte);
+}
+.personaggi {
+  position: absolute;
+  left: 0;
+  top: 8rem;
+  width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
+  height: calc(var(--ripiano-a) - 8rem + 0.7rem);
+}
+@media (max-width: 56rem) {
+  .palco {
+    --ripiano-a: 17rem;
+  }
+  .personaggi {
+    top: 4.6rem;
+    width: 100%;
+    height: calc(var(--ripiano-a) - 4.6rem + 0.6rem);
+  }
+}
+
+/* ---------- Quello che accompagna le figure e le loro finestre ---------- */
+
+.avviso {
+  margin: 1rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
+}
+
+/* la linguetta gialla di chi aspetta una risposta */
+.bandierina {
+  position: absolute;
+  top: -1.2rem;
+  z-index: 1;
+  padding: 0.15rem 0.7rem 0.25rem;
+  border-radius: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--sole);
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.3);
+}
+
+/* chi non c'è si vede meno; lo dice anche la scritta */
+.posto.offline .ritratto {
+  filter: grayscale(0.55) brightness(0.86);
+}
+.posto.studying .stato {
+  padding: 0 0.6rem 0.1rem;
+  border-radius: 0.5rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+
+/* la fiamma sta in piedi sul ripiano accanto alla persona, con il numero sull'asse */
+.posto .figura .fiamma {
+  position: absolute;
+  left: calc(50% + 3.4rem);
+  bottom: -0.55rem;
+  flex-direction: column;
+  gap: 0;
+}
+.posto .figura .fiamma > span:last-child {
+  min-width: 1.7rem;
+  margin-top: -0.35rem;
+  padding: 0 0.4rem;
+  border-radius: 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+
+.posto-libero {
+  display: grid;
+  place-items: center;
+  width: 6.2rem;
+  height: 9rem;
+  border: 3px dashed var(--scritta);
+  border-bottom: 0;
+  border-radius: 3.1rem 3.1rem 0 0;
+  background: rgb(0 0 0 / 0.12);
+}
+.posto-libero svg {
+  width: 2.8rem;
+  height: 2.8rem;
+}
+.posto:has(.posto-libero) .figura::before {
+  display: none;
+}
+
+.riga-codice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.riga-codice input {
+  flex: 1 1 9rem;
+  width: auto;
+}
+
+.insieme {
+  --alta: 11rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.insieme > div {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+.insieme .fiamma {
+  font: 400 2.6rem/1 var(--titoli);
+}
+.proposta {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 0.8rem 1rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--sole);
+}
+.pericoli {
+  gap: 0.2rem 1.2rem;
+  padding-top: 0.6rem;
+  border-top: 2px solid var(--carta-scura);
 }
 
 /* ---------- Telefono ---------- */
@@ -636,6 +789,17 @@ img {
   .posto .nome {
     font-size: 1.05rem;
   }
+  .posto .figura .fiamma {
+    left: calc(50% + 2.5rem);
+  }
+  .posto-libero {
+    width: 5rem;
+    height: 7rem;
+  }
+  .insieme {
+    --alta: 9rem;
+    gap: 0.4rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -663,4 +827,30 @@ img {
 }
 .risveglio p {
   max-width: 24rem;
+}
+
+/* ---------- Codici da condividere ---------- */
+
+.codice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.6rem 0.8rem 0.6rem 1rem;
+  border-radius: 0.8rem;
+  background: var(--carta-scura);
+}
+.codice strong {
+  font: 400 1.7rem/1.1 var(--titoli);
+  letter-spacing: 0.06em;
+}
+
+/* La tela dove si fotografano i personaggi: lavora fuori dallo schermo */
+.studio {
+  position: fixed;
+  left: -1000px;
+  top: 0;
+  width: 360px;
+  height: 476px;
+  pointer-events: none;
 }

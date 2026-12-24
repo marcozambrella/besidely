@@ -59,7 +59,7 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
     document.title = titolo + ' · Besidely'
   }, [titolo])
   return (
-    <div className="scena accesso" data-luogo="salotto">
+    <div className="scena palco accesso" data-luogo="salotto">
       <Panorama luogo="salotto" />
       <header className="testata">
         <p className="insegna marchio">Besidely</p>

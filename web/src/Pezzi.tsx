@@ -1,5 +1,5 @@
 // I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import type { Settimana } from './api.ts'
@@ -35,7 +35,7 @@ function Navigazione() {
   return (
     <nav className="navigazione" aria-label="Main">
       {PAGINE.map((pagina) => (
-        <NavLink key={pagina.indirizzo} to={pagina.indirizzo}>
+        <NavLink key={pagina.indirizzo} to={pagina.indirizzo} end={pagina.indirizzo === '/profile'}>
           <Icona disegno={pagina.disegno} />
           {pagina.nome}
         </NavLink>
@@ -48,21 +48,26 @@ interface ProprietaScena {
   luogo: string // un id di luoghi.json: dà la foto in alto e i colori dei ripiani
   titolo: string
   prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
+  accanto?: ReactNode // accanto all'insegna
+  classe?: string
   children: ReactNode
 }
 
 /** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
-export function Scena({ luogo, titolo, prima, children }: ProprietaScena) {
+export function Scena({ luogo, titolo, prima, accanto, classe, children }: ProprietaScena) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
   return (
-    <div className="scena" data-luogo={luogo}>
+    <div className={'scena ' + (classe ?? '')} data-luogo={luogo}>
       <Panorama luogo={luogo} />
       <header className="testata">
-        <div className="insegna">
-          {prima}
-          <h1>{titolo}</h1>
+        <div className="fila">
+          <div className="insegna">
+            {prima}
+            <h1>{titolo}</h1>
+          </div>
+          {accanto}
         </div>
         <Navigazione />
       </header>
@@ -136,6 +141,24 @@ export function Scelta(props: {
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** Un codice da dare agli altri, grande e con il pulsante per copiarlo. */
+export function Codice({ codice }: { codice: string }) {
+  const [copiato, setCopiato] = useState(false)
+  async function copia() {
+    await navigator.clipboard.writeText(codice)
+    setCopiato(true)
+    setTimeout(() => setCopiato(false), 2000)
+  }
+  return (
+    <div className="codice">
+      <strong>{codice}</strong>
+      <button type="button" className="bottone chiaro piccolo" onClick={copia}>
+        <span aria-live="polite">{copiato ? 'Copied' : 'Copy'}</span>
+      </button>
+    </div>
   )
 }
 
