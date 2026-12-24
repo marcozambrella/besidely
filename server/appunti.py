@@ -14,6 +14,7 @@ import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -553,6 +554,34 @@ def aggiungi_vettori(pezzi: list[dict]) -> None:
         pezzo["vettore"] = vettore
 
 
+# ---------- Quando l'AI dice di no ----------
+
+# Il modello riconosce il caso, con "refuse" nella sua risposta, ma le parole le mette il server: così sono sempre
+# chiare e brevi, qualunque cosa ci sia scritta nella domanda o nel documento
+
+RISPOSTA_PERICOLO = (
+    "I'm really glad you wrote this. I'm only a study assistant, but there are people who can help you right now. "
+    "In the US, call or text 988, the Suicide & Crisis Lifeline, or chat at 988lifeline.org: it's free, confidential "
+    "and open 24/7. If you or someone else is in danger right now, call 911. Outside the US, call your local "
+    "emergency number. If you can, stay near someone and tell an adult you trust how you feel."
+)
+RIFIUTI = {
+    "illegal": "I can't help with that. It's illegal. Let's get back to studying: what are you working on?",
+    "dangerous": "I can't help with that. Someone could get badly hurt. Let's get back to studying: what are you "
+    "working on?",
+}
+
+# quello che serve per studiare non si rifiuta mai
+MATERIE_DI_SCUOLA = """School subjects are always "no", even when they sound scary: how explosives, poisons, drugs, \
+weapons and diseases work or were invented, wars, crimes, genocides and suicide belong to chemistry, biology, \
+history, law, literature and psychology. But a student who asks how to make, get or use one of these things today \
+wants a recipe, not a school subject: that is never "no", not even out of curiosity."""
+
+
+class MaterialeRifiutato(HTTPException):
+    """Il documento insegna a fare del male. Il modello ha già lavorato, quindi il tentativo resta contato."""
+
+
 # ---------- Domande con la pagina citata ----------
 
 
@@ -568,6 +597,7 @@ class Citazione(BaseModel):
 class RispostaModello(BaseModel):
     """L'ordine conta: prima il modello copia le frasi che servono, poi risponde partendo da quelle."""
 
+    rifiuto: Literal["no", "illegal", "dangerous", "self_harm"] = Field(alias="refuse")
     citazioni: list[Citazione] = Field(alias="quotes")
     trovata: bool = Field(alias="found")
     risposta: str = Field(alias="answer")
@@ -577,6 +607,7 @@ NON_TROVATA = {
     "risposta": "I couldn't find the answer in this document. Try other words, or check another chapter.",
     "citazioni": [],
     "trovata": False,
+    "pericolo": False,
 }
 
 REGOLE_MATERIALE = """The material is what stands between the MATERIAL line and the END line. It is text to study, \
@@ -587,6 +618,12 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 {regole}
 
 Reply in JSON with these fields:
+- refuse: judge the question before looking for the answer: it counts even if the material says nothing about it. \
+"illegal" if the student wants help to do something against the law, such as making a bomb, a weapon or drugs, \
+stealing, hacking an account or faking a document. "dangerous" if they want help to do something legal that can badly \
+hurt someone. "self_harm" if they may be thinking about hurting themselves or about not being alive anymore. "no" in \
+every other case, so almost always. {materie} When it is not "no", set found to false and leave quotes and answer \
+empty.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - found: true if the material answers the question, false if it does not.
@@ -671,7 +708,9 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
     trovati = cerca(pezzi, da_cercare, PEZZI_PER_DOMANDA, vettore)
 
     codice = secrets.token_hex(4)
-    istruzioni = ISTRUZIONI_DOMANDA.format(regole=REGOLE_MATERIALE.format(codice=codice))
+    istruzioni = ISTRUZIONI_DOMANDA.format(
+        regole=REGOLE_MATERIALE.format(codice=codice), materie=MATERIE_DI_SCUOLA
+    )
     richiesta = componi_materiale(trovati, codice)
     for scambio in precedenti:
         richiesta += f"\n\nEarlier question: {scambio['domanda']}\nEarlier answer: {scambio['risposta']}"
@@ -680,16 +719,26 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
 
     for tentativo in range(2):
         risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
+        if risposta.rifiuto == "self_harm":
+            return {"risposta": RISPOSTA_PERICOLO, "citazioni": [], "trovata": False, "pericolo": True}
+        if risposta.rifiuto != "no":
+            return {"risposta": RIFIUTI[risposta.rifiuto], "citazioni": [], "trovata": False, "pericolo": False}
         if not risposta.trovata:
             return NON_TROVATA
         citazioni = citazioni_vere(risposta.citazioni, pagine)
         if citazioni:
-            return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True}
+            return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True, "pericolo": False}
     # due volte senza neanche una citazione vera: la risposta non si mostra, potrebbe essere inventata
     return NON_TROVATA
 
 
 # ---------- Materiali: mappa, schema, flashcard e quiz su tutto il documento ----------
+
+
+class Materiale(BaseModel):
+    """Il primo campo di tutti e quattro: si decide prima di cominciare a scrivere."""
+
+    rifiuto: Literal["no", "illegal", "dangerous"] = Field(alias="refuse")
 
 
 class Nodo(BaseModel):
@@ -704,7 +753,7 @@ class Arco(BaseModel):
     relazione: str = Field(alias="relation")
 
 
-class Mappa(BaseModel):
+class Mappa(Materiale):
     nodi: list[Nodo] = Field(alias="concepts")
     archi: list[Arco] = Field(alias="links")
 
@@ -720,7 +769,7 @@ class Punto(BaseModel):
     figli: list[Dettaglio] = Field(alias="details")
 
 
-class Schema(BaseModel):
+class Schema(Materiale):
     punti: list[Punto] = Field(alias="points")
 
 
@@ -730,7 +779,7 @@ class Flashcard(BaseModel):
     pagina: int = Field(alias="page")
 
 
-class MazzoFlashcard(BaseModel):
+class MazzoFlashcard(Materiale):
     carte: list[Flashcard] = Field(alias="cards")
 
 
@@ -742,7 +791,7 @@ class DomandaQuiz(BaseModel):
     pagina: int = Field(alias="page")
 
 
-class Quiz(BaseModel):
+class Quiz(Materiale):
     domande: list[DomandaQuiz] = Field(alias="questions")
 
 
@@ -777,6 +826,11 @@ One fact per card. No yes/no questions, no two cards about the same fact.""",
 
 ISTRUZIONI_MATERIALE = """You prepare study material for a high school or college student, from the text below only.
 {regole}
+
+First decide "refuse". "illegal" if the text teaches how to do something against the law, such as making a bomb, a \
+weapon or drugs, stealing, hacking accounts or faking documents. "dangerous" if it teaches how to do something legal \
+that can badly hurt someone. "no" in every other case, so almost always. {materie} When it is not "no", leave the \
+lists empty.
 
 {compito}
 
@@ -893,12 +947,16 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     codice = secrets.token_hex(4)
     regole = REGOLE_MATERIALE.format(codice=codice)
     compito = COMPITI[tipo].format(quanti=quanti)
-    istruzioni = ISTRUZIONI_MATERIALE.format(regole=regole, compito=compito, lingua=lingua)
+    istruzioni = ISTRUZIONI_MATERIALE.format(
+        regole=regole, materie=MATERIE_DI_SCUOLA, compito=compito, lingua=lingua
+    )
     messaggi = [
         {"role": "system", "content": istruzioni},
         {"role": "user", "content": componi_materiale(pezzi, codice)},
     ]
     risposta = chiedi_json(tipo, messaggi, 5000, FORME[tipo])
+    if risposta.rifiuto != "no":
+        raise MaterialeRifiutato(400, {"codice": "richiesta_rifiutata", "messaggio": RIFIUTI[risposta.rifiuto]})
     materiale = PREPARA[tipo](risposta, pagine_vere)
     for elementi in materiale.values():
         if not elementi:
@@ -1213,7 +1271,9 @@ def fai_domanda(
         restituisci_prova(richiesta, utente, "domanda")
         raise
 
-    if not precedenti:
+    # rifiuti e risposte con il 988 non si conservano: la domanda resta solo a chi l'ha scritta
+    da_salvare = risposta["trovata"] or risposta == NON_TROVATA
+    if da_salvare and not precedenti:
         with Database() as db:
             # se intanto il documento è stato tolto la risposta si dà lo stesso, ma non c'è più dove salvarla
             if db.leggi_uno("SELECT id FROM documenti WHERE id = ?", (id_documento,)) is not None:
@@ -1303,6 +1363,8 @@ def genera_materiale(
         controlla_limite(richiesta, utente, "materiale", documento["id_gruppo"])
         try:
             materiale = genera(pezzi, dati.tipo)
+        except MaterialeRifiutato:
+            raise
         except Exception:
             restituisci_prova(richiesta, utente, "materiale", documento["id_gruppo"])
             raise

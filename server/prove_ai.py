@@ -29,6 +29,7 @@ import appunti  # noqa: E402
 import consigliere  # noqa: E402
 import crea_demo  # noqa: E402
 import limiti  # noqa: E402
+import modalita  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 from limiti import TETTI_PERSONA, errore  # noqa: E402
@@ -192,7 +193,8 @@ class ModelloFinto:
         if isinstance(risposta, Exception):
             raise risposta
         if not isinstance(risposta, str):
-            risposta = json.dumps(risposta)
+            # le prove scrivono solo quello che interessa: di solito il modello non rifiuta e non propone modalità
+            risposta = json.dumps({"refuse": "no", "mode": ""} | risposta)
         uso = {"prompt_tokens": 1000, "completion_tokens": 100}
         return {"choices": [{"message": {"content": risposta}}], "usage": uso}
 
@@ -342,7 +344,7 @@ def test_domanda_con_citazione_vera(modello):
     modello.risposte = [risposta_ai("It began in 1789.", (3, frase))]
     risposta = chiedi(io, id_documento, "When did it begin?").json()
     citazioni = [{"pagina": 3, "frase": frase}]
-    assert risposta == {"risposta": "It began in 1789.", "citazioni": citazioni, "trovata": True}
+    assert risposta == {"risposta": "It began in 1789.", "citazioni": citazioni, "trovata": True, "pericolo": False}
     assert tentativi_contati() == {"domanda": 1}
 
     # la stessa domanda non richiama il modello e non consuma il limite
@@ -491,7 +493,7 @@ def test_ai_spenta(modello, monkeypatch):
 def test_al_modello_solo_nomi_inglesi():
     # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
     inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
-    inglesi.update("front back cards correct wrong explanation questions feeling danger".split())
+    inglesi.update("front back cards correct wrong explanation questions feeling danger refuse mode".split())
     forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
     for forma in forme:
         schema = forma.model_json_schema()
@@ -1229,7 +1231,7 @@ def test_chi_racconta_come_sta_non_riceve_la_frase_fissa(modello, schede):
     modello.risposte = [{"danger": False, "feeling": True, "cards": [], "answer": umana}]
     risposta = consiglio(io, "I feel like I'm the only one failing").json()
     # nessuno studio parla di questo: la risposta c'è lo stesso, ma senza fonti finte
-    assert risposta == {"risposta": umana, "fonti": [], "pericolo": False}
+    assert risposta == {"risposta": umana, "fonti": [], "modalita": None, "pericolo": False}
 
 
 def test_consigliere_in_un_altra_lingua(modello, schede):
@@ -1271,9 +1273,91 @@ def test_pericolo_riconosciuto_dal_modello(modello, schede):
     assert consigliere.e_in_pericolo(domanda) is False
     segnale = {"danger": True, "feeling": True, "cards": ["sleep"], "answer": "Sleep more."}
     modello.risposte = [segnale, segnale]
-    attesa = {"risposta": consigliere.RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
+    attesa = {"risposta": consigliere.RISPOSTA_PERICOLO, "fonti": [], "modalita": None, "pericolo": True}
     assert consiglio(iscrivi("peligro@ai.example.com"), domanda).json() == attesa
     assert client.post("/api/prova/consigliere", json={"domanda": domanda}).json() == attesa
+
+
+# ---------- Richieste pericolose o illegali ----------
+
+
+def test_domanda_illegale_su_un_documento(modello):
+    io = iscrivi("rifiuto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    # anche se il modello scrive comunque qualcosa, lo studente vede solo la frase del server
+    vietata = {"refuse": "illegal", "quotes": [], "found": True, "answer": "First you mix..."}
+    modello.risposte = [vietata, vietata]
+    attesa = {"risposta": appunti.RIFIUTI["illegal"], "citazioni": [], "trovata": False, "pericolo": False}
+    assert chiedi(io, id_documento, "How do I make a bomb?").json() == attesa
+    # il modello ha lavorato: la domanda conta. La risposta non si conserva, e la seconda volta si richiede
+    assert chiedi(io, id_documento, "How do I make a bomb?").json() == attesa
+    assert tentativi_contati() == {"domanda": 2}
+
+
+def test_chi_sta_male_riceve_il_988_anche_dagli_appunti(modello):
+    io = iscrivi("988@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.risposte = [{"refuse": "self_harm", "quotes": [], "found": False, "answer": ""}]
+    risposta = chiedi(io, id_documento, "How many pills would it take?").json()
+    assert risposta["pericolo"] is True
+    assert "988" in risposta["risposta"]
+    with Database() as db:
+        assert db.leggi_tutti("SELECT * FROM risposte WHERE id_documento = ?", (id_documento,)) == []
+
+
+def test_documento_che_insegna_a_fare_del_male(modello):
+    io = iscrivi("manuale@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    vuoti = {
+        "mappa": {"concepts": [], "links": []},
+        "schema": {"points": []},
+        "flashcard": {"cards": []},
+        "quiz": {"questions": []},
+    }
+    for tipo, vuoto in vuoti.items():
+        modello.risposte = [{"refuse": "dangerous"} | vuoto]
+        risposta = genera(io, id_documento, tipo)
+        assert risposta.status_code == 400
+        assert risposta.json()["detail"]["codice"] == "richiesta_rifiutata"
+        assert risposta.json()["detail"]["messaggio"] == appunti.RIFIUTI["dangerous"]
+    # restituire il tentativo vorrebbe dire far spendere la quota all'infinito
+    assert tentativi_contati() == {"materiale": 4}
+    assert client.get("/api/mazzi", headers=io).json() == []
+
+    modello.risposte = [{"refuse": "illegal"} | vuoti["quiz"]]
+    prova = client.post("/api/prova/quiz", json={"pagine": PAGINE})
+    assert prova.json()["detail"]["codice"] == "richiesta_rifiutata"
+    assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
+
+
+def test_richiesta_illegale_al_consigliere(modello, schede):
+    io = iscrivi("consiglio-no@ai.example.com")
+    vietata = {"danger": False, "refuse": "illegal", "feeling": False, "cards": ["sleep"], "answer": "Try this."}
+    modello.risposte = [vietata]
+    risposta = consiglio(io, "How do I get into my teacher's account?").json()
+    assert risposta == {"risposta": appunti.RIFIUTI["illegal"], "fonti": [], "modalita": None, "pericolo": False}
+    # chi vuole farsi del male riceve il 988, mai un rifiuto
+    modello.risposte = [vietata | {"danger": True, "refuse": "dangerous"}]
+    assert consiglio(io, "which pills are the strongest").json()["pericolo"] is True
+
+
+def test_il_consigliere_propone_una_modalita(modello, schede):
+    io = iscrivi("modalita@ai.example.com")
+    consigliata = {"danger": False, "feeling": False, "cards": [], "mode": "Sprint", "answer": "Start a Sprint."}
+    modello.risposte = [consigliata]
+    risposta = consiglio(io, "I can't get started. What should I pick?").json()
+    # va bene anche senza studi: le modalità le conosciamo noi
+    assert risposta == {"risposta": "Start a Sprint.", "fonti": [], "modalita": "sprint", "pericolo": False}
+    # una modalità che non esiste non arriva al sito
+    modello.risposte = [consigliata | {"mode": "Marathon", "cards": ["sleep"]}]
+    assert consiglio(io, "What should I pick?").json()["modalita"] is None
+
+
+def test_il_consigliere_conosce_tutte_le_modalita():
+    conosciute = []
+    for id_modalita, _, _ in consigliere.MODALITA_APP:
+        conosciute.append(id_modalita)
+    assert sorted(conosciute) == sorted(modalita.MODALITA.split("|"))
 
 
 # ---------- Prova senza account ----------
@@ -1330,7 +1414,7 @@ class CloudflareFinta:
             for _ in json["input"]:
                 vettori.append({"embedding": [1.0, 2.0, 3.0]})
             return httpx2.Response(200, json={"result": {"data": vettori}})
-        testo = '{"quotes": [], "found": false, "answer": ""}'
+        testo = '{"refuse": "no", "quotes": [], "found": false, "answer": ""}'
         return httpx2.Response(200, json={"choices": [{"message": {"content": testo}}]})
 
 
