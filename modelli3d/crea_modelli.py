@@ -3,6 +3,7 @@
 # Uso:
 #   python crea_modelli.py --glb CARTELLA          salva i modelli per il sito (.glb)
 #   python crea_modelli.py --anteprime CARTELLA    salva le immagini di prova (.png)
+#   python crea_modelli.py --negozio CARTELLA      salva le foto degli oggetti in vendita (.webp)
 #
 # Regole di questo file:
 # - in Blender z è l'alto e il davanti guarda verso -y; nel sito (three.js) diventa y in alto e davanti +z;
@@ -72,6 +73,11 @@ RUVIDITA = {
     "pantaloni": 0.65,
     "scarpe": 0.55,
     "montatura": 0.25,
+    "montatura_scura": 0.25,
+    "lenti": 0.12,
+    "oro": 0.28,
+    "gemma": 0.15,
+    "smalto": 0.25,
 }
 
 
@@ -276,6 +282,62 @@ def scatola_morbida(centro, misure, tondo=0.35, passi=3):
             angoli.append(vertice.index)
         facce.append(tuple(angoli))
     lavoro.free()
+    return vertici, facce
+
+
+def foglio(righe, spessore):
+    """Una stoffa: una griglia di punti (righe tutte lunghe uguali) con un po' di spessore."""
+    quante_righe = len(righe)
+    quante_colonne = len(righe[0])
+    davanti = []
+    dietro = []
+    for riga in range(quante_righe):
+        for colonna in range(quante_colonne):
+            lungo_riga = (Vector(righe[riga][min(colonna + 1, quante_colonne - 1)])
+                          - Vector(righe[riga][max(colonna - 1, 0)]))
+            lungo_colonna = (Vector(righe[min(riga + 1, quante_righe - 1)][colonna])
+                             - Vector(righe[max(riga - 1, 0)][colonna]))
+            fuori = lungo_riga.cross(lungo_colonna).normalized() * spessore / 2
+            davanti.append(tuple(Vector(righe[riga][colonna]) + fuori))
+            dietro.append(tuple(Vector(righe[riga][colonna]) - fuori))
+    altra_parte = len(davanti)
+    facce = []
+    for riga in range(quante_righe - 1):
+        for colonna in range(quante_colonne - 1):
+            a = riga * quante_colonne + colonna
+            b = a + quante_colonne
+            facce.append((a, a + 1, b + 1, b))
+            facce.append((altra_parte + b, altra_parte + b + 1, altra_parte + a + 1, altra_parte + a))
+    # il bordo tutto intorno, che chiude le due facce
+    bordo = []
+    for colonna in range(quante_colonne - 1):
+        bordo.append((colonna, colonna + 1))
+        fondo = (quante_righe - 1) * quante_colonne + colonna
+        bordo.append((fondo + 1, fondo))
+    for riga in range(quante_righe - 1):
+        inizio = riga * quante_colonne
+        fine = inizio + quante_colonne - 1
+        bordo.append((inizio + quante_colonne, inizio))
+        bordo.append((fine, fine + quante_colonne))
+    for a, b in bordo:
+        facce.append((a, altra_parte + a, altra_parte + b, b))
+    return davanti + dietro, facce
+
+
+def stella(raggio, spessore):
+    """Una stella a cinque punte, bombata, nell'origine e rivolta verso -y."""
+    vertici = [(0, -spessore, 0), (0, spessore, 0)]
+    for punta in range(10):
+        lontano = raggio
+        if punta % 2 == 1:
+            lontano = raggio * 0.5
+        giro = math.pi * punta / 5
+        vertici.append((lontano * math.sin(giro), 0, lontano * math.cos(giro)))
+    facce = []
+    for punta in range(10):
+        dopo = (punta + 1) % 10
+        facce.append((0, 2 + punta, 2 + dopo))
+        facce.append((1, 2 + dopo, 2 + punta))
     return vertici, facce
 
 
@@ -712,8 +774,147 @@ def cappello_da_mago():
     return pezzi
 
 
+def cappellino():
+    tela = materiale("tela", "#B8432F")
+    chiara = materiale("tela_chiara", "#FFF3DC")
+    pezzi = [(fondi([calotta(0.052), ellissoide((0, 0.01, 0.19), (0.32, 0.3, 0.26))], 700, lisciate=6), tela)]
+    # la visiera parte dal bordo davanti e scende un po'
+    righe = []
+    for passo in range(6):
+        quota = passo / 5
+        riga = []
+        for colonna in range(15):
+            giro = -56 + 8 * colonna
+            bordo = punto_testa(direzione_da_gradi(giro, 27), 0.03)
+            avanti = 0.31 * quota * math.cos(math.radians(giro * 1.45))
+            riga.append((bordo.x * (1 + 0.04 * quota), bordo.y - avanti, bordo.z + 0.02 - 0.22 * avanti - 0.2 * quota * bordo.x ** 2))
+        righe.append(riga)
+    pezzi.append((foglio(righe, 0.024), tela))
+    pezzi.append((ellissoide((0, 0.01, 0.452), (0.03, 0.03, 0.016), 12, 8), chiara))
+    posto = punto_testa(direzione_da_gradi(0, 50), 0.093)
+    girata = Matrix.Translation(posto) @ Matrix.Rotation(math.radians(-38), 4, "X")
+    pezzi.append((sposta(stella(0.075, 0.022), girata), chiara))
+    return pezzi
+
+
+def cilindro():
+    stoffa = materiale("feltro", "#2C2A33")
+    fascia = materiale("fascia", "#A3341F")
+    inclinato = Matrix.Translation((0, 0.01, 0.13)) @ Matrix.Rotation(math.radians(-13), 4, "X")
+    tesa = tornio([(0, 0.03), (0.3, 0.028), (0.45, 0.03), (0.485, 0.02), (0.45, -0.012), (0.3, -0.014), (0, -0.014)],
+                  32, 2, 2.0)
+    canna = tornio([(0, 0.42), (0.25, 0.42), (0.318, 0.405), (0.322, 0.37), (0.304, 0.22), (0.325, 0.05), (0.33, 0.0),
+                    (0, 0.0)], 32, 2, 2.0)
+    pezzi = [(fondi([sposta(tesa, inclinato), sposta(canna, inclinato), calotta(0.05)], 1300, lisciate=3), stoffa)]
+    nastro = tornio([(0, 0.165), (0.32, 0.165), (0.337, 0.155), (0.365, 0.062), (0.355, 0.05), (0, 0.05)], 32, 1, 2.0)
+    pezzi.append((sposta(nastro, inclinato), fascia))
+    return pezzi
+
+
+def fiocco():
+    stoffa = materiale("nastro", "#C9415A")
+    pezzi = []
+    for lato in (1, -1):
+        cappio = tubo([(lato * 0.02, 0, 0), (lato * 0.08, 0, 0.014), (lato * 0.15, 0, 0.022)], [0.024, 0.062, 0.07], 14, 3)
+        coda = tubo([(lato * 0.015, 0, -0.01), (lato * 0.05, 0, -0.075), (lato * 0.075, 0, -0.135)], [0.02, 0.03, 0.036], 10, 3)
+        pezzi.append((sposta(cappio, Matrix.Scale(0.55, 4, (0, 1, 0))), stoffa))
+        pezzi.append((sposta(coda, Matrix.Scale(0.4, 4, (0, 1, 0))), stoffa))
+    pezzi.append((ellissoide((0, -0.012, 0), (0.036, 0.042, 0.04), 12, 8), stoffa))
+    # da una parte, dove finisce la fronte
+    posto = punto_testa(direzione_da_gradi(34, 50), 0.085)
+    girato = Matrix.Translation(posto) @ Matrix.Rotation(math.radians(26), 4, "Z")
+    girato = girato @ Matrix.Rotation(math.radians(18), 4, "Y") @ Matrix.Rotation(math.radians(-32), 4, "X")
+    appoggiati = []
+    for forma, colore in pezzi:
+        appoggiati.append((sposta(forma, girato), colore))
+    return appoggiati
+
+
+def arco_sulla_testa(da, a, fuori, y):
+    """Punti di un cerchietto da un orecchio all'altro. Gradi: 0 = orecchio sx, 90 = in cima."""
+    punti = []
+    for passo in range(13):
+        gradi = math.radians(da + (a - da) * passo / 12)
+        punto = punto_testa((math.cos(gradi), y, math.sin(gradi)), fuori)
+        punti.append(tuple(punto))
+    return punti
+
+
+def cuffie():
+    guscio_cuffie = materiale("cuffie", "#2F6F73")
+    morbido = materiale("cuscinetti", "#33302E")
+    archetto = materiale("archetto", "#FFF3DC")
+    pezzi = [(tubo(arco_sulla_testa(4, 176, 0.08, 0.0), [0.026] * 13, 12, 2), archetto)]
+    di_lato = Matrix.Rotation(math.radians(90), 4, "Y")
+    for lato in (1, -1):
+        cuscinetto = ciambella((0, 0, 0), 0.075, 0.068, 0.036, 22, 10)
+        pezzi.append((sposta(cuscinetto, Matrix.Translation((lato * 0.415, 0.01, -0.05)) @ di_lato), morbido))
+        coppa = tornio([(0, 0.042), (0.07, 0.04), (0.098, 0.02), (0.104, -0.012), (0.09, -0.035), (0, -0.036)], 24, 2, 2.0)
+        if lato > 0:
+            giro = di_lato
+        else:
+            giro = Matrix.Rotation(math.radians(-90), 4, "Y")
+        pezzi.append((sposta(coppa, Matrix.Translation((lato * 0.465, 0.01, -0.05)) @ giro), guscio_cuffie))
+    return pezzi
+
+
+def orecchie_da_gatto():
+    pelo = materiale("pelo", "#4A3A44")
+    interno = materiale("interno", "#EFA7A0")
+    pezzi = [(tubo(arco_sulla_testa(18, 162, 0.045, -0.12), [0.014] * 13, 8, 2), pelo)]
+    for lato in (1, -1):
+        base = punto_testa((lato * 0.62, -0.2, 0.78), 0.03)
+        posto = Matrix.Translation(base) @ Matrix.Rotation(lato * math.radians(24), 4, "Y")
+        for largo, alto, avanti, colore in ((0.112, 0.25, 0.0, pelo), (0.07, 0.175, -0.034, interno)):
+            orecchio = tubo([(0, 0, 0), (0, 0, alto * 0.45), (0, 0, alto * 0.85)], [largo, largo * 0.66, largo * 0.16], 16, 4)
+            orecchio = sposta(orecchio, Matrix.Translation((0, avanti, 0.01)) @ Matrix.Scale(0.42, 4, (0, 1, 0)))
+            pezzi.append((sposta(orecchio, posto), colore))
+    return pezzi
+
+
+def corona():
+    oro = materiale("oro", "#E5AE34")
+    gemma = materiale("gemma", "#B8304A")
+    in_basso = []
+    in_mezzo = []
+    in_alto = []
+    # la striscia comincia e finisce dietro; cinque punte, e tra una e l'altra si abbassa
+    for passo in range(81):
+        giro = 2 * math.pi * passo / 80 + math.pi / 2
+        onda = 5 * passo / 80 % 1
+        punta = abs(2 * onda - 1)
+        in_basso.append((0.228 * math.cos(giro), 0.218 * math.sin(giro), 0.0))
+        in_mezzo.append((0.236 * math.cos(giro), 0.226 * math.sin(giro), 0.075))
+        alto = 0.1 + 0.115 * punta
+        largo = 1 + 0.16 * alto
+        in_alto.append((0.236 * largo * math.cos(giro), 0.226 * largo * math.sin(giro), alto))
+    pezzi = [(foglio([in_basso, in_mezzo, in_alto], 0.026), oro)]
+    pezzi.append((ciambella((0, 0, 0.008), 0.232, 0.222, 0.022, 40, 8), oro))
+    for punta in range(5):
+        giro = 2 * math.pi * punta / 5 + math.pi / 2
+        pezzi.append((ellissoide((0.246 * math.cos(giro), 0.236 * math.sin(giro), 0.228), (0.03, 0.03, 0.03), 12, 8), oro))
+        tra_due = giro + math.pi / 5
+        pietra = ellissoide((0.25 * math.cos(tra_due), 0.24 * math.sin(tra_due), 0.06), (0.026, 0.026, 0.03), 10, 8)
+        pezzi.append((pietra, gemma))
+    inclinata = Matrix.Translation((0, 0.02, 0.335)) @ Matrix.Rotation(math.radians(-6), 4, "X")
+    storte = []
+    for forma, colore in pezzi:
+        storte.append((sposta(forma, inclinata), colore))
+    return storte
+
+
 # i nomi sono gli id del catalogo (web/src/catalogo.json)
-CAPPELLI = {"berretto": berretto, "cappello_da_laurea": cappello_da_laurea, "cappello_da_mago": cappello_da_mago}
+CAPPELLI = {
+    "berretto": berretto,
+    "cappellino": cappellino,
+    "cilindro": cilindro,
+    "cappello_da_laurea": cappello_da_laurea,
+    "cappello_da_mago": cappello_da_mago,
+    "fiocco": fiocco,
+    "cuffie": cuffie,
+    "orecchie_da_gatto": orecchie_da_gatto,
+    "corona": corona,
+}
 
 
 def crea_cappello(nome, genitore=None):
@@ -727,6 +928,10 @@ ALTEZZA_ANCHE = 0.36
 ALTEZZA_COLLO = 0.48      # dal perno del busto
 CENTRO_TESTA = 0.3        # dal collo
 ALTEZZA_OCCHI = -0.035    # dal centro della testa
+
+# (raggio, altezza) dall'alto in basso, dal perno del busto
+PROFILO_TORACE = [(0, 0.51), (0.1, 0.5), (0.16, 0.46), (0.198, 0.38), (0.225, 0.27), (0.242, 0.15), (0.236, 0.05),
+                  (0.2, -0.015), (0.1, -0.035), (0, -0.04)]
 
 
 def crea_testa(genitore, materiali, colori):
@@ -800,8 +1005,7 @@ def crea_busto(genitore, materiali):
     """Felpa con cappuccio: tronco, tasca, cordini ed elastico in fondo."""
     maglia = materiali["maglia"]
     bordi = materiali["bordi"]
-    tronco = tornio([(0, 0.51), (0.1, 0.5), (0.16, 0.46), (0.198, 0.38), (0.225, 0.27), (0.242, 0.15), (0.236, 0.05),
-                     (0.2, -0.015), (0.1, -0.035), (0, -0.04)], 24, 1, 2.3, 0.84)
+    tronco = tornio(PROFILO_TORACE, 24, 1, 2.3, 0.84)
     cappuccio = fondi([ciambella((0, 0.02, 0.475), 0.17, 0.15, 0.058, 32, 12, inclina=0.035),
                        ellissoide((0, 0.17, 0.4), (0.165, 0.08, 0.125), 20, 14)], 480, lisciate=8)
     tasca = scatola_morbida((0, -0.176, 0.12), (0.13, 0.034, 0.062), 0.75, 2)
@@ -870,6 +1074,197 @@ def occhiali(montatura):
                            [0.01, 0.01, 0.01], 6, 2), montatura))
     pezzi.append((tubo([(-0.06, -0.366, -0.025), (0, -0.372, -0.012), (0.06, -0.366, -0.025)], [0.01, 0.01, 0.01], 6, 2), montatura))
     return pezzi
+
+
+def occhiali_da_sole():
+    montatura = materiale("montatura_scura", "#2A2426")
+    lenti = materiale("lenti", "#3B2F55")
+    pezzi = []
+    for lato in (1, -1):
+        giro = Matrix.Translation((lato * 0.14, -0.352, ALTEZZA_OCCHI - 0.004)) @ Matrix.Rotation(lato * math.radians(13), 4, "Z")
+        pezzi.append((sposta(scatola_morbida((0, 0, 0), (0.102, 0.013, 0.08), 0.86, 3), giro), montatura))
+        pezzi.append((sposta(scatola_morbida((0, -0.007, -0.005), (0.084, 0.013, 0.061), 0.88, 3), giro), lenti))
+        pezzi.append((tubo([(lato * 0.228, -0.326, 0.01), (lato * 0.325, -0.24, 0.0), (lato * 0.385, -0.02, -0.02)],
+                           [0.014, 0.013, 0.012], 8, 2), montatura))
+    pezzi.append((tubo([(-0.06, -0.37, 0.012), (0, -0.377, 0.018), (0.06, -0.37, 0.012)], [0.013] * 3, 8, 2), montatura))
+    return pezzi
+
+
+# ------------------------------------------------------------------ vestiti, zaini e tazza
+# Misure dal perno del busto: nel sito basta appenderli a "busto". La tazza parte invece dal palmo della mano.
+
+def punto_torace(giro, altezza, fuori=0.0):
+    """Il punto della felpa a una certa altezza. giro 0 = davanti, 90 = verso sx, 180 = dietro."""
+    altezze = []
+    raggi = []
+    for raggio, z in reversed(PROFILO_TORACE):
+        altezze.append(z)
+        raggi.append(raggio)
+    raggio = float(np.interp(altezza, altezze, raggi)) + fuori
+    g = math.radians(giro)
+    norma = (abs(math.sin(g)) ** 2.3 + abs(math.cos(g)) ** 2.3) ** (1 / 2.3)
+    return raggio * math.sin(g) / norma, -raggio * math.cos(g) / norma * 0.84, altezza
+
+
+def fascia_torace(sopra, sotto, fuori):
+    """Una striscia di stoffa che gira tutto attorno alla felpa."""
+    alto = -punto_torace(0, sopra)[1] / 0.84
+    basso = -punto_torace(0, sotto)[1] / 0.84
+    profilo = [(0, sopra), (alto, sopra), (alto + fuori, sopra - 0.006), (basso + fuori, sotto + 0.006), (basso, sotto),
+               (0, sotto)]
+    return tornio(profilo, 32, 1, 2.3, 0.84)
+
+
+def sciarpa():
+    lana = materiale("lana_sciarpa", "#D9812F")
+    righe = materiale("righe_sciarpa", "#FFF3DC")
+    pezzi = [(ciambella((0, 0.0, 0.458), 0.205, 0.19, 0.06, 32, 12, inclina=0.03), lana)]
+    pezzi.append((ciambella((0, -0.006, 0.495), 0.19, 0.178, 0.045, 32, 10, inclina=0.05), lana))
+    lembi = [(0.085, 0.13, -0.236, 5), (0.012, 0.23, -0.252, -4)]
+    for x, fondo, y, storto in lembi:
+        su = Matrix.Translation((x, y, 0.43)) @ Matrix.Rotation(math.radians(storto), 4, "Y")
+        lungo = (0.43 - fondo) / 2
+        pezzi.append((sposta(scatola_morbida((0, 0, -lungo), (0.05, 0.02, lungo), 0.3, 3), su), lana))
+        for riga in (0.05, 0.085):
+            z = -2 * lungo + riga
+            pezzi.append((sposta(scatola_morbida((0, 0, z), (0.0515, 0.022, 0.009), 0.3, 2), su), righe))
+        for frangia in range(4):
+            dove = -0.036 + 0.024 * frangia
+            filo = tubo([(dove, 0, -2 * lungo + 0.01), (dove, 0, -2 * lungo - 0.028)], [0.009, 0.008], 6, 1)
+            pezzi.append((sposta(filo, su), righe))
+    return pezzi
+
+
+def felpa_con_cappuccio():
+    """La felpa c'è già: questa le aggiunge la fascia sul petto e la stella."""
+    crema = materiale("fascia_felpa", "#FFF3DC")
+    riga = materiale("riga_felpa", "#B8432F")
+    pezzi = [(fascia_torace(0.315, 0.2, 0.008), crema)]
+    pezzi.append((fascia_torace(0.327, 0.311, 0.012), riga))
+    pezzi.append((fascia_torace(0.204, 0.188, 0.012), riga))
+    pezzi.append((sposta(stella(0.06, 0.02), Matrix.Translation((0, -0.2, 0.256))), riga))
+    return pezzi
+
+
+def cravatta():
+    seta = materiale("seta", "#2B4F87")
+    riga = materiale("righe_seta", "#F0B93A")
+    pezzi = [(ellissoide((0, -0.232, 0.415), (0.042, 0.028, 0.034), 14, 8), seta)]
+    # la lama segue la pancia: stretta sotto il nodo, larga in fondo, con la punta
+    larghezze = [(0.4, 0.024), (0.33, 0.034), (0.26, 0.044), (0.2, 0.05), (0.175, 0.03), (0.155, 0.002)]
+    strisce = []
+    for z, largo in larghezze:
+        avanti = min(punto_torace(0, z)[1] - 0.03, -0.23)
+        strisce.append([(-largo, avanti + 0.006, z), (0, avanti, z), (largo, avanti + 0.006, z)])
+    pezzi.append((foglio(strisce, 0.02), seta))
+    for z in (0.33, 0.26):
+        largo = float(np.interp(z, [0.2, 0.26, 0.33, 0.4], [0.05, 0.044, 0.034, 0.024]))
+        avanti = min(punto_torace(0, z)[1] - 0.03, -0.23)
+        obliqua = [[(-largo, avanti - 0.001, z + 0.004), (largo, avanti - 0.001, z + 0.034)],
+                   [(-largo, avanti - 0.001, z - 0.014), (largo, avanti - 0.001, z + 0.016)]]
+        pezzi.append((foglio(obliqua, 0.024), riga))
+    return pezzi
+
+
+def camice():
+    tela = materiale("tela_camice", "#FBFAF5")
+    bottoni = materiale("bottoni", "#4F7390")
+    # aperto davanti: in alto si allarga come un colletto, in fondo si allarga un po'
+    altezze = [0.44, 0.4, 0.34, 0.27, 0.19, 0.1, 0.02, -0.06, -0.12]
+    aperture = [44, 36, 26, 19, 16, 16, 18, 22, 26]
+    fuori = [0.03, 0.026, 0.024, 0.022, 0.022, 0.024, 0.032, 0.085, 0.1]
+    righe = []
+    for indice in range(len(altezze)):
+        riga = []
+        for passo in range(37):
+            giro = aperture[indice] + (360 - 2 * aperture[indice]) * passo / 36
+            riga.append(punto_torace(giro, max(altezze[indice], 0.0), fuori[indice]))
+        abbassata = []
+        for x, y, _ in riga:
+            abbassata.append((x, y, altezze[indice]))
+        righe.append(abbassata)
+    pezzi = [(foglio(righe, 0.018), tela)]
+    for lato in (1, -1):
+        # il risvolto del colletto
+        risvolto = []
+        for z, giro_dentro, giro_fuori in ((0.45, 40, 62), (0.38, 32, 58), (0.32, 24, 44), (0.27, 19, 24)):
+            risvolto.append([punto_torace(lato * giro_dentro, z, 0.048), punto_torace(lato * giro_fuori, z, 0.05)])
+        pezzi.append((foglio(risvolto, 0.016), tela))
+        tasca = []
+        for z in (0.12, 0.03):
+            tasca.append([punto_torace(lato * 34, z, 0.038), punto_torace(lato * 48, z, 0.04), punto_torace(lato * 62, z, 0.038)])
+        pezzi.append((foglio(tasca, 0.016), tela))
+    for z in (0.22, 0.14, 0.06):
+        pezzi.append((ellissoide(punto_torace(21, z, 0.036), (0.013, 0.01, 0.013), 10, 6), bottoni))
+    return pezzi
+
+
+def zaino():
+    tela = materiale("tela_zaino", "#C9573F")
+    tasche = materiale("tasche_zaino", "#8E3B32")
+    fibbie = materiale("fibbie", "#F0C060")
+    pezzi = [(scatola_morbida((0, 0.305, 0.2), (0.175, 0.105, 0.21), 0.5, 4), tela)]
+    pezzi.append((scatola_morbida((0, 0.4, 0.11), (0.125, 0.05, 0.085), 0.5, 3), tasche))
+    pezzi.append((scatola_morbida((0, 0.395, 0.33), (0.15, 0.035, 0.05), 0.5, 3), tasche))
+    pezzi.append((scatola_morbida((0, 0.45, 0.155), (0.022, 0.012, 0.02), 0.4, 2), fibbie))
+    pezzi.append((tubo([(-0.05, 0.3, 0.4), (-0.03, 0.31, 0.45), (0.03, 0.31, 0.45), (0.05, 0.3, 0.4)], [0.013] * 4, 8, 3), tasche))
+    for lato in (1, -1):
+        linea = [(lato * 0.12, 0.22, 0.41), (lato * 0.15, 0.12, 0.49), (lato * 0.165, 0.0, 0.505),
+                 (lato * 0.15, -0.12, 0.45)]
+        for giro, z in ((48, 0.36), (50, 0.27), (62, 0.18), (90, 0.11), (130, 0.08)):
+            linea.append(punto_torace(lato * giro, z, 0.018))
+        pezzi.append((tubo(linea, [0.026] * len(linea), 10, 2), tasche))
+    return pezzi
+
+
+def mantello():
+    stoffa = materiale("stoffa_mantello", "#B5303C")
+    oro = materiale("fermaglio", "#E5AE34")
+    righe = []
+    for passo in range(9):
+        quota = passo / 8
+        raggio = 0.235 + 0.15 * quota ** 0.8
+        mezzo_giro = 68 - 6 * quota
+        riga = []
+        for colonna in range(33):
+            a = math.radians(mezzo_giro * (colonna / 16 - 1))
+            piega = 0.032 * quota * math.cos(8 * a)
+            riga.append(((raggio * 1.05 + piega) * math.sin(a), 0.03 + (raggio + piega) * math.cos(a), 0.455 - 0.68 * quota))
+        righe.append(riga)
+    pezzi = [(foglio(righe, 0.02), stoffa)]
+    pezzi.append((ciambella((0, 0.012, 0.462), 0.198, 0.18, 0.05, 32, 10, inclina=0.03), stoffa))
+    pezzi.append((sposta(stella(0.062, 0.03), Matrix.Translation((0, -0.226, 0.425))), oro))
+    return pezzi
+
+
+def tazza():
+    """Nell'origine c'è il palmo: la tazza gli sta davanti, con il manico verso la mano."""
+    smalto = materiale("smalto", "#F6EBDD")
+    riga = materiale("riga_tazza", "#C9573F")
+    caffe = materiale("caffe", "#5B3424")
+    centro = (0.0, -0.085, 0.03)
+    corpo = tornio([(0, 0.052), (0.05, 0.052), (0.06, 0.068), (0.067, 0.066), (0.066, 0.0), (0.06, -0.056), (0.05, -0.066),
+                    (0, -0.066)], 24, 1, 2.0)
+    pezzi = [(sposta(corpo, Matrix.Translation(centro)), smalto)]
+    pezzi.append((ellissoide((centro[0], centro[1], centro[2] + 0.052), (0.057, 0.057, 0.006), 18, 6), caffe))
+    pezzi.append((ciambella((centro[0], centro[1], centro[2] - 0.012), 0.0645, 0.0645, 0.006, 24, 6, alto=2.4), riga))
+    manico = ciambella((0, 0, 0), 0.036, 0.036, 0.011, 16, 8)
+    in_piedi = Matrix.Translation((0.062, -0.085, 0.028)) @ Matrix.Rotation(math.radians(90), 4, "X")
+    pezzi.append((sposta(manico, in_piedi), smalto))
+    return pezzi
+
+
+# gli id del catalogo che non vanno sulla testa
+ACCESSORI = {
+    "occhiali_da_sole": occhiali_da_sole,
+    "sciarpa": sciarpa,
+    "felpa_con_cappuccio": felpa_con_cappuccio,
+    "cravatta": cravatta,
+    "camice": camice,
+    "zaino": zaino,
+    "mantello": mantello,
+    "tazza": tazza,
+}
 
 
 # Le persone delle bozze e della demo: servono anche a controllare che il modello rappresenti tutti.
@@ -1847,6 +2242,82 @@ def fai_anteprime(cartella):
         scatta(os.path.join(cartella, "maya_" + nome + ".png"))
 
 
+# ------------------------------------------------------------------ le foto per il negozio
+
+LATO_FOTO = 288    # punti: nel negozio si vedono grandi circa un terzo
+
+# da che parte si guardano; gli altri un po' di lato
+GIRATI = {"zaino": 158, "mantello": 160, "tazza": -28, "cravatta": 12}
+CHE_CALZANO = ["berretto", "cappellino", "cilindro", "cappello_da_laurea", "cappello_da_mago"]
+
+
+def fotografa_accessorio(nome, pezzi, percorso):
+    """Una foto quadrata con lo sfondo trasparente: ogni oggetto riempie il quadrato, appoggiato in fondo."""
+    svuota_scena()
+    oggetto = crea_oggetto(nome, pezzi())
+    ruota(oggetto, z=GIRATI.get(nome, 24))
+    bpy.context.view_layer.update()
+    if nome in CHE_CALZANO:
+        crea_testa_invisibile(oggetto)
+    punti = []
+    for vertice in oggetto.data.vertices:
+        if nome in CHE_CALZANO and vertice.co.length < punto_testa(vertice.co).length:
+            continue    # sta dentro la testa: non si vede
+        punti.append(oggetto.matrix_world @ vertice.co)
+    minimo = np.min(np.array(punti), axis=0)
+    massimo = np.max(np.array(punti), axis=0)
+    grande = 1.85 / max(massimo[0] - minimo[0], massimo[2] - minimo[2])
+    oggetto.scale = (grande, grande, grande)
+    posto = Vector((minimo + massimo) / 2) * -grande
+    posto.z = -0.93 - minimo[2] * grande    # in fondo all'immagine: nel negozio sta appoggiato sullo scaffale
+    oggetto.location = posto
+    prepara_studio(larghezza=LATO_FOTO, altezza=LATO_FOTO, campioni=64, trasparente=True)
+    punta_camera((0, -7.6, 1.9), (0, 0, 0), 116)
+    immagine = bpy.context.scene.render.image_settings
+    immagine.file_format = "WEBP"
+    immagine.color_mode = "RGBA"
+    immagine.quality = 84
+    scatta(percorso)
+
+
+def crea_testa_invisibile(cappello):
+    """Una testa che si vede come un buco: nasconde la parte del cappello che ci sta dentro."""
+    buco = bpy.data.materials.new("buco")
+    buco.use_nodes = True
+    nodi = buco.node_tree.nodes
+    vuoto = nodi.new("ShaderNodeHoldout")
+    buco.node_tree.links.new(vuoto.outputs["Holdout"], nodi["Material Output"].inputs["Surface"])
+    crea_oggetto("testa", [(forma_testa(), buco)], genitore=cappello)
+
+
+def felpa_intera():
+    """Nella foto la felpa si vede tutta; nel modello c'è solo quello che si aggiunge alla felpa di base."""
+    stoffa = materiale("stoffa_felpa", "#4F7390")
+    crema = materiale("bordi_felpa", "#F3E7D3")
+    pezzi = [(tornio(PROFILO_TORACE, 32, 2, 2.3, 0.84), stoffa)]
+    pezzi.append((ciambella((0, 0.02, 0.475), 0.17, 0.15, 0.058, 32, 12, inclina=0.035), stoffa))
+    pezzi.append((ciambella((0, 0, 0.012), 0.2, 0.165, 0.036, 24, 7, alto=1.05), crema))
+    for lato in (1, -1):
+        linea = [(lato * 0.175, 0, 0.395), (lato * 0.25, 0, 0.28), (lato * 0.28, -0.025, 0.19)]
+        pezzi.append((tubo(linea, [0.076, 0.08, 0.074], 16, 3), stoffa))
+        pezzi.append((ciambella((lato * 0.288, -0.036, 0.135), 0.046, 0.046, 0.026, 16, 8), crema))
+    return pezzi + felpa_con_cappuccio()
+
+
+def occhiali_tondi():
+    return occhiali(materiale("montatura", COLORI_BASE["montatura"]))
+
+
+def fotografa_accessori(cartella):
+    os.makedirs(cartella, exist_ok=True)
+    da_fotografare = {"occhiali_tondi": occhiali_tondi}
+    da_fotografare.update(CAPPELLI)
+    da_fotografare.update(ACCESSORI)
+    da_fotografare["felpa_con_cappuccio"] = felpa_intera
+    for nome in da_fotografare:
+        fotografa_accessorio(nome, da_fotografare[nome], os.path.join(cartella, nome + ".webp"))
+
+
 # ------------------------------------------------------------------ esportazione per il sito
 
 def esporta(percorso):
@@ -1881,8 +2352,12 @@ def esporta_tutto(cartella):
         svuota_scena()
         crea_cappello(nome)
         esporta(os.path.join(cartella, nome + ".glb"))
+    for nome in ACCESSORI:
+        svuota_scena()
+        crea_oggetto(nome, ACCESSORI[nome]())
+        esporta(os.path.join(cartella, nome + ".glb"))
     svuota_scena()
-    crea_oggetto("occhiali", occhiali(materiale("montatura", COLORI_BASE["montatura"])))
+    crea_oggetto("occhiali", occhiali_tondi())
     esporta(os.path.join(cartella, "occhiali_tondi.glb"))
     for stato in STATI_MASCOTTE:
         svuota_scena()
@@ -1900,8 +2375,10 @@ def esporta_tutto(cartella):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        print("Uso: python crea_modelli.py --glb CARTELLA   oppure   --anteprime CARTELLA")
+        print("Uso: python crea_modelli.py --glb CARTELLA, --anteprime CARTELLA oppure --negozio CARTELLA")
     elif sys.argv[1] == "--glb":
         esporta_tutto(sys.argv[2])
     elif sys.argv[1] == "--anteprime":
         fai_anteprime(sys.argv[2])
+    elif sys.argv[1] == "--negozio":
+        fotografa_accessori(sys.argv[2])
