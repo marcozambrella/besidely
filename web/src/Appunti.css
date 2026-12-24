@@ -1,0 +1,156 @@
+/* Notes: i PDF in piedi sul ripiano come volumi, e la finestra che ne aggiunge uno */
+
+.di-chi {
+  padding: 1rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
+}
+.di-chi legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.di-chi label {
+  flex-grow: 0;
+  color: var(--inchiostro);
+}
+
+@media (max-width: 46rem) {
+  .di-chi {
+    padding: 0.8rem 1rem 0;
+  }
+}
+@media (hover: none) {
+  .trascinabile {
+    display: none; /* con le dita non si trascina un file */
+  }
+}
+
+.appunti .errore.avviso {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+.appunti .mensola.trascina .posto-libero {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+
+.volume.ritratto {
+  position: relative;
+  width: auto;
+  height: auto;
+}
+/* lo spessore delle pagine, a destra */
+.volume img,
+.volume.rilegato {
+  border-radius: 0.15rem 0.4rem 0.4rem 0.15rem;
+  box-shadow:
+    0.12rem 0.06rem 0 #efe4cb,
+    0.24rem 0.12rem 0 #bfae88,
+    0.36rem 0.18rem 0 #efe4cb,
+    0.48rem 0.24rem 0 #bfae88,
+    0.6rem 0.3rem 0 #6d4a34;
+}
+.volume img {
+  max-width: calc(var(--alta) * 0.72);
+  max-height: calc(var(--alta) * 0.84);
+}
+/* la piega della copertina, a sinistra */
+.volume::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.08) 3%, transparent 7%);
+  pointer-events: none;
+}
+.volume.rilegato {
+  display: grid;
+  align-content: start;
+  width: calc(var(--alta) * 0.58);
+  height: calc(var(--alta) * 0.76);
+  padding: calc(var(--alta) * 0.16) calc(var(--alta) * 0.06) 0;
+  background: var(--tela);
+}
+.volume.rilegato > span {
+  padding: 0.5rem 0.4rem 0.6rem;
+  border-radius: 0.2rem;
+  max-height: calc(var(--alta) * 0.44);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 400 clamp(0.95rem, calc(var(--alta) * 0.058), 1.35rem) / 1.2 var(--titoli);
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+.volume button {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 0;
+  border-radius: 0.7rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  cursor: pointer;
+}
+.volume button:hover {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+
+/* ---------- Le finestre ---------- */
+
+.dettagli {
+  display: grid;
+  gap: 0.3rem;
+}
+.finestra .fermata .fila {
+  gap: 0.8rem;
+}
+
+.nuovo-documento {
+  display: grid;
+  gap: 1.1rem;
+}
+.da-a {
+  display: grid;
+  gap: 0.4rem;
+}
+.da-a legend {
+  padding: 0;
+  font: 900 1rem/1.5 var(--testi);
+}
+.da-a label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.da-a input {
+  width: 5rem;
+  min-height: 2.9rem;
+  padding: 0.4rem 0.6rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 0.7rem;
+  font: 700 1.05rem/1.4 var(--testi);
+  color: var(--inchiostro);
+  background: #fffdf8;
+}
+.peso {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem 1rem 0.9rem;
+  border-radius: 0.9rem;
+  font-size: 0.95rem;
+  background: var(--carta-scura);
+}
+
+.invio {
+  display: grid;
+  gap: 0.8rem;
+}
+.invio progress {
+  width: 100%;
+  height: 1rem;
+  accent-color: var(--blu);
+}

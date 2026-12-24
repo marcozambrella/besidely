@@ -1,0 +1,87 @@
+/* L'AI accanto al documento: a destra se c'è posto, altrimenti sopra alle pagine (la misura è in schermo.ts) */
+
+.aiuto-ai {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: clamp(23rem, 34vw, 31rem);
+  padding: 1.1rem 1.2rem 0.9rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: -0.3rem 0 0 rgb(0 0 0 / 0.14);
+}
+.aiuto-ai[hidden] {
+  display: none;
+}
+.aiuto-ai > .chiudi {
+  display: none; /* accanto alle pagine basta il pulsante nella barra */
+}
+.aiuto-ai > .bottone {
+  align-self: start;
+}
+.riposo {
+  padding: 0.7rem 0.9rem 0.8rem;
+  border-radius: 0.8rem;
+  font-size: 0.95rem;
+  background: var(--carta-scura);
+}
+
+.domande {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.scambi {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 1.2rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 -0.6rem;
+  padding: 0.6rem; /* il segno del fuoco non si taglia */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+}
+.scambi .scambio {
+  font-size: 1.05rem;
+}
+.scambi .scambio + .scambio {
+  margin-top: 1.6rem;
+}
+.scrivi-domanda {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.6rem;
+}
+.scrivi-domanda textarea {
+  display: block;
+  resize: none;
+}
+.scrivi-domanda small {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 59.99rem), (max-height: 33.99rem) {
+  .aiuto-ai {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: auto;
+    box-shadow: none;
+  }
+  .aiuto-ai > .chiudi {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.8rem;
+    display: grid;
+  }
+}
