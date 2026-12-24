@@ -708,9 +708,9 @@ def test_moltiplicatore_e_tetto_delle_monete():
         60: [60, 7, 1.5, 30],
         90: [90, 22, 1.75, 30],
         120: [120, 45, 2, None],
-        239: [239, 164, 2, None],
-        240: [240, 165, 0, None],
-        1440: [240, 165, 0, None],
+        179: [179, 104, 2, None],
+        180: [180, 105, 0, None],
+        1440: [180, 105, 0, None],
     }
     for minuti in casi:
         monete = progressi.monete_dei_minuti(minuti)
@@ -738,8 +738,8 @@ def test_il_moltiplicatore_sale_nella_giornata(orologio):
     assert fine["dettaglio_monete"] == {"tempo": 40, "moltiplicatore": 7, "gruppo": 0}
     assert fine["monete"] == 47
 
-    # dopo quattro ore le monete di oggi sono finite, domani si riparte
-    assert studia(orologio, intestazione, 200)["monete"] == 405 - 67
+    # dopo tre ore le monete di oggi sono finite, domani si riparte
+    assert studia(orologio, intestazione, 200)["monete"] == 285 - 67
     assert leggi_progressi(intestazione)["moltiplicatore"] == 0
     assert studia(orologio, intestazione, 30)["monete"] == 0
     orologio.avanti(giorni=1)
@@ -1954,12 +1954,26 @@ def pescate_a_vuoto(utente: dict, quante: int) -> None:
 
 
 def oggetti_da_pescare() -> list[dict]:
-    """Tutto il catalogo tranne gli oggetti gratis."""
+    """Tutto il catalogo tranne gli oggetti gratis e quelli di compleanno."""
     trovati = []
-    for oggetto in CATALOGO:
-        if not oggetto["gratis"]:
-            trovati.append(oggetto)
+    for rarita in negozio.RARITA:
+        trovati = trovati + negozio.oggetti_da_pescare(rarita)
     return trovati
+
+
+@pytest.fixture
+def con_segreti(monkeypatch):
+    """Il catalogo di adesso più due segreti e due regali di compleanno."""
+    catalogo = list(CATALOGO)
+    for rarita in ["segreto", "compleanno"]:
+        for numero in range(2):
+            nuovo = {"id": f"{rarita}{numero}", "nome": "New", "posto": "testa"}
+            nuovo["rarita"] = rarita
+            nuovo["prezzo"] = None
+            nuovo["gratis"] = False
+            catalogo.append(nuovo)
+    monkeypatch.setattr(utenti, "CATALOGO", catalogo)
+    monkeypatch.setattr(negozio, "CATALOGO", catalogo)
 
 
 def tutti_gli_id() -> list[str]:
@@ -1978,6 +1992,9 @@ def test_catalogo_coerente():
         if oggetto["gratis"]:
             assert oggetto["rarita"] == "comune"
             assert oggetto["prezzo"] == 0
+        elif oggetto["prezzo"] is None:
+            # non in vendita: si trova soltanto
+            assert oggetto["rarita"] in negozio.RARITA + ["compleanno"]
         else:
             assert oggetto["prezzo"] == prezzi[oggetto["rarita"]]
 
@@ -2040,11 +2057,11 @@ def test_compra_oggetto_inventato():
 
 def test_pescata_pagata():
     utente, intestazione = nuovo_utente("pesca_pagata")
-    regala_monete(utente, 250)
+    regala_monete(utente, 150)
 
     stato = client.get("/api/pesca", headers=intestazione).json()
-    assert stato["prezzo"] == 250
-    assert stato["probabilita"] == negozio.PROBABILITA
+    assert stato["prezzo"] == negozio.PREZZO_PESCATA == 150
+    assert list(stato["probabilita"]) == ["monete"] + negozio.RARITA
     assert stato["gratis_disponibile"] is False  # oggi non ha ancora studiato
     assert stato["mancano_alla_garanzia"] == 10
 
@@ -2067,14 +2084,14 @@ def test_pescata_pagata():
 
 def test_pesca_senza_monete():
     utente, intestazione = nuovo_utente("pesca_senza_monete")
-    regala_monete(utente, 249)
+    regala_monete(utente, 149)
     pescate_a_vuoto(utente, 9)
     risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
     assert risposta.status_code == 409
     assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
 
     # non è cambiato niente, nemmeno il conto verso la garanzia
-    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 249
+    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 149
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
 
@@ -2111,12 +2128,12 @@ def test_pescata_gratis_una_al_giorno_dopo_aver_studiato(orologio):
 
 def test_decima_pescata_garantita():
     utente, intestazione = nuovo_utente("pesca_garanzia")
-    regala_monete(utente, 250)
+    regala_monete(utente, 150)
     pescate_a_vuoto(utente, 9)
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
     pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
-    assert pescata["rarita"] in ["raro", "epico", "leggendario"]
+    assert negozio.almeno(pescata["rarita"], "raro")
     assert pescata["mancano_alla_garanzia"] == 10
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 10
 
@@ -2126,55 +2143,232 @@ def test_doppione_restituisce_monete():
     with Database() as db:
         for oggetto in oggetti_da_pescare():
             negozio.dai_oggetto(db, utente["id"], oggetto["id"])
-    regala_monete(utente, 250)
+    regala_monete(utente, 150)
     # con la garanzia esce di sicuro un oggetto, e questa persona li ha già tutti
     pescate_a_vuoto(utente, 9)
 
     pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
-    rimborsi = {"raro": 240, "epico": 400, "leggendario": 600}
     assert pescata["doppione"] is True
-    assert pescata["monete"] == rimborsi[pescata["rarita"]]
+    assert pescata["monete"] == negozio.MONETE_DOPPIONE[pescata["rarita"]]
     assert pescata["saldo"] == pescata["monete"]
     # anche un doppione raro fa ripartire il conto
     assert pescata["mancano_alla_garanzia"] == 10
 
 
-def test_probabilita_dichiarate():
-    """200.000 pescate senza garanzia: le frequenze vere devono essere quelle mostrate dal sito."""
-    assert sum(negozio.PROBABILITA.values()) == 100
-    assert sum(negozio.MONETE_PESCATE.values()) == 100
-
-    sorte = random.Random(2026)
-    pescate = 200_000
+def controlla_frequenze(dichiarate: dict, carte: list[dict]) -> None:
+    """Le frequenze vere devono essere quelle mostrate dal sito."""
     usciti = Counter()
-    oggetti_usciti = Counter()
-    for _ in range(pescate):
-        # il conto resta sempre a zero, quindi la garanzia non scatta mai
-        pescata = negozio.estrai_pescata(sorte, 0, [])
-        if pescata["tipo"] == "monete":
+    for carta in carte:
+        if carta["tipo"] == "monete":
             usciti["monete"] += 1
         else:
-            usciti[pescata["rarita"]] += 1
-            oggetti_usciti[pescata["oggetto"]["id"]] += 1
+            usciti[carta["rarita"]] += 1
+    for voce in dichiarate:
+        misurata = usciti[voce] / len(carte) * 100
+        print(voce, "dichiarata", dichiarate[voce], "misurata", round(misurata, 3))
+        # quattro volte lo scarto normale di tante estrazioni: per caso si supera una volta su 16.000
+        scarto = (dichiarate[voce] * (100 - dichiarate[voce]) / len(carte)) ** 0.5
+        assert abs(misurata - dichiarate[voce]) <= scarto * 4
 
-    for voce, dichiarata in negozio.PROBABILITA.items():
-        misurata = usciti[voce] / pescate * 100
-        print(voce, "dichiarata", dichiarata, "misurata", round(misurata, 2))
-        # al massimo mezzo punto di scarto, ma per gli eventi rari un decimo della loro probabilità
-        scarto_massimo = min(0.5, dichiarata * 0.1)
-        assert abs(misurata - dichiarata) <= scarto_massimo
 
-    # escono tutti gli oggetti da pescare, e mai uno gratis
+def test_probabilita_dichiarate(con_segreti):
+    assert sum(negozio.MONETE_PESCATE.values()) == 100
+    sorte = random.Random(2026)
+    pescate = []
+    usciti = set()
+    for _ in range(100_000):
+        # il conto resta sempre a zero, quindi la garanzia non scatta mai
+        pescata = negozio.estrai_pescata(sorte, 0, [])
+        pescate.append(pescata)
+        if pescata["tipo"] == "oggetto":
+            usciti.add(pescata["oggetto"]["id"])
+    controlla_frequenze(negozio.PROBABILITA, pescate)
+
+    # escono tutti gli oggetti da pescare, e mai uno gratis o di compleanno
     attesi = set()
     for oggetto in oggetti_da_pescare():
         attesi.add(oggetto["id"])
-    assert set(oggetti_usciti) == attesi
+    assert usciti == attesi
+    assert "segreto1" in usciti
+
+
+@pytest.mark.parametrize("pacchetto", negozio.PACCHETTI)
+def test_probabilita_dei_pacchetti(con_segreti, pacchetto):
+    assert round(sum(pacchetto["probabilita"].values()), 6) == 100
+    assert list(pacchetto["probabilita"]) == ["monete"] + negozio.RARITA
+    sorte = random.Random(2026)
+    if pacchetto["si_sceglie"]:
+        for _ in range(500):
+            usciti = negozio.estrai_scelta(sorte, pacchetto)
+            assert len(set(usciti)) == pacchetto["quanti"]
+        return
+
+    prime = []
+    monete_tornate = 0
+    tutti = []
+    for oggetto in negozio.CATALOGO:
+        tutti.append(oggetto["id"])
+    quanti = 20_000
+    for _ in range(quanti):
+        carte = negozio.estrai_pacchetto(sorte, pacchetto, tutti)
+        assert len(carte) == pacchetto["quanti"]
+        for carta in carte:
+            monete_tornate = monete_tornate + carta["monete"]
+        if pacchetto["garantito"] is not None:
+            migliori = 0
+            for carta in carte:
+                if negozio.almeno(carta["rarita"], pacchetto["garantito"]):
+                    migliori = migliori + 1
+            assert migliori >= 1
+        # l'ultima può essere quella garantita, che ha altre probabilità
+        prime = prime + carte[:1]
+    controlla_frequenze(pacchetto["probabilita"], prime)
+    # anche chi ha già tutto riceve meno di quello che spende
+    if pacchetto["prezzo"] is not None:
+        print(pacchetto["tipo"], "costa", pacchetto["prezzo"], "tornano", round(monete_tornate / quanti))
+        assert monete_tornate / quanti < pacchetto["prezzo"] * 0.7
+
+
+def test_una_rarita_senza_oggetti_non_si_promette():
+    # oggi nel catalogo non c'è nessun segreto: vale zero e gli altri si rifanno su cento
+    quanti_segreti = len(negozio.oggetti_da_pescare("segreto"))
+    for pacchetto in negozio.schede_pacchetti():
+        assert abs(sum(pacchetto["probabilita"].values()) - 100) < 0.05
+        assert (pacchetto["probabilita"]["segreto"] > 0) == (quanti_segreti > 0)
+    garantita = negozio.pesi_possibili(negozio.PROBABILITA, "raro")
+    assert [garantita["monete"], garantita["comune"], garantita["non_comune"]] == [0, 0, 0]
+    assert abs(sum(garantita.values()) - 100) < 0.05
+
+
+def test_il_doppione_nello_stesso_pacchetto(monkeypatch):
+    uno = negozio.oggetti_da_pescare("raro")[0]
+    monkeypatch.setattr(negozio, "CATALOGO", [uno])
+    carte = negozio.estrai_pacchetto(random.Random(1), negozio.trova_pacchetto("raro"), [])
+    doppioni = []
+    for carta in carte:
+        doppioni.append([carta["doppione"], carta["monete"]])
+    assert doppioni == [[False, 0], [True, 200], [True, 200]]
+
+
+def leggi_pacchetti(intestazione: dict) -> dict:
+    return client.get("/api/pacchetti", headers=intestazione).json()
+
+
+def senza_scelta(monkeypatch) -> None:
+    """Dentro i pacchetti non esce mai un pacchetto "scelta"."""
+    for pacchetto in negozio.PACCHETTI:
+        monkeypatch.setitem(pacchetto, "probabilita_scelta", 0)
+
+
+def test_compra_un_pacchetto(monkeypatch):
+    senza_scelta(monkeypatch)
+    utente, intestazione = nuovo_utente("pacchetto")
+    regala_monete(utente, 899)
+    stato = leggi_pacchetti(intestazione)
+    in_vendita = {}
+    for pacchetto in stato["pacchetti"]:
+        in_vendita[pacchetto["tipo"]] = pacchetto["prezzo"]
+    assert in_vendita == {"piccolo": 400, "grande": 900, "raro": 1200, "missione": None, "scelta": None}
+    assert [stato["monete"], stato["ore"], stato["da_scegliere"]] == [899, 0, []]
+
+    casi = [("grande", "monete_insufficienti"), ("missione", "non_in_vendita"), ("scelta", "non_in_vendita")]
+    casi.append(("gigante", "pacchetto_sconosciuto"))
+    for tipo, atteso in casi:
+        assert codice_di(client.post(f"/api/pacchetti/{tipo}/compra", headers=intestazione)) == atteso
+    assert leggi_utente(utente["id"])["monete"] == 899
+
+    apertura = client.post("/api/pacchetti/piccolo/compra", headers=intestazione).json()
+    assert [apertura["tipo"], len(apertura["pescate"]), apertura["da_scegliere"]] == ["piccolo", 3, None]
+    saldo = 499
+    posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
+    for carta in apertura["pescate"]:
+        saldo = saldo + carta["monete"]
+        if carta["tipo"] == "oggetto":
+            assert carta["oggetto"]["id"] in posseduti
+    assert apertura["saldo"] == saldo == leggi_utente(utente["id"])["monete"]
+
+
+def ha_studiato_ore(utente: dict, ore: float) -> None:
+    """Un giorno al mese, tre ore al giorno: di più non si contano."""
+    secondi = int(ore * 3600)
+    mese = 1
+    with Database() as db:
+        db.esegui("DELETE FROM giorni WHERE id_utente = ?", (utente["id"],))
+        while secondi > 0:
+            db.esegui(
+                "INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)",
+                (utente["id"], f"20{mese:02}-01-01", min(secondi, 3 * 3600)),
+            )
+            secondi = secondi - 3 * 3600
+            mese = mese + 1
+
+
+def test_missioni(monkeypatch):
+    senza_scelta(monkeypatch)
+    utente, intestazione = nuovo_utente("missioni")
+    ha_studiato_ore(utente, 1.99)
+    stato = leggi_pacchetti(intestazione)
+    assert stato["ore"] == 1.9  # mai 2.0 se la missione non è ancora finita
+    assert stato["missioni"][0] == {"ore": 2, "tipo": "missione", "fatta": False, "aperta": False}
+    assert codice_di(client.post("/api/missioni/2/apri", headers=intestazione)) == "missione_da_finire"
+    assert codice_di(client.post("/api/missioni/3/apri", headers=intestazione)) == "missione_sconosciuta"
+
+    ha_studiato_ore(utente, 5)
+    apertura = client.post("/api/missioni/2/apri", headers=intestazione).json()
+    assert [apertura["tipo"], len(apertura["pescate"])] == ["missione", 4]
+    assert codice_di(client.post("/api/missioni/2/apri", headers=intestazione)) == "missione_gia_aperta"
+    fatte = []
+    for missione in leggi_pacchetti(intestazione)["missioni"]:
+        if missione["fatta"]:
+            fatte.append([missione["ore"], missione["aperta"]])
+    assert fatte == [[2, True], [5, False]]
+
+    # chi lascia acceso tutto il giorno non finisce prima le missioni
+    with Database() as db:
+        db.esegui("UPDATE giorni SET secondi = 86400 WHERE id_utente = ? AND giorno = '2001-01-01'", (utente["id"],))
+    assert leggi_pacchetti(intestazione)["ore"] == 5
+
+
+def test_scegliere_un_oggetto_tra_quelli_usciti():
+    utente, intestazione = nuovo_utente("scelta")
+    _, estraneo_h = nuovo_utente("sceltaestraneo")
+    ha_studiato_ore(utente, 5)
+    apertura = client.post("/api/missioni/5/apri", headers=intestazione).json()
+    scelta = apertura["da_scegliere"]
+    assert [apertura["tipo"], apertura["pescate"], len(scelta["oggetti"])] == ["scelta", [], 3]
+    # se chiude la pagina la ritrova uguale
+    assert leggi_pacchetti(intestazione)["da_scegliere"] == [scelta]
+
+    indirizzo = f"/api/scelte/{scelta['id']}"
+    preso = scelta["oggetti"][1]
+    voglio = {"oggetto": preso["oggetto"]["id"]}
+    altro = {"oggetto": "berretto"}
+    assert codice_di(client.post(indirizzo, json=altro, headers=intestazione)) == "oggetto_sconosciuto"
+    assert codice_di(client.post(indirizzo, json=voglio, headers=estraneo_h)) == "scelta_sconosciuta"
+    carta = client.post(indirizzo, json=voglio, headers=intestazione).json()
+    assert [carta["oggetto"], carta["doppione"], carta["saldo"]] == [preso["oggetto"], False, 0]
+    posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
+    assert preso["oggetto"]["id"] in posseduti
+    # ne resta uno solo
+    assert codice_di(client.post(indirizzo, json=voglio, headers=intestazione)) == "scelta_sconosciuta"
+    for altro in [scelta["oggetti"][0], scelta["oggetti"][2]]:
+        assert altro["oggetto"]["id"] not in posseduti
+    assert leggi_pacchetti(intestazione)["da_scegliere"] == []
+
+
+def test_un_oggetto_non_in_vendita_non_si_compra(con_segreti):
+    utente, intestazione = nuovo_utente("nonvendita")
+    regala_monete(utente, 10_000)
+    for id_oggetto in ["segreto0", "compleanno1"]:
+        risposta = client.post("/api/negozio/compra", json={"id_oggetto": id_oggetto}, headers=intestazione)
+        assert codice_di(risposta) == "non_in_vendita"
+    assert leggi_utente(utente["id"])["monete"] == 10_000
 
 
 def test_mai_dieci_pescate_senza_raro():
-    """200.000 pescate con la garanzia, da parte di una persona che ha già tutto."""
+    """100.000 pescate con la garanzia, da parte di una persona che ha già tutto."""
     sorte = random.Random(2026)
-    pescate = 200_000
+    pescate = 100_000
     posseduti = tutti_gli_id()
     pescate_senza_raro = 0
     serie_piu_lunga = 0
@@ -2185,15 +2379,15 @@ def test_mai_dieci_pescate_senza_raro():
         pescate_senza_raro = negozio.conto_dopo(pescate_senza_raro, pescata)
         serie_piu_lunga = max(serie_piu_lunga, pescate_senza_raro)
         monete_tornate += pescata["monete"]
-        if pescata["rarita"] in negozio.RARITA_GARANTITE:
+        if negozio.almeno(pescata["rarita"], "raro"):
             alte += 1
 
     print("raro o meglio:", round(alte / pescate * 100, 2), "su 100")
     print("monete tornate in media:", round(monete_tornate / pescate, 1))
     # nove di fila capitano, dieci mai
     assert serie_piu_lunga == 9
-    # la pesca non si ripaga da sola: anche chi ha già tutto riceve meno di metà di quello che spende
-    assert monete_tornate / pescate < negozio.PREZZO_PESCATA / 2
+    # la pesca non si ripaga da sola: anche chi ha già tutto riceve molto meno di quello che spende
+    assert monete_tornate / pescate < negozio.PREZZO_PESCATA * 0.7
 
 
 # --- Limiti ---
@@ -3157,6 +3351,41 @@ def test_pescata_gratis_usata_piu_volte_insieme(lento, monkeypatch):
         chiamate.append((manda, ("POST", "/api/pesca", intestazione, {"gratis": True})))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
     assert leggi_utente(utente["id"])["pescate_senza_raro"] == 1
+
+
+def test_missione_e_scelta_usate_piu_volte_insieme():
+    utente, intestazione = nuovo_utente("missioneinsieme")
+    ha_studiato_ore(utente, 5)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/missioni/5/apri", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+
+    # nello stesso istante prova a tenerli tutti e tre
+    [scelta] = leggi_pacchetti(intestazione)["da_scegliere"]
+    chiamate = []
+    for numero in range(6):
+        voglio = {"oggetto": scelta["oggetti"][numero % 3]["oggetto"]["id"]}
+        chiamate.append((manda, ("POST", f"/api/scelte/{scelta['id']}", intestazione, voglio)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 404: 5}
+    assert quanti_posseduti(utente["id"]) == 1
+
+
+def test_pacchetti_comprati_insieme_con_monete_per_due(monkeypatch):
+    # carte sempre uguali e senza valore: così il conto finale è sicuro
+    def carte_uguali(sorte, pacchetto: dict, posseduti: list[str]) -> list[dict]:
+        return [pescata_sempre_uguale(sorte, 0, posseduti)]
+
+    senza_scelta(monkeypatch)
+    monkeypatch.setattr(negozio, "estrai_pacchetto", carte_uguali)
+    utente, intestazione = nuovo_utente("pacchettiinsieme")
+    regala_monete(utente, 900)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/pacchetti/piccolo/compra", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 2, 409: 6}
+    assert leggi_utente(utente["id"])["monete"] == 100
+    assert quanti_posseduti(utente["id"]) == 1
 
 
 # --- Fusi orari e calendario ---

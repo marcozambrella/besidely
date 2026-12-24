@@ -55,7 +55,7 @@ SECONDI_ONLINE = 180
 # giornata, non nella sessione: una pausa o un cambio di modalità non lo azzera
 MINUTI_SCATTO = 30
 MOLTIPLICATORI = [1, 1.25, 1.5, 1.75, 2]  # l'ultimo resta fino ai minuti pagati
-MINUTI_PAGATI = 240  # al giorno: oltre si studia lo stesso, ma lasciare acceso non rende
+MINUTI_PAGATI = 180  # al giorno: oltre si studia lo stesso, ma lasciare acceso non rende
 PERCENTO_GRUPPO = 10  # in più per chi studia insieme
 
 # streak
@@ -388,6 +388,17 @@ def minuti_al_prossimo(minuti: int) -> int | None:
     if minuti // MINUTI_SCATTO >= len(MOLTIPLICATORI) - 1:
         return None
     return MINUTI_SCATTO - minuti % MINUTI_SCATTO
+
+
+def secondi_di_studio(db: Database, id_utente: str) -> int:
+    """In tutto, da quando si è iscritta: di ogni giorno si contano al massimo i minuti pagati. Per le missioni."""
+    massimo = MINUTI_PAGATI * 60
+    riga = db.leggi_uno(
+        """SELECT COALESCE(SUM(CASE WHEN secondi > ? THEN ? ELSE secondi END), 0) AS secondi
+           FROM giorni WHERE id_utente = ?""",
+        (massimo, massimo, id_utente),
+    )
+    return riga["secondi"]
 
 
 def tempo_di_oggi(db: Database, utente: dict) -> dict:
