@@ -47,6 +47,9 @@ SECONDI_PER_RIENTRARE = 180  # per quanto si tiene il posto a chi è caduto
 SECONDI_STANZA_VUOTA = 300  # dopo quanto si chiude una stanza vuota
 SECONDI_INVITO = 120  # per quanto suona una chiamata
 SECONDI_TRA_CHIAMATE = 5  # tra due chiamate alla stessa persona: contro le raffiche fatte da un programma
+SECONDI_TRA_DOMANDE = 45 * 60  # ogni quanto si chiede "Still here?" a chi è in chiamata
+SECONDI_PER_RISPONDERE = 5 * 60  # poi si viene tolti dalla chiamata: i minuti gratis di LiveKit sono contati
+SECONDI_TRA_CONTE = 30  # in Open Room: ogni quanto si guarda chi ha studiato insieme abbastanza
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
@@ -66,7 +69,9 @@ MASSIMO_TRATTI_FOGLIO = 1_500
 MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1, "oggetti": 1}
+# Questi cambiano qualcosa che resta: chi va veloce aspetta, perché un rifiuto lascerebbe gli altri a prima
+PAUSE_CON_ATTESA = ["mostra", "foglio", "oggetti"]
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -146,9 +151,13 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "posta": {},  # id utente -> messaggi da consegnare. C'è solo chi è collegato adesso
         "foto": {},  # id utente -> foto che sta mostrando. Mai nel database
         "sorgenti": {},  # id utente -> cosa può trasmettere, come l'ultima volta che abbiamo avvisato LiveKit
+        "in_chiamata": {},  # id utente -> presenza, vedi `nuova_presenza`
         "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
         "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
+        "conta_alle": ora_adesso(),  # vedi `conta_open_room`
+        "stanza_mese": None,  # gli oggetti nella scena, vedi `aggiorna_oggetti`
+        "oggetti_per": [],  # chi c'era quando li abbiamo chiesti
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
@@ -158,9 +167,13 @@ SOLO_IN_MEMORIA = [
     "posta",
     "foto",
     "sorgenti",
+    "in_chiamata",
     "fogli",
     "foglio_schermo",
     "punti_lavagna",
+    "conta_alle",
+    "stanza_mese",
+    "oggetti_per",
     "da_salvare",
     "salvata_alle",
 ]
@@ -185,6 +198,14 @@ def nuova_persona(utente: dict) -> dict:
         "permessi_dati": [],
         "mostra": None,
         "caduta_alle": None,
+    }
+
+
+def nuova_presenza() -> dict:
+    """Quando chiedere "Still here?" a chi è appena entrato in chiamata o ha appena risposto."""
+    return {
+        "chiedi_alle": ora_adesso() + SECONDI_TRA_DOMANDE,
+        "togli_alle": None,  # c'è solo mentre si aspetta la risposta
     }
 
 
@@ -233,6 +254,10 @@ def stato_pubblico(stanza: dict) -> dict:
     """Quello che vede il sito. È uguale per tutti, quindi non deve mai contenere le risposte del quiz."""
     persone = []
     for persona in stanza["persone"].values():
+        presenza = stanza["in_chiamata"].get(persona["id"])
+        rispondi_entro = None
+        if presenza is not None:
+            rispondi_entro = modalita.orario_iso(presenza["togli_alle"])
         persone.append(
             {
                 "id": persona["id"],
@@ -243,6 +268,8 @@ def stato_pubblico(stanza: dict) -> dict:
                 "permessi": permessi_di(stanza, persona),
                 "mostra": persona["mostra"],
                 "collegato": persona["id"] in stanza["posta"],
+                "in_chiamata": presenza is not None,
+                "rispondi_entro": rispondi_entro,
             }
         )
     inviti = []
@@ -266,6 +293,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "richieste": stanza["richieste"],
         "timer": modalita.timer_pubblico(stanza),
         "gioco": modalita.gioco_pubblico(stanza),
+        "stanza_mese": stanza["stanza_mese"],
     }
 
 
@@ -305,31 +333,81 @@ def cambia(stanza: dict) -> None:
     """Da chiamare dopo ogni modifica alla stanza: sistema le conseguenze, segna da salvare e avvisa tutti."""
     ferma_schermo_senza_permesso(stanza)
     controlla_fine(stanza)
+    controlla_oggetti(stanza)
     aggiorna_chiamata(stanza)
     stanza["da_salvare"] = True
     manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
+
+
+def fai_intanto(lavoro: Coroutine) -> None:
+    """Fa partire un lavoro lento senza aspettarlo."""
+    compito = asyncio.create_task(lavoro)
+    # asyncio dimentica i compiti che nessuno tiene da parte
+    compiti_in_corso.add(compito)
+    compito.add_done_callback(compiti_in_corso.discard)
 
 
 def controlla_fine(stanza: dict) -> None:
     """Quando il timer arriva alla fine, fa partire una volta sola `annuncia_fine`."""
     finita = stanza["timer"]["fase"] == "fine"
     if finita and not stanza["fine_annunciata"]:
-        compito = asyncio.create_task(annuncia_fine(stanza, collegati(stanza)))
-        # asyncio dimentica i compiti che nessuno tiene da parte
-        compiti_in_corso.add(compito)
-        compito.add_done_callback(compiti_in_corso.discard)
+        fai_intanto(annuncia_fine(stanza, collegati(stanza)))
     stanza["fine_annunciata"] = finita
 
 
 async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
     """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni."""
+    await segna_studio_insieme(stanza, presenti)
+    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
+
+
+async def segna_studio_insieme(stanza: dict, presenti: list[str]) -> None:
+    """Streak tra amici, streak del gruppo e bonus. Chiamarla più volte non conta doppio."""
     try:
         finita = progressi.sessione_condivisa_finita
         await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
     except Exception:
-        # senza database si perde il bonus, ma il gruppo deve poter chiudere lo stesso
-        registro.exception("fine della sessione, stanza %s", stanza["codice"])
-    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
+        # senza database si perde il bonus, ma il gruppo deve poter andare avanti lo stesso
+        registro.exception("studio insieme, stanza %s", stanza["codice"])
+    await aggiorna_oggetti(stanza)  # può esserne appena arrivato uno
+
+
+def controlla_oggetti(stanza: dict) -> None:
+    """Gli oggetti nella scena dipendono da chi è collegato e da chi comanda: se cambiano, si richiedono."""
+    adesso_ci_sono = [chi_comanda(stanza)] + collegati(stanza)
+    if adesso_ci_sono != stanza["oggetti_per"]:
+        stanza["oggetti_per"] = adesso_ci_sono
+        fai_intanto(aggiorna_oggetti(stanza))
+
+
+async def aggiorna_oggetti(stanza: dict) -> None:
+    """Li sceglie progressi.py: quelli del gruppo, della coppia di amici o di chi comanda."""
+    presenti = collegati(stanza)
+    if not presenti:
+        return
+    chiesti_per = stanza["oggetti_per"]
+    leggi = progressi.stanza_da_mostrare
+    try:
+        nuova = await asyncio.to_thread(leggi, stanza["id_gruppo"], presenti, chi_comanda(stanza))
+    except Exception:
+        # la scena resta com'è: senza oggetti si studia lo stesso
+        registro.exception("oggetti, stanza %s", stanza["codice"])
+        return
+    if stanza["oggetti_per"] != chiesti_per:
+        return  # intanto è entrato o uscito qualcuno: arriva già la risposta giusta
+    if nuova != stanza["stanza_mese"]:
+        stanza["stanza_mese"] = nuova
+        cambia(stanza)
+
+
+def conta_open_room(stanza: dict) -> None:
+    """Open Room non ha una fine uguale per tutti: si conta mentre si sta insieme, così chi cade non perde niente."""
+    if stanza["modalita"] != "libera" or ora_adesso() < stanza["conta_alle"]:
+        return
+    stanza["conta_alle"] = ora_adesso() + SECONDI_TRA_CONTE
+    presenti = collegati(stanza)
+    if len(presenti) >= 2:
+        fai_intanto(segna_studio_insieme(stanza, presenti))
 
 
 def ferma_schermo_senza_permesso(stanza: dict) -> None:
@@ -711,6 +789,7 @@ def su_mostra(stanza: dict, persona: dict, messaggio: MessaggioMostra) -> None:
 
 def su_voce(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     """Un token fresco, che il sito chiede un attimo prima di collegarsi alla chiamata."""
+    stanza["in_chiamata"].pop(persona["id"], None)  # si riparte da capo anche con le domande "Still here?"
     manda(stanza, persona["id"], {"tipo": "voce", "livekit": accesso_chiamata(stanza, persona)})
 
 
@@ -719,6 +798,18 @@ def su_voce_collegata(stanza: dict, persona: dict, messaggio: MessaggioVuoto) ->
     if chiamata_accesa():
         chiamate_aperte.add(stanza["codice"])
         avvisa_livekit(stanza["codice"])
+
+
+def su_ci_sono(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """La risposta a "Still here?"."""
+    if persona["id"] in stanza["in_chiamata"]:
+        stanza["in_chiamata"][persona["id"]] = nuova_presenza()
+        cambia(stanza)
+
+
+def su_oggetti(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
+    """Ha chiuso la sua sessione e ha vinto un oggetto: se la stanza mostra i suoi, deve comparire subito."""
+    fai_intanto(aggiorna_oggetti(stanza))
 
 
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
@@ -1007,6 +1098,8 @@ AZIONI = {
     "gioco": (MessaggioGioco, su_gioco),
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
+    "ci_sono": (MessaggioVuoto, su_ci_sono),
+    "oggetti": (MessaggioVuoto, su_oggetti),
     "foglio": (MessaggioFoglio, su_foglio),
     "tratto": (MessaggioTratto, su_tratto),
     "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
@@ -1129,20 +1222,23 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
     elenco = await se_esiste(livekit.room.list_participants(api.ListParticipantsRequest(room=codice)))
     if elenco is None:
         chiamate_aperte.discard(codice)  # sono usciti tutti
+        segna_presenti(stanza, [])
         return
     chiamate_aperte.add(codice)  # se qualcuno è entrato mentre LiveKit rispondeva di no alla domanda prima
+    presenti = []
     for partecipante in elenco.participants:
         id_utente = partecipante.identity
         persona = stanza["persone"].get(id_utente)
-        if persona is None:
+        if persona is None or non_ha_risposto(stanza, id_utente):
             # LiveKit rinnova da solo i token, per 10 minuti alla volta: qui si annullano quelli dati prima di adesso
             annulla_prima_di = int(time.time())
             if id_utente in stanza["allontanati"]:
-                # anche quelli di questo secondo. Per chi è solo uscito no: se torna subito, il token nuovo deve valere
+                # anche quelli di questo secondo. Per gli altri no: se tornano subito, il token nuovo deve valere
                 annulla_prima_di += 1
             uscita = api.RoomParticipantIdentity(room=codice, identity=id_utente, revoke_token_ts=annulla_prima_di)
             await se_esiste(livekit.room.remove_participant(uscita))
             continue
+        presenti.append(id_utente)
         giuste = []
         for sorgente in sorgenti_di(stanza, persona):
             giuste.append(api.TrackSource.Value(sorgente.upper()))
@@ -1150,6 +1246,42 @@ async def allinea_chiamata(livekit: api.LiveKitAPI, codice: str) -> None:
             permesso = api.ParticipantPermission(can_subscribe=True, can_publish=True, can_publish_sources=giuste)
             cambio = api.UpdateParticipantRequest(room=codice, identity=id_utente, permission=permesso)
             await se_esiste(livekit.room.update_participant(cambio))
+    segna_presenti(stanza, presenti)
+
+
+def non_ha_risposto(stanza: dict, id_utente: str) -> bool:
+    presenza = stanza["in_chiamata"].get(id_utente)
+    if presenza is None or presenza["togli_alle"] is None:
+        return False
+    return presenza["togli_alle"] <= ora_adesso()
+
+
+def segna_presenti(stanza: dict, presenti: list[str]) -> None:
+    """Aggiorna chi è in chiamata con quello che dice LiveKit, e avvisa la stanza se è cambiato qualcosa."""
+    cambiata = False
+    for id_utente in list(stanza["in_chiamata"]):
+        if id_utente not in presenti:
+            del stanza["in_chiamata"][id_utente]
+            cambiata = True
+    for id_utente in presenti:
+        if id_utente not in stanza["in_chiamata"]:
+            stanza["in_chiamata"][id_utente] = nuova_presenza()
+            cambiata = True
+    if cambiata:
+        cambia(stanza)
+
+
+def chiedi_se_ci_sono(stanza: dict) -> bool:
+    """A chi tocca, la domanda "Still here?" compare nello stato. True se è comparsa adesso.
+
+    Chi non risponde in tempo lo toglie `allinea_chiamata`, che passa comunque ogni dieci secondi.
+    """
+    chiesto = False
+    for presenza in stanza["in_chiamata"].values():
+        if presenza["togli_alle"] is None and presenza["chiedi_alle"] <= ora_adesso():
+            presenza["togli_alle"] = ora_adesso() + SECONDI_PER_RISPONDERE
+            chiesto = True
+    return chiesto
 
 
 async def se_esiste(richiesta: Coroutine):
@@ -1227,6 +1359,7 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["posta"] = {}
     stanza["foto"] = {}
     stanza["sorgenti"] = {}
+    stanza["in_chiamata"] = {}
     stanza["fogli"] = []
     stanza["foglio_schermo"] = nuovo_foglio()
     stanza["punti_lavagna"] = 0
@@ -1242,6 +1375,9 @@ def leggi_stanza(codice: str) -> dict | None:
         # raro: qualcuno è entrato nell'istante in cui la stanza vuota si cancellava. Meglio un foglio
         # bianco che una stanza in cui non si entra più
         stanza["fogli"].append(nuovo_foglio())
+    stanza["conta_alle"] = ora_adesso()
+    stanza["stanza_mese"] = None
+    stanza["oggetti_per"] = []
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -1357,10 +1493,13 @@ def controlla_stanza(stanza: dict) -> None:
         if stanza["inviti"][id_utente]["scade"] <= ora_adesso():
             del stanza["inviti"][id_utente]
             cambiata = True
+    if chiedi_se_ci_sono(stanza):
+        cambiata = True
     if modalita.controlla_tempo(stanza):
         cambiata = True
     if cambiata:
         cambia(stanza)
+    conta_open_room(stanza)
 
 
 async def orologio() -> None:
@@ -1673,13 +1812,15 @@ async def rallenta(ritmo: dict) -> None:
         await asyncio.sleep(ritmo["inizio"] + 1 - adesso_preciso)
 
 
-def controlla_pausa(ritmo: dict, tipo: str) -> None:
+async def controlla_pausa(ritmo: dict, tipo: str) -> None:
     if tipo not in PAUSE:
         return
-    adesso_preciso = time.monotonic()
-    if adesso_preciso - ritmo["ultimi"].get(tipo, 0) < PAUSE[tipo]:
-        raise Rifiuto("troppo_veloce", "Slow down a little.")
-    ritmo["ultimi"][tipo] = adesso_preciso
+    manca = ritmo["ultimi"].get(tipo, 0) + PAUSE[tipo] - time.monotonic()
+    if manca > 0:
+        if tipo not in PAUSE_CON_ATTESA:
+            raise Rifiuto("troppo_veloce", "Slow down a little.")
+        await asyncio.sleep(manca)
+    ritmo["ultimi"][tipo] = time.monotonic()
 
 
 async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asyncio.Queue) -> None:
@@ -1689,9 +1830,9 @@ async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asy
         await rallenta(ritmo)  # prima di leggere: così vale anche per i messaggi rotti
         try:
             dati = await ricevi(websocket)
+            await controlla_pausa(ritmo, dati["tipo"])
             if stanza["posta"].get(id_utente) is not posta:
                 return  # nel frattempo è uscita, è stata allontanata o è entrata da un altro dispositivo
-            controlla_pausa(ritmo, dati["tipo"])
             if dati["tipo"] not in AZIONI:
                 raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
             modello, funzione = AZIONI[dati["tipo"]]

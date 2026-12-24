@@ -453,12 +453,12 @@ export type Modalita =
   | 'flashcard_review'
   | 'team_battle'
   | 'exam_sim'
-  | 'libera' // si sta insieme e basta: niente timer, niente gioco, e non si apre una sessione di studio
+  | 'libera' // si sta insieme e basta: niente timer, niente gioco. Conta come studio da 5 minuti in su
 
 export interface NuovaSessione {
   modalita: Modalita
   id_corso?: string
-  minuti_previsti: number
+  minuti_previsti?: number // manca in Open Room, che non ha una durata
   codice_stanza?: string
 }
 
@@ -858,6 +858,8 @@ export interface PersonaStanza {
   permessi: Permesso[]
   mostra: CosaMostrata | null
   collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
+  in_chiamata: boolean
+  rispondi_entro: string | null // ora entro cui rispondere a "Still here?", poi si esce dalla chiamata
 }
 
 export interface StatoStanza {
@@ -878,6 +880,7 @@ export interface StatoStanza {
   foglio: number // la pagina della lavagna aperta per tutti
   fogli: number // quante sono
   gioco: GiocoQuiz | GiocoCarte | GiocoSpiega | Record<string, never> // dipende dalla modalità
+  stanza_mese: StanzaMese | null // gli oggetti nella scena, uguali per tutti. null solo nel primo istante
 }
 
 // Quiz Round e Team Battle
@@ -1069,6 +1072,8 @@ export interface MessaggiSito {
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
   voce_collegata: object
+  oggetti: object // ne ho appena vinto uno: il server riguarda quali mettere nella scena
+  ci_sono: object // la risposta a "Still here?"
 }
 
 export interface AccessoChiamata {

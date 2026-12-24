@@ -704,6 +704,27 @@ def test_foto_non_valide():
     assert scheda(codice, ben)["mostra"] is None
 
 
+def test_chi_mostra_piu_cose_di_fila_aspetta_ma_non_ne_perde(monkeypatch):
+    codice, ana, ben, cleo = in_tre()
+    monkeypatch.setitem(stanze.PAUSE, "mostra", 0.2)
+    ben.canale.send_json({"tipo": "mostra", "cosa": "video"})
+    ben.canale.send_json({"tipo": "mostra", "cosa": "niente"})
+    ben.fa("mostra", cosa="cartello", testo="Quiz?")
+    assert ben.ricevuto("errore") is None
+    assert scheda(codice, ben)["mostra"]["testo"] == "Quiz?"
+
+
+def test_allontanato_mentre_il_server_lo_fa_aspettare(monkeypatch):
+    codice, ana, ben, cleo = in_tre()
+    monkeypatch.setitem(stanze.PAUSE, "mostra", 0.3)
+    ben.canale.send_json({"tipo": "mostra", "cosa": "cartello", "testo": "uno"})
+    ben.canale.send_json({"tipo": "mostra", "cosa": "cartello", "testo": "due"})
+    ana.fa("allontana", id_utente=ben.id)
+    time.sleep(0.4)
+    assert ben.id not in stanze.stanze_aperte[codice]["persone"]
+    ana.fa("chat", testo="still working")
+
+
 def test_uno_schermo_alla_volta_e_solo_col_permesso():
     codice, ana, ben, cleo = in_tre()
     assert ben.rifiutato("mostra", cosa="schermo") == "permesso_negato"
@@ -755,9 +776,9 @@ def test_fine_della_sessione_condivisa(monkeypatch):
     assert chiamate == [(codice, [ana.id, ben.id], None)]  # una volta sola
 
 
-def apre_sessione(amico: Amico, codice: str, secondi: int) -> str:
+def apre_sessione(amico: Amico, codice: str, secondi: int, modalita_scelta: str = "sprint") -> str:
     """Una sessione personale in questa stanza, come se avesse già studiato per `secondi`."""
-    dati = {"modalita": "sprint", "minuti_previsti": 15, "codice_stanza": codice}
+    dati = {"modalita": modalita_scelta, "codice_stanza": codice}
     risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
     id_sessione = risposta.json()["id_sessione"]
     with Database() as db:
@@ -1321,8 +1342,9 @@ def test_cambiare_modalita_senza_uscire():
     assert stato_di(codice)["timer"]["fase"] == "domanda"
 
 
-def test_ogni_modalita_parte_dopo_ogni_altra():
+def test_ogni_modalita_parte_dopo_ogni_altra(monkeypatch):
     """Nella stessa stanza, una dopo l'altra: non deve restare niente della modalità di prima."""
+    monkeypatch.setattr(stanze, "MESSAGGI_AL_SECONDO", 10_000)  # sono quasi 2000 messaggi: a 40 al secondo, 45 secondi
     codice, ana, ben, cleo = in_tre()
     nomi = stanze.MODALITA.split("|")
     carte = [{"fronte": "uno", "retro": "one"}, {"fronte": "due", "retro": "two"}]
@@ -1361,6 +1383,147 @@ def test_modalita_libera():
     ana.fa("modalita", modalita="libera")
     assert stato_di(codice)["timer"]["fase"] == "attesa"
     assert list(disegno_di(codice)) == ["a1"]
+
+
+async def finiscono_i_lavori() -> None:
+    """Aspetta quello che il server ha lasciato fare al database mentre andava avanti."""
+    await asyncio.gather(*stanze.compiti_in_corso)
+
+
+def test_open_room_si_conta_ogni_mezzo_minuto(monkeypatch):
+    chiamate = []
+
+    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
+        chiamate.append(id_presenti)
+
+    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
+    codice, ana, ben, cleo = in_tre("libera")
+    passano(30)
+    passano(10)  # non è ancora ora
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    passano(20)
+    ben.cade()
+    passano(30)  # da soli non è studio insieme
+    client.portal.call(finiscono_i_lavori)
+    assert chiamate == [[ana.id, ben.id, cleo.id], [ana.id, ben.id]]
+
+    ben.entra(codice)
+    ana.fa("modalita", modalita="sprint")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    assert len(chiamate) == 2
+
+
+def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
+    """Quella del gruppo di Ana e quella tra Ana e Ben."""
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]
+    for amico in client.get("/api/amici", headers=ana.intestazione).json():
+        if amico["id"] == ben.id:
+            return [gruppo["streak"], amico["streak_insieme"]]
+    raise AssertionError("Ben non è tra gli amici di Ana")
+
+
+def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
+    """Con il vero progressi.py: streak di coppia, streak del gruppo e bonus."""
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    sessioni = {}
+    # il server perdona mezzo minuto: chi resta cinque minuti li ha di sicuro al controllo prima di uscire
+    for amico, secondi in [(ana, 270), (ben, 200), (cleo, 60)]:
+        amico.entra(codice)
+        sessioni[amico.id] = apre_sessione(amico, codice, secondi, "libera")
+
+    assert streak_dopo_mezzo_minuto(ana, ben) == [0, 0]
+    with Database() as db:
+        db.esegui("UPDATE sessioni SET secondi = 270 WHERE id = ?", (sessioni[ben.id],))
+    assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]
+    assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]  # rifatto: non conta doppio
+
+    bonus = []
+    for amico in [ana, ben, cleo]:
+        indirizzo = f"/api/sessioni/{sessioni[amico.id]}/fine"
+        riepilogo = client.post(indirizzo, json={}, headers=amico.intestazione).json()
+        bonus.append(riepilogo["dettaglio_monete"]["gruppo"])
+    assert bonus == [3, 3, 0]
+
+
+def oggetti_in_scena(codice: str) -> list[str]:
+    client.portal.call(finiscono_i_lavori)
+    return stato_di(codice)["stanza_mese"]["oggetti"]
+
+
+def regala(amico: Amico, oggetto: str) -> None:
+    """Un oggetto nella stanza personale, come se lo avesse vinto questo mese."""
+    mese = client.get("/api/progressi", headers=amico.intestazione).json()["stanza_mese"]["mese"]
+    with Database() as db:
+        db.esegui("INSERT INTO oggetti_stanza (id_utente, mese, oggetto) VALUES (?, ?, ?)", (amico.id, mese, oggetto))
+
+
+def test_gli_oggetti_sono_quelli_della_streak_giusta():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    regala(ana, "lampada")
+    regala(ben, "pianta")
+    diventano_amici(ana, ben)
+    codice = ana.crea("libera")
+    ana.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # da sola: i suoi
+
+    ben.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # con Ben non c'è ancora una streak: restano quelli di chi comanda
+
+    # appena il giorno insieme conta, la scena passa agli oggetti della coppia, e il primo è appena arrivato
+    apre_sessione(ana, codice, 270, "libera")
+    apre_sessione(ben, codice, 270, "libera")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    della_coppia = client.get("/api/amici", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
+    assert len(della_coppia) == 1
+    assert oggetti_in_scena(codice) == della_coppia
+    assert ben.ricevuto("stato")["stato"]["stanza_mese"]["oggetti"] == della_coppia
+
+    cleo.entra(codice)
+    assert oggetti_in_scena(codice) == ["lampada"]  # in tre: di chi comanda
+    ana.fa("ruolo", id_utente=ben.id, ruolo="host")
+    assert oggetti_in_scena(codice) == ["pianta"]
+
+    # Ben vince un oggetto chiudendo la sua sessione: il sito lo dice e la scena si aggiorna
+    regala(ben, "poster")
+    assert oggetti_in_scena(codice) == ["pianta"]
+    ben.fa("oggetti")
+    assert oggetti_in_scena(codice) == ["pianta", "poster"]
+
+
+def test_nella_stanza_del_gruppo_ci_sono_gli_oggetti_del_gruppo():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    regala(ana, "lampada")
+    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    ana.entra(codice)
+    assert oggetti_in_scena(codice) == []
+    ben.entra(codice)
+    apre_sessione(ana, codice, 270, "libera")
+    apre_sessione(ben, codice, 270, "libera")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    del_gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
+    assert len(del_gruppo) == 1
+    assert oggetti_in_scena(codice) == del_gruppo
+
+
+def test_senza_database_la_scena_resta_senza_oggetti(monkeypatch):
+    def rotta(id_gruppo: str | None, id_presenti: list[str], id_host: str | None) -> dict:
+        raise ConnectionError("database spento")
+
+    monkeypatch.setattr(progressi, "stanza_da_mostrare", rotta)
+    codice, ana, ben, cleo = in_tre("libera")
+    client.portal.call(finiscono_i_lavori)
+    assert stato_di(codice)["stanza_mese"] is None
+    ana.fa("chat", testo="hi")
+    assert ben.ricevuto("chat")["testo"] == "hi"
 
 
 def test_la_modalita_libera_conta_come_studio():
@@ -1643,6 +1806,70 @@ def test_livekit_non_viene_disturbato_per_le_stanze_senza_chiamata(con_livekit):
     finto.in_chiamata[cleo.id] = numeri(ANCHE_SCHERMO)
     stanze.ricontrolla_chiamate()
     assert svuota_coda(finto) == [("permessi", cleo.id)]
+
+
+def ricontrolla(finto: LiveKitFinto) -> list:
+    stanze.ricontrolla_chiamate()
+    return svuota_coda(finto)
+
+
+def test_still_here(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    assert scheda(codice, ben)["in_chiamata"]
+    passano(stanze.SECONDI_TRA_DOMANDE - 60)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+    # cleo arriva dopo: a lei si chiederà più tardi
+    cleo.canale.send_json({"tipo": "voce"})
+    finto.collega(cleo.ricevuto("voce")["livekit"])
+    cleo.fa("voce_collegata")
+    svuota_coda(finto)
+
+    passano(60)
+    assert ana.ricevuto("stato") is not None
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert scheda(codice, ben)["rispondi_entro"] is not None
+    assert scheda(codice, cleo)["rispondi_entro"] is None
+
+    ana.fa("ci_sono")
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    passano(stanze.SECONDI_PER_RISPONDERE - 1)
+    assert ricontrolla(finto) == []
+    passano(1)
+    assert ricontrolla(finto) == [("togli", ben.id)]
+    # ben resta nella stanza, fuori dalla chiamata
+    assert scheda(codice, ben)["collegato"]
+    assert not scheda(codice, ben)["in_chiamata"]
+    assert scheda(codice, ana)["in_chiamata"]
+
+    # torna con un tocco, e per altri 45 minuti nessuno gli chiede niente
+    ben.canale.send_json({"tipo": "voce"})
+    accesso = ben.ricevuto("voce")["livekit"]
+    assert apri_token(accesso)["nbf"] >= finto.revoche[ben.id]
+    finto.collega(accesso)
+    ben.fa("voce_collegata")
+    assert svuota_coda(finto) == []
+    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+    assert scheda(codice, ana)["rispondi_entro"] is not None  # a lei invece tocca di nuovo
+
+
+def test_still_here_vale_solo_in_chiamata(con_livekit):
+    finto, codice, ana, ben, cleo = in_tre_in_chiamata()
+    del finto.in_chiamata[ben.id]  # riattacca, ma resta nella stanza
+    assert ricontrolla(finto) == []
+    assert not scheda(codice, ben)["in_chiamata"]
+    ben.fa("ci_sono")  # nessuno glielo ha chiesto: non succede niente
+    assert not scheda(codice, ben)["in_chiamata"]
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    assert scheda(codice, ben)["rispondi_entro"] is None
+
+    # se non risponde nessuno la chiamata finisce, la stanza no
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert ricontrolla(finto) == [("togli", ana.id), ("togli", cleo.id)]
+    finto.codice = None  # LiveKit chiude da solo le stanze rimaste senza nessuno
+    ricontrolla(finto)
+    assert stanze.chiamate_aperte == set()
+    assert len(stato_di(codice)["persone"]) == 3
 
 
 def test_una_chiamata_finita_si_dimentica(con_livekit):
