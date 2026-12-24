@@ -6,14 +6,14 @@ import { RoundedBox, useGLTF } from '@react-three/drei'
 import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
-import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
+import { CAPELLI, coloreFelpa, COLORI_CAPELLI, indossati, PELLI } from './aspetto.ts'
 import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
 import { useCalma } from './schermo.ts'
 
 // ---------- Colori ----------
 
-const FELPA = '#4F7390' // se il profilo non ha un colore
-const PANTALONI = '#3F5573'
+const PANTALONI = '#3F5573' // se il profilo non ha un colore
+const CAMICE = '#FBFAF5' // le sue maniche sono quelle della felpa, tinte di bianco
 
 function coloreDi(
   tavola: Record<string, { colore: string }>,
@@ -40,13 +40,23 @@ function modelliDi(avatar: Avatar): string[] {
     capelli = avatar.capelli
   }
   const indirizzi = [indirizzoModello('avatar_base'), indirizzoModello('capelli_' + capelli)]
-  for (const accessorio of [avatar.testa, avatar.viso]) {
-    if (accessorio !== undefined && ACCESSORI_PRONTI.includes(accessorio)) {
-      indirizzi.push(indirizzoModello(accessorio))
-    }
+  for (const accessorio of indossati(avatar)) {
+    indirizzi.push(indirizzoModello(accessorio.id))
   }
   return indirizzi
 }
+
+// A quale pezzo del corpo si attacca ogni oggetto
+const AGGANCI = {
+  testa: 'aggancio_testa',
+  viso: 'aggancio_testa',
+  corpo: 'busto',
+  schiena: 'busto',
+  mano: 'mano_sx', // con la destra saluta e alza la mano
+}
+
+// Quelli calzati fino alla fronte schiacciano i capelli; un fiocco o una corona ci stanno sopra
+const CALZATI = ['berretto', 'cappellino', 'cilindro', 'cappello_da_laurea', 'cappello_da_mago']
 
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
 function copia(modello: Object3D, colori: Record<string, string>): Object3D {
@@ -84,28 +94,43 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   if (avatar.capelli === 'velo' && avatar.colore_capelli === undefined) {
     capelliColore = '#C78C84'
   }
-  const felpa = coloreDi({}, avatar.corpo, FELPA)
+  const felpa = coloreFelpa(avatar)
+  let maniche = coloreDi({}, avatar.maniche, felpa)
+  if (avatar.corpo === 'camice') {
+    maniche = CAMICE
+  }
   const colori = {
     pelle: coloreDi(PELLI, avatar.pelle, PELLI.rosata.colore),
     capelli: capelliColore,
     maglia: felpa,
-    maniche: coloreDi({}, avatar.maniche, felpa),
+    maniche,
     pantaloni: coloreDi({}, avatar.pantaloni, PANTALONI),
   }
 
   const corpo = copia(modelli[0], colori)
   const pezzi = trovaPezzi(corpo)
   pezzi.corpo = corpo
-  for (const modello of modelli.slice(1)) {
-    const aggiunta = copia(modello, colori)
-    pezzi.aggancio_testa.add(aggiunta)
-    aggiunta.traverse((nodo) => {
+
+  const capelli = copia(modelli[1], colori)
+  pezzi.aggancio_testa.add(capelli)
+  if (avatar.testa !== undefined && CALZATI.includes(avatar.testa)) {
+    capelli.traverse((nodo) => {
       const maglia = nodo as Mesh
-      if (maglia.morphTargetInfluences !== undefined && avatar.testa !== undefined) {
-        maglia.morphTargetInfluences[0] = 1 // con un cappello i capelli si schiacciano
+      if (maglia.morphTargetInfluences !== undefined) {
+        maglia.morphTargetInfluences[0] = 1
       }
     })
   }
+
+  // i modelli degli oggetti vengono dopo corpo e capelli, nello stesso ordine
+  indossati(avatar).forEach((accessorio, numero) => {
+    const aggiunta = copia(modelli[numero + 2], colori)
+    pezzi[AGGANCI[accessorio.posto]].add(aggiunta)
+    if (accessorio.posto === 'mano') {
+      aggiunta.position.set(0, -0.06, 0.012) // nel palmo
+      pezzi.tazza = aggiunta
+    }
+  })
   return pezzi
 }
 
@@ -145,6 +170,7 @@ const POSE = {
     braccio_sx: { x: -12, y: -116, allunga: 1.25 },
     testa: { x: -6 },
   },
+  beve: { braccio_sx: { x: -64, z: -8 } }, // la tazza davanti a sé
   tiene: { braccio_dx: { x: -82, z: 24 }, braccio_sx: { x: -82, z: -24 } }, // con due mani, davanti a sé
   cerca: { braccio_dx: { x: 48, y: 14 }, testa: { x: 6, z: 16 }, busto: { z: 8 } }, // una mano dietro la schiena
   si_china: { braccio_dx: { x: -40, z: 10 }, braccio_sx: { x: -40, z: -10 }, busto: { x: -13 } },
@@ -327,6 +353,12 @@ function avvicina(pezzi: Pezzi, posa: Posa, secondi: number, calma: boolean) {
   }
 }
 
+/** Il braccio si muove, la tazza no: così il caffè non cade. */
+function raddrizzaTazza(pezzi: Pezzi, visibile: boolean) {
+  pezzi.tazza.quaternion.copy(pezzi.braccio_sx.quaternion).invert()
+  pezzi.tazza.visible = visibile
+}
+
 function muoviBocca(pezzi: Pezzi, apertura: number) {
   const aperta = apertura > 0.08
   pezzi.bocca_chiusa.visible = !aperta
@@ -420,6 +452,7 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
     // la posa: ogni riga vince sulle precedenti
     let posa: Posa = POSE.in_piedi
     if (seduto) posa = { ...posa, ...POSE.seduto }
+    if (pezzi.tazza !== undefined) posa = { ...posa, ...POSE.beve }
     if (gesto) posa = { ...posa, ...POSE[gesto] }
     if (inMano) posa = { ...posa, ...posaPerMostrare(inMano, da) }
     if (mano) posa = { ...posa, ...POSE.mano_alzata }
@@ -430,6 +463,9 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
       }
     }
     avvicina(pezzi, posa, secondi, fermo)
+    if (pezzi.tazza !== undefined) {
+      raddrizzaTazza(pezzi, !inMano) // per tenere un cartello servono due mani
+    }
 
     // la bocca si apre in fretta e si chiude piano: segue la voce senza tremare
     const voce = volume === undefined ? 0 : Math.min(1, volume() * 2.2)

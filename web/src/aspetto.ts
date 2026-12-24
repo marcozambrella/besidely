@@ -1,5 +1,7 @@
 // Come può essere fatto un avatar: pelle, capelli e colori tra cui scegliere nel profilo.
 // I colori sono gli stessi di modelli3d/crea_modelli.py
+import type { Avatar, Oggetto } from './api.ts'
+import catalogo from './catalogo.json'
 
 // Le chiavi finiscono nel profilo salvato sul server: si possono aggiungere, non cambiare
 export const PELLI: Record<string, { nome: string; colore: string }> = {
@@ -46,5 +48,47 @@ export const COLORI_VESTITI: { nome: string; colore: string }[] = [
   { nome: 'Charcoal', colore: '#33363D' },
 ]
 
-// Gli oggetti del catalogo che hanno già il modello; gli altri per ora non si vedono addosso
-export const ACCESSORI_PRONTI = ['berretto', 'cappello_da_laurea', 'cappello_da_mago', 'occhiali_tondi']
+const FELPA = '#4F7390' // se il profilo non ha un colore
+
+// ---------- Gli oggetti del catalogo addosso ----------
+
+type Posto = Exclude<Oggetto['posto'], 'banner'>
+
+const POSTI: Posto[] = ['testa', 'viso', 'corpo', 'mano', 'schiena']
+
+const POSTO_DI: Record<string, string> = {}
+for (const oggetto of catalogo) {
+  POSTO_DI[oggetto.id] = oggetto.posto
+}
+
+/** Gli oggetti che ha addosso. In `corpo` può esserci invece il colore della felpa: quello non è un oggetto. */
+export function indossati(avatar: Avatar): { id: string; posto: Posto }[] {
+  const trovati = []
+  for (const posto of POSTI) {
+    const id = avatar[posto]
+    if (id !== undefined && POSTO_DI[id] === posto) {
+      trovati.push({ id, posto })
+    }
+  }
+  return trovati
+}
+
+/** Con una sciarpa addosso il colore della felpa sta in `maniche`: sul server i due usano lo stesso posto. */
+export function coloreFelpa(avatar: Avatar): string {
+  if (avatar.corpo !== undefined && avatar.corpo.startsWith('#')) {
+    return avatar.corpo
+  }
+  if (avatar.maniche !== undefined && avatar.maniche.startsWith('#')) {
+    return avatar.maniche
+  }
+  return FELPA
+}
+
+/** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */
+export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): Avatar {
+  if (posto === 'corpo') {
+    const colore = coloreFelpa(avatar)
+    return { ...avatar, corpo: id ?? colore, maniche: colore }
+  }
+  return { ...avatar, [posto]: id }
+}

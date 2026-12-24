@@ -28,7 +28,7 @@ export default function Studio({ chiave }: { chiave: string }) {
   return (
     <div className="studio" aria-hidden="true">
       <Canvas dpr={1} gl={{ toneMapping: NeutralToneMapping }}>
-        <Inquadra largo={1.4} alto={1.85} />
+        <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Suspense fallback={null} key={chiave}>
           {'avatar' in soggetto && <Avatar3D avatar={soggetto.avatar} calma />}
