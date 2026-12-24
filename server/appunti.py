@@ -736,9 +736,35 @@ ISTRUZIONI_MATERIALE = """You prepare study material for a high school or colleg
 
 {compito}
 
-Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. Write \
-everything in the main language of the text, whatever it is, in simple and clear words: never translate it into \
-English. Keep formulas in plain text. "page" is always the number written in a PAGE line."""
+Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. {lingua} \
+"page" is always the number written in a PAGE line."""
+
+# Con la seconda frase per tutti, da una pagina inglese è uscito uno schema in spagnolo. Ammorbidita, da una cinese
+# ne è uscito uno in inglese. Per questo le frasi sono due, e se il testo è inglese lo decide il server
+SCRIVI_IN_INGLESE = "Write in clear English and keep formulas in plain text."
+SCRIVI_COME_IL_TESTO = """Write everything in the main language of the text, whatever it is, in simple and clear \
+words: never translate it into English. Keep formulas in plain text."""
+
+# Quante parole su cento devono stare in PAROLE_COMUNI, che sono inglesi, per dire che un testo è inglese.
+# Misurato: nei testi inglesi almeno 19, in dieci altre lingue al massimo 8 su un documento intero
+PAROLE_COMUNI_SU_CENTO = 10
+# sotto questa lunghezza il conto non dice niente, e nel dubbio vale l'inglese
+CARATTERI_PER_DECIDERE = 200
+
+
+def e_inglese(pezzi: list[dict]) -> bool:
+    """Guarda tutto il documento, non una pagina: così mappa e flashcard dello stesso file hanno la stessa lingua."""
+    testo = ""
+    for pezzo in pezzi:
+        testo += pezzo["testo"].lower() + "\n"
+    if len(testo) < CARATTERI_PER_DECIDERE:
+        return True
+    parole = re.findall(r"\w+", testo)
+    comuni = 0
+    for parola in parole:
+        if parola in PAROLE_COMUNI:
+            comuni += 1
+    return comuni * 100 >= PAROLE_COMUNI_SU_CENTO * len(parole)
 
 
 def prepara_mappa(mappa: Mappa, pagine_vere: set[int]) -> dict:
@@ -816,9 +842,14 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     minimo, massimo = QUANTI[tipo]
     quanti = minimo + (massimo - minimo) * len(pagine_vere) // MASSIMO_PAGINE
 
+    lingua = SCRIVI_COME_IL_TESTO
+    if e_inglese(pezzi):
+        lingua = SCRIVI_IN_INGLESE
+
     codice = secrets.token_hex(4)
     regole = REGOLE_MATERIALE.format(codice=codice)
-    istruzioni = ISTRUZIONI_MATERIALE.format(regole=regole, compito=COMPITI[tipo].format(quanti=quanti))
+    compito = COMPITI[tipo].format(quanti=quanti)
+    istruzioni = ISTRUZIONI_MATERIALE.format(regole=regole, compito=compito, lingua=lingua)
     messaggi = [
         {"role": "system", "content": istruzioni},
         {"role": "user", "content": componi_materiale(pezzi, codice)},

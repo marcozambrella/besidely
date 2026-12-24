@@ -532,8 +532,31 @@ def test_schema(modello):
     modello.risposte = [{"points": [{"text": "Plants make sugar.", "page": 1, "details": figli}]}]
     schema = genera(io, carica(io, PAGINE), "schema").json()
     assert schema["punti"][0]["figli"] == [{"testo": "It needs light.", "pagina": 1}]
-    # chi studia in un'altra lingua non deve ritrovarsi il materiale in inglese
-    assert "in the main language of the text" in modello.richieste[0]["messages"][0]["content"]
+
+
+SPAGNOLO = """La fotosíntesis es el proceso con el que las plantas transforman la energía del sol en energía química.
+Ocurre en los cloroplastos, que contienen la clorofila. Las plantas toman agua del suelo y dióxido de carbono del aire,
+y liberan oxígeno. La glucosa que producen les sirve para crecer y para guardar energía."""
+CINESE = "光合作用是植物利用光能把二氧化碳和水转变成有机物的过程。叶绿素吸收红光和蓝光，水被分解并释放出氧气。" * 5
+GRAMMATICA = """Regular verbs ending in -ar: hablo, hablas, habla, hablamos, habláis, hablan. The preterite of these
+verbs is used for actions that are finished: hablé, hablaste, habló, hablamos, hablasteis, hablaron. Verbs like comer
+and vivir follow another pattern: como, comes, come, comemos, coméis, comen."""
+CORTO = "Krebs cycle: glucose, pyruvate, acetyl-CoA. Products: ATP, NADH."
+
+
+def test_materiali_nella_lingua_del_documento(modello):
+    casi = [([SPAGNOLO], appunti.SCRIVI_COME_IL_TESTO), ([CINESE], appunti.SCRIVI_COME_IL_TESTO)]
+    casi += [(PAGINE, appunti.SCRIVI_IN_INGLESE), ([GRAMMATICA], appunti.SCRIVI_IN_INGLESE)]
+    # troppo corto per capirlo: vale l'inglese
+    casi += [([CORTO], appunti.SCRIVI_IN_INGLESE)]
+    # conta tutto il documento: una pagina in spagnolo dentro un documento inglese non cambia la lingua
+    casi += [(PAGINE + [GRAMMATICA, SPAGNOLO, GRAMMATICA], appunti.SCRIVI_IN_INGLESE)]
+    for numero, (pagine, istruzione) in enumerate(casi):
+        # una persona per caso, altrimenti finisce i materiali della settimana
+        io = iscrivi(f"lingua{numero}@ai.example.com")
+        modello.risposte = [{"points": [{"text": "x", "page": 1, "details": []}]}]
+        assert genera(io, carica(io, pagine), "schema").status_code == 200
+        assert istruzione in modello.richieste[-1]["messages"][0]["content"]
 
 
 def test_le_flashcard_diventano_un_mazzo(modello):
