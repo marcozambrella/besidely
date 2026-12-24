@@ -90,7 +90,8 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
 
 /** Da chiamare appena si apre il sito: il server gratuito si addormenta e ci mette circa un minuto a svegliarsi. */
 export function svegliaServer() {
-  return chiama<{ ok: boolean }>('GET', '/salute')
+  // posta = può mandare email, per esempio a chi ha dimenticato la password
+  return chiama<{ ok: boolean; posta?: boolean }>('GET', '/salute')
 }
 
 // ---------- Account ----------

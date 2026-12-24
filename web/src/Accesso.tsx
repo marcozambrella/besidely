@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 import { Link, useLocation } from 'react-router'
-import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati } from './api.ts'
+import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati, svegliaServer } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
 import { messaggioDi } from './testi.ts'
 import './Accesso.css'
@@ -247,6 +247,13 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   const [password, setPassword] = useState('')
   const [invio, setInvio] = useState(false)
   const [errore, setErrore] = useState('')
+  const [posta, setPosta] = useState(false)
+
+  useEffect(() => {
+    svegliaServer()
+      .then((server) => setPosta(server.posta === true))
+      .catch(() => {}) // se dorme lo dirà il modulo, quando serve
+  }, [])
 
   async function manda(evento: SubmitEvent) {
     evento.preventDefault()
@@ -274,9 +281,11 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
           {invio ? 'Logging in…' : 'Log in'}
         </button>
       </form>
-      <p className="altrimenti">
-        <Link to="/forgot-password">Forgot your password?</Link>
-      </p>
+      {posta && (
+        <p className="altrimenti">
+          <Link to="/forgot-password">Forgot your password?</Link>
+        </p>
+      )}
       <p className="altrimenti">
         New here? <Link to="/join">Create an account</Link>
       </p>
