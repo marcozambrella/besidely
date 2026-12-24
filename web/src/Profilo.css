@@ -162,69 +162,13 @@
 
 /* ---------- Il poster dietro la persona ---------- */
 
-.poster {
+.profilo .poster {
   position: absolute;
   z-index: -1;
   top: 9.5rem;
   left: max(1.5rem, calc((100% - 78rem) / 2));
   width: calc(100% - 28rem - 2 * max(1.5rem, (100% - 78rem) / 2) - 2rem);
   height: calc(var(--ripiano-a) - 12.5rem);
-  border: 0.6rem solid var(--carta);
-  border-radius: 0.4rem;
-  background: var(--carta-scura) center / cover;
-  box-shadow: 0 0.4rem 0.9rem rgb(0 0 0 / 0.4);
-}
-.banner_quaderno {
-  background:
-    linear-gradient(90deg, transparent 4.2rem, #c8513f 4.2rem 4.35rem, transparent 4.35rem),
-    repeating-linear-gradient(#fdf8ea 0 1.7rem, #9fb9c9 1.7rem 1.8rem);
-}
-.banner_lavagna {
-  background:
-    radial-gradient(60% 40% at 30% 40%, rgb(255 255 255 / 0.1), transparent),
-    radial-gradient(40% 50% at 75% 65%, rgb(255 255 255 / 0.08), transparent), #2d5145;
-  border-color: #a9663a;
-}
-.banner_biblioteca {
-  background:
-    repeating-linear-gradient(transparent 0 6.4rem, #6a3b1f 6.4rem 7rem),
-    repeating-linear-gradient(
-      90deg,
-      #a3341f 0 1.3rem,
-      #2f6166 1.3rem 2.4rem,
-      #d3a24c 2.4rem 3.8rem,
-      #3f5573 3.8rem 4.7rem,
-      #7a4e57 4.7rem 6.2rem,
-      #f3e7d3 6.2rem 7.1rem,
-      #6c8468 7.1rem 8.4rem
-    );
-}
-.banner_pioggia {
-  background:
-    repeating-linear-gradient(105deg, transparent 0 1.1rem, rgb(222 238 245 / 0.5) 1.1rem 1.2rem),
-    linear-gradient(#5d7889, #93a9ae);
-}
-.banner_tramonto {
-  background:
-    radial-gradient(circle at 70% 78%, #ffe9a8 0 2.6rem, transparent 2.7rem),
-    linear-gradient(#5a4a7c, #d9775f 55%, #ffc27a 80%, #4b5d3f 80%);
-}
-.banner_stelle {
-  background:
-    radial-gradient(circle at 20% 30%, #fff 0 0.14rem, transparent 0.18rem) 0 0 / 7rem 6rem,
-    radial-gradient(circle at 70% 60%, #ffe9a8 0 0.1rem, transparent 0.14rem) 0 0 / 4.5rem 5rem,
-    linear-gradient(#10183a, #2c3468);
-}
-.banner_aurora {
-  background:
-    radial-gradient(70% 45% at 35% 45%, rgb(120 240 180 / 0.75), transparent),
-    radial-gradient(60% 40% at 75% 35%, rgb(150 120 230 / 0.65), transparent),
-    linear-gradient(#0d1b33, #18344a);
-}
-.banner_alloro {
-  background:
-    radial-gradient(circle at 50% 50%, transparent 5rem, #e2b344 5.1rem 6.2rem, transparent 6.3rem), #1f4d3f;
-  border-color: #e2b344;
 }
 
 @media (max-width: 56rem) {
@@ -249,7 +193,7 @@
     position: relative;
     top: auto;
   }
-  .poster {
+  .profilo .poster {
     top: 5.4rem;
     left: 1.2rem;
     width: calc(100% - 2.4rem);

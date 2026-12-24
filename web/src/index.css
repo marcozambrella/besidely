@@ -430,6 +430,7 @@ img {
   z-index: -2; /* dietro i ripiani, che stanno a -1 */
   height: max(62.5vw, 34rem, var(--foto-fino-a));
   background: var(--foto) center top / cover;
+  overflow: clip; /* la sfocatura non esce sotto la parete */
 }
 .panorama::before {
   content: '';
@@ -664,6 +665,66 @@ img {
 }
 .fiamma svg {
   overflow: visible;
+}
+
+/* un numero di monete, con la sua moneta davanti */
+.monete {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.monete::before {
+  content: '';
+  width: 0.85em;
+  height: 0.85em;
+  border: 0.16em solid #b27c10;
+  border-radius: 50%;
+  background: var(--sole);
+}
+.bottone .monete::before {
+  background: #fff3cf;
+}
+
+.rarita {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.15rem 0.8rem 0.25rem;
+  border-radius: 0.6rem;
+  font-size: 1rem;
+  font-weight: 900;
+  line-height: 1.4;
+  color: #fff;
+  background: var(--colore-rarita);
+}
+.rarita > span {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.rarita i {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: currentColor;
+  transform: rotate(45deg) scale(0.85);
+}
+/* gli stessi colori della pesca */
+[data-rarita='comune'] {
+  --colore-rarita: #6b5d4b;
+}
+[data-rarita='non_comune'] {
+  --colore-rarita: #1f6b52;
+}
+[data-rarita='raro'] {
+  --colore-rarita: #2b5f98;
+}
+[data-rarita='epico'] {
+  --colore-rarita: #77408f;
+}
+[data-rarita='leggendario'] {
+  --colore-rarita: #f0b02e;
+}
+.rarita[data-rarita='leggendario'] {
+  color: var(--inchiostro);
 }
 
 /* ---------- Il palco: i personaggi in 3D su un ripiano a sinistra, un cartellino a destra ---------- */

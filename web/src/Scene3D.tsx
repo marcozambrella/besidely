@@ -1,13 +1,15 @@
 // Le scene 3D piccole che stanno dentro le pagine: luci, inquadratura e personaggi.
 // Si caricano a parte: three.js pesa, e la pagina deve comparire prima di lui.
-import { Suspense, useCallback, useState } from 'react'
+import { Suspense, useCallback, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
-import { NeutralToneMapping } from 'three'
+import { MathUtils, NeutralToneMapping } from 'three'
+import type { Group } from 'three'
 import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
 import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
+import { useCalma } from './schermo.ts'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
 export function Luci() {
@@ -110,6 +112,30 @@ function AvatarInProva(props: ProprietaAvatar) {
       )}
     </>
   )
+}
+
+/** Una persona da sola che si prova le cose: è la scena del negozio. */
+export function Camerino(props: { avatar: Avatar; gesto: Gesto | null; girato: boolean }) {
+  return (
+    <Vetrina largo={1.5} alto={2.45}>
+      <Girevole girato={props.girato}>
+        <AvatarInProva avatar={props.avatar} gesto={props.gesto} />
+      </Girevole>
+    </Vetrina>
+  )
+}
+
+const DI_SPALLE = 2.7 // radianti: un po' di tre quarti, così si vede anche la faccia
+
+function Girevole({ girato, children }: { girato: boolean; children: ReactNode }) {
+  const gruppo = useRef<Group>(null)
+  const fermo = useCalma()
+  useFrame((_, passati) => {
+    const giro = gruppo.current!.rotation
+    const arrivo = girato ? DI_SPALLE : 0
+    giro.y = fermo ? arrivo : MathUtils.damp(giro.y, arrivo, 6, Math.min(passati, 0.1))
+  })
+  return <group ref={gruppo}>{children}</group>
 }
 
 /** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */

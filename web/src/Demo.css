@@ -95,22 +95,6 @@
   border-radius: 0.25rem;
   background: var(--sole);
 }
-.monete {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-}
-.monete::before {
-  content: '';
-  width: 0.85em;
-  height: 0.85em;
-  border: 0.16em solid #b27c10;
-  border-radius: 50%;
-  background: var(--sole);
-}
-.bottone .monete::before {
-  background: #fff3cf;
-}
 
 /* ---------- I comandi ---------- */
 

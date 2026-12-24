@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import type { Settimana } from './api.ts'
+import type { Rarita, Settimana } from './api.ts'
+import { RARITA } from './testi.ts'
 
 export function Icona({ disegno }: { disegno: string }) {
   return (
@@ -213,6 +214,30 @@ export function Fiamma(props: { streak: number; settimana: Settimana; alta?: num
         </g>
       </svg>
       <span aria-hidden="true">{streak}</span>
+    </span>
+  )
+}
+
+export function Monete({ quante }: { quante: number }) {
+  return (
+    <span className="monete">
+      {quante.toLocaleString('en-US')}
+      <span className="nascosto"> {quante === 1 ? 'coin' : 'coins'}</span>
+    </span>
+  )
+}
+
+/** Il cartellino della rarità: il colore, ma anche la parola e da uno a cinque rombi. */
+export function CartellinoRarita({ rarita }: { rarita: Rarita }) {
+  const voce = RARITA[rarita]
+  const rombi = []
+  for (let numero = 0; numero < voce.rombi; numero++) {
+    rombi.push(<i key={numero} />)
+  }
+  return (
+    <span className="rarita" data-rarita={rarita}>
+      <span aria-hidden="true">{rombi}</span>
+      {voce.nome}
     </span>
   )
 }

@@ -17,13 +17,14 @@ import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana 
 import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
 import { Codice, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
-import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, COLORI_VESTITI, PELLI } from './aspetto.ts'
+import { CAPELLI, coloreFelpa, COLORI_CAPELLI, COLORI_VESTITI, indossa, indossati, PELLI } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
 import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import './Poster.css'
 import './Profilo.css'
 
 const ConSid = lazy(async () => {
@@ -241,6 +242,14 @@ for (const [valore, testo] of Object.entries(CAPELLI)) {
 
 const NIENTE = 'niente' // la voce per togliere un accessorio o il poster
 
+const PARTI_DEL_CORPO = [
+  { posto: 'testa', titolo: 'On your head' },
+  { posto: 'viso', titolo: 'Glasses' },
+  { posto: 'corpo', titolo: 'Over your hoodie' },
+  { posto: 'mano', titolo: 'In your hand' },
+  { posto: 'schiena', titolo: 'On your back' },
+] as const
+
 function Aspetto(props: {
   avatar: Avatar
   banner: string
@@ -273,16 +282,15 @@ function Aspetto(props: {
     const voci = [{ valore: NIENTE, testo: 'None' }]
     for (const oggetto of negozio?.oggetti ?? []) {
       const mio = oggetto.gratis || negozio!.posseduti.includes(oggetto.id)
-      const visibile = posto === 'banner' || ACCESSORI_PRONTI.includes(oggetto.id)
-      if (oggetto.posto === posto && mio && visibile) {
+      if (oggetto.posto === posto && mio) {
         voci.push({ valore: oggetto.id, testo: oggetto.nome })
       }
     }
     return voci
   }
 
-  const cappelli = vociPer('testa')
-  const occhiali = vociPer('viso')
+  const addosso = indossati(avatar)
+  const vestito = addosso.some((oggetto) => oggetto.posto === 'corpo')
   const poster = vociPer('banner')
   if (miaImmagine !== '') {
     poster.push({ valore: miaImmagine, testo: 'Your picture' })
@@ -399,16 +407,19 @@ function Aspetto(props: {
           titolo="Hoodie"
           nome="corpo"
           tinte={TINTE_VESTITI}
-          scelta={avatar.corpo ?? '#4F7390'}
-          cambia={(corpo) => metti({ corpo })}
+          scelta={coloreFelpa(avatar)}
+          cambia={(colore) => metti(vestito ? { maniche: colore } : { corpo: colore })}
         />
-        <Tinte
-          titolo="Sleeves"
-          nome="maniche"
-          tinte={TINTE_VESTITI}
-          scelta={avatar.maniche ?? avatar.corpo ?? '#4F7390'}
-          cambia={(maniche) => metti({ maniche })}
-        />
+        {/* con qualcosa sopra la felpa il server ha posto per un colore solo */}
+        {!vestito && (
+          <Tinte
+            titolo="Sleeves"
+            nome="maniche"
+            tinte={TINTE_VESTITI}
+            scelta={avatar.maniche ?? coloreFelpa(avatar)}
+            cambia={(maniche) => metti({ maniche })}
+          />
+        )}
         <Tinte
           titolo="Pants"
           nome="pantaloni"
@@ -419,20 +430,16 @@ function Aspetto(props: {
       </details>
       <details name="aspetto">
         <summary>Extras and poster</summary>
-        <Scelta
-          titolo="Hat"
-          nome="testa"
-          voci={cappelli}
-          scelto={avatar.testa ?? NIENTE}
-          cambia={(testa) => metti({ testa: testa === NIENTE ? undefined : testa })}
-        />
-        <Scelta
-          titolo="Glasses"
-          nome="viso"
-          voci={occhiali}
-          scelto={avatar.viso ?? NIENTE}
-          cambia={(viso) => metti({ viso: viso === NIENTE ? undefined : viso })}
-        />
+        {PARTI_DEL_CORPO.map((parte) => (
+          <Scelta
+            key={parte.posto}
+            titolo={parte.titolo}
+            nome={parte.posto}
+            voci={vociPer(parte.posto)}
+            scelto={addosso.find((oggetto) => oggetto.posto === parte.posto)?.id ?? NIENTE}
+            cambia={(id) => props.prova(indossa(avatar, parte.posto, id === NIENTE ? undefined : id))}
+          />
+        ))}
         <Scelta
           titolo="Poster behind you"
           nome="banner"
@@ -440,6 +447,9 @@ function Aspetto(props: {
           scelto={banner === '' ? NIENTE : banner}
           cambia={(nuovo) => cambiaPoster(nuovo === NIENTE ? '' : nuovo)}
         />
+        <Link className="link" to="/shop">
+          Find more in the shop
+        </Link>
         <label className="bottone chiaro piccolo carica">
           Use your own picture
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={caricaPoster} />

@@ -1,6 +1,6 @@
 // Piccole frasi che servono in più schermate, per scriverle sempre uguali.
 import { ErroreServer } from './api.ts'
-import type { Gruppo } from './api.ts'
+import type { Gruppo, Rarita } from './api.ts'
 
 export function giorniScritti(giorni: number): string {
   if (giorni === 7) {
@@ -21,6 +21,15 @@ export function quantiMembri(gruppo: Gruppo): number {
 export const VOCI_GIORNI: { valore: string; testo: string }[] = []
 for (let giorni = 2; giorni <= 7; giorni++) {
   VOCI_GIORNI.push({ valore: String(giorni), testo: String(giorni) })
+}
+
+/** Dalla più facile alla più difficile da trovare. */
+export const RARITA: Record<Rarita, { nome: string; rombi: number }> = {
+  comune: { nome: 'Common', rombi: 1 },
+  non_comune: { nome: 'Uncommon', rombi: 2 },
+  raro: { nome: 'Rare', rombi: 3 },
+  epico: { nome: 'Epic', rombi: 4 },
+  leggendario: { nome: 'Legendary', rombi: 5 },
 }
 
 /** Quello che si dice alla persona quando qualcosa non va. */

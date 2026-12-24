@@ -7,7 +7,7 @@ import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from '
 import catalogo from './catalogo.json'
 import { AreaLettura } from './Lettura.tsx'
 import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from './Materiali.tsx'
-import { Fiamma, Panorama, Scelta } from './Pezzi.tsx'
+import { Fiamma, Monete, Panorama, Scelta } from './Pezzi.tsx'
 import { applicaPreferenze, ContestoPreferenze, INIZIALI } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
@@ -204,10 +204,7 @@ export default function Demo() {
                 settimana={{ fatti: 1, obiettivo: 3, obiettivo_prossimo: 3, salva_streak: 4, libera: false }}
                 alta={56}
               />
-              <span className="monete">
-                {monete.toLocaleString('en-US')}
-                <span className="nascosto"> coins</span>
-              </span>
+              <Monete quante={monete} />
             </p>
           )}
         </section>

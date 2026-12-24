@@ -55,9 +55,10 @@ const PORTE: Porta[] = [
   },
   {
     nome: 'Shop',
-    testo: 'Spend your coins, or go fishing for a surprise.',
+    testo: 'Hats, capes and posters, for the coins you earn.',
     colore: '#1F6B52',
     disegno: 'M5 8h14l1 13H4zM8.5 8a3.5 3.5 0 0 1 7 0',
+    indirizzo: '/shop',
   },
   {
     nome: 'Stats',

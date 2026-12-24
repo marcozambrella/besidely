@@ -1,0 +1,333 @@
+/* Il negozio: il camerino resta in vista mentre si guardano gli scaffali */
+
+.negozio {
+  --foto-fino-a: 36rem;
+}
+.bottega {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 23rem;
+  gap: 2rem;
+  padding: 1.6rem max(1.5rem, calc((100% - 78rem) / 2)) 2rem;
+}
+
+/* ---------- Gli scaffali ---------- */
+
+.negozio section {
+  margin-bottom: 1.8rem;
+}
+.negozio h2 {
+  font-size: 1.5rem;
+}
+.negozio section .rarita {
+  position: relative;
+  z-index: 1;
+  padding: 0.25rem 1.1rem 0.4rem;
+  border-radius: 0.8rem 0.8rem 0.8rem 0;
+  font: 400 1.35rem/1.3 var(--titoli);
+}
+.rarita.gratis {
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+.negozio .mensola {
+  --figura: 9rem;
+  --nomi: 5rem;
+  --stretto: 8.2rem;
+  grid-template-columns: repeat(auto-fill, minmax(var(--stretto), 1fr));
+  padding: 0 0.3rem;
+}
+/* un mobile solo per ogni rarità: il muro dietro, e gli assi che finiscono con lui */
+.negozio .mensola::before {
+  inset: 0;
+  border-radius: 0 0.8rem 0.8rem 0.8rem;
+  background:
+    linear-gradient(
+        rgb(255 250 238 / 0.72) var(--figura),
+        var(--ripiano) 0 calc(var(--figura) + var(--asse) - 3px),
+        rgb(0 0 0 / 0.28) 0 calc(var(--figura) + var(--asse)),
+        rgb(0 0 0 / 0.12) 0,
+        transparent calc(var(--figura) + var(--asse) + 1.2rem)
+      )
+      0 0 / 100% var(--riga),
+    var(--fronte);
+  box-shadow: 0 0.3rem 0.8rem rgb(0 0 0 / 0.22);
+}
+.negozio .posto {
+  height: 100%;
+  border-radius: 1rem;
+  cursor: pointer;
+}
+.negozio .posto .nome {
+  font-size: 1.05rem;
+}
+.negozio .posto .figura::before {
+  width: 5.6rem;
+}
+.negozio .posto img,
+.quadro {
+  position: relative;
+  transition: transform 0.18s;
+  transform-origin: bottom;
+}
+.negozio .posto img {
+  width: 7.4rem;
+  height: 7.4rem;
+}
+.negozio .posto:hover :is(img, .quadro),
+.negozio .posto:has(:checked) :is(img, .quadro) {
+  transform: translateY(-0.5rem) scale(1.06);
+}
+.posto:has(:focus-visible) {
+  outline: 3px solid var(--sole);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 7px var(--inchiostro);
+}
+.negozio .posto input {
+  scroll-margin: 19rem 0 16rem; /* le frecce non portano una cosa sotto il camerino */
+}
+
+/* un poster grande, rimpicciolito tutto intero: così il disegno è quello che si vedrà sul muro */
+.quadro {
+  display: block;
+  width: 7.6rem;
+  height: 5.6rem;
+}
+.quadro .poster {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 25.33rem;
+  height: 18.66rem;
+  border-width: 1.2rem;
+  transform: scale(0.3);
+  transform-origin: top left;
+}
+
+/* il cartellino del prezzo, appeso sotto l'asse */
+.prezzo {
+  display: inline-block;
+  padding: 0.05rem 0.9rem 0.2rem;
+  border-radius: 0.45rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.18rem 0 rgb(0 0 0 / 0.25);
+}
+.prezzo.mio {
+  color: #fff;
+  background: var(--verde);
+}
+.posto:has(:checked) .nome {
+  padding: 0.05rem 0.45rem 0.15rem;
+  border-radius: 0.5rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+
+/* ---------- Il camerino ---------- */
+
+.camerino {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 2rem);
+  max-height: 46rem;
+}
+.specchio {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  border-bottom: 0.7rem solid var(--ripiano);
+}
+.specchio .poster {
+  position: absolute;
+  z-index: -1;
+  inset: 0.5rem 0 25%;
+}
+.borsellino {
+  position: absolute;
+  top: 0.9rem;
+  left: 0.9rem;
+  padding: 0.3rem 1rem 0.4rem;
+  border-radius: 0.9rem;
+  font: 400 1.6rem/1.2 var(--titoli);
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.25rem 0 var(--inchiostro-scuro);
+}
+.gira {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.9rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 0.8rem;
+  font: 900 0.95rem/1.2 var(--testi);
+  color: var(--inchiostro);
+  background: var(--carta);
+  cursor: pointer;
+}
+.gira[aria-pressed='true'] {
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.cassa {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: 0.9rem;
+  padding: 1.1rem 1.3rem 1.3rem;
+}
+.cassa [role='status'] {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+}
+.azioni {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.1rem;
+}
+
+@media (max-width: 56rem) and (min-height: 34.01rem) {
+  .negozio {
+    --foto-fino-a: 13rem;
+  }
+  .bottega {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+    padding: 0 0 9rem;
+  }
+  .bottega main {
+    padding: 0 0.8rem;
+  }
+  .negozio .mensola {
+    --figura: 7.4rem;
+    --nomi: 5rem;
+    --stretto: 6.6rem;
+    padding: 0 0.2rem;
+  }
+  .negozio .posto .etichetta {
+    padding-inline: 0;
+  }
+  .negozio .posto .nome {
+    font-size: 1rem;
+  }
+  .negozio .posto img {
+    width: 5.9rem;
+    height: 5.9rem;
+  }
+  .quadro {
+    width: 6rem;
+    height: 4.5rem;
+  }
+  .quadro .poster {
+    width: 24rem;
+    height: 18rem;
+    transform: scale(0.25);
+  }
+  /* il camerino in cima, che resta mentre gli scaffali gli scorrono sotto */
+  .camerino {
+    order: -1;
+    top: 0;
+    z-index: 2;
+    width: 100%;
+    height: clamp(11rem, 28dvh, 15rem);
+    background: linear-gradient(transparent, var(--parete) 1.4rem);
+  }
+  .specchio {
+    margin: 0;
+  }
+  .specchio .poster {
+    inset: 0.6rem 18% 2rem;
+    border-width: 0.4rem;
+  }
+  /* la cassa sta sopra la navigazione, sotto il pollice */
+  .cassa {
+    position: fixed;
+    inset: auto 0.6rem 4.8rem;
+    z-index: 4;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+    margin: 0;
+    padding: 0.7rem 0.9rem 0.9rem;
+  }
+  .cassa > p {
+    grid-column: 1 / -1;
+  }
+  .cassa h2 {
+    font-size: 1.15rem;
+  }
+  .cassa .rarita {
+    font-size: 0.85rem;
+  }
+  .cassa .lungo {
+    display: none;
+  }
+  .azioni {
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+}
+
+/* Il telefono girato, e la pagina molto ingrandita: in alto non c'è posto, il camerino torna di fianco */
+@media (max-height: 34rem) {
+  .negozio {
+    --foto-fino-a: 20rem;
+  }
+  .bottega {
+    grid-template-columns: 1fr 16rem;
+    gap: 1rem;
+    padding: 1rem 0.8rem 1rem;
+  }
+  .camerino {
+    top: 0.5rem;
+    height: calc(100dvh - 1rem);
+  }
+  .negozio .posto input {
+    scroll-margin: 1rem 0 9rem;
+  }
+  .borsellino {
+    top: 0.3rem;
+    left: 0;
+    padding: 0.2rem 0.7rem 0.3rem;
+    font-size: 1.15rem;
+  }
+  .gira {
+    top: 0.3rem;
+    right: 0;
+    padding: 0.2rem 0.6rem;
+  }
+  .gira span {
+    display: none;
+  }
+  .cassa {
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.8rem 0.8rem;
+  }
+  .cassa h2 {
+    font-size: 1.15rem;
+  }
+  .cassa .rarita {
+    font-size: 0.85rem;
+  }
+}
+@media (max-height: 34rem) and (max-width: 46rem) {
+  .bottega {
+    padding-bottom: 5rem; /* la navigazione sta in basso */
+  }
+  .camerino {
+    height: calc(100dvh - 5.4rem);
+  }
+}
