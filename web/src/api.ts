@@ -252,6 +252,7 @@ export interface Amico {
   settimana_insieme: Settimana
   stanza_mese: StanzaMese
   id_aula: string // la stanza di noi due
+  compleanno_oggi: boolean
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
 }
 
@@ -544,6 +545,7 @@ export interface Progressi extends Moltiplicatore {
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
+  regalo_compleanno: boolean // c'è un regalo da aprire nel negozio
 }
 
 export interface SessioneAmico {

@@ -154,6 +154,13 @@ function MioProfilo() {
   const [gesto, setGesto] = useState<Gesto | null>(null)
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>(hash === '#settings' ? 'impostazioni' : 'aspetto')
+  const [regalo, setRegalo] = useState(false)
+
+  useEffect(() => {
+    leggiProgressi()
+      .then((progressi) => setRegalo(progressi.regalo_compleanno))
+      .catch(() => {}) // senza, manca solo l'invito ad aprirlo
+  }, [])
 
   function festeggia() {
     setGesto('festeggia')
@@ -178,6 +185,11 @@ function MioProfilo() {
       )}
       {profilo !== null && <Palco profilo={profilo} avatar={avatar} banner={banner} gesto={gesto} />}
       <main className="cartellino modulo">
+        {regalo && (
+          <p className="regalo">
+            Happy birthday! <Link to="/shop">Open your gift</Link>
+          </p>
+        )}
         <div className="parti">
           {PARTI.map((voce) => (
             <button key={voce.id} aria-pressed={parte === voce.id} onClick={() => setParte(voce.id)}>

@@ -130,7 +130,8 @@ export default function Amici() {
         {(amici ?? []).map((amico) => (
           <li className={'posto seduto ' + amico.presenza.stato} key={amico.id}>
             <div className="figura">
-              {amico.proposta !== null && !amico.proposta.mia && (
+              {amico.compleanno_oggi && <span className="bandierina">It's my birthday!</span>}
+              {!amico.compleanno_oggi && amico.proposta !== null && !amico.proposta.mia && (
                 <span className="bandierina">Set your days</span>
               )}
               <RitrattoVivo
