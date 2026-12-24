@@ -46,11 +46,13 @@ function caso(da: number, a: number): number {
   return da + Math.random() * (a - da)
 }
 
-export function nuovaPersona(seduto: boolean): Persona {
+/** Chi arriva già addormentato non deve prima sedersi: se non ha una sedia è seduto per terra. */
+export function nuovaPersona(suUnaSedia: boolean, dorme = false): Persona {
+  const seduto = suUnaSedia || dorme
   return {
     seduto,
-    perTerra: false,
-    dorme: false,
+    perTerra: dorme && !suUnaSedia,
+    dorme,
     fa: null,
     tappe: [],
     inizio: 0,

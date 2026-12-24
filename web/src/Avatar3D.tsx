@@ -602,8 +602,8 @@ export function Avatar3D(props: ProprietaAvatar) {
   const perFoto = calma === true
   const fermo = useCalma() || perFoto
   const [anticipo] = useState(() => Math.random() * 10) // così non respirano tutti insieme
-  const [persona] = useState(() => nuovaPersona(seduto === true))
-  const memoria = useRef<Memoria>(nuovaMemoria(seduto === true ? SEDUTO : IN_PIEDI))
+  const [persona] = useState(() => nuovaPersona(seduto === true, props.dorme === true))
+  const memoria = useRef<Memoria>(nuovaMemoria(persona.dorme ? ADDORMENTATO : persona.adesso))
   const radice = useRef<Group>(null)
   const tenuto = useRef<Group>(null)
 
