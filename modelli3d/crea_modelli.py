@@ -2318,6 +2318,216 @@ def golem():
     return pezzi
 
 
+def a_strisce(tubo_intero, spicchi, colori):
+    """Colora un tubo a strisce larghe uguali, dalla base alla punta: una forma per ogni colore della lista."""
+    vertici, facce = tubo_intero
+    anelli = (len(vertici) - 2) // spicchi
+    strisce = []
+    for _ in colori:
+        strisce.append([])
+    for faccia in facce:
+        anello = (max(faccia) - 1) // spicchi
+        quale = min(anello * len(colori) // anelli, len(colori) - 1)
+        strisce[quale].append(faccia)
+    parti = []
+    for indice in range(len(colori)):
+        parti.append(((vertici, strisce[indice]), colori[indice]))
+    return parti
+
+
+def panda_rosso():
+    """Guanciotte e sopracciglia chiare, zampe scure e una coda a strisce grande quanto lui."""
+    pezzi, m = inizia_creatura({"corpo": "#CC5527", "chiaro": "#FBEEDB", "scuro": "#4A2A26", "strisce": "#E9A968"})
+    tronco = fondi([palla(0, 0, 0.42, 0.145, 0.14, 0.19), palla(0, -0.01, 0.29, 0.175, 0.16, 0.18)], 560)
+    parti = [(tronco, m["corpo"]), (toppa(albero_di(tronco), 0, 0.33, 0.115, 0.165), m["scuro"])]
+    coda = tubo(
+        [
+            (0.05, 0.13, 0.2),
+            (0.24, 0.21, 0.13),
+            (0.42, 0.2, 0.22),
+            (0.52, 0.18, 0.42),
+            (0.49, 0.17, 0.62),
+            (0.44, 0.16, 0.73),
+        ],
+        [0.075, 0.095, 0.105, 0.1, 0.078, 0.045],
+        14,
+        4,
+    )
+    colori = []
+    for nome in ("strisce", "corpo", "strisce", "corpo", "strisce", "corpo", "scuro", "scuro"):
+        colori.append(m[nome])
+    parti.extend(a_strisce(coda, 14, colori))
+    monta(pezzi, "busto", parti, (0, 0, 0.16), "radice")
+    testa = fondi(
+        [
+            palla(0, 0, 0.81, 0.255, 0.22, 0.2),
+            palla(0.13, -0.03, 0.74, 0.16, 0.17, 0.14),
+            palla(-0.13, -0.03, 0.74, 0.16, 0.17, 0.14),
+        ],
+        900,
+    )
+    muso = palla(0, -0.18, 0.725, 0.085, 0.075, 0.066)
+    albero = albero_di(testa)
+    parti = [(testa, m["corpo"]), (muso, m["chiaro"])]
+    parti.append((doppio(palla(0.205, 0.03, 0.985, 0.08, 0.045, 0.085)), m["chiaro"]))
+    parti.append((doppio(pallina(0.2, -0.005, 0.98, 0.047, 0.025, 0.055)), m["scuro"]))
+    for lato in (1, -1):
+        parti.append((toppa(albero, lato * 0.18, 0.715, 0.072, 0.062, 0.022), m["chiaro"]))
+        parti.append((toppa(albero, lato * 0.1, 0.905, 0.036, 0.022, 0.014, 14), m["chiaro"]))
+    davanti = albero_di(unisci([testa, muso]))
+    parti.append((appoggia(davanti, ellissoide((0, 0, 0), (0.033, 0.02, 0.023), 14, 8), 0, 0.768), m["scuro"]))
+    monta(pezzi, "testa", parti, (0, 0, 0.6), "busto")
+    occhi_creatura(pezzi, m, albero, 0.1, 0.82, 0.031, 0.048)
+    bocca_creatura(pezzi, m, davanti, 0.722, 0.05, 0.008)
+    braccia_creatura(
+        pezzi, (0.13, -0.01, 0.53), (0.235, -0.07, 0.3), [0.055, 0.058, 0.055], 0.055, m["scuro"], m["scuro"]
+    )
+    gambe_creatura(pezzi, (0.1, 0, 0.19), 0.075, (0.08, 0.125, 0.08), m["scuro"], m["scuro"])
+    sposta_creatura(pezzi, -0.12)
+    return pezzi
+
+
+def polpo():
+    """Testone verde acqua: due tentacoli in alto, che nel sito ondeggiano, e sei su cui sta seduto."""
+    pezzi, m = inizia_creatura({"corpo": "#2A9D96", "macchie": "#1F827D", "ventose": "#F2A287"})
+    sotto = [palla(0, 0, 0.33, 0.165, 0.15, 0.17)]
+    # due davanti, due di lato, due dietro: scendono, si appoggiano e in punta si arricciano
+    for lato in (1, -1):
+        sotto.append(
+            tubo(
+                [
+                    (lato * 0.07, -0.06, 0.36),
+                    (lato * 0.1, -0.17, 0.15),
+                    (lato * 0.14, -0.3, 0.07),
+                    (lato * 0.17, -0.36, 0.15),
+                    (lato * 0.155, -0.31, 0.2),
+                ],
+                [0.075, 0.075, 0.065, 0.048, 0.034],
+                12,
+                3,
+            )
+        )
+        sotto.append(
+            tubo(
+                [
+                    (lato * 0.1, 0, 0.34),
+                    (lato * 0.24, -0.04, 0.1),
+                    (lato * 0.41, -0.06, 0.08),
+                    (lato * 0.48, -0.06, 0.18),
+                    (lato * 0.41, -0.06, 0.225),
+                ],
+                [0.08, 0.075, 0.062, 0.045, 0.032],
+                12,
+                3,
+            )
+        )
+        sotto.append(
+            tubo(
+                [
+                    (lato * 0.09, 0.08, 0.3),
+                    (lato * 0.24, 0.22, 0.09),
+                    (lato * 0.36, 0.25, 0.13),
+                    (lato * 0.37, 0.23, 0.25),
+                    (lato * 0.31, 0.22, 0.28),
+                ],
+                [0.075, 0.065, 0.055, 0.042, 0.03],
+                12,
+                3,
+            )
+        )
+    gonna = fondi(sotto, 1700, 0.012, 4)
+    parti = [(gonna, m["corpo"])]
+    ventosa = ellissoide((0, 0, 0), (0.016, 0.008, 0.016), 10, 6)
+    albero = albero_di(gonna)
+    for x, z in ((0.165, 0.13), (0.485, 0.15)):
+        parti.append((doppio(appoggia(albero, ventosa, x, z)), m["ventose"]))
+    monta(pezzi, "busto", parti, (0, 0, 0.1), "radice")
+    testa = fondi([palla(0, 0, 0.745, 0.255, 0.235, 0.25), palla(0, -0.02, 0.53, 0.195, 0.18, 0.15)], 900)
+    parti = [(testa, m["corpo"])]
+    albero = albero_di(testa)
+    for x, z, largo in ((-0.13, 0.85, 0.024), (0.105, 0.875, 0.031), (0.163, 0.815, 0.018)):
+        parti.append((toppa(albero, x, z, largo, largo * 0.95, 0.009, 16), m["macchie"]))
+    for lato in (1, -1):
+        guancia = ellissoide((0, 0, 0), (0.024, 0.009, 0.016), 12, 7)
+        parti.append((appoggia(albero, guancia, lato * 0.165, 0.575), m["ventose"]))
+    monta(pezzi, "testa", parti, (0, 0, 0.42), "busto")
+    occhi_creatura(pezzi, m, albero, 0.1, 0.635, 0.033, 0.05)
+    bocca_creatura(pezzi, m, albero, 0.56, 0.058)
+    linea = [
+        (0.1, -0.02, 0.38),
+        (0.28, -0.05, 0.41),
+        (0.4, -0.07, 0.52),
+        (0.41, -0.07, 0.66),
+        (0.34, -0.07, 0.71),
+        (0.29, -0.07, 0.65),
+    ]
+    tentacolo = tubo(linea, [0.07, 0.066, 0.056, 0.045, 0.036, 0.026], 14, 4)
+    albero = albero_di(tentacolo)
+    alto = [(tentacolo, m["corpo"])]
+    for x, z in ((0.3, 0.435), (0.385, 0.525), (0.4, 0.6)):
+        alto.append((appoggia(albero, ventosa, x, z), m["ventose"]))
+    for lato, nome in ((1, "sx"), (-1, "dx")):
+        parti = []
+        for forma, colore in alto:
+            if lato == -1:
+                forma = specchia(forma)
+            parti.append((forma, colore))
+        monta(pezzi, "tentacolo_" + nome, parti, (lato * 0.13, -0.02, 0.39), "busto")
+    return pezzi
+
+
+def lenzuolo():
+    """Il corpo del fantasma: scende dritto, si allarga in fondo e finisce a onde."""
+    spicchi = 64
+    # raggio e altezza, dal collo al fondo; l'ultimo rientra, così da sotto non si vede il vuoto
+    anelli = [(0.17, 0.72), (0.225, 0.69), (0.235, 0.6), (0.245, 0.48), (0.262, 0.36), (0.285, 0.25)]
+    anelli += [(0.28, 0.235), (0.2, 0.3)]
+    vertici = [(0, 0, 0.73)]
+    for raggio, altezza in anelli:
+        quanto = max(0, (0.62 - altezza) / 0.37)  # le pieghe crescono verso il fondo
+        for spicchio in range(spicchi):
+            giro = 2 * math.pi * spicchio / spicchi
+            piega = 1 - 2 * abs(math.sin(4 * giro)) ** 2.6  # lobi tondi in basso, archi in mezzo
+            largo = raggio * (1 + 0.06 * quanto * piega)
+            z = altezza - 0.04 * quanto * piega
+            vertici.append((largo * math.cos(giro), largo * math.sin(giro) * 0.88, z))
+    vertici.append((0, 0, 0.42))
+    return vertici, facce_a_anelli(len(anelli), spicchi)
+
+
+def fantasmino():
+    """Un lenzuolo che vola, con la sciarpa e il quaderno sotto braccio."""
+    pezzi, m = inizia_creatura(
+        {"corpo": "#F3F1FA", "lana": "#E0A531", "guance": "#F3AFC2", "quaderno": "#2F57C0", "etichetta": "#F6E9CF"}
+    )
+    parti = [(lenzuolo(), m["corpo"])]
+    parti.append((ciambella((0, 0, 0.665), 0.225, 0.2, 0.045, 32, 12, inclina=0.015), m["lana"]))
+    lembi = [
+        tubo([(0.12, -0.225, 0.66), (0.135, -0.265, 0.56), (0.12, -0.275, 0.49)], [0.035, 0.045, 0.04], 12, 3),
+        tubo([(0.14, -0.215, 0.66), (0.185, -0.26, 0.54), (0.205, -0.265, 0.43)], [0.035, 0.047, 0.043], 12, 3),
+    ]
+    parti.append((fondi(lembi, 320, 0.01, 3), m["lana"]))
+    monta(pezzi, "busto", parti, (0, 0, 0.3), "radice")
+    testa = palla(0, 0, 0.8, 0.24, 0.22, 0.255)
+    parti = [(testa, m["corpo"])]
+    albero = albero_di(testa)
+    for lato in (1, -1):
+        guancia = ellissoide((0, 0, 0), (0.028, 0.008, 0.017), 12, 7)
+        parti.append((appoggia(albero, guancia, lato * 0.155, 0.775), m["guance"]))
+    monta(pezzi, "testa", parti, (0, 0, 0.67), "busto")
+    occhi_creatura(pezzi, m, albero, 0.085, 0.835, 0.032, 0.053)
+    bocca_creatura(pezzi, m, albero, 0.77, 0.052)
+    braccia_creatura(pezzi, (0.2, -0.03, 0.58), (0.31, -0.1, 0.42), [0.06, 0.056, 0.05], 0.05, m["corpo"], m["corpo"])
+    # il quaderno sta nella mano: quando il fantasmino esulta lo alza con lei
+    posto = Matrix.Translation((0.325, -0.125, 0.36)) @ Matrix.Rotation(math.radians(-14), 4, "Y")
+    copertina = sposta(scatola_morbida((0, 0, 0), (0.1, 0.02, 0.135), 0.12, 2), posto)
+    targa = sposta(scatola_morbida((-0.02, -0.019, 0.045), (0.055, 0.004, 0.028), 0.12, 1), posto)
+    dita = ellissoide((0.34, -0.155, 0.385), (0.038, 0.025, 0.036), 12, 8)
+    parti = [(copertina, m["quaderno"]), (targa, m["etichetta"]), (dita, m["corpo"])]
+    monta(pezzi, "quaderno", parti, (0.31, -0.1, 0.42), "mano_sx")
+    return pezzi
+
+
 # id usato dal sito e dal server, funzione che la crea, nome per le persone
 MASCOTTE_GRUPPI = {
     "assolotto": (assolotto, "Axolotl"),
@@ -2327,6 +2537,9 @@ MASCOTTE_GRUPPI = {
     "leprecervo": (leprecervo, "Jackalope"),
     "nuvola": (nuvola, "Cloud"),
     "golem": (golem, "Golem"),
+    "panda_rosso": (panda_rosso, "Red panda"),
+    "polpo": (polpo, "Octopus"),
+    "fantasmino": (fantasmino, "Ghost"),
 }
 
 

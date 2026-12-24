@@ -1,7 +1,7 @@
 // Dalla figura, che è fatta di numeri, ai pezzi in 3D: gomiti, faccia, bacino e piedi.
 // Davanti è +z, la sua sinistra è +x. I nomi dei pezzi li dà modelli3d/crea_modelli.py.
 import { MathUtils, Quaternion, Vector3 } from 'three'
-import type { Object3D } from 'three'
+import type { Mesh, Object3D } from 'three'
 import { VISI } from './animazioni.ts'
 import type { Figura } from './animazioni.ts'
 
@@ -13,6 +13,7 @@ const GAMBA = 0.36 // dal bacino a terra
 export const SEDUTA_NORMALE = 0.26 // sedendosi a questa altezza il bacino non sale e non scende
 const PALMO = new Vector3(0, -0.06, 0.012) // dal polso al centro della mano
 const ALLUNGO = 2.4 // oltre, le braccia sembrano di gomma
+const LARGO_BRACCIO = 0.06 // quanto spazio serve tra il braccio e i capelli
 const BOCCHE = ['chiusa', 'aperta', 'tonda', 'dritta', 'triste', 'incerta', 'lingua']
 
 function gradi(quanti: number): number {
@@ -34,6 +35,35 @@ function lontananza(punto: Vector3, largo: number, alto: number, profondo: numbe
     Math.abs(punto.y / alto) ** potenza +
     Math.abs(punto.z / profondo) ** potenza
   return somma ** (1 / potenza)
+}
+
+/**
+ * Quanto è larga la testa con quello che porta, perché il braccio alzato ci giri attorno: `largo` conta tutto, per la
+ * mano; `largo_basso` solo quello che sta sotto le orecchie (velo, capelli lunghi, cuffie), per il gomito.
+ */
+export function misuraTesta(pezzi: Pezzi) {
+  pezzi.corpo.updateMatrixWorld(true)
+  const inTesta = pezzi.aggancio_testa.matrixWorld.clone().invert()
+  const punto = new Vector3()
+  let largo = 0
+  let largoBasso = 0
+  pezzi.aggancio_testa.traverse((nodo) => {
+    const maglia = nodo as Mesh
+    if (!maglia.isMesh) {
+      return
+    }
+    const posti = maglia.geometry.attributes.position
+    for (let i = 0; i < posti.count; i++) {
+      punto.fromBufferAttribute(posti, i).applyMatrix4(maglia.matrixWorld).applyMatrix4(inTesta)
+      const inFuori = Math.abs(punto.x)
+      largo = Math.max(largo, inFuori)
+      if (punto.y > -0.35 && punto.y < 0.05) {
+        largoBasso = Math.max(largoBasso, inFuori)
+      }
+    }
+  })
+  pezzi.testa.userData.largo = largo
+  pezzi.testa.userData.largo_basso = largoBasso
 }
 
 /** Se la mano finirebbe dentro la testa o dentro la pancia, la porta sulla superficie. */
@@ -82,6 +112,11 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre) {
 
   const meta = new Vector3(dove[0] * parte, dove[1], dove[2])
   tieniFuori(meta, pezzi.testa)
+  // chi alza la mano di fianco alla testa la tiene fuori dai capelli; chi se la gratta no
+  const alta = MathUtils.smoothstep(dove[1], 0.6, 0.9)
+  const accanto = alta * MathUtils.smoothstep(dove[0], 0.36, 0.46)
+  const mancaMano = pezzi.testa.userData.largo + LARGO_BRACCIO - Math.abs(meta.x)
+  meta.x += parte * Math.max(0, mancaMano) * accanto
   meta.sub(braccio.position)
 
   const ossa = omero.length() + ulna.length()
@@ -92,23 +127,35 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre) {
   const lontano = MathUtils.clamp(meta.length(), Math.abs(sopra - sotto) + 0.01, (sopra + sotto) * 0.999)
 
   // un triangolo con i lati noti: spalla, gomito, mano
-  const verso = meta.normalize()
+  const verso = meta.clone().normalize()
   const lungo = (lontano * lontano + sopra * sopra - sotto * sotto) / (2 * lontano)
   const sporge = Math.sqrt(Math.max(0, sopra * sopra - lungo * lungo))
   const fuori = new Vector3(0.75 * parte, -0.6, -0.3)
   fuori.addScaledVector(verso, -fuori.dot(verso)).normalize()
   const gomito = verso.clone().multiplyScalar(lungo).addScaledVector(fuori, sporge)
   const allaMano = verso.clone().multiplyScalar(lontano).sub(gomito)
+  let quantoSotto = quanto
+  // dritto passerebbe nel velo o nei capelli lunghi: il braccio va di lato e l'avambraccio sale da lì
+  const mancaGomito =
+    pezzi.testa.userData.largo_basso + LARGO_BRACCIO - Math.abs(braccio.position.x + gomito.x)
+  if (alta > 0 && mancaGomito > 0) {
+    const diLato = Math.min(Math.abs(gomito.x) + mancaGomito * alta, sopra * 0.97)
+    const resto = Math.sqrt(sopra * sopra - diLato * diLato) / Math.hypot(gomito.y, gomito.z)
+    gomito.set(diLato * parte, gomito.y * resto, gomito.z * resto)
+    allaMano.copy(meta).sub(gomito)
+    // la strada è più lunga: l'avambraccio si allunga ancora un po', così la mano arriva in alto lo stesso
+    quantoSotto = MathUtils.clamp((quanto * allaMano.length()) / sotto, quanto, quanto * 1.3)
+  }
 
   const drittoSopra = omero.clone().normalize()
   braccio.quaternion.setFromUnitVectors(drittoSopra, gomito.normalize())
   allaMano.applyQuaternion(braccio.quaternion.clone().invert()).normalize()
   avambraccio.quaternion.setFromUnitVectors(dalGomito.normalize(), allaMano)
   avambraccio.position.copy(omero).multiplyScalar(quanto)
-  mano.position.copy(ulna).multiplyScalar(quanto)
+  mano.position.copy(ulna).multiplyScalar(quantoSotto)
   mano.rotation.set(gradi(-polso[0]), gradi(polso[2] * parte), gradi(polso[1] * parte))
   allunga(pezzi['manica_braccio_' + lato], drittoSopra, quanto)
-  allunga(pezzi['manica_avambraccio_' + lato], ulna.clone().normalize(), quanto)
+  allunga(pezzi['manica_avambraccio_' + lato], ulna.clone().normalize(), quantoSotto)
 }
 
 /** Come va girata una cosa in mano perché resti dritta rispetto alla persona. */
