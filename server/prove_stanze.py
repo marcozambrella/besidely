@@ -55,6 +55,7 @@ class OrologioFinto:
 def server_acceso():
     """Accende il server prima di ogni prova e lo spegne dopo."""
     modalita.time = OrologioFinto()
+    progressi.assenti.clear()
     stanze.apertura = asyncio.Lock()  # quella di prima appartiene al server della prova precedente
     with client:
         yield
@@ -1839,6 +1840,76 @@ def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
     assert len(chiamate) == 2  # una volta per ogni sessione
 
 
+# --- "Still here?" ---
+
+
+def leggi_conto(id_sessione: str) -> list[int]:
+    client.portal.call(finiscono_i_lavori)
+    with Database() as db:
+        sessione = db.leggi_uno("SELECT secondi, monete FROM sessioni WHERE id = ?", (id_sessione,))
+    return [sessione["secondi"], sessione["monete"]]
+
+
+def test_still_here_da_soli_e_senza_voce():
+    """Il giro intero con il vero progressi.py: domanda, risposta, silenzio, ritorno."""
+    ana = Amico("Ana")
+    codice = ana.crea("libera")
+    ana.entra(codice)
+    id_sessione = apre_sessione(ana, codice, 2400, "libera")
+    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    ana.fa("ci_sono")  # nessuno gliel'ha ancora chiesto: i 45 minuti non ripartono
+    ana.leggi()
+    passano(1)
+    assert ana.ricevuto("stato") is not None
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert not scheda(codice, ana)["assente"]
+    ana.fa("ci_sono")
+    assert scheda(codice, ana)["rispondi_entro"] is None
+
+    # risponde: quello che ha fatto fin qui è suo
+    assert leggi_conto(id_sessione) == [2400, 30]
+    with Database() as db:
+        db.esegui("UPDATE sessioni SET secondi = 5400, monete = 80 WHERE id = ?", (id_sessione,))
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert scheda(codice, ana)["assente"]
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    assert leggi_conto(id_sessione) == [2400, 30]
+
+    # finché non torna non le si chiede altro, e ricaricare la pagina non basta
+    ana.cade()
+    benvenuto = ana.entra(codice)
+    assert benvenuto["stato"]["persone"][0]["assente"]
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    assert progressi.assenti == {(codice, ana.id)}
+    ana.fa("ci_sono")
+    assert not scheda(codice, ana)["assente"]
+    assert progressi.assenti == set()
+
+
+def test_still_here_chi_arriva_dopo_e_chi_esce():
+    codice, ana, ben, cleo = in_tre()
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    passano(60)
+    cleo.entra(codice)
+    passano(stanze.SECONDI_TRA_DOMANDE - 60)
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert scheda(codice, cleo)["rispondi_entro"] is None
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert len(progressi.assenti) == 2
+    with pytest.raises(WebSocketDisconnect):
+        ana.fa("esci")
+    assert progressi.assenti == {(codice, ben.id)}
+
+    # un riavvio del server non lo fa tornare presente
+    client.portal.call(stanze.salva, stanze.stanze_aperte[codice])
+    progressi.assenti.clear()
+    assert stanze.leggi_stanza(codice)["persone"][ben.id]["presenza"]["assente"]
+    assert progressi.assenti == {(codice, ben.id)}
+
+
 # --- chiamata ---
 
 
@@ -2098,57 +2169,42 @@ def ricontrolla(finto: LiveKitFinto) -> list:
     return svuota_coda(finto)
 
 
-def test_still_here(con_livekit):
+def test_still_here_in_chiamata(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     assert scheda(codice, ben)["in_chiamata"]
-    passano(stanze.SECONDI_TRA_DOMANDE - 60)
-    assert scheda(codice, ben)["rispondi_entro"] is None
-    # cleo arriva dopo: a lei si chiederà più tardi
-    cleo.canale.send_json({"tipo": "voce"})
-    finto.collega(cleo.ricevuto("voce")["livekit"])
-    cleo.fa("voce_collegata")
-    svuota_coda(finto)
-
-    passano(60)
-    assert ana.ricevuto("stato") is not None
-    assert scheda(codice, ana)["rispondi_entro"] is not None
-    assert scheda(codice, ben)["rispondi_entro"] is not None
-    assert scheda(codice, cleo)["rispondi_entro"] is None
-
+    passano(stanze.SECONDI_TRA_DOMANDE)
     ana.fa("ci_sono")
-    assert scheda(codice, ana)["rispondi_entro"] is None
+    cleo.fa("ci_sono")
     passano(stanze.SECONDI_PER_RISPONDERE - 1)
     assert ricontrolla(finto) == []
     passano(1)
-    assert ricontrolla(finto) == [("togli", ben.id)]
-    # ben resta nella stanza, fuori dalla chiamata
+    # esce subito dalla chiamata, ma resta nella stanza
+    assert svuota_coda(finto) == [("togli", ben.id)]
     assert scheda(codice, ben)["collegato"]
     assert not scheda(codice, ben)["in_chiamata"]
+    assert scheda(codice, ben)["assente"]
     assert scheda(codice, ana)["in_chiamata"]
 
-    # torna con un tocco, e per altri 45 minuti nessuno gli chiede niente
+    # rientrare in chiamata vale come risposta, e per altri 45 minuti nessuno gli chiede niente
     ben.canale.send_json({"tipo": "voce"})
     accesso = ben.ricevuto("voce")["livekit"]
     assert apri_token(accesso)["nbf"] >= finto.revoche[ben.id]
     finto.collega(accesso)
     ben.fa("voce_collegata")
     assert svuota_coda(finto) == []
+    assert not scheda(codice, ben)["assente"]
     passano(stanze.SECONDI_TRA_DOMANDE - 1)
     assert scheda(codice, ben)["rispondi_entro"] is None
     assert scheda(codice, ana)["rispondi_entro"] is not None  # a lei invece tocca di nuovo
 
 
-def test_still_here_vale_solo_in_chiamata(con_livekit):
+def test_still_here_se_nessuno_risponde_la_chiamata_finisce(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     del finto.in_chiamata[ben.id]  # riattacca, ma resta nella stanza
     assert ricontrolla(finto) == []
     assert not scheda(codice, ben)["in_chiamata"]
-    ben.fa("ci_sono")  # nessuno glielo ha chiesto: non succede niente
-    assert not scheda(codice, ben)["in_chiamata"]
     passano(stanze.SECONDI_TRA_DOMANDE)
-    assert scheda(codice, ben)["rispondi_entro"] is None
-
-    # se non risponde nessuno la chiamata finisce, la stanza no
+    assert scheda(codice, ben)["rispondi_entro"] is not None  # anche a chi non è in chiamata
     passano(stanze.SECONDI_PER_RISPONDERE)
     assert ricontrolla(finto) == [("togli", ana.id), ("togli", cleo.id)]
     finto.codice = None  # LiveKit chiude da solo le stanze rimaste senza nessuno
