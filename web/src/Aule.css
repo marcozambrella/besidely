@@ -55,7 +55,7 @@
 .vetri .ritratto {
   flex: none;
   object-position: top;
-  filter: brightness(0.5) saturate(0.6);
+  filter: brightness(0.58) saturate(0.65);
 }
 .vano.accesa .vetri {
   background: radial-gradient(circle at 50% 35%, #fff0b8, #ffc45a 60%, #e88f3c);
@@ -189,6 +189,16 @@
 }
 
 /* ---------- L'aula aperta ---------- */
+
+/* qui il ripiano viene dopo: non serve che i libri siano alti come le persone nelle altre pagine */
+.appunti .mensola {
+  --alta: 11rem;
+  --figura: 12.5rem;
+  padding-top: 0.8rem;
+}
+.appunti .mensola::before {
+  inset: calc(0.8rem + var(--figura)) 0 0;
+}
 
 .avvio {
   display: grid;
@@ -365,7 +375,7 @@ p.nome-luogo {
 }
 @media (max-width: 46rem) {
   .muro {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1.6rem 1.2rem;
     padding: 1.2rem 1.2rem 7.5rem;
   }
@@ -386,15 +396,18 @@ p.nome-luogo {
     padding: 1rem 0.75rem 1rem;
   }
   .luoghi {
-    min-height: 13rem;
+    min-height: 11.5rem;
   }
   .nome-luogo {
     top: 0.6rem;
     left: 0.6rem;
   }
   .arnesi {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.6rem 0.4rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
     padding: 0 0.6rem 0.8rem;
+  }
+  .arnesi img {
+    width: 5rem;
   }
 }
