@@ -527,6 +527,42 @@ def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: 
         raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
 
 
+# Il modello scrive la risposta tra virgolette doppie: se ne mette una nel testo, la risposta finisce lì, a metà frase.
+# Il JSON resta giusto, quindi Pydantic non se ne accorge
+SENZA_VIRGOLETTE = """Never write the character " inside a text: use ' around a word you quote. """
+RISPOSTA_INTERA = SENZA_VIRGOLETTE + "End the answer with a complete sentence and its period."
+
+
+def frase_finita(testo: str) -> bool:
+    """Vero se il testo si chiude con un punto, anche di altre lingue, da solo o prima di una virgoletta."""
+    return re.search(r"""[.!?…。！？؟।]["'”’»)\]]*$""", testo.strip()) is not None
+
+
+def fino_all_ultima_frase(testo: str) -> str:
+    """Toglie la frase rimasta a metà in fondo. Vuoto se non ce n'è neanche una intera."""
+    frasi = dividi_in_frasi(testo.strip())
+    while frasi and not frase_finita(frasi[-1]):
+        frasi.pop()
+    return " ".join(frasi)
+
+
+def chiedi_risposta(funzione: str, messaggi: list[dict], massimo_token: int, forma: type[BaseModel]) -> BaseModel:
+    """Come chiedi_json, ma la risposta non resta a metà frase: si richiede una volta, poi si taglia la frase rotta."""
+    prima = chiedi_json(funzione, messaggi, massimo_token, forma)
+    if prima.risposta.strip() == "" or frase_finita(prima.risposta):
+        return prima
+    correzione = "Your answer stopped in the middle of a sentence. Send the whole JSON again. " + RISPOSTA_INTERA
+    detto = prima.model_dump_json(by_alias=True)
+    messaggi = messaggi + [{"role": "assistant", "content": detto}, {"role": "user", "content": correzione}]
+    seconda = chiedi_json(funzione, messaggi, massimo_token, forma)
+    if seconda.risposta.strip() == "" or frase_finita(seconda.risposta):
+        return seconda
+    seconda.risposta = fino_all_ultima_frase(seconda.risposta)
+    if seconda.risposta == "":
+        raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
+    return seconda
+
+
 def calcola_vettori(testi: list[str], per_domanda: bool) -> list[np.ndarray]:
     """Trasforma ogni testo in un vettore lungo 1, così il prodotto tra due vettori dice quanto si somigliano."""
     # il modello vuole sapere se il testo è una domanda o un pezzo di documento
@@ -629,7 +665,7 @@ empty.
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - found: true if the material answers the question, false if it does not.
 - answer: the answer in the language of the question, even if the material is in another language. Simple words \
-for a high school student, 120 words at most. Write formulas in plain text.
+for a high school student, 120 words at most. Write formulas in plain text. {intera}
 
 Never use what you know from elsewhere, even if you are sure. If the material does not answer the question, set \
 found to false and leave quotes and answer empty. If it answers only a part, answer that part and say what \
@@ -710,7 +746,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
 
     codice = secrets.token_hex(4)
     istruzioni = ISTRUZIONI_DOMANDA.format(
-        regole=REGOLE_MATERIALE.format(codice=codice), materie=MATERIE_DI_SCUOLA
+        regole=REGOLE_MATERIALE.format(codice=codice), materie=MATERIE_DI_SCUOLA, intera=RISPOSTA_INTERA
     )
     richiesta = componi_materiale(trovati, codice)
     for scambio in precedenti:
@@ -719,7 +755,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
 
     for tentativo in range(2):
-        risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
+        risposta = chiedi_risposta("domanda", messaggi, 700, RispostaModello)
         if risposta.rifiuto == "self_harm":
             return {"risposta": RISPOSTA_PERICOLO, "citazioni": [], "trovata": False, "pericolo": True}
         if risposta.rifiuto != "no":
@@ -836,6 +872,7 @@ lists empty.
 {compito}
 
 Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. {lingua} \
+{virgolette}\
 "page" is always the number written in a PAGE line."""
 
 # Con la seconda frase per tutti, da una pagina inglese è uscito uno schema in spagnolo. Ammorbidita, da una cinese
@@ -949,7 +986,11 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     regole = REGOLE_MATERIALE.format(codice=codice)
     compito = COMPITI[tipo].format(quanti=quanti)
     istruzioni = ISTRUZIONI_MATERIALE.format(
-        regole=regole, materie=MATERIE_DI_SCUOLA, compito=compito, lingua=lingua
+        regole=regole,
+        materie=MATERIE_DI_SCUOLA,
+        compito=compito,
+        lingua=lingua,
+        virgolette=SENZA_VIRGOLETTE,
     )
     messaggi = [
         {"role": "system", "content": istruzioni},
