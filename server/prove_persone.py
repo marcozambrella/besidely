@@ -393,9 +393,11 @@ def test_posta_spenta_o_guasta(monkeypatch, caplog):
     spenta = chiedi_collegamento("senzaposta@example.com")
     assert spenta.status_code == 503
     assert spenta.json()["detail"]["codice"] == "email_spenta"
+    assert client.get("/api/salute").json()["posta"] is False
 
     # se Brevo rifiuta, la persona riceve la solita risposta e nel registro non finiscono né l'email né la chiave
     accendi_posta(monkeypatch, stato=401)
+    assert client.get("/api/salute").json()["posta"] is True
     assert chiedi_collegamento("senzaposta@example.com").status_code == 200
     assert "errore 401" in caplog.text
 
