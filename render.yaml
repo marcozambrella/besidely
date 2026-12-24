@@ -57,6 +57,12 @@ services:
         sync: false
       - key: PROXYCHECK_KEY
         sync: false
+      # per le email di chi dimentica la password. Finché ne manca una, quella funzione resta spenta
+      - key: BREVO_API_KEY
+        sync: false
+      # l'indirizzo confermato su Brevo come mittente
+      - key: EMAIL_MITTENTE
+        sync: false
       # lungo e casuale: chi lo indovina non ha limiti
       - key: CODICE_GIUDICI
         sync: false

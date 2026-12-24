@@ -82,7 +82,7 @@ LIMITI_STRETTI = "This is a demo running on free AI, so limits are tight. "
 
 TABELLE = [
     # quante richieste sono state fatte da un certo giorno: oggi, oppure lunedì per le funzioni contate a settimana.
-    # "chi" è l'id di una persona, l'impronta di una rete, oppure "app" o "ospiti" per i totali
+    # "chi" è l'id di una persona, l'impronta di una rete o di un'email, oppure "app" o "ospiti" per i totali
     """CREATE TABLE IF NOT EXISTS uso_giornaliero (
         giorno TEXT NOT NULL,
         chi TEXT NOT NULL,
