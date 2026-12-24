@@ -32,7 +32,9 @@ export default function Studio({ chiave }: { chiave: string }) {
         <Luci />
         <Suspense fallback={null} key={chiave}>
           {'avatar' in soggetto && <Avatar3D avatar={soggetto.avatar} calma />}
-          {'mascotte' in soggetto && <MascotteGruppo3D quale={soggetto.mascotte} calma />}
+          {'mascotte' in soggetto && (
+            <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
+          )}
           <Scatto chiave={chiave} />
         </Suspense>
       </Canvas>

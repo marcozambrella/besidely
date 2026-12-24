@@ -14,12 +14,11 @@ import {
   togliProposta,
 } from './api.ts'
 import type { Amico, PersonaVicina, Presenza } from './api.ts'
-import { Codice, Fiamma, Finestra, Scelta, Scena } from './Pezzi.tsx'
+import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
-import './Amici.css'
 
 const OGNI_MINUTO = 60_000
 
@@ -157,7 +156,9 @@ export default function Amici() {
         {amici !== null && (
           <li className="posto">
             <div className="figura">
-              <span className="posto-libero" />
+              <span className="posto-libero">
+                <Icona disegno="M12 4v16M4 12h16" />
+              </span>
             </div>
             <div className="etichetta">
               <button className="apri nome" onClick={() => setAggiunge(true)}>

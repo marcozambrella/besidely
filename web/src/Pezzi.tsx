@@ -48,11 +48,12 @@ interface ProprietaScena {
   luogo: string // un id di luoghi.json: dà la foto in alto e i colori dei ripiani
   titolo: string
   prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
+  accanto?: ReactNode // accanto all'insegna
   children: ReactNode
 }
 
 /** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
-export function Scena({ luogo, titolo, prima, children }: ProprietaScena) {
+export function Scena({ luogo, titolo, prima, accanto, children }: ProprietaScena) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
@@ -60,9 +61,12 @@ export function Scena({ luogo, titolo, prima, children }: ProprietaScena) {
     <div className="scena" data-luogo={luogo}>
       <Panorama luogo={luogo} />
       <header className="testata">
-        <div className="insegna">
-          {prima}
-          <h1>{titolo}</h1>
+        <div className="fila">
+          <div className="insegna">
+            {prima}
+            <h1>{titolo}</h1>
+          </div>
+          {accanto}
         </div>
         <Navigazione />
       </header>
