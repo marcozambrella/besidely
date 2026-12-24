@@ -1449,6 +1449,16 @@ def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
     assert bonus == [3, 3, 0]
 
 
+def test_la_modalita_libera_conta_come_studio():
+    codice, ana, ben, cleo = in_tre("libera")
+    # senza "minuti_previsti": la stanza vuota non ha una durata
+    dati = {"modalita": "libera", "codice_stanza": codice}
+    sessione = client.post("/api/sessioni", json=dati, headers=ana.intestazione)
+    assert sessione.status_code == 200
+    battito = client.post(f"/api/sessioni/{sessione.json()['id_sessione']}/battito", headers=ana.intestazione)
+    assert battito.status_code == 200
+
+
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
     chiamate = []
 
