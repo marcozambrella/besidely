@@ -425,7 +425,8 @@ def test_una_moneta_al_minuto_e_primo_oggetto(orologio):
     assert riepilogo["minuti"] == 25
     assert riepilogo["monete"] == 25
     assert riepilogo["streak"] == 1
-    assert riepilogo["oggetti_stanza"] == ["tappeto"]
+    assert len(riepilogo["oggetti_stanza"]) == 1
+    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == riepilogo["oggetti_stanza"]
     assert riepilogo["pescata_gratis"] is True
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 25
 
@@ -446,6 +447,47 @@ def test_pochi_minuti_non_fanno_streak(orologio):
     assert riepilogo["streak"] == 0
     assert riepilogo["oggetti_stanza"] == []
     assert riepilogo["pescata_gratis"] is False
+
+
+def sessione_libera(orologio: Orologio, intestazione: dict, minuti: int) -> dict:
+    # la stanza vuota non ha una durata: il sito può non mandarla
+    dati = {"modalita": "libera"}
+    id_sessione = client.post("/api/sessioni", json=dati, headers=intestazione).json()["id_sessione"]
+    batti(orologio, intestazione, id_sessione, minuti)
+    return client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
+
+
+def test_stanza_vuota_vale_dopo_cinque_minuti(orologio):
+    _, intestazione = nuovo_utente("vuota")
+    poco = sessione_libera(orologio, intestazione, 4)
+    assert [poco["minuti"], poco["monete"], poco["streak"]] == [4, 0, 0]
+    assert poco["oggetti_stanza"] == []
+    assert poco["pescata_gratis"] is False
+    assert leggi_progressi(intestazione)["studiato_oggi"] is False
+
+    abbastanza = sessione_libera(orologio, intestazione, 5)
+    assert [abbastanza["minuti"], abbastanza["monete"], abbastanza["streak"]] == [5, 5, 1]
+    assert len(abbastanza["oggetti_stanza"]) == 1
+    assert abbastanza["pescata_gratis"] is True
+    # le altre modalità chiedono sempre 15 minuti
+    _, altro_h = nuovo_utente("nonvuota")
+    assert studia(orologio, altro_h, 5)["streak"] == 0
+
+
+def test_stanza_vuota_insieme(orologio):
+    mia, mia_h = nuovo_utente("vuotamia")
+    teo, teo_h = nuovo_utente("vuotateo")
+    diventa_amici(mia, teo)
+    sessioni = [(inizia(mia_h, "VUOTA", "libera"), mia_h), (inizia(teo_h, "VUOTA", "libera"), teo_h)]
+    for minuti, streak in [(4, 0), (1, 1)]:
+        for _ in range(minuti):
+            orologio.avanti(minuti=1)
+            for id_sessione, intestazione in sessioni:
+                client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
+        # senza timer si può contare più volte: il giorno resta uno
+        progressi.sessione_condivisa_finita("VUOTA", [mia["id"], teo["id"]])
+        progressi.sessione_condivisa_finita("VUOTA", [mia["id"], teo["id"]])
+        assert client.get("/api/amici", headers=mia_h).json()[0]["streak_insieme"] == streak
 
 
 def test_i_buchi_nel_battito_non_contano(orologio):
@@ -644,21 +686,21 @@ def test_obiettivo_cambiato_vale_dalla_settimana_dopo(orologio):
     studia(orologio, intestazione, 15)
     # domenica prova ad abbassarlo: per questa settimana resta 6
     orologio.avanti(giorni=6)
-    furbo = client.patch("/api/streak", json={"giorni_settimana": 1}, headers=intestazione).json()
+    furbo = client.patch("/api/streak", json={"giorni_settimana": 2}, headers=intestazione).json()
     assert furbo["streak"] == 7
-    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 1]
+    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 2]
     # lunedì ne mancavano 5 su 6, e 4 salva-streak non bastano
     orologio.avanti(giorni=1)
     dopo = leggi_progressi(intestazione)
     assert dopo["streak"] == 0
     assert dopo["settimana"] == {
         "fatti": 0,
-        "obiettivo": 1,
-        "obiettivo_prossimo": 1,
+        "obiettivo": 2,
+        "obiettivo_prossimo": 2,
         "salva_streak": 4,
         "libera": False,
     }
-    for sbagliato in [0, 8]:
+    for sbagliato in [0, 1, 8]:
         risposta = client.patch("/api/streak", json={"giorni_settimana": sbagliato}, headers=intestazione)
         assert risposta.status_code == 422
 
@@ -670,6 +712,16 @@ def test_cambi_di_obiettivo_nel_passato():
     dopo = conto(studiati, 14, obiettivi)
     assert dopo["streak"] == 15
     assert dopo["settimana"]["salva_streak"] == 2
+
+
+def test_chi_aveva_scelto_un_giorno_passa_a_due():
+    obiettivi = {"2027-01-01": 1}
+    assert conto(giorni_dal_lunedi(0), 0, obiettivi)["settimana"]["obiettivo"] == 2
+    # con un giorno solo a settimana si usa un salva-streak
+    assert conto(giorni_dal_lunedi(0), 7, obiettivi)["settimana"]["salva_streak"] == 3
+    # e un mese intero senza studiare non si copre più: ne servono 2 a settimana, e sono 4
+    assert conto(giorni_dal_lunedi(-7, -6), 14, obiettivi)["settimana"]["salva_streak"] == 0
+    assert conto(giorni_dal_lunedi(-7, -6), 21, obiettivi)["streak"] == 0
 
 
 def test_streak_e_fiamma_nella_sessione(orologio):
@@ -699,12 +751,100 @@ def test_stanza_del_mese_riparte_vuota(orologio):
     _, intestazione = nuovo_utente("stanzamese")
     studia(orologio, intestazione, 15)
     studia(orologio, intestazione, 15)
-    stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert stanza["oggetti"] == ["tappeto", "lampada"]
+    assert len(leggi_progressi(intestazione)["stanza_mese"]["oggetti"]) == 2
     orologio.avanti(giorni=25)
     stanza = leggi_progressi(intestazione)["stanza_mese"]
     assert stanza["mese"] == "2026-02"
     assert stanza["oggetti"] == []
+
+
+def test_oggetti_a_caso_senza_doppioni(orologio):
+    primi = set()
+    for numero in range(3):
+        _, intestazione = nuovo_utente(f"acaso{numero}")
+        arrivati = []
+        for _ in progressi.OGGETTI_STANZA:
+            arrivati = arrivati + studia(orologio, intestazione, 15)["oggetti_stanza"]
+        # tutti e dodici, una volta sola, e non nell'ordine dell'elenco: per caso capita una volta su 479 milioni
+        assert sorted(arrivati) == sorted(progressi.OGGETTI_STANZA)
+        assert arrivati != progressi.OGGETTI_STANZA
+        primi.add(tuple(arrivati))
+        # il sito li riceve sempre nell'ordine dell'elenco
+        assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == progressi.OGGETTI_STANZA
+        # la stanza è completa: non arriva altro
+        assert studia(orologio, intestazione, 15)["oggetti_stanza"] == []
+        orologio.avanti(giorni=1)
+    assert len(primi) == 3
+
+
+def test_ogni_streak_ha_la_sua_stanza(orologio):
+    id_gruppo, persone = nuovo_gruppo("stanzestreak", 3)
+    capo, capo_h = persone[0]
+    uno, uno_h = persone[1]
+
+    # in due, senza il gruppo: arriva l'oggetto della coppia. La seconda volta nello stesso giorno no
+    studiano_insieme(orologio, persone[:2], "COPPIA1", None)
+    studiano_insieme(orologio, persone[:2], "COPPIA2", None)
+    di_coppia = trova_amico(capo_h, uno)["stanza_mese"]
+    assert [di_coppia["mese"], len(di_coppia["oggetti"]), di_coppia["oggetti_totali"]] == ["2026-01", 1, 12]
+    assert trova_amico(uno_h, capo)["stanza_mese"] == di_coppia
+    assert trova_amico(capo_h, persone[2][0])["stanza_mese"]["oggetti"] == []
+    assert leggi_gruppi(capo_h)[0]["stanza_mese"]["oggetti"] == []
+
+    # nella stanza del gruppo conta anche per il gruppo
+    studiano_insieme(orologio, persone, "TUTTI1", id_gruppo)
+    studiano_insieme(orologio, persone, "TUTTI2", id_gruppo)
+    orologio.avanti(giorni=1)
+    studiano_insieme(orologio, persone, "TUTTI3", id_gruppo)
+    di_gruppo = leggi_gruppi(uno_h)[0]["stanza_mese"]
+    assert len(di_gruppo["oggetti"]) == 2
+    assert len(trova_amico(capo_h, uno)["stanza_mese"]["oggetti"]) == 2
+    # quella personale cresce a ogni sessione finita: qui sono cinque, e l'ultima è ancora aperta
+    assert len(leggi_progressi(capo_h)["stanza_mese"]["oggetti"]) == 4
+
+    # il primo del mese ripartono tutte
+    orologio.avanti(giorni=25)
+    assert leggi_gruppi(capo_h)[0]["stanza_mese"] == {"mese": "2026-02", "oggetti": [], "oggetti_totali": 12}
+    assert trova_amico(capo_h, uno)["stanza_mese"]["oggetti"] == []
+
+
+def test_quale_stanza_si_mostra(orologio):
+    id_gruppo, persone = nuovo_gruppo("qualestanza", 3)
+    capo, capo_h = persone[0]
+    uno, uno_h = persone[1]
+    due, _ = persone[2]
+    studia(orologio, uno_h, 15)
+    personale = leggi_progressi(uno_h)["stanza_mese"]
+    assert progressi.stanza_da_mostrare(None, [uno["id"]], uno["id"]) == personale
+    # due amici che non hanno ancora una streak: si vede la stanza di chi comanda
+    assert progressi.stanza_da_mostrare(None, [capo["id"], uno["id"]], uno["id"]) == personale
+
+    studiano_insieme(orologio, persone, "QUALE", id_gruppo)
+    di_coppia = trova_amico(uno_h, capo)["stanza_mese"]
+    di_gruppo = leggi_gruppi(uno_h)[0]["stanza_mese"]
+    assert [len(di_coppia["oggetti"]), len(di_gruppo["oggetti"])] == [1, 1]
+    with Database() as db:
+        # oggetti diversi, per non confondere le due stanze
+        coppia = tuple(sorted([capo["id"], uno["id"]]))
+        db.esegui("UPDATE oggetti_amici SET oggetto = 'pouf' WHERE primo = ? AND secondo = ?", coppia)
+        db.esegui("UPDATE oggetti_gruppo SET oggetto = 'acquario' WHERE id_gruppo = ?", (id_gruppo,))
+    di_due = [capo["id"], uno["id"]]
+    assert progressi.stanza_da_mostrare(None, di_due, uno["id"])["oggetti"] == ["pouf"]
+    assert progressi.stanza_da_mostrare(id_gruppo, di_due, uno["id"])["oggetti"] == ["acquario"]
+    # in tre senza gruppo, e in due che non sono amici, di nuovo quella di chi comanda
+    personale = leggi_progressi(uno_h)["stanza_mese"]
+    assert progressi.stanza_da_mostrare(None, di_due + [due["id"]], uno["id"]) == personale
+    assert progressi.stanza_da_mostrare(None, [uno["id"], due["id"]], uno["id"]) == personale
+    # nessuno comanda, e un gruppo che non c'è più
+    assert progressi.stanza_da_mostrare(None, [], None)["oggetti"] == []
+    assert progressi.stanza_da_mostrare("cancellato", [uno["id"]], uno["id"]) == personale
+
+    # chi se ne va porta via la stanza della coppia, quella del gruppo resta
+    client.delete("/api/io", headers=uno_h)
+    with Database() as db:
+        restano = db.leggi_tutti("SELECT * FROM oggetti_amici WHERE primo = ? OR secondo = ?", (uno["id"], uno["id"]))
+        assert restano == []
+    assert leggi_gruppi(capo_h)[0]["stanza_mese"]["oggetti"] == ["acquario"]
 
 
 # --- Studiare con gli amici ---
@@ -775,9 +915,10 @@ def test_obiettivo_tra_amici_si_decide_in_due(orologio):
 
     # con la streak accesa il cambio vale dalla settimana dopo
     studiano_insieme(orologio, [(ivo, ivo_h), (gea, gea_h)], "OBIETTIVO", None)
-    client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h)
-    settimana = client.post(di_gea, json={"giorni_settimana": 1}, headers=gea_h).json()["settimana_insieme"]
-    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 1]
+    client.post(di_ivo, json={"giorni_settimana": 4}, headers=ivo_h)
+    settimana = client.post(di_gea, json={"giorni_settimana": 4}, headers=gea_h).json()["settimana_insieme"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 4]
+    assert client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h).status_code == 422
 
     # una proposta si può rifiutare, e chi non è amico non ne fa
     client.post(di_ivo, json={"giorni_settimana": 7}, headers=ivo_h)
@@ -886,6 +1027,12 @@ def studiano_insieme(orologio: Orologio, persone: list, stanza: str, id_gruppo: 
         for id_sessione, intestazione in sessioni:
             client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
     progressi.sessione_condivisa_finita(stanza, presenti, id_gruppo)
+
+
+def trova_amico(intestazione: dict, persona: dict) -> dict:
+    for amico in client.get("/api/amici", headers=intestazione).json():
+        if amico["id"] == persona["id"]:
+            return amico
 
 
 def leggi_gruppi(intestazione: dict) -> list:
@@ -1268,8 +1415,10 @@ def test_obiettivo_del_gruppo_lo_decidono_gli_amministratori(orologio):
     gruppo = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=capo_h).json()
     assert gruppo["settimana"]["obiettivo"] == 4
     studiano_insieme(orologio, persone, "OBGRUPPO", id_gruppo)
-    settimana = client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).json()["settimana"]
-    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 1]
+    settimana = client.patch(indirizzo, json={"giorni_settimana": 2}, headers=capo_h).json()["settimana"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 2]
+    assert client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).status_code == 422
+    assert client.post("/api/gruppi", json={"nome": "Uno", "giorni_settimana": 1}, headers=capo_h).status_code == 422
     # si può scegliere anche creando il gruppo
     creato = client.post("/api/gruppi", json={"nome": "Noi", "giorni_settimana": 2}, headers=capo_h).json()
     assert creato["settimana"]["obiettivo"] == 2
@@ -2223,7 +2372,7 @@ def test_fine_chiamata_piu_volte_insieme_paga_una_volta(lento):
     attese = 15 + progressi.BONUS_QUIZ + progressi.BONUS_SPIEGAZIONE
     assert risposte[0].json()["monete"] == attese
     assert leggi_utente(utente["id"])["monete"] == attese
-    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto"]
+    assert len(leggi_progressi(intestazione)["stanza_mese"]["oggetti"]) == 1
 
 
 def test_battito_e_fine_insieme(lento):
@@ -2270,7 +2419,7 @@ def test_obiettivi_cambiati_insieme(lento):
     lento.pausa = PAUSA
     chiamate = []
     for numero in range(8):
-        dati = {"giorni_settimana": numero % 7 + 1}
+        dati = {"giorni_settimana": numero % 6 + 2}
         chiamate.append((manda, ("PATCH", "/api/streak", intestazione, dati)))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 8}
     assert len(json.loads(leggi_utente(utente["id"])["obiettivi_giorni"])) == 1
@@ -2438,7 +2587,9 @@ def test_gruppo_finito_in_due_stanze_insieme_conta_una_volta(lento):
     for risultato in tutte_insieme(chiamate):
         assert not isinstance(risultato, Exception), repr(risultato)
     lento.pausa = 0
-    assert leggi_gruppi(persone[0][1])[0]["streak"] == 1
+    gruppo = leggi_gruppi(persone[0][1])[0]
+    assert gruppo["streak"] == 1
+    assert len(gruppo["stanza_mese"]["oggetti"]) == 1
 
 
 def test_venti_password_sbagliate_insieme():
@@ -2670,7 +2821,7 @@ def test_stanza_cambia_mese_a_mezzanotte_locale(orologio):
     stanza_est = leggi_progressi(est_h)["stanza_mese"]
     assert [stanza_est["mese"], stanza_est["oggetti"]] == ["2026-02", []]
     stanza_ovest = leggi_progressi(ovest_h)["stanza_mese"]
-    assert [stanza_ovest["mese"], stanza_ovest["oggetti"]] == ["2026-01", ["tappeto"]]
+    assert [stanza_ovest["mese"], len(stanza_ovest["oggetti"])] == ["2026-01", 1]
 
 
 def test_anno_nuovo(orologio):
@@ -2678,12 +2829,12 @@ def test_anno_nuovo(orologio):
     punta(orologio, "2026-12-31 20:00", NEW_YORK)
     studia(orologio, intestazione, 15)
     stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert [stanza["mese"], stanza["oggetti"]] == ["2026-12", ["tappeto"]]
+    assert [stanza["mese"], len(stanza["oggetti"])] == ["2026-12", 1]
 
     punta(orologio, "2027-01-01 00:10", NEW_YORK)
     assert studia(orologio, intestazione, 15)["streak"] == 2
     stanza = leggi_progressi(intestazione)["stanza_mese"]
-    assert [stanza["mese"], stanza["oggetti"]] == ["2027-01", ["tappeto"]]
+    assert [stanza["mese"], len(stanza["oggetti"])] == ["2027-01", 1]
 
 
 def test_29_febbraio(orologio):
@@ -2691,12 +2842,12 @@ def test_29_febbraio(orologio):
     for momento in ["2028-02-28 20:00", "2028-02-29 20:00"]:
         punta(orologio, momento, NEW_YORK)
         studia(orologio, intestazione, 15)
-    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto", "lampada"]
+    assert len(leggi_progressi(intestazione)["stanza_mese"]["oggetti"]) == 2
 
     punta(orologio, "2028-03-01 20:00", NEW_YORK)
     assert studia(orologio, intestazione, 15)["streak"] == 3
     assert giorni_studiati(intestazione) == ["2028-02-28", "2028-02-29", "2028-03-01"]
-    assert leggi_progressi(intestazione)["stanza_mese"]["oggetti"] == ["tappeto"]
+    assert len(leggi_progressi(intestazione)["stanza_mese"]["oggetti"]) == 1
 
 
 def test_cambiare_fuso_non_regala_pescate(orologio):
