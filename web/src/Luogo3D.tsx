@@ -584,10 +584,10 @@ function versoCamera(scena: Object3D, punto: Vector3): number {
   return Math.atan2(punto.x - camera.x, camera.z - punto.z)
 }
 
-/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli seduti. */
-function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
+/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli fermi. */
+function siVede(scena: Object3D, punto: Vector3, fermi: Meta[]): boolean {
   const verso = versoCamera(scena, punto)
-  for (const posto of seduti) {
+  for (const posto of fermi) {
     if (Math.abs(versoCamera(scena, posto.piedi) - verso) < 0.1) {
       return false
     }
@@ -596,11 +596,17 @@ function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
 }
 
 /** Con qualcuno in stanza una volta su due si va da lui, altrimenti a una sosta. null se non c'è dove andare. */
-function doveVa(scena: Object3D, giretto: Giretto, altri: Meta[], ostacoli: Ostacolo[]): Meta | null {
+function doveVa(
+  scena: Object3D,
+  giretto: Giretto,
+  seduti: Meta[],
+  spiegano: Meta[], // quello alla lavagna, se c'è: non lo si va a trovare e non lo si copre
+  ostacoli: Ostacolo[],
+): Meta | null {
   const visite = []
-  for (const posto of altri) {
+  for (const posto of seduti) {
     const accanto = accantoA(posto, ostacoli)
-    if (accanto !== null && siVede(scena, accanto.piedi, altri)) {
+    if (accanto !== null && siVede(scena, accanto.piedi, [...seduti, ...spiegano])) {
       visite.push(accanto)
     }
   }
@@ -763,6 +769,7 @@ export function Luogo3D(props: Proprieta) {
   // chi si alza per andare in giro, e i posti di chi resta seduto
   let ospite: InScena | null = null
   const occupati: Meta[] = []
+  const spiegano = spiega === null ? [] : [metaDi(scena, 'posto_lavagna', ostacoli)]
   for (let posto = 0; posto < persone.length; posto++) {
     const persona = persone[posto]
     if (persona === null || posto === spiega) {
@@ -774,7 +781,7 @@ export function Luogo3D(props: Proprieta) {
       occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
     }
   }
-  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, ostacoli)
+  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
 
   const daVedere: Vector3[] = []
   const vuoti: Sopra[] = []
