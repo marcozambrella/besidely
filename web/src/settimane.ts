@@ -1,5 +1,5 @@
 // Dal calendario del server alle settimane da mostrare, da lunedì a domenica come le conta la streak.
-import type { Progressi } from './api.ts'
+import type { MinutiMateria, Progressi } from './api.ts'
 
 export const SETTIMANE = 5 // il server manda 35 giorni
 
@@ -8,6 +8,7 @@ export interface Giorno {
   breve: string // "Thu"
   intero: string // "Thursday, January 14"
   minuti: number
+  materie: MinutiMateria[] // gli stessi minuti, divisi
   vale: boolean // abbastanza per contare nella streak
   oggi: boolean
   futuro: boolean
@@ -47,6 +48,7 @@ export function settimane(calendario: Progressi['calendario'], fuso: string): Se
         breve: scrivi(momento, { weekday: 'short' }),
         intero: scrivi(momento, { weekday: 'long', month: 'long', day: 'numeric' }),
         minuti,
+        materie: trovato?.materie ?? [],
         vale: trovato?.stato === 'studiato',
         oggi: data === oggi,
         futuro: data > oggi,

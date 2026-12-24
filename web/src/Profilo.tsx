@@ -104,7 +104,7 @@ function ProfiloAmico({ id }: { id: string }) {
   const { profilo, errore } = useProfilo(id)
   return (
     <Scena
-      luogo="lofi"
+      luogo="profile"
       titolo={profilo?.soprannome ?? 'Profile'}
       classe="palco profilo"
       prima={
@@ -161,7 +161,16 @@ function MioProfilo() {
   }
 
   return (
-    <Scena luogo="lofi" titolo={utente.soprannome} classe="palco profilo">
+    <Scena
+      luogo="profile"
+      titolo={utente.soprannome}
+      classe="palco profilo"
+      accanto={
+        <Link className="bottone sole" to="/stats">
+          Your stats
+        </Link>
+      }
+    >
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}
@@ -648,6 +657,20 @@ function Impostazioni() {
         </small>
       </div>
 
+      <h2>Help</h2>
+      <div className="fila">
+        {/* il tour è aperto finché non risulta visto (App.tsx) */}
+        <button
+          className="bottone chiaro"
+          onClick={() => cambia({ ...utente, preferenze: { ...utente.preferenze, tour: false } })}
+        >
+          Take the tour
+        </button>
+        <Link className="bottone chiaro" to="/demo">
+          See the demo
+        </Link>
+      </div>
+
       <h2>Account</h2>
 
       <form
@@ -703,13 +726,19 @@ function Impostazioni() {
       </div>
       {elimina && (
         <div className="campo">
-          <p>This deletes your account, notes, coins and streaks right away. You can't undo it.</p>
+          <p>
+            This deletes your account, your PDFs in this browser, your coins and streaks right away. You can't
+            undo it.
+          </p>
           <div className="fila">
             <button
               className="bottone rosso"
               onClick={() =>
                 prova(async () => {
                   await eliminaAccount()
+                  // il lettore di PDF pesa: si scarica solo adesso che serve
+                  const { eliminaTutto } = await import('./archivio.ts')
+                  await eliminaTutto(utente.id)
                   fuori()
                 })
               }

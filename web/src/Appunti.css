@@ -1,22 +1,14 @@
 /* Notes: i PDF in piedi sul ripiano come volumi, e la finestra che ne aggiunge uno */
 
-.di-chi {
-  padding: 1rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
+.appunti {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
-.di-chi legend {
-  position: absolute;
-  clip-path: inset(50%);
-}
-.di-chi label {
-  flex-grow: 0;
-  color: var(--inchiostro);
+.appunti > h2 {
+  padding: 0.6rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
 }
 
-@media (max-width: 46rem) {
-  .di-chi {
-    padding: 0.8rem 1rem 0;
-  }
-}
 @media (hover: none) {
   .trascinabile {
     display: none; /* con le dita non si trascina un file */

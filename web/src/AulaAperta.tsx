@@ -1,0 +1,313 @@
+// Dentro un'aula, prima di cominciare: il luogo, la modalità, la materia. Sotto, i materiali di chi ci studia.
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, UIEvent } from 'react'
+import { Link, useParams } from 'react-router'
+import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
+import type { Aula, Corso, Modalita } from './api.ts'
+import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
+import { useUtente } from './contesto.ts'
+import luoghi from './luoghi.json'
+import { FRASI_MODALITA, MODALITA, NOMI_MODALITA } from './modalita.ts'
+import { Fiammella, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { useStrada } from './strada.ts'
+import { messaggioDi } from './testi.ts'
+import './Aule.css'
+
+// porta con sé il lettore di PDF: si comincia a studiare senza aspettarlo
+const Appunti = lazy(() => import('./Appunti.tsx'))
+
+const OGNI_MEZZO_MINUTO = 30_000
+const LUOGO_INIZIALE = 'lofi'
+const LUOGO_DEI_GRUPPI = 'gaming' // finché nessuno sceglie: è lo stesso del server
+
+const INDIETRO = (
+  <Link className="chiudi" to="/rooms" aria-label="Back to Study Rooms">
+    <Icona disegno="M15 5l-7 7 7 7" />
+  </Link>
+)
+
+export default function AulaAperta() {
+  const { id } = useParams()
+  const { utente } = useUtente()
+  const [aula, setAula] = useState<Aula | null | undefined>(undefined) // undefined = la sto cercando
+  const [errore, setErrore] = useState('')
+
+  const carica = useCallback(async () => {
+    try {
+      const aule = await leggiAule()
+      setAula(aule.find((altra) => (altra.id ?? 'me') === id) ?? null)
+      setErrore('')
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+    }
+  }, [id])
+
+  useEffect(() => {
+    const primo = setTimeout(carica, 0)
+    const giro = setInterval(carica, OGNI_MEZZO_MINUTO)
+    return () => {
+      clearTimeout(primo)
+      clearInterval(giro)
+    }
+  }, [carica])
+
+  let titolo = 'Study Room'
+  if (aula) {
+    titolo = nomeAula(aula, utente.id)
+  }
+  return (
+    <Scena luogo="aula" titolo={titolo} prima={INDIETRO}>
+      {errore !== '' && (
+        <p className="errore avviso" role="alert">
+          {errore}
+        </p>
+      )}
+      {aula === undefined && errore === '' && <p className="nascosto">Opening the room</p>}
+      {aula === null && (
+        <p className="errore avviso" role="alert">
+          This room is gone. That happens when a friendship or a group ends. Your PDFs are in{' '}
+          <Link to="/rooms/me">your own room</Link>.
+        </p>
+      )}
+      {aula && (
+        <>
+          <Avvio aula={aula} />
+          <Suspense fallback={<ul className="mensola" />}>
+            <Appunti aula={aula} />
+          </Suspense>
+        </>
+      )}
+    </Scena>
+  )
+}
+
+// ---------- Come si comincia ----------
+
+function luogoDi(aula: Aula): string {
+  if (aula.luogo !== '') {
+    return aula.luogo
+  }
+  return aula.tipo === 'gruppo' ? LUOGO_DEI_GRUPPI : LUOGO_INIZIALE
+}
+
+function Avvio({ aula }: { aula: Aula }) {
+  const { utente } = useUtente()
+  const { apri, entra } = useStrada()
+  const [luogo, setLuogo] = useState(luogoDi(aula))
+  const [modalita, setModalita] = useState<Modalita>('libera')
+  const [corsi, setCorsi] = useState<Corso[]>([])
+  const [corso, setCorso] = useState('') // vuoto = nessuna materia
+  const [nuova, setNuova] = useState('') // la materia scritta a mano
+  const [invio, setInvio] = useState(false)
+  const [errore, setErrore] = useState('')
+
+  useEffect(() => {
+    // dall'ultima aggiunta. Se non arrivano si può scriverla a mano, o cominciare senza
+    leggiCorsi()
+      .then((elenco) => setCorsi(elenco.reverse()))
+      .catch(() => {})
+  }, [])
+
+  const altri = altriIn(aula, utente.id)
+  const dentro = chiCe(aula, utente.id)
+
+  /** L'id della materia scelta. Quella scritta a mano si crea, se non c'è già. */
+  async function materia(): Promise<string | undefined> {
+    if (corso !== 'nuova') {
+      return corso === '' ? undefined : corso
+    }
+    const nome = nuova.trim()
+    const uguale = corsi.find((altro) => altro.nome.toLowerCase() === nome.toLowerCase())
+    if (uguale !== undefined) {
+      return uguale.id
+    }
+    const creata = await creaCorso({ nome, materia: nome, tipo: 'regular' })
+    return creata.id
+  }
+
+  async function comincia() {
+    setInvio(true)
+    setErrore('')
+    try {
+      const idCorso = await materia()
+      if (dentro !== '') {
+        entra(aula.codice_stanza!, { inVoce: true, idCorso })
+        return
+      }
+      const nomi = aula.persone.map((persona) => persona.soprannome)
+      const nome = aula.tipo === 'gruppo' ? aula.nome : inFila(nomi).slice(0, 60)
+      const chiama = altri.map((persona) => persona.id)
+      await apri({ id_aula: aula.id, nome, modalita, luogo, id_corso: idCorso }, chiama)
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+      setInvio(false)
+    }
+  }
+
+  let bottone = 'Start studying'
+  if (dentro !== '') {
+    bottone = 'Go in'
+  } else if (altri.length === 1) {
+    bottone = 'Start and call ' + altri[0].soprannome
+  } else if (altri.length > 1) {
+    bottone = 'Start and call everyone'
+  }
+
+  const voci = corsi.map((altro) => ({ valore: altro.id, testo: altro.nome }))
+  voci.push({ valore: 'nuova', testo: 'Something else' }, { valore: '', testo: 'Just studying' })
+
+  return (
+    <section className="avvio" aria-label="Start a session">
+      <div className="veduta" data-luogo={luogo}>
+        <Luoghi luogo={luogo} fisso={aula.tipo === 'gruppo' || dentro !== ''} cambia={setLuogo} />
+        {dentro === '' && <Arnesi luogo={luogo} modalita={modalita} cambia={setModalita} />}
+      </div>
+      <form
+        className="cartellino inizio"
+        onSubmit={(evento) => {
+          evento.preventDefault()
+          comincia()
+        }}
+      >
+        <div>
+          <h2>{dentro === '' ? NOMI_MODALITA[modalita] : dentro}</h2>
+          <p aria-live="polite">
+            {dentro === '' ? FRASI_MODALITA[modalita] : 'Your chair is free. Go in and pick up from there.'}
+          </p>
+        </div>
+        <Scelta
+          titolo="What are you studying?"
+          nome="materia-di-oggi"
+          voci={voci}
+          scelto={corso}
+          cambia={setCorso}
+        />
+        {corso === 'nuova' && (
+          <label className="campo">
+            <span>Subject</span>
+            <input
+              required
+              autoFocus
+              maxLength={40}
+              placeholder="Biology"
+              value={nuova}
+              onChange={(evento) => setNuova(evento.target.value)}
+            />
+          </label>
+        )}
+        {errore !== '' && (
+          <p className="errore" role="alert">
+            {errore}
+          </p>
+        )}
+        <button className="bottone" disabled={invio}>
+          {bottone}
+        </button>
+        <Oggetti aula={aula} />
+      </form>
+    </section>
+  )
+}
+
+/** La streak e gli oggetti di quest'aula, in una riga. */
+function Oggetti({ aula }: { aula: Aula }) {
+  const { oggetti, oggetti_totali } = aula.stanza_mese
+  return (
+    <p className="fila di-questa-aula">
+      {aula.streak !== null && aula.streak > 0 && <Fiammella streak={aula.streak} />}
+      <span>
+        {oggetti.length} of {oggetti_totali} things in the room this month
+      </span>
+    </p>
+  )
+}
+
+// ---------- Il luogo ----------
+
+/** I sette luoghi in fila: si scorrono con il dito o con le frecce. Un gruppo ne ha uno solo, scelto insieme. */
+function Luoghi(props: { luogo: string; fisso: boolean; cambia: (luogo: string) => void }) {
+  const { luogo, fisso, cambia } = props
+  const nastro = useRef<HTMLUListElement>(null)
+  const quale = luoghi.findIndex((altro) => altro.id === luogo)
+  const [primo] = useState(quale)
+
+  useEffect(() => {
+    if (nastro.current !== null) {
+      nastro.current.scrollLeft = primo * nastro.current.clientWidth
+    }
+  }, [primo])
+
+  function vaiA(numero: number) {
+    nastro.current!.scrollTo({ left: numero * nastro.current!.clientWidth })
+  }
+
+  function scorso(evento: UIEvent<HTMLUListElement>) {
+    const { scrollLeft, clientWidth } = evento.currentTarget
+    const numero = Math.round(scrollLeft / clientWidth)
+    cambia(luoghi[numero].id)
+  }
+
+  if (fisso) {
+    return (
+      <div className="luoghi">
+        <img src={'/luoghi/' + luogo + '.webp'} alt="" />
+        <p className="nome-luogo">{luoghi[quale].nome}</p>
+      </div>
+    )
+  }
+  return (
+    <div className="luoghi">
+      <ul ref={nastro} onScroll={scorso} aria-hidden="true">
+        {luoghi.map((altro) => (
+          <li key={altro.id}>
+            <img src={'/luoghi/' + altro.id + '.webp'} alt="" loading="lazy" />
+          </li>
+        ))}
+      </ul>
+      <div className="nome-luogo">
+        <button
+          type="button"
+          aria-label="Previous place"
+          disabled={quale === 0}
+          onClick={() => vaiA(quale - 1)}
+        >
+          <Icona disegno="M15 5l-7 7 7 7" />
+        </button>
+        <p aria-live="polite">{luoghi[quale].nome}</p>
+        <button
+          type="button"
+          aria-label="Next place"
+          disabled={quale === luoghi.length - 1}
+          onClick={() => vaiA(quale + 1)}
+        >
+          <Icona disegno="M9 5l7 7-7 7" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---------- La modalità ----------
+
+/** Ogni luogo ha i suoi oggetti per scegliere: cartucce, vinili, libri, templi. */
+function Arnesi(props: { luogo: string; modalita: Modalita; cambia: (modalita: Modalita) => void }) {
+  const { luogo, modalita, cambia } = props
+  return (
+    <fieldset className="arnesi">
+      <legend>How do you want to study?</legend>
+      {MODALITA.map((altra, numero) => (
+        <label key={altra} style={{ '--numero': numero } as CSSProperties}>
+          <input
+            type="radio"
+            name="modalita"
+            value={altra}
+            checked={modalita === altra}
+            onChange={() => cambia(altra)}
+          />
+          <img src={'/modalita/' + luogo + '-' + altra + '.webp'} width="312" height="299" alt="" />
+          <span>{NOMI_MODALITA[altra]}</span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}

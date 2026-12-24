@@ -1,10 +1,10 @@
-// Un documento di Notes aperto: le pagine da una parte, l'AI dall'altra. Una citazione toccata porta alla sua pagina.
+// Un documento aperto: le pagine da una parte, l'AI dall'altra. Una citazione toccata porta alla sua pagina.
 // Le pagine sono quelle del PDF; dove il PDF non c'è (l'ha aggiunto un compagno, o è un altro computer) c'è il testo.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { leggiDocumenti, leggiGruppi, leggiPagina } from './api.ts'
-import type { Documento, Gruppo } from './api.ts'
+import { leggiAule, leggiDocumenti, leggiPagina } from './api.ts'
+import type { Aula, Documento } from './api.ts'
 import {
   aggiungiLibro,
   apriPdf,
@@ -16,6 +16,8 @@ import {
   trovaInizio,
 } from './archivio.ts'
 import type { Libro } from './archivio.ts'
+import { indirizzoAula } from './aule.ts'
+import { useUtente } from './contesto.ts'
 import { Indietro, Lettore, VaiAPagina } from './Lettore.tsx'
 import type { Meta } from './Lettore.tsx'
 import { AreaLettura } from './Lettura.tsx'
@@ -26,11 +28,12 @@ import { AiutoAI, SenzaAI } from './AiutoAI.tsx'
 
 export default function DocumentoAperto() {
   const { id } = useParams()
+  const { utente } = useUtente()
   const vai = useNavigate()
   const affiancati = useAffiancati()
   const [libro, setLibro] = useState<Libro | null | undefined>(undefined) // undefined = lo sto cercando
   const [documento, setDocumento] = useState<Documento | null>(null)
-  const [gruppi, setGruppi] = useState<Gruppo[]>([])
+  const [aule, setAule] = useState<Aula[]>([])
   const [errore, setErrore] = useState('')
   const [meta, setMeta] = useState<Meta | null>(null)
   const [conAI, setConAI] = useState<boolean | null>(null) // null = non ha ancora scelto
@@ -39,7 +42,7 @@ export default function DocumentoAperto() {
   const carica = useCallback(async () => {
     let mio: Libro | null = null
     try {
-      const libri = await elencaLibri()
+      const libri = await elencaLibri(utente.id)
       mio = libri.find((altro) => altro.id === id || altro.documento === id) ?? null
     } catch {
       // archivio vietato dal browser: resta il testo sul server
@@ -48,15 +51,15 @@ export default function DocumentoAperto() {
       setLibro(mio) // si comincia a leggere senza aspettare il server
     }
     try {
-      const [documenti, tutti] = await Promise.all([leggiDocumenti(), leggiGruppi()])
+      const [documenti, elenco] = await Promise.all([leggiDocumenti(), leggiAule()])
       setDocumento(documenti.find((altro) => altro.id === id || altro.id === mio?.documento) ?? null)
-      setGruppi(tutti.filter((gruppo) => gruppo.mio_stato === 'membro'))
+      setAule(elenco)
       setErrore('')
     } catch (guasto) {
       setErrore(messaggioLibro(guasto))
     }
     setLibro(mio)
-  }, [id])
+  }, [id, utente.id])
 
   useEffect(() => {
     const primo = setTimeout(carica, 0)
@@ -68,9 +71,16 @@ export default function DocumentoAperto() {
     document.title = titolo + ' · Besidely'
   }, [titolo])
 
+  let idAula: string | null = null // dove sta: è lì che si torna
+  if (documento !== null) {
+    idAula = documento.id_aula
+  } else if (libro) {
+    idAula = libro.aula
+  }
+  const aula = aule.find((altra) => altra.id === idAula)
+
   function chiudi() {
-    const idGruppo = documento?.id_gruppo ?? null
-    vai(idGruppo === null ? '/notes' : '/notes?group=' + idGruppo)
+    vai(indirizzoAula(idAula))
   }
 
   function apriCitazione(pagina: number, frase = '') {
@@ -88,10 +98,10 @@ export default function DocumentoAperto() {
       <main className="risveglio">
         <h1>We can't open this</h1>
         <p role="alert">
-          {errore === '' ? 'It may have been removed, or shared with a group you left.' : errore}
+          {errore === '' ? 'It may have been removed, or it belongs to a group you left.' : errore}
         </p>
         <button className="bottone" onClick={errore === '' ? chiudi : carica}>
-          {errore === '' ? 'Back to Notes' : 'Try again'}
+          {errore === '' ? 'Back to the room' : 'Try again'}
         </button>
       </main>
     )
@@ -146,11 +156,10 @@ export default function DocumentoAperto() {
           {accanto}
         </SoloTesto>
       )}
-      {accende && (
+      {accende && aula !== undefined && (
         <NuovoDocumento
           inizio={{ libro: libro! }}
-          gruppi={gruppi}
-          idGruppo=""
+          aula={aula}
           chiudi={() => {
             setAccende(false)
             carica()
@@ -296,6 +305,7 @@ const PAGINE_DA_CONFRONTARE = 5 // le prime possono essere vuote: copertina, pag
 
 /** Dice perché si vede solo il testo, e collega il PDF se la persona ce l'ha anche qui. */
 function SenzaPdf({ documento, suAggiunto }: { documento: Documento; suAggiunto: () => Promise<void> }) {
+  const { utente } = useUtente()
   const [lavora, setLavora] = useState(false)
   const [errore, setErrore] = useState('')
   const sceltaFile = useRef<HTMLInputElement>(null)
@@ -320,16 +330,22 @@ function SenzaPdf({ documento, suAggiunto }: { documento: Documento; suAggiunto:
         }
         if (prima === null || prima + documento.pagine - 1 > pdf.numPages) {
           throw new ErroreLibro(
-            'This looks like a different PDF. Pick the same file that was added to Notes.',
+            'This looks like a different PDF. Pick the same file that was added to this room.',
           )
         }
+        const nuovo = {
+          di: utente.id,
+          aula: documento.id_aula,
+          titolo: documento.titolo,
+          documento: documento.id,
+        }
         if (prima === 1 && pdf.numPages === documento.pagine) {
-          await aggiungiLibro(file, pdf, documento.titolo, documento.id)
+          await aggiungiLibro(file, pdf, nuovo)
         } else {
           // il documento è solo un capitolo di questo libro
           const capitolo = await ritaglia(pdf, prima, prima + documento.pagine - 1)
           const pdfCapitolo = await apriPdf(capitolo)
-          await aggiungiLibro(capitolo, pdfCapitolo, documento.titolo, documento.id)
+          await aggiungiLibro(capitolo, pdfCapitolo, nuovo)
           pdfCapitolo.loadingTask.destroy()
         }
       } finally {

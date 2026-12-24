@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { chiudiDocumento, creaDocumento, eliminaDocumento, ErroreServer, mandaPagina } from './api.ts'
-import type { Gruppo } from './api.ts'
+import type { Aula } from './api.ts'
 import {
   aggiungiLibro,
   apriPdf,
@@ -15,6 +15,7 @@ import {
   vietaCopia,
 } from './archivio.ts'
 import type { Libro } from './archivio.ts'
+import { useUtente } from './contesto.ts'
 import { LIMITI } from './documenti.ts'
 import { Finestra, Scelta } from './Pezzi.tsx'
 
@@ -33,13 +34,12 @@ interface Aperto {
 
 interface ProprietaNuovo {
   inizio: DaAggiungere
-  gruppi: Gruppo[]
-  idGruppo: string // vuoto = per me
+  aula: Aula // dove va: lo vede chi ne fa parte
   chiudi: () => void
   fatto: (id: string) => void
 }
 
-export function NuovoDocumento({ inizio, gruppi, idGruppo, chiudi, fatto }: ProprietaNuovo) {
+export function NuovoDocumento({ inizio, aula, chiudi, fatto }: ProprietaNuovo) {
   const [aperto, setAperto] = useState<Aperto | null>(null)
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState<DatiInvio | null>(null)
@@ -91,14 +91,7 @@ export function NuovoDocumento({ inizio, gruppi, idGruppo, chiudi, fatto }: Prop
       )}
       {errore === '' && aperto === null && <p role="status">Opening the PDF…</p>}
       {aperto !== null && invio === null && (
-        <Modulo
-          aperto={aperto}
-          inizio={inizio}
-          gruppi={gruppi}
-          idGruppo={idGruppo}
-          manda={manda}
-          fatto={fatto}
-        />
+        <Modulo aperto={aperto} inizio={inizio} aula={aula} manda={manda} fatto={fatto} />
       )}
       {invio !== null && <Invio dati={invio} chiudi={chiudi} fatto={fatto} />}
     </Finestra>
@@ -115,17 +108,16 @@ const MODI = [
 interface ProprietaModulo {
   aperto: Aperto
   inizio: DaAggiungere
-  gruppi: Gruppo[]
-  idGruppo: string
+  aula: Aula
   manda: (invio: DatiInvio) => void
   fatto: (id: string) => void
 }
 
-function Modulo({ aperto, inizio, gruppi, idGruppo, manda, fatto }: ProprietaModulo) {
+function Modulo({ aperto, inizio, aula, manda, fatto }: ProprietaModulo) {
+  const { utente } = useUtente()
   const { pdf, file, vietata } = aperto
   const [titolo, setTitolo] = useState(inizio.libro?.titolo ?? inizio.file!.name.replace(/\.pdf$/i, ''))
   const [modo, setModo] = useState(vietata ? 'leggi' : 'ai')
-  const [gruppo, setGruppo] = useState(idGruppo)
   const [da, setDa] = useState(1)
   const [a, setA] = useState(Math.min(pdf.numPages, LIMITI.pagine))
   const [lavora, setLavora] = useState(false)
@@ -135,14 +127,13 @@ function Modulo({ aperto, inizio, gruppi, idGruppo, manda, fatto }: ProprietaMod
   const intero = quante === pdf.numPages
   const pagineGiuste = da >= 1 && a <= pdf.numPages && quante >= 1 && quante <= LIMITI.pagine
   const scansioni = useScansioni(pdf, da, a, modo === 'ai' && pagineGiuste)
-  const nomeGruppo = gruppi.find((altro) => altro.id === gruppo)?.nome
 
   async function aggiungi() {
     setLavora(true)
     setErrore('')
     try {
       if (modo === 'leggi') {
-        const libro = await aggiungiLibro(file, pdf, titolo.trim())
+        const libro = await aggiungiLibro(file, pdf, { di: utente.id, aula: aula.id, titolo: titolo.trim() })
         fatto(libro.id)
         return
       }
@@ -155,14 +146,15 @@ function Modulo({ aperto, inizio, gruppi, idGruppo, manda, fatto }: ProprietaMod
         suoFile = await ritaglia(pdf, da, a)
         suoPdf = await apriPdf(suoFile)
       }
-      const { id } = await creaDocumento(nome, undefined, gruppo === '' ? undefined : gruppo)
+      const { id } = await creaDocumento(nome, aula.id)
       try {
         let libro = inizio.libro
         if (libro !== undefined && intero) {
           libro = { ...libro, documento: id }
           await salvaLibro(libro)
         } else {
-          libro = await aggiungiLibro(suoFile, suoPdf, nome, id)
+          const nuovo = { di: utente.id, aula: aula.id, titolo: nome, documento: id }
+          libro = await aggiungiLibro(suoFile, suoPdf, nuovo)
         }
         manda({ libro, pdf: suoPdf, mandate: 0, subito: true })
       } catch (guasto) {
@@ -217,24 +209,11 @@ function Modulo({ aperto, inizio, gruppi, idGruppo, manda, fatto }: ProprietaMod
 
       {modo === 'ai' && (
         <>
-          {gruppi.length > 0 && (
-            <Scelta
-              titolo="Who is it for?"
-              nome="gruppo"
-              voci={[
-                { valore: '', testo: 'Just me' },
-                ...gruppi.map((altro) => ({ valore: altro.id, testo: altro.nome })),
-              ]}
-              scelto={gruppo}
-              cambia={setGruppo}
-            />
-          )}
           <p className="aiuto">
-            {nomeGruppo === undefined
+            {aula.tipo === 'solo'
               ? 'The file stays in this browser. Only its text goes to our server, for the AI, until you remove it.'
-              : 'The file stays in this browser. Only its text goes to our server: everyone in ' +
-                nomeGruppo +
-                ' can read it and ask about it.'}
+              : 'The file stays in this browser. Only its text goes to our server: everyone in this room can ' +
+                'read it and ask about it.'}
           </p>
           {pdf.numPages > 1 && (
             <fieldset className="da-a">
