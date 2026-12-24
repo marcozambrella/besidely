@@ -1,0 +1,330 @@
+/* Risposte, mappe, schemi, flashcard e quiz. Sul computer la mappa va da sinistra a destra, sul telefono dall'alto in basso */
+
+.pagina {
+  display: inline-block;
+  padding: 0.12rem 0.55rem 0.22rem; /* 25 pixel: si riesce a toccare */
+  border: 0;
+  border-radius: 0.5rem;
+  font: 900 0.9rem/1.4 var(--testi);
+  color: var(--blu);
+  background: #dfe9f3;
+  cursor: pointer;
+}
+.pagina:hover {
+  color: #fff;
+  background: var(--blu);
+}
+
+/* ---------- Domanda e risposta ---------- */
+
+.scambio {
+  display: grid;
+  gap: 1rem;
+  max-width: 46rem;
+}
+.domanda {
+  justify-self: end;
+  max-width: 34rem;
+  padding: 0.8rem 1.2rem 0.9rem;
+  border-radius: 1.2rem 1.2rem 0.3rem 1.2rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.risposta {
+  display: grid;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem 1.4rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 1.2rem 1.2rem 1.2rem 0.3rem;
+  font-size: 1.15rem;
+  background: #fff;
+}
+.risposta blockquote {
+  margin: 0;
+  padding: 0.7rem 1rem 0.8rem;
+  border-radius: 0.7rem;
+  font-size: 1rem;
+  background: #ffe9b0;
+}
+
+/* ---------- Mappa ---------- */
+
+.mappa {
+  overflow-x: auto;
+  padding: 0.5rem 0.3rem 1rem;
+}
+.mappa li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mappa ul ul li {
+  padding: 0.45rem 0;
+}
+/* il tratto che unisce i fratelli: dal primo all'ultimo, e niente se il figlio è uno solo */
+.mappa ul ul > li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--inchiostro);
+}
+.mappa ul ul > li:first-child::before {
+  top: 50%;
+}
+.mappa ul ul > li:last-child::before {
+  bottom: 50%;
+}
+.relazione {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 11rem;
+  padding: 0 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.relazione::before,
+.relazione::after {
+  content: '';
+  width: 0.9rem;
+  border-top: 2px solid var(--inchiostro);
+}
+.relazione::before {
+  margin: 0 0.5rem 0 -0.5rem;
+}
+.relazione::after {
+  margin: 0 -0.5rem 0 0.5rem;
+}
+.concetto {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  max-width: 10.5rem;
+  padding: 0.5rem 0.9rem 0.6rem;
+  border-radius: 0.9rem;
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.concetto .pagina {
+  color: var(--carta);
+  background: rgb(255 255 255 / 0.16);
+}
+.concetto .pagina:hover {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.concetto.ripetuto {
+  border: 2px dashed var(--inchiostro);
+  color: var(--inchiostro);
+  background: none;
+}
+.mappa > ul > li > .concetto {
+  font: 400 1.25rem/1.2 var(--titoli);
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.mappa > ul > li > .concetto .pagina {
+  color: var(--inchiostro);
+  background: rgb(0 0 0 / 0.1);
+}
+/* il pezzetto di linea tra un concetto e i suoi figli */
+.concetto + ul {
+  position: relative;
+  padding-left: 0;
+  margin-left: 1rem;
+}
+.concetto + ul::before {
+  content: '';
+  position: absolute;
+  left: -1rem;
+  top: calc(50% - 1px);
+  width: 1rem;
+  border-top: 2px solid var(--inchiostro);
+}
+
+/* ---------- Schema ---------- */
+
+.schema {
+  columns: 2;
+  column-gap: 3rem;
+  max-width: 70rem;
+}
+.schema > li {
+  break-inside: avoid;
+  padding-bottom: 1.8rem;
+}
+.schema h3 {
+  margin-bottom: 0.5rem;
+  font: 400 1.25rem/1.25 var(--titoli);
+}
+.schema ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1rem;
+  border-left: 0.3rem solid var(--sole);
+}
+
+/* ---------- Flashcard ---------- */
+
+.mazzetto {
+  display: grid;
+  gap: 1.2rem;
+  width: min(100%, 40rem);
+}
+.carta {
+  position: relative;
+  display: grid;
+  min-height: 17rem;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: transform 0.45s;
+}
+.carta.girata {
+  transform: rotateY(180deg);
+}
+.faccia {
+  grid-area: 1 / 1;
+  display: grid;
+  place-content: center;
+  gap: 1rem;
+  padding: 1.6rem;
+  border-radius: 1.2rem;
+  font: 400 1.5rem/1.3 var(--titoli);
+  text-align: center;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px var(--inchiostro),
+    0 0.45rem 0 2px var(--inchiostro);
+  backface-visibility: hidden;
+}
+.faccia small {
+  font: 700 0.95rem/1.4 var(--testi);
+}
+.faccia.retro {
+  font: 700 1.2rem/1.5 var(--testi);
+  background: var(--sole);
+  transform: rotateY(180deg);
+}
+.comandi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+/* ---------- Quiz ---------- */
+
+.quiz {
+  display: grid;
+  gap: 0.9rem;
+  justify-items: start;
+  max-width: 46rem;
+}
+.quiz h3 {
+  font: 400 1.5rem/1.3 var(--titoli);
+}
+.quiz ul {
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+}
+.quiz li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 3.2rem;
+  padding: 0.6rem 1.1rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 0.9rem;
+  font: 700 1.05rem/1.35 var(--testi);
+  text-align: left;
+  color: var(--inchiostro);
+  background: #fff;
+  cursor: pointer;
+}
+.quiz li button:hover:not(:disabled) {
+  background: #ffe9b0;
+}
+.quiz li button:disabled {
+  cursor: default;
+}
+.quiz li button svg {
+  flex: none;
+}
+.quiz li .giusta {
+  color: #fff;
+  background: var(--verde);
+}
+.quiz li .sbagliata {
+  color: #fff;
+  background: var(--rosso);
+}
+.spiegazione {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+
+@media (max-width: 46rem) {
+  .mappa li {
+    display: grid;
+    justify-items: start;
+  }
+  .mappa ul ul li {
+    padding: 0.5rem 0 0 1.3rem;
+  }
+  .mappa ul ul > li::before,
+  .mappa ul ul > li:first-child::before {
+    top: 0;
+    bottom: 0;
+  }
+  .mappa ul ul > li:last-child::before {
+    top: 0;
+    bottom: auto;
+    height: 3.2rem;
+  }
+  .relazione {
+    max-width: none;
+    padding: 0 0 0.2rem;
+  }
+  .relazione::before,
+  .relazione::after,
+  .concetto + ul::before {
+    display: none;
+  }
+  .concetto {
+    max-width: none;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  /* il trattino che entra nel concetto */
+  .mappa ul ul > li > .concetto::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: auto;
+    margin-top: 0;
+    width: 1.3rem;
+    border-top: 2px solid var(--inchiostro);
+  }
+  .concetto + ul {
+    margin-left: 1rem;
+  }
+  .schema {
+    columns: 1;
+  }
+}

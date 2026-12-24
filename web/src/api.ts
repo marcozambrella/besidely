@@ -234,13 +234,24 @@ export interface Amico {
   streak: number
   streak_insieme: number
   settimana_insieme: Settimana
+  stanza_mese: StanzaMese
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
+}
+
+/**
+ * Gli oggetti che ogni streak ha guadagnato questo mese: una stanza mia, una per ogni amico, una per ogni gruppo.
+ * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI_STANZA, non l'ordine in questa lista.
+ */
+export interface StanzaMese {
+  mese: string // es. "2027-01"
+  oggetti: string[]
+  oggetti_totali: number
 }
 
 /** I giorni di studio della settimana: la fiamma cresce da `fatti` = 0 a `fatti` = `obiettivo`. */
 export interface Settimana {
   fatti: number // può anche superare l'obiettivo
-  obiettivo: number // giorni a settimana, da 1 a 7
+  obiettivo: number // giorni a settimana, da 2 a 7
   obiettivo_prossimo: number // se è diverso vale da lunedì
   salva_streak: number // quanti ne restano questo mese: si usano da soli
   libera: boolean // cominciata a metà: questa settimana non si conta, niente avvisi
@@ -343,12 +354,13 @@ export interface Gruppo {
   streak: number
   fatta_oggi: boolean
   settimana: Settimana
+  stanza_mese: StanzaMese
 }
 
 export interface NuovoGruppo {
   nome: string // da 2 a 30 caratteri
   mascotte?: string
-  giorni_settimana?: number // da 1 a 7, di base 3
+  giorni_settimana?: number // da 2 a 7, di base 3
   invitati?: string[] // id di amici, al massimo 5
 }
 
@@ -470,7 +482,7 @@ export interface Progressi {
   obiettivo_minuti: number
   calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
   mascotte: Mascotte
-  stanza_mese: { mese: string; oggetti: string[]; oggetti_totali: number }
+  stanza_mese: StanzaMese
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
@@ -579,11 +591,14 @@ export function pesca(gratis: boolean) {
 
 export interface Documento {
   id: string
-  titolo: string
+  id_gruppo: string | null // null = è solo mio
   id_corso: string | null
-  pronto: boolean
+  titolo: string
+  pronto: boolean // finché non lo è, i compagni non lo vedono
   creato: string
+  caricato_da: string // soprannome
   pagine: number
+  posso_toglierlo: boolean
 }
 
 export interface Scambio {
@@ -637,13 +652,19 @@ export function leggiDocumenti() {
   return chiama<Documento[]>('GET', '/documenti')
 }
 
-export function creaDocumento(titolo: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso })
+/** Con un gruppo lo vedono e lo interrogano tutti i membri. */
+export function creaDocumento(titolo: string, idCorso?: string, idGruppo?: string) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso, id_gruppo: idGruppo })
 }
 
 /** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
 export function mandaPagina(id: string, numero: number, pagina: { testo: string } | { immagine: string }) {
   return chiama('PUT', '/documenti/' + id + '/pagine/' + numero, pagina)
+}
+
+/** Il testo di una pagina citata, per chi non ha il PDF perché l'ha caricato un compagno. */
+export function leggiPagina(id: string, numero: number) {
+  return chiama<{ numero: number; testo: string }>('GET', '/documenti/' + id + '/pagine/' + numero)
 }
 
 export function chiudiDocumento(id: string) {
@@ -658,7 +679,10 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
   return chiama<RispostaDocumento>('POST', '/documenti/' + id + '/domanda', { domanda, precedenti })
 }
 
-/** Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz` */
+/**
+ * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
+ * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
+ */
 export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
@@ -671,11 +695,13 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
+  id_gruppo: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number
+  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  posso_cambiarlo: boolean
 }
 
 export interface Carta {
@@ -688,10 +714,12 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
+  id_gruppo: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: (Carta & { scade: string })[]
+  posso_cambiarlo: boolean
 }
 
 export interface CartaDaRipassare extends Carta {

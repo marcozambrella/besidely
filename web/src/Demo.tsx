@@ -1,0 +1,386 @@
+// La pagina da provare senza registrarsi. Gira tutta nel browser: funziona anche mentre il server si sveglia.
+// I compagni sono finti e la pagina lo dice. Gli esempi dell'AI sono veri, preparati prima.
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
+import { Link } from 'react-router'
+import { svegliaServer } from './api.ts'
+import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
+import catalogo from './catalogo.json'
+import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from './Materiali.tsx'
+import { Fiamma, Panorama, Scelta } from './Pezzi.tsx'
+import { Fotografo, Ritratto } from './Ritratto.tsx'
+import type { InClasse } from './Scene3D.tsx'
+import './Demo.css'
+
+const Classe = lazy(() => import('./Scene3D.tsx').then((modulo) => ({ default: modulo.Classe })))
+
+const DURATA = 15 // secondi
+const MONETE = 2000 // quante bastano per un oggetto solo: nell'app vera se ne prende una al minuto
+const FESTA = 4000 // millisecondi
+const IN_VENDITA = ['cappello_da_laurea', 'cappello_da_mago']
+const PDF = '/demo/camus.pdf'
+
+const IO: Avatar = {
+  pelle: 'ambrata',
+  capelli: 'ricci',
+  colore_capelli: 'castano',
+  corpo: '#1F5C57',
+  maniche: '#F3E7D3',
+}
+
+// Cosa fa ognuno durante la sessione, e tra quali secondi
+interface Compagno {
+  nome: string
+  avatar: Avatar
+  fa: 'saluta' | 'spiega' | 'mano'
+  da: number
+  a: number
+}
+
+const COMPAGNI: Compagno[] = [
+  {
+    nome: 'Theo',
+    avatar: {
+      pelle: 'chiara',
+      capelli: 'ciuffo',
+      colore_capelli: 'rame',
+      corpo: '#6C8468',
+      viso: 'occhiali_tondi',
+    },
+    fa: 'saluta',
+    da: 1,
+    a: 4,
+  },
+  {
+    nome: 'Amira',
+    avatar: { pelle: 'olivastra', capelli: 'velo', colore_capelli: '#C78C84', corpo: '#4B6A8A' },
+    fa: 'mano',
+    da: 5,
+    a: 9,
+  },
+  {
+    nome: 'Jordan',
+    avatar: { pelle: 'scura', capelli: 'corti', colore_capelli: 'nero', corpo: '#B8573C', testa: 'berretto' },
+    fa: 'spiega',
+    da: 7,
+    a: 12,
+  },
+  {
+    nome: 'Priya',
+    avatar: { pelle: 'bruna', capelli: 'lunghi', colore_capelli: 'nero', corpo: '#D3A24C' },
+    fa: 'saluta',
+    da: 11,
+    a: 14,
+  },
+]
+
+// Dove sta ognuno, da sinistra: su uno schermo largo in fila, su uno stretto in posa come in una foto di classe
+interface Posto {
+  nome: string
+  x: number
+  dietro: boolean
+}
+
+const IN_FILA: Posto[] = [
+  { nome: 'Theo', x: -2.6, dietro: false },
+  { nome: 'Amira', x: -1.3, dietro: false },
+  { nome: 'You', x: 0, dietro: false },
+  { nome: 'Jordan', x: 1.3, dietro: false },
+  { nome: 'Priya', x: 2.6, dietro: false },
+]
+const IN_POSA: Posto[] = [
+  { nome: 'Theo', x: -1.15, dietro: false },
+  { nome: 'You', x: 0, dietro: false },
+  { nome: 'Amira', x: 1.15, dietro: false },
+  { nome: 'Jordan', x: -0.62, dietro: true },
+  { nome: 'Priya', x: 0.62, dietro: true },
+]
+
+const stretto = window.matchMedia('(max-width: 46rem)') // la stessa misura di Demo.css
+
+function ascoltaLarghezza(avvisa: () => void) {
+  stretto.addEventListener('change', avvisa)
+  return () => stretto.removeEventListener('change', avvisa)
+}
+
+type Fase = 'prima' | 'studia' | 'finita'
+
+export default function Demo() {
+  const [fase, setFase] = useState<Fase>('prima')
+  const [passati, setPassati] = useState(0) // secondi di sessione
+  const [monete, setMonete] = useState(0)
+  const [comprato, setComprato] = useState('') // id dell'oggetto
+  const [festa, setFesta] = useState(false)
+  const inPosa = useSyncExternalStore(ascoltaLarghezza, () => stretto.matches)
+
+  useEffect(() => {
+    document.title = 'Demo · Besidely'
+    svegliaServer().catch(() => {}) // così è pronto se poi ci si iscrive
+  }, [])
+
+  useEffect(() => {
+    if (fase !== 'studia') {
+      return
+    }
+    const inizio = Date.now()
+    const orologio = setInterval(() => {
+      const secondi = (Date.now() - inizio) / 1000
+      setPassati(secondi)
+      if (secondi >= DURATA) {
+        setFase('finita')
+        setMonete(MONETE)
+        setFesta(true)
+      }
+    }, 200)
+    return () => clearInterval(orologio)
+  }, [fase])
+
+  useEffect(() => {
+    if (!festa) {
+      return
+    }
+    const fine = setTimeout(() => setFesta(false), FESTA)
+    return () => clearTimeout(fine)
+  }, [festa])
+
+  function compra(id: string, prezzo: number) {
+    setMonete(monete - prezzo)
+    setComprato(id)
+    setFesta(true)
+  }
+
+  const persone: InClasse[] = []
+  for (const posto of inPosa ? IN_POSA : IN_FILA) {
+    const compagno = COMPAGNI.find((altro) => altro.nome === posto.nome)
+    const persona: InClasse = { ...posto, avatar: IO, gesto: null, mano: false }
+    if (compagno === undefined && comprato !== '') {
+      persona.avatar = { ...IO, testa: comprato }
+    }
+    if (compagno !== undefined) {
+      persona.avatar = compagno.avatar
+      const tocca = fase === 'studia' && passati >= compagno.da && passati < compagno.a
+      if (tocca && compagno.fa === 'mano') {
+        persona.mano = true
+      }
+      if (tocca && compagno.fa !== 'mano') {
+        persona.gesto = compagno.fa
+      }
+    }
+    if (festa) {
+      persona.gesto = 'festeggia'
+    }
+    persone.push(persona)
+  }
+
+  return (
+    <div className="scena palco demo" data-luogo="lofi">
+      <Panorama luogo="lofi" />
+      <header className="testata">
+        <p className="insegna marchio">
+          Besidely <span className="bandierina">Demo</span>
+        </p>
+        <Link className="bottone sole" to="/join">
+          Create account
+        </Link>
+      </header>
+
+      <main>
+        <section className="aula" aria-label="Study room">
+          <div className="personaggi">
+            <Suspense fallback={null}>
+              <Classe
+                persone={persone}
+                seduti={fase !== 'finita'}
+                largo={inPosa ? 3.5 : 6.6}
+                alto={inPosa ? 2.75 : 2.2}
+              />
+            </Suspense>
+          </div>
+          {persone.map((persona) => (
+            <span
+              key={persona.nome}
+              className={persona.dietro ? 'targhetta dietro' : 'targhetta'}
+              style={{ '--x': persona.x } as React.CSSProperties}
+            >
+              {persona.nome}
+            </span>
+          ))}
+          {fase === 'studia' && <Orologio mancano={DURATA - passati} />}
+          {fase === 'finita' && (
+            <p className="tabellone">
+              <Fiamma
+                streak={1}
+                settimana={{ fatti: 1, obiettivo: 3, obiettivo_prossimo: 3, salva_streak: 4, libera: false }}
+                alta={56}
+              />
+              <span className="monete">
+                {monete.toLocaleString('en-US')}
+                <span className="nascosto"> coins</span>
+              </span>
+            </p>
+          )}
+        </section>
+
+        <section className="passo" aria-live="polite">
+          {fase === 'prima' && (
+            <>
+              <h1>Sit down and study for 15 seconds</h1>
+              <p>
+                Theo, Amira, Jordan and Priya are pretend classmates. In the app, those seats are for your
+                friends.
+              </p>
+              <div className="fila">
+                <button className="bottone sole" onClick={() => setFase('studia')}>
+                  Start the session
+                </button>
+                <a className="link" href="#materials">
+                  Skip to the AI examples
+                </a>
+              </div>
+            </>
+          )}
+          {fase === 'studia' && (
+            <>
+              <h1>You're all studying</h1>
+              <p>In the app you pick how long, and you can talk while you work.</p>
+            </>
+          )}
+          {fase === 'finita' && comprato === '' && <Negozietto monete={monete} compra={compra} />}
+          {comprato !== '' && (
+            <>
+              <h1>It looks good on you</h1>
+              <p>
+                This page forgets everything when you close it. With an account you keep your streak, your
+                coins and your look.
+              </p>
+              <div className="fila">
+                <a className="bottone sole" href="#materials">
+                  See the AI examples
+                </a>
+                <Link className="link" to="/join">
+                  Create account
+                </Link>
+              </div>
+            </>
+          )}
+        </section>
+
+        <Esempi />
+      </main>
+      <Fotografo />
+    </div>
+  )
+}
+
+function Orologio({ mancano }: { mancano: number }) {
+  const secondi = Math.max(0, Math.ceil(mancano))
+  return (
+    <p className="tabellone" role="timer" aria-label={secondi + ' seconds left'}>
+      <span className="cifre">0:{String(secondi).padStart(2, '0')}</span>
+      <progress max={DURATA} value={DURATA - mancano} aria-hidden="true" />
+    </p>
+  )
+}
+
+function Negozietto(props: { monete: number; compra: (id: string, prezzo: number) => void }) {
+  return (
+    <>
+      <h1>Day 1 of your streak</h1>
+      <p>
+        You earned {MONETE.toLocaleString('en-US')} coins, enough for your first hat. In the app you earn 1
+        coin for every minute you study.
+      </p>
+      <ul className="vetrina">
+        {catalogo
+          .filter((oggetto) => IN_VENDITA.includes(oggetto.id))
+          .map((oggetto) => (
+            <li key={oggetto.id}>
+              <Ritratto soggetto={{ avatar: { ...IO, testa: oggetto.id } }} nome={oggetto.nome} />
+              <div>
+                <strong>{oggetto.nome}</strong>
+                <button
+                  className="bottone sole piccolo"
+                  onClick={() => props.compra(oggetto.id, oggetto.prezzo)}
+                >
+                  <span className="nascosto">Buy {oggetto.nome} for </span>
+                  <span className="monete">{oggetto.prezzo.toLocaleString('en-US')}</span>
+                </button>
+              </div>
+            </li>
+          ))}
+      </ul>
+    </>
+  )
+}
+
+// ---------- Gli esempi dell'AI ----------
+
+interface EsempiPronti {
+  titolo: string
+  creato: string
+  domanda: RispostaDocumento & { domanda: string }
+  mappa: Mappa
+  schema: Schema
+  flashcard: Flashcard
+  quiz: Quiz
+}
+
+const VOCI = [
+  { valore: 'domanda', testo: 'Ask a question' },
+  { valore: 'mappa', testo: 'Concept map' },
+  { valore: 'schema', testo: 'Outline' },
+  { valore: 'flashcard', testo: 'Flashcards' },
+  { valore: 'quiz', testo: 'Quiz' },
+]
+
+function apriPagina(pagina: number) {
+  window.open(PDF + '#page=' + pagina, '_blank', 'noopener')
+}
+
+function Esempi() {
+  const [esempi, setEsempi] = useState<EsempiPronti | null>(null)
+  const [errore, setErrore] = useState(false)
+  const [quale, setQuale] = useState('domanda')
+
+  useEffect(() => {
+    async function carica() {
+      try {
+        const risposta = await fetch('/demo/esempi.json')
+        setEsempi(await risposta.json())
+      } catch {
+        setErrore(true)
+      }
+    }
+    carica()
+  }, [])
+
+  return (
+    <section className="banco" id="materials">
+      <h2>One PDF in, a whole study kit out</h2>
+      <p>
+        The app's AI made all of this from <a href={PDF}>a 10-page reading on Camus</a>. We saved the results
+        here, so nothing you tap is sent anywhere. In the app you use your own PDFs, with a small weekly limit
+        because Besidely runs on free AI.
+      </p>
+      {errore && <p role="alert">The examples didn't load. Reload the page to try again.</p>}
+      {esempi !== null && (
+        <>
+          <Scelta titolo="What to look at" nome="esempio" voci={VOCI} scelto={quale} cambia={setQuale} />
+          <div className="esempio">
+            {quale === 'domanda' && (
+              <Risposta domanda={esempi.domanda.domanda} risposta={esempi.domanda} apri={apriPagina} />
+            )}
+            {quale === 'mappa' && <MappaConcettuale mappa={esempi.mappa} apri={apriPagina} />}
+            {quale === 'schema' && <SchemaPunti schema={esempi.schema} apri={apriPagina} />}
+            {quale === 'flashcard' && <Mazzetto flashcard={esempi.flashcard} apri={apriPagina} />}
+            {quale === 'quiz' && <QuizDaFare quiz={esempi.quiz} apri={apriPagina} />}
+          </div>
+          <p className="fonte">
+            The reading is adapted from Wikipedia and available under{' '}
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Its last page lists
+            the articles.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
