@@ -130,8 +130,8 @@ def strada():
     pezzi = [
         tra(-26, 26, -22, -6.3, -0.4, -0.18, asfalto),
         tra(-26, 26, -60, -22, -0.4, -0.18, asfalto),
-        tra(-17, 27, -6.0, 11, -0.4, -0.02, terra),
-        tra(-26, 27, 11, 48, -0.4, -0.02, terra),
+        tra(-17, 26, -6.0, 11, -0.4, -0.02, terra),
+        tra(-26, 26, 11, 48, -0.4, -0.02, terra),
         tra(-26, 26, -6.3, -6.0, -0.4, 0.0, "#C9B9B4"),
         tra(-26, -17, -6.0, 11, -0.4, -0.02, terra),
     ]
@@ -160,14 +160,15 @@ def cielo_intorno():
     righe = 9
     vertici = []
     facce = []
-    for colonna in range(17):
-        giro = math.radians(-100 + 200 * colonna / 16)
-        for riga in range(righe):
-            vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), -6 + 78 * riga / (righe - 1)))
     for colonna in range(16):
         for riga in range(righe - 1):
-            a = colonna * righe + riga
-            facce.append((a, a + 1, a + righe + 1, a + righe))
+            # ogni riquadro ha i suoi quattro angoli: così resta girato verso l'interno (vedi costruisci)
+            inizio = len(vertici)
+            for avanti, su in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                giro = math.radians(-100 + 200 * (colonna + avanti) / 16)
+                alto = -6 + 78 * (riga + su) / (righe - 1)
+                vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), alto))
+            facce.append((inizio, inizio + 1, inizio + 2, inizio + 3))
     colori = ["#F6A97C", "#EE8F80", "#C96A93", "#8E4F9C", "#5B3D93", "#3B2F7E", "#2C2767", "#262259"]
     cielo = costruisci("cielo", [((vertici, facce), tinta_sfumata("cielo", colori))])
     stendi_in_altezza(cielo, 0, 62)
@@ -316,7 +317,7 @@ def edera():
         su = dadi.random() ** 1.6
         z = 4.8 + 9.2 * su
         x = 7.95 - abs(dadi.gauss(0, 0.62 * (1.15 - su)))
-        foglia = ellissoide((x, -0.07 - dadi.uniform(0, 0.09), z), (0.15, 0.06, 0.17), 7, 5)
+        foglia = ellissoide((x, -0.07 - dadi.uniform(0, 0.09), z), (0.15, 0.06, 0.17), 6, 4)
         pezzi.append(colora(foglia, dadi.choice(VERDE_FOGLIA)))
     costruisci("edera", pezzi)
 
@@ -386,8 +387,8 @@ def bottega():
     parete = "#5E9A82"
     pezzi = [
         tra(2.6, 7.6, 4.3, 4.5, 0.1, 4.0, parete),
-        tra(2.55, 2.62, 0, 4.4, 0.1, 4.0, parete),
-        tra(7.58, 7.65, 0, 4.4, 0.1, 4.0, parete),
+        tra(2.55, 2.62, 0.03, 4.4, 0.1, 4.0, parete),
+        tra(7.58, 7.65, 0.03, 4.4, 0.1, 4.0, parete),
         tra(2.6, 7.6, 0, 4.4, 3.95, 4.05, "#EBD9B8"),
         tra(2.6, 7.6, 0, 4.4, 0, 0.09, "#6E4A35"),
         tra(2.45, 7.75, -0.12, 0.05, 4.0, 4.42, "#2F5F4E"),    # la fascia dell'insegna
@@ -625,8 +626,8 @@ def stanza_aperta(z1, z2, pareti, assi, zoccolo):
     x1, x2, fondo = -13.8, -8.5, 5.2
     pezzi = [
         tra(x1, x2, fondo, fondo + 0.2, z1, z2, pareti),
-        tra(x1 - 0.05, x1 + 0.03, 0, fondo, z1, z2, pareti),
-        tra(x2 - 0.03, x2 + 0.05, 0, fondo, z1, z2, pareti),
+        tra(x1 - 0.05, x1 + 0.03, 0.03, fondo, z1, z2, pareti),
+        tra(x2 - 0.03, x2 + 0.05, 0.03, fondo, z1, z2, pareti),
         tra(x1, x2, 0, fondo, z1 - 0.1, z1 - 0.02, "#5A3825"),
         tra(x1, x2, 0, fondo, z2, z2 + 0.1, "#F1E3CC"),
         tra(x1, x2, fondo - 0.03, fondo, z1, z1 + 0.9, zoccolo),
@@ -680,8 +681,8 @@ def aula():
         colora(ellissoide((-12.45, 3.2, 2.6), (0.12, 0.12, 0.08), 12, 8), "#FFE7B8", luce=1.0),
     ]
     costruisci("lume", lume)
-    lampada_vera(-12.4, 3.1, 2.4, 60, raggio=0.15)
-    lampada_vera(-10.8, 1.2, 3.6, 150, "#FFD6A0", 0.5)
+    lampada_vera(-12.4, 3.1, 2.4, 60, raggio=0.4)
+    lampada_vera(-10.8, 1.2, 3.6, 260, "#FFDDB0", 0.9)
     metti(tappeto_tondo(1.9, 1.1, ["#C9573F", "#F0D9B8", "#C9573F"], 0.014), -11.15, 2.3, 0.105)
     costruisci("piante", vaso_con_pianta(-8.95, 3.6, 0.1, 0.28, "#4C7A8C"))
 
@@ -769,7 +770,7 @@ def macchia(x, y, z, raggio_x, raggio_y, spessore, colore, punte, quanto):
 
 def laghetto():
     acqua = [
-        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#7FA86A", 5, 0.05),
+        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#7FB572", 5, 0.05),
         macchia(17.5, 0.9, 0.05, 5.2, 5.0, 0.04, "#C7AE86", 3, 0.07),
         macchia(17.5, 0.9, 0.07, 4.9, 4.7, 0.03, "#5FA3B8", 3, 0.07),
         macchia(17.5, 0.9, 0.08, 3.6, 3.5, 0.03, "#4C8FA8", 3, 0.07),
@@ -822,7 +823,7 @@ def laghetto():
 
 # Nelle coordinate del sito: x, y in alto, z verso chi guarda. "larga" = i metri che si devono vedere anche sul telefono
 VISTE = {
-    "home": ((3, 7.2, 34), (0.6, 7.6, 0), 19),
+    "home": ((3, 7.6, 42), (0.9, 10.8, 0), 18),    # il tetto resta sotto la barra in alto
     "rooms": ((0, 11, 14), (0, 11, 0), 7),
     "aula": ((-11.15, 2.4, 6.6), (-11.15, 2.1, -4), 4.2),
     "friends": ((-2, 3.1, 11.5), (-2, 2.3, 0), 5.4),
@@ -833,7 +834,7 @@ VISTE = {
     "porta": ((-2, 3.2, 8.5), (-2, 3, 0), 4),
 }
 # dove sta la punta del cartello di ogni posto, nella home
-ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 18.8, 0), "shop": (5.1, 4.2, 1.4),
+ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 17.3, 0), "shop": (5.1, 4.2, 1.4),
              "fishing": (17.4, 1.2, 2), "profile": (-11.15, 9.7, 0)}
 
 
@@ -911,7 +912,7 @@ if __name__ == "__main__":
         print("Uso: python crea_palazzo.py CARTELLA [bozza]")
     else:
         if len(sys.argv) > 2:
-            prepara_luogo.CAMPIONI = 16
+            prepara_luogo.CAMPIONI = 12
             prepara_luogo.LATO_LUCE = 1024
         prepara_luogo.MASSIMO_PESO = 2_000_000
         svuota_scena()
