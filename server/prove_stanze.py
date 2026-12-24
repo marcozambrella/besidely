@@ -1342,8 +1342,9 @@ def test_cambiare_modalita_senza_uscire():
     assert stato_di(codice)["timer"]["fase"] == "domanda"
 
 
-def test_ogni_modalita_parte_dopo_ogni_altra():
+def test_ogni_modalita_parte_dopo_ogni_altra(monkeypatch):
     """Nella stessa stanza, una dopo l'altra: non deve restare niente della modalità di prima."""
+    monkeypatch.setattr(stanze, "MESSAGGI_AL_SECONDO", 10_000)  # sono quasi 2000 messaggi: a 40 al secondo, 45 secondi
     codice, ana, ben, cleo = in_tre()
     nomi = stanze.MODALITA.split("|")
     carte = [{"fronte": "uno", "retro": "one"}, {"fronte": "due", "retro": "two"}]
