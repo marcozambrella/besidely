@@ -8,6 +8,7 @@ import {
   cambiaGruppo,
   cambiaLuogo,
   eliminaGruppo,
+  ErroreServer,
   esciDalGruppo,
   invitaNelGruppo,
   leggiAmici,
@@ -17,7 +18,7 @@ import {
 } from './api.ts'
 import type { Amico, Gruppo as DatiGruppo, PersonaGruppo } from './api.ts'
 import { FotoGruppo, SceltaMascotte } from './Gruppi.tsx'
-import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Codice, Fiamma, Finestra, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -288,6 +289,9 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
   const [conferma, setConferma] = useState<'esci' | 'elimina' | null>(null)
   const [salvato, setSalvato] = useState(false)
   const [errore, setErrore] = useState('')
+  const [foto, setFoto] = useState('') // l'ultima mandata: il ricorso rimanda la stessa
+  const [controllo, setControllo] = useState(false) // il server la sta guardando
+  const [fermata, setFermata] = useState('') // cosa dice il server se l'ha fermata
 
   const mancano = 3 - quantiMembri(gruppo)
   const settimana = gruppo.settimana
@@ -314,10 +318,39 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
       return
     }
     try {
-      await salva({ foto: await preparaImmagine(file, 256, 256) })
+      const immagine = await preparaImmagine(file, 256, 256)
+      setFoto(immagine)
+      setFermata('')
+      mandaFoto(immagine, false)
     } catch {
       setErrore("We couldn't open this picture. Try a JPG or PNG.")
     }
+  }
+
+  async function mandaFoto(immagine: string, ricorso: boolean) {
+    setControllo(true)
+    setErrore('')
+    setSalvato(false)
+    try {
+      cambiato(await cambiaGruppo(gruppo.id, { foto: immagine, ricorso }))
+      setFermata('')
+      setSalvato(true)
+    } catch (guasto) {
+      if (guasto instanceof ErroreServer && guasto.codice === 'foto_fermata') {
+        setFermata(guasto.messaggio)
+      } else {
+        setFermata('')
+        setErrore(messaggioDi(guasto))
+      }
+    }
+    setControllo(false)
+  }
+
+  let scrittaFoto = 'Change photo'
+  if (controllo) {
+    scrittaFoto = 'Checking your photo…'
+  } else if (gruppo.foto === '') {
+    scrittaFoto = 'Add a photo'
   }
 
   async function lascia() {
@@ -398,8 +431,13 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
             <span>Group photo</span>
             <div className="fila">
               <label className="bottone chiaro piccolo carica">
-                {gruppo.foto === '' ? 'Add a photo' : 'Change photo'}
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={caricaFoto} />
+                {scrittaFoto}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={controllo}
+                  onChange={caricaFoto}
+                />
               </label>
               {gruppo.foto !== '' && (
                 <button type="button" className="link" onClick={() => salva({ foto: '' })}>
@@ -407,6 +445,9 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
                 </button>
               )}
             </div>
+            {fermata !== '' && (
+              <FotoFermata messaggio={fermata} ricorri={() => mandaFoto(foto, true)} invio={controllo} />
+            )}
           </div>
           <button className="bottone">Save changes</button>
         </form>

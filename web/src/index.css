@@ -739,7 +739,8 @@ img {
 .insieme .fiamma {
   font: 400 2.6rem/1 var(--titoli);
 }
-.proposta {
+/* una cosa a cui rispondere: la proposta di un amico, una foto fermata */
+:is(.proposta, .fermata) {
   display: grid;
   gap: 0.6rem;
   justify-items: start;

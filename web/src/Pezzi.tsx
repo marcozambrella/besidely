@@ -169,6 +169,18 @@ export function Codice({ codice }: { codice: string }) {
   )
 }
 
+/** Una foto fermata dal controllo automatico: si può chiedere subito il secondo controllo, più attento. */
+export function FotoFermata(props: { messaggio: string; ricorri: () => void; invio: boolean }) {
+  return (
+    <div className="fermata" role="alert">
+      <p>{props.messaggio}</p>
+      <button type="button" className="bottone chiaro piccolo" disabled={props.invio} onClick={props.ricorri}>
+        {props.invio ? 'Taking a closer look…' : 'Ask for a second check'}
+      </button>
+    </div>
+  )
+}
+
 /**
  * La fiamma di una streak: nasce piccola a inizio settimana e arriva grande quando i giorni sono completi.
  * Senza streak è grigia.
