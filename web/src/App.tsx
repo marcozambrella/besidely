@@ -4,6 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
 import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
+import Amici from './Amici.tsx'
+import { Fotografo } from './Ritratto.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { messaggioDi } from './testi.ts'
 
@@ -75,9 +77,12 @@ export default function App() {
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
       <BrowserRouter>
         <Routes>
-          <Route path="*" element={<p>Hi {utente.soprannome}</p>} />
+          <Route path="/friends" element={<Amici />} />
+          {/* la home arriva dopo: per ora si parte dagli amici */}
+          <Route path="*" element={<Navigate to="/friends" replace />} />
         </Routes>
       </BrowserRouter>
+      <Fotografo />
     </ContestoUtente>
   )
 }

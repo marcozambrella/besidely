@@ -1,0 +1,41 @@
+// Lo studio fotografico: una tela fuori dallo schermo che fotografa i personaggi della fila di foto.ts.
+import { Suspense, useRef } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { NeutralToneMapping } from 'three'
+import { Avatar3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { Inquadra, Luci } from './Scene3D.tsx'
+import { consegnaFoto } from './foto.ts'
+import type { Soggetto } from './foto.ts'
+
+// luci e pose hanno bisogno di qualche fotogramma per mettersi a posto
+const FOTOGRAMMI_DI_ATTESA = 6
+
+/** Sta accanto al personaggio dentro Suspense: comincia a contare solo quando il modello è caricato. */
+function Scatto({ chiave }: { chiave: string }) {
+  const fotogrammi = useRef(0)
+  useFrame(({ gl, scene, camera }) => {
+    fotogrammi.current += 1
+    if (fotogrammi.current === FOTOGRAMMI_DI_ATTESA) {
+      gl.render(scene, camera)
+      gl.domElement.toBlob((immagine) => consegnaFoto(chiave, immagine))
+    }
+  })
+  return null
+}
+
+export default function Studio({ chiave }: { chiave: string }) {
+  const soggetto = JSON.parse(chiave) as Soggetto
+  return (
+    <div className="studio" aria-hidden="true">
+      <Canvas dpr={1} gl={{ toneMapping: NeutralToneMapping }}>
+        <Inquadra largo={1.4} alto={1.85} />
+        <Luci />
+        <Suspense fallback={null} key={chiave}>
+          {'avatar' in soggetto && <Avatar3D avatar={soggetto.avatar} calma />}
+          {'mascotte' in soggetto && <MascotteGruppo3D quale={soggetto.mascotte} calma />}
+          <Scatto chiave={chiave} />
+        </Suspense>
+      </Canvas>
+    </div>
+  )
+}

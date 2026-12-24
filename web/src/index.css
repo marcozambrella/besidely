@@ -442,14 +442,14 @@ img {
 /* ---------- Ripiani: ogni persona è un pupazzetto, il nome sta sulla fascia sotto ---------- */
 
 .mensola {
-  --figura: 14rem;
+  --figura: 15rem;
   --asse: 0.9rem;
   --nomi: 5.6rem;
   --riga: calc(var(--figura) + var(--asse) + var(--nomi));
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(12.2rem, 1fr));
   grid-auto-rows: var(--riga);
   align-content: start;
   padding: 2.5rem max(1.5rem, calc((100% - 78rem) / 2)) 1rem;
@@ -463,8 +463,9 @@ img {
   background:
     linear-gradient(
         var(--ripiano) 0 calc(var(--asse) - 3px),
-        rgb(0 0 0 / 0.28) calc(var(--asse) - 3px) var(--asse),
-        transparent var(--asse) calc(100% - 3rem),
+        rgb(0 0 0 / 0.3) calc(var(--asse) - 3px) var(--asse),
+        rgb(0 0 0 / 0.2) var(--asse),
+        transparent calc(var(--asse) + 1.6rem) calc(100% - 3rem),
         rgb(0 0 0 / 0.1)
       )
       0 0 / 100% var(--riga),
@@ -504,6 +505,16 @@ img {
   padding: 0.4rem 0.4rem 0;
   min-width: 0;
 }
+/* tutto il posto si può toccare, non solo il nome */
+.posto .apri {
+  position: static;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
 .posto .nome {
   max-width: 100%;
   font-size: 1.15rem;
@@ -516,17 +527,13 @@ img {
 .posto .stato {
   max-width: 100%;
   font-size: 0.95rem;
-  line-height: 1.35;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-/* tutto il posto si può toccare, non solo il nome */
-.posto .apri {
-  position: static;
-  border: 0;
-  padding: 0;
-  font: inherit;
+.posto .link {
   color: inherit;
-  background: none;
-  cursor: pointer;
 }
 .posto .apri::after {
   content: '';
@@ -552,8 +559,8 @@ img {
 }
 
 .ritratto {
-  width: calc(var(--alta, 14rem) * 0.78);
-  height: var(--alta, 14rem);
+  width: calc(var(--alta, 15rem) * 0.78);
+  height: var(--alta, 15rem);
   object-fit: contain;
   object-position: bottom;
 }
@@ -663,4 +670,30 @@ img {
 }
 .risveglio p {
   max-width: 24rem;
+}
+
+/* ---------- Codici da condividere ---------- */
+
+.codice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.6rem 0.8rem 0.6rem 1rem;
+  border-radius: 0.8rem;
+  background: var(--carta-scura);
+}
+.codice strong {
+  font: 400 1.7rem/1.1 var(--titoli);
+  letter-spacing: 0.06em;
+}
+
+/* La tela dove si fotografano i personaggi: lavora fuori dallo schermo */
+.studio {
+  position: fixed;
+  left: -1000px;
+  top: 0;
+  width: 360px;
+  height: 476px;
+  pointer-events: none;
 }

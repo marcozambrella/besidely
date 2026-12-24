@@ -1,5 +1,5 @@
 // I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import type { Settimana } from './api.ts'
@@ -136,6 +136,24 @@ export function Scelta(props: {
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** Un codice da dare agli altri, grande e con il pulsante per copiarlo. */
+export function Codice({ codice }: { codice: string }) {
+  const [copiato, setCopiato] = useState(false)
+  async function copia() {
+    await navigator.clipboard.writeText(codice)
+    setCopiato(true)
+    setTimeout(() => setCopiato(false), 2000)
+  }
+  return (
+    <div className="codice">
+      <strong>{codice}</strong>
+      <button type="button" className="bottone chiaro piccolo" onClick={copia}>
+        <span aria-live="polite">{copiato ? 'Copied' : 'Copy'}</span>
+      </button>
+    </div>
   )
 }
 

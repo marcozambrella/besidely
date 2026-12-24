@@ -35,7 +35,7 @@ export function Luci() {
 const LONTANANZA = 9
 
 /** Fa entrare nella tela lo spazio chiesto, con i piedi sempre vicino al bordo in basso. */
-function Inquadra({ largo, alto }: { largo: number; alto: number }) {
+export function Inquadra({ largo, alto }: { largo: number; alto: number }) {
   const misure = useThree((stato) => stato.size)
   const visibile = Math.max(alto, (largo * misure.height) / misure.width)
   return (
