@@ -90,6 +90,15 @@ export function secondiRimasti(timer: Timer, scarto: number): number | null {
   return Math.max(0, (Date.parse(timer.finisce) - adesso) / 1000)
 }
 
+/** Secondi da quando è cominciata la fase: per le modalità senza una fine, come Flow. */
+export function secondiPassati(timer: Timer, scarto: number): number {
+  let adesso = Date.now() + scarto
+  if (timer.in_pausa_da !== null) {
+    adesso = Date.parse(timer.in_pausa_da)
+  }
+  return Math.max(0, (adesso - Date.parse(timer.iniziata!)) / 1000)
+}
+
 // ---------- Chiamata ----------
 
 export type StatoChiamata =
@@ -105,18 +114,19 @@ export class Chiamata {
   stato: StatoChiamata = 'spenta'
   microfono = false
   audioBloccato = false // il browser aspetta un tocco prima di far sentire gli altri
+  tolto = false // è stato il server a staccarci: succede a chi non risponde a "Still here?"
   video: Record<string, MediaStream> = {} // id persona -> quello che mostra sullo schermo del suo avatar
   schermo: MediaStream | null = null // al massimo uno in tutta la stanza
 
   private stanza: Room
   private alCambio: () => void
-  private alFineSchermo: () => void
+  private alFine: (cosa: 'video' | 'schermo') => void
   private ascolti: Record<string, { calculateVolume: () => number; cleanup: () => Promise<void> }> = {}
   private galleria: { video: HTMLVideoElement; orologio: number; traccia: MediaStreamTrack } | null = null
 
-  constructor(alCambio: () => void, alFineSchermo: () => void) {
+  constructor(alCambio: () => void, alFine: (cosa: 'video' | 'schermo') => void) {
     this.alCambio = alCambio
-    this.alFineSchermo = alFineSchermo
+    this.alFine = alFine
     // qualità bassa apposta: gli schermi degli avatar sono piccoli e i minuti gratis sono contati
     this.stanza = new Room({
       videoCaptureDefaults: { resolution: VideoPresets.h360.resolution },
@@ -145,13 +155,18 @@ export class Chiamata {
       }
       // si può smettere anche dal pulsante del browser, o perché il permesso è stato tolto
       if (pubblicata.source === Track.Source.ScreenShare) {
-        this.alFineSchermo()
+        this.alFine('schermo')
       }
     })
     stanza.on(RoomEvent.Reconnecting, () => this.cambia('rientro'))
     stanza.on(RoomEvent.Reconnected, () => this.cambia('accesa'))
     stanza.on(RoomEvent.Disconnected, (motivo) => {
       this.microfono = false
+      this.tolto = motivo === DisconnectReason.PARTICIPANT_REMOVED
+      // fuori dalla chiamata nessuno vede più niente: l'avatar mette via quello che mostrava
+      this.fermaGalleria()
+      this.alFine('video')
+      this.alFine('schermo')
       if (motivo === DisconnectReason.CLIENT_INITIATED) {
         this.cambia('spenta')
       } else {
@@ -201,6 +216,7 @@ export class Chiamata {
   }
 
   async collega(accesso: AccessoChiamata) {
+    this.tolto = false
     this.cambia('collegamento')
     try {
       await this.stanza.connect(accesso.indirizzo, accesso.token)
@@ -256,13 +272,19 @@ export class Chiamata {
     await this.stanza.localParticipant.publishTrack(traccia, { source: Track.Source.Camera })
   }
 
+  private fermaGalleria() {
+    if (this.galleria !== null) {
+      clearInterval(this.galleria.orologio)
+      this.galleria.video.pause()
+      URL.revokeObjectURL(this.galleria.video.src)
+      this.galleria = null
+    }
+  }
+
   async togliVideo() {
     if (this.galleria !== null) {
-      const { video, orologio, traccia } = this.galleria
-      this.galleria = null
-      clearInterval(orologio)
-      video.pause()
-      URL.revokeObjectURL(video.src)
+      const { traccia } = this.galleria
+      this.fermaGalleria()
       await this.stanza.localParticipant.unpublishTrack(traccia, true)
       return
     }
@@ -305,11 +327,7 @@ export class Chiamata {
   }
 
   async spegni() {
-    if (this.galleria !== null) {
-      clearInterval(this.galleria.orologio)
-      URL.revokeObjectURL(this.galleria.video.src)
-      this.galleria = null
-    }
+    this.fermaGalleria()
     for (const id of Object.keys(this.ascolti)) {
       this.ascolti[id].cleanup()
     }
@@ -381,9 +399,9 @@ export function useStanza(codice: string, io: string) {
     const nuovo = new Canale(codice)
     const voce = new Chiamata(
       () => setGiro((giro) => giro + 1),
-      () => {
+      (cosa) => {
         // se intanto ho già tirato fuori altro non c'è niente da annunciare
-        if (mostrato.current.cosa === 'schermo') {
+        if (mostrato.current.cosa === cosa) {
           annuncia({ cosa: 'niente' })
         }
       },

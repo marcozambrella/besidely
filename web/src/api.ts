@@ -824,6 +824,8 @@ export interface PersonaStanza {
   permessi: Permesso[]
   mostra: CosaMostrata | null
   collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
+  in_chiamata: boolean
+  rispondi_entro: string | null // ora entro cui rispondere a "Still here?", poi si esce dalla chiamata
 }
 
 export interface StatoStanza {
@@ -1035,6 +1037,7 @@ export interface MessaggiSito {
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
   voce_collegata: object
+  ci_sono: object // la risposta a "Still here?"
 }
 
 export interface AccessoChiamata {
