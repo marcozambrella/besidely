@@ -1,6 +1,7 @@
 """Assistente appunti: domande con pagina citata, mappe, schemi, flashcard e quiz.
 
-Il file si legge dall'alto in basso: tabelle, testo, ricerca, modello, domande, materiali, documenti, mazzi.
+Il file si legge dall'alto in basso: tabelle, testo, ricerca, modello, domande, materiali, documenti, mazzi,
+mappe fatte a mano.
 """
 
 import base64
@@ -32,6 +33,8 @@ router = APIRouter(prefix="/api")
 # quanti documenti personali a testa, e quanti per ogni gruppo
 MASSIMO_DOCUMENTI = 20
 MASSIMO_PAGINE = 60
+# quante mappe fatte a mano a testa, e quante per ogni gruppo
+MASSIMO_MAPPE = 50
 # un libro di testo fitto arriva a circa 5.000 caratteri per pagina
 MASSIMO_CARATTERI = 300_000
 PAROLE_PER_PEZZO = 180
@@ -136,6 +139,16 @@ TABELLE = [
         scatola INTEGER NOT NULL,
         scade TEXT NOT NULL,
         PRIMARY KEY (id_carta, id_utente)
+    )""",
+    # le mappe fatte a mano. Quelle dell'AI stanno in "materiali", ma "contenuto" ha la stessa forma
+    """CREATE TABLE IF NOT EXISTS mappe (
+        id TEXT PRIMARY KEY,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        id_gruppo TEXT REFERENCES gruppi(id) ON DELETE CASCADE,
+        id_corso TEXT,
+        nome TEXT NOT NULL,
+        contenuto TEXT NOT NULL,
+        modificata TEXT NOT NULL
     )""",
 ]
 
@@ -822,7 +835,7 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
 
 
 def solo_visibili(tabella: str) -> str:
-    """Pezzo di SQL per "documenti" e "mazzi": i miei, e quelli dei gruppi di cui faccio parte adesso.
+    """Pezzo di SQL per "documenti", "mazzi" e "mappe": i miei, e quelli dei gruppi di cui faccio parte adesso.
 
     Chi esce da un gruppo smette subito di vederli. Contiene due "?": tutti e due sono l'id della persona.
     """
@@ -834,7 +847,7 @@ def solo_visibili(tabella: str) -> str:
 
 
 def puo_cambiare(db: Database, cosa: dict, utente: dict) -> bool:
-    """Un documento o un mazzo lo cambia chi l'ha caricato. Quello di un gruppo anche i suoi amministratori."""
+    """Documenti, mazzi e mappe li cambia chi li ha creati. Quelli di un gruppo anche i suoi amministratori."""
     if cosa["id_utente"] == utente["id"]:
         return True
     posto = posto_nel_gruppo(db, cosa["id_gruppo"], utente["id"])
@@ -844,6 +857,12 @@ def puo_cambiare(db: Database, cosa: dict, utente: dict) -> bool:
 def controlla_permesso(db: Database, cosa: dict, utente: dict) -> None:
     if not puo_cambiare(db, cosa, utente):
         raise errore(403, "solo_chi_carica", "Only the person who added this or a group admin can change it.")
+
+
+def controlla_gruppo(id_gruppo: str | None, utente: dict) -> None:
+    """Prima di mettere qualcosa in un gruppo. Senza gruppo è una cosa personale, e va sempre bene."""
+    if id_gruppo is not None and not fa_parte_del_gruppo(id_gruppo, utente["id"]):
+        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
 
 
 # ---------- Documenti ----------
@@ -949,8 +968,7 @@ def lista_documenti(utente: dict = Depends(utente_corrente)) -> list[dict]:
 
 @router.post("/documenti")
 def crea_documento(dati: NuovoDocumento, utente: dict = Depends(utente_corrente)) -> dict:
-    if dati.id_gruppo is not None and not fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
-        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
+    controlla_gruppo(dati.id_gruppo, utente)
     with Database() as db:
         if dati.id_gruppo is None:
             conto = db.leggi_uno(
@@ -1247,6 +1265,7 @@ FUSO_DI_RISERVA = "America/New_York"
 class NuovoMazzo(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     id_corso: str | None = Field(default=None, max_length=40)
+    id_gruppo: str | None = Field(default=None, max_length=40)
 
 
 class NuovaCarta(BaseModel):
@@ -1343,11 +1362,12 @@ def lista_mazzi(utente: dict = Depends(utente_corrente)) -> list[dict]:
 
 @router.post("/mazzi")
 def crea_mazzo(dati: NuovoMazzo, utente: dict = Depends(utente_corrente)) -> dict:
+    controlla_gruppo(dati.id_gruppo, utente)
     id_mazzo = nuovo_id()
     with Database() as db:
         db.esegui(
-            "INSERT INTO mazzi (id, id_utente, id_corso, nome, creato) VALUES (?, ?, ?, ?, ?)",
-            (id_mazzo, utente["id"], dati.id_corso, dati.nome, adesso()),
+            "INSERT INTO mazzi (id, id_utente, id_gruppo, id_corso, nome, creato) VALUES (?, ?, ?, ?, ?, ?)",
+            (id_mazzo, utente["id"], dati.id_gruppo, dati.id_corso, dati.nome, adesso()),
         )
     return {"id": id_mazzo}
 
@@ -1453,3 +1473,152 @@ def vota_carta(id_carta: str, dati: Voto, utente: dict = Depends(utente_corrente
             (id_carta, utente["id"], scatola, scade),
         )
     return {"scatola": scatola, "scade": scade, "giorni": giorni}
+
+
+# ---------- Mappe concettuali fatte a mano ----------
+
+# Hanno la stessa forma di quelle dell'AI, così il sito le disegna uguali. Non chiamano il modello:
+# per questo non passano da limiti.py e se ne possono fare quante se ne vuole, fino a MASSIMO_MAPPE.
+
+
+class NodoScritto(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    testo: str = Field(min_length=1, max_length=200)
+    # c'è solo se il concetto viene da un documento, per esempio copiando una mappa dell'AI per cambiarla
+    pagina: int | None = Field(default=None, ge=1, le=MASSIMO_PAGINE)
+
+
+class ArcoScritto(BaseModel):
+    da: str
+    a: str
+    # chi disegna a mano può lasciare una freccia senza parole
+    relazione: str = Field(default="", max_length=100)
+
+
+class MappaScritta(BaseModel):
+    nodi: list[NodoScritto] = Field(default=[], max_length=100)
+    archi: list[ArcoScritto] = Field(default=[], max_length=200)
+
+
+class NuovaMappa(BaseModel):
+    nome: str = Field(min_length=1, max_length=80)
+    id_corso: str | None = Field(default=None, max_length=40)
+    id_gruppo: str | None = Field(default=None, max_length=40)
+    mappa: MappaScritta = MappaScritta()
+
+
+class ModificaMappa(BaseModel):
+    """Quello che manca resta com'è: con il solo nome la mappa si rinomina."""
+
+    nome: str | None = Field(default=None, min_length=1, max_length=80)
+    mappa: MappaScritta | None = None
+
+
+def controlla_mappa(mappa: MappaScritta) -> None:
+    """Dalla mappa dell'AI un pezzo sbagliato si toglie. Da una scritta a mano no: lo studente perderebbe del lavoro."""
+    conosciuti = set()
+    for nodo in mappa.nodi:
+        if nodo.id in conosciuti:
+            raise errore(400, "mappa_sbagliata", "Two ideas on this map have the same id.")
+        conosciuti.add(nodo.id)
+    for arco in mappa.archi:
+        if arco.da not in conosciuti or arco.a not in conosciuti:
+            raise errore(400, "mappa_sbagliata", "A link on this map goes to an idea that isn't there.")
+
+
+def mappa_di(db: Database, id_mappa: str, utente: dict) -> dict:
+    """La mappa, se questa persona la può vedere. Altrimenti risponde come se non esistesse."""
+    mappa = db.leggi_uno(
+        "SELECT * FROM mappe WHERE id = ? AND " + solo_visibili("mappe"), (id_mappa, utente["id"], utente["id"])
+    )
+    if mappa is None:
+        raise errore(404, "mappa_non_trovata", "We couldn't find this map.")
+    return mappa
+
+
+@router.get("/mappe")
+def lista_mappe(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    with Database() as db:
+        mappe = db.leggi_tutti(
+            """SELECT mappe.id, mappe.id_utente, mappe.id_gruppo, mappe.id_corso, mappe.nome, mappe.modificata,
+                      utenti.soprannome AS creata_da
+               FROM mappe JOIN utenti ON utenti.id = mappe.id_utente
+               WHERE """
+            + solo_visibili("mappe")
+            + " ORDER BY mappe.modificata DESC, mappe.nome",
+            (utente["id"], utente["id"]),
+        )
+        for mappa in mappe:
+            mappa["posso_cambiarla"] = puo_cambiare(db, mappa, utente)
+            del mappa["id_utente"]
+    return mappe
+
+
+@router.post("/mappe")
+def crea_mappa(dati: NuovaMappa, utente: dict = Depends(utente_corrente)) -> dict:
+    controlla_gruppo(dati.id_gruppo, utente)
+    controlla_mappa(dati.mappa)
+    with Database() as db:
+        if dati.id_gruppo is None:
+            conto = db.leggi_uno(
+                "SELECT COUNT(*) AS quante FROM mappe WHERE id_utente = ? AND id_gruppo IS NULL", (utente["id"],)
+            )
+            messaggio = "You can keep up to 50 maps. Delete one to add another."
+        else:
+            conto = db.leggi_uno("SELECT COUNT(*) AS quante FROM mappe WHERE id_gruppo = ?", (dati.id_gruppo,))
+            messaggio = "A group can keep up to 50 maps. Delete one to add another."
+        if conto["quante"] >= MASSIMO_MAPPE:
+            raise errore(409, "troppe_mappe", messaggio)
+        id_mappa = nuovo_id()
+        contenuto = json.dumps(dati.mappa.model_dump())
+        db.esegui(
+            """INSERT INTO mappe (id, id_utente, id_gruppo, id_corso, nome, contenuto, modificata)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (id_mappa, utente["id"], dati.id_gruppo, dati.id_corso, dati.nome, contenuto, adesso()),
+        )
+    return {"id": id_mappa}
+
+
+@router.get("/mappe/{id_mappa}")
+def leggi_mappa(id_mappa: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        mappa = mappa_di(db, id_mappa, utente)
+        posso_cambiarla = puo_cambiare(db, mappa, utente)
+    return {
+        "id": mappa["id"],
+        "id_gruppo": mappa["id_gruppo"],
+        "id_corso": mappa["id_corso"],
+        "nome": mappa["nome"],
+        "modificata": mappa["modificata"],
+        "posso_cambiarla": posso_cambiarla,
+        "mappa": json.loads(mappa["contenuto"]),
+    }
+
+
+@router.patch("/mappe/{id_mappa}")
+def cambia_mappa(id_mappa: str, dati: ModificaMappa, utente: dict = Depends(utente_corrente)) -> dict:
+    if dati.mappa is not None:
+        controlla_mappa(dati.mappa)
+    with Database() as db:
+        mappa = mappa_di(db, id_mappa, utente)
+        controlla_permesso(db, mappa, utente)
+        nome = mappa["nome"]
+        if dati.nome is not None:
+            nome = dati.nome
+        contenuto = mappa["contenuto"]
+        if dati.mappa is not None:
+            contenuto = json.dumps(dati.mappa.model_dump())
+        db.esegui(
+            "UPDATE mappe SET nome = ?, contenuto = ?, modificata = ? WHERE id = ?",
+            (nome, contenuto, adesso(), id_mappa),
+        )
+    return {"ok": True}
+
+
+@router.delete("/mappe/{id_mappa}")
+def cancella_mappa(id_mappa: str, utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        mappa = mappa_di(db, id_mappa, utente)
+        controlla_permesso(db, mappa, utente)
+        db.esegui("DELETE FROM mappe WHERE id = ?", (id_mappa,))
+    return {"ok": True}
