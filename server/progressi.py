@@ -1506,19 +1506,6 @@ def kudos_ricevuti(db: Database, id_utente: str) -> list[dict]:
 # --- Progressi ---
 
 
-def calendario(db: Database, utente: dict) -> list[dict]:
-    """Gli ultimi giorni, dal più vecchio. I giorni senza niente non ci sono."""
-    primo = oggi_di(utente) - timedelta(days=GIORNI_CALENDARIO)
-    righe = db.leggi_tutti(
-        "SELECT giorno, secondi, stato FROM giorni WHERE id_utente = ? AND giorno > ? ORDER BY giorno",
-        (utente["id"], primo.isoformat()),
-    )
-    giorni = []
-    for riga in righe:
-        giorni.append({"giorno": riga["giorno"], "minuti": riga["secondi"] // 60, "stato": riga["stato"]})
-    return giorni
-
-
 def dividi_minuti(minuti_totali: int, secondi: Counter, campo: str) -> list[dict]:
     """Divide i minuti in proporzione ai secondi, dalla voce più lunga. Sotto il minuto una voce non compare."""
     voci = []
@@ -1531,41 +1518,62 @@ def dividi_minuti(minuti_totali: int, secondi: Counter, campo: str) -> list[dict
             break
         voci.append({campo: nome, "minuti": minuti})
         restano -= minuti
-    # i pochi minuti persi arrotondando vanno alla più lunga: la somma deve essere quella del calendario
+    # i pochi minuti persi arrotondando vanno alla più lunga: la somma dev'essere quella mostrata
     voci[0]["minuti"] += restano
     return voci
 
 
-def minuti_divisi(db: Database, utente: dict, giorni: list[dict]) -> dict:
-    """Gli stessi minuti del calendario, divisi per materia e per modalità. Li vede solo la persona stessa."""
+def calendario(db: Database, utente: dict) -> dict:
+    """Gli ultimi giorni, dal più vecchio, e gli stessi minuti divisi per materia e per modalità.
+
+    I giorni senza niente non ci sono. Tutto questo lo vede solo la persona stessa.
+    """
     primo = oggi_di(utente) - timedelta(days=GIORNI_CALENDARIO)
-    periodo = db.leggi_uno(
-        "SELECT COALESCE(SUM(secondi), 0) AS secondi FROM giorni WHERE id_utente = ? AND giorno > ?",
+    righe = db.leggi_tutti(
+        "SELECT giorno, secondi, stato FROM giorni WHERE id_utente = ? AND giorno > ? ORDER BY giorno DESC",
         (utente["id"], primo.isoformat()),
     )
     sessioni = db.leggi_tutti(
         """SELECT sessioni.modalita, sessioni.secondi, corsi.materia FROM sessioni
            LEFT JOIN corsi ON corsi.id = sessioni.id_corso
-           WHERE sessioni.id_utente = ? ORDER BY sessioni.inizio DESC""",
+           WHERE sessioni.id_utente = ? ORDER BY sessioni.inizio""",
         (utente["id"],),
     )
-    # ogni secondo sta sia in un giorno sia in una sessione, e di sessioni se ne fa una alla volta: quelli del periodo
-    # sono i più recenti. L'ultima sessione che ci sta può essere cominciata prima, e allora ne conta solo un pezzo
-    restano = periodo["secondi"]
-    materie = Counter()
-    modalita = Counter()
-    for sessione in sessioni:
-        secondi = min(sessione["secondi"], restano)
-        restano -= secondi
-        materie[sessione["materia"]] += secondi  # None se la sessione è senza corso o il corso è stato cancellato
-        modalita[sessione["modalita"]] += secondi
-
+    giorni = []
     minuti_totali = 0
-    for giorno in giorni:
-        minuti_totali += giorno["minuti"]
+    minuti_materie = Counter()
+    secondi_modalita = Counter()
+    # Ogni secondo sta sia in un giorno sia in una sessione, e di sessioni se ne fa una alla volta. Quindi, andando
+    # indietro da oggi, ogni giorno si riempie con le ultime sessioni rimaste: quella a cavallo della mezzanotte dà
+    # a un giorno solo i secondi che gli mancano, e il resto a quello prima
+    for riga in righe:
+        mancano = riga["secondi"]
+        secondi_materie = Counter()
+        while mancano > 0 and len(sessioni) > 0:
+            sessione = sessioni[-1]
+            presi = min(sessione["secondi"], mancano)
+            secondi_materie[sessione["materia"]] += presi  # None se è senza corso o il corso è stato cancellato
+            secondi_modalita[sessione["modalita"]] += presi
+            mancano -= presi
+            sessione["secondi"] -= presi
+            if sessione["secondi"] == 0:
+                sessioni.pop()
+
+        minuti = riga["secondi"] // 60
+        materie = dividi_minuti(minuti, secondi_materie, "materia")
+        giorni.append({"giorno": riga["giorno"], "minuti": minuti, "stato": riga["stato"], "materie": materie})
+        minuti_totali += minuti
+        for voce in materie:
+            minuti_materie[voce["materia"]] += voce["minuti"]
+
+    giorni.reverse()
+    per_materia = []
+    for materia, minuti in minuti_materie.most_common():
+        per_materia.append({"materia": materia, "minuti": minuti})
     return {
-        "per_materia": dividi_minuti(minuti_totali, materie, "materia"),
-        "per_modalita": dividi_minuti(minuti_totali, modalita, "modalita"),
+        "calendario": giorni,
+        "per_materia": per_materia,
+        "per_modalita": dividi_minuti(minuti_totali, secondi_modalita, "modalita"),
     }
 
 
@@ -1580,8 +1588,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
 
         oggi = oggi_di(utente)
         streak = streak_di(db, utente)
-        giorni = calendario(db, utente)
-        divisi = minuti_divisi(db, utente, giorni)
+        tempo = calendario(db, utente)
 
         streak_amici = []
         for amicizia in leggi_amicizie(db, utente["id"]):
@@ -1605,9 +1612,9 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "settimana": streak["settimana"],
             "minuti_oggi": secondi_del_giorno(db, utente["id"], oggi) // 60,
             "obiettivo_minuti": utente["obiettivo_minuti"],
-            "calendario": giorni,
-            "per_materia": divisi["per_materia"],
-            "per_modalita": divisi["per_modalita"],
+            "calendario": tempo["calendario"],
+            "per_materia": tempo["per_materia"],
+            "per_modalita": tempo["per_modalita"],
             "mascotte": mascotte(streak["streak"]),
             "stanza_mese": stanza_personale(db, utente),
             "streak_amici": streak_amici,
