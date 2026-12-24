@@ -24,10 +24,12 @@ from rank_bm25 import BM25Plus
 
 from database import Database, adesso, nuovo_id
 from limiti import QUOTA_FINITA, controlla_limite, errore, restituisci_prova
+from progressi import fa_parte_del_gruppo, posto_nel_gruppo
 from utenti import utente_corrente
 
 router = APIRouter(prefix="/api")
 
+# quanti documenti personali a testa, e quanti per ogni gruppo
 MASSIMO_DOCUMENTI = 20
 MASSIMO_PAGINE = 60
 # un libro di testo fitto arriva a circa 5.000 caratteri per pagina
@@ -58,9 +60,11 @@ NEURONI_MINIMI = 50
 ATTESE_SENZA_POSTO = [2, 5]
 
 TABELLE = [
+    # id_utente è chi l'ha caricato. Se c'è id_gruppo il documento è di tutto il gruppo, altrimenti è personale
     """CREATE TABLE IF NOT EXISTS documenti (
         id TEXT PRIMARY KEY,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        id_gruppo TEXT REFERENCES gruppi(id) ON DELETE CASCADE,
         id_corso TEXT,
         titolo TEXT NOT NULL,
         pronto INTEGER NOT NULL DEFAULT 0,
@@ -106,10 +110,11 @@ TABELLE = [
         token_uscita INTEGER NOT NULL,
         neuroni REAL NOT NULL
     )""",
-    # un mazzo nasce a mano oppure dalle flashcard di un documento
+    # un mazzo nasce a mano oppure dalle flashcard di un documento. Quello di un documento di gruppo è del gruppo
     """CREATE TABLE IF NOT EXISTS mazzi (
         id TEXT PRIMARY KEY,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        id_gruppo TEXT REFERENCES gruppi(id) ON DELETE CASCADE,
         id_corso TEXT,
         id_documento TEXT REFERENCES documenti(id) ON DELETE SET NULL,
         nome TEXT NOT NULL,
@@ -121,9 +126,16 @@ TABELLE = [
         fronte TEXT NOT NULL,
         retro TEXT NOT NULL,
         pagina INTEGER,
-        scatola INTEGER NOT NULL DEFAULT 0,
-        scade TEXT NOT NULL,
         creata TEXT NOT NULL
+    )""",
+    # a che punto è ogni persona con ogni carta: in un gruppo le carte sono le stesse, i progressi no.
+    # Una carta mai ripassata qui non ha righe
+    """CREATE TABLE IF NOT EXISTS ripassi (
+        id_carta TEXT NOT NULL REFERENCES carte(id) ON DELETE CASCADE,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        scatola INTEGER NOT NULL,
+        scade TEXT NOT NULL,
+        PRIMARY KEY (id_carta, id_utente)
     )""",
 ]
 
@@ -574,6 +586,22 @@ def pagina_della_frase(citazione: Citazione, pagine: list[dict]) -> int | None:
     return None
 
 
+def citazioni_vere(citazioni: list[Citazione], pagine: list[dict]) -> list[dict]:
+    """Tiene solo le frasi che nel documento ci sono davvero, con la pagina giusta."""
+    vere = []
+    for citazione in citazioni:
+        frasi = [citazione.frase]
+        if pagina_della_frase(citazione, pagine) is None:
+            # a volte il modello cuce insieme frasi lontane: si controllano una per una
+            frasi = dividi_in_frasi(citazione.frase)
+        for frase in frasi:
+            pagina = pagina_della_frase(Citazione(page=citazione.pagina, sentence=frase), pagine)
+            vera = {"pagina": pagina, "frase": frase}
+            if pagina is not None and vera not in vere:
+                vere.append(vera)
+    return vere
+
+
 def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: list[dict]) -> dict:
     """Cerca i pezzi utili, chiede al modello e tiene solo le citazioni che esistono davvero."""
     da_cercare = domanda
@@ -592,17 +620,16 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
         richiesta += f"\n\nEarlier question: {scambio['domanda']}\nEarlier answer: {scambio['risposta']}"
     richiesta += "\n\nQuestion: " + domanda
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
-    risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
 
-    citazioni = []
-    for citazione in risposta.citazioni:
-        pagina = pagina_della_frase(citazione, pagine)
-        if pagina is not None:
-            citazioni.append({"pagina": pagina, "frase": citazione.frase})
-    # una risposta senza neanche una citazione vera non si mostra: potrebbe essere inventata
-    if not risposta.trovata or not citazioni:
-        return NON_TROVATA
-    return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True}
+    for tentativo in range(2):
+        risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
+        if not risposta.trovata:
+            return NON_TROVATA
+        citazioni = citazioni_vere(risposta.citazioni, pagine)
+        if citazioni:
+            return {"risposta": risposta.risposta, "citazioni": citazioni, "trovata": True}
+    # due volte senza neanche una citazione vera: la risposta non si mostra, potrebbe essere inventata
+    return NON_TROVATA
 
 
 # ---------- Materiali: mappa, schema, flashcard e quiz su tutto il documento ----------
@@ -790,12 +817,41 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     return materiale
 
 
+# ---------- Chi vede e chi cambia ----------
+
+
+def solo_visibili(tabella: str) -> str:
+    """Pezzo di SQL per "documenti" e "mazzi": i miei, e quelli dei gruppi di cui faccio parte adesso.
+
+    Chi esce da un gruppo smette subito di vederli. Contiene due "?": tutti e due sono l'id della persona.
+    """
+    return f"""(
+        ({tabella}.id_gruppo IS NULL AND {tabella}.id_utente = ?)
+        OR {tabella}.id_gruppo IN
+            (SELECT id_gruppo FROM membri_gruppo WHERE membri_gruppo.id_utente = ? AND stato = 'membro')
+    )"""
+
+
+def puo_cambiare(db: Database, cosa: dict, utente: dict) -> bool:
+    """Un documento o un mazzo lo cambia chi l'ha caricato. Quello di un gruppo anche i suoi amministratori."""
+    if cosa["id_utente"] == utente["id"]:
+        return True
+    posto = posto_nel_gruppo(db, cosa["id_gruppo"], utente["id"])
+    return posto is not None and posto["amministratore_dal"] != ""
+
+
+def controlla_permesso(db: Database, cosa: dict, utente: dict) -> None:
+    if not puo_cambiare(db, cosa, utente):
+        raise errore(403, "solo_chi_carica", "Only the person who added this or a group admin can change it.")
+
+
 # ---------- Documenti ----------
 
 
 class NuovoDocumento(BaseModel):
     titolo: str = Field(min_length=1, max_length=120)
     id_corso: str | None = Field(default=None, max_length=40)
+    id_gruppo: str | None = Field(default=None, max_length=40)
 
 
 class Pagina(BaseModel):
@@ -806,10 +862,21 @@ class Pagina(BaseModel):
 
 
 def documento_di(db: Database, id_documento: str, utente: dict) -> dict:
-    """Il documento, se è di questo utente. Quello di un altro risponde come se non esistesse."""
-    documento = db.leggi_uno("SELECT * FROM documenti WHERE id = ? AND id_utente = ?", (id_documento, utente["id"]))
+    """Il documento, se questa persona lo può vedere. Altrimenti risponde come se non esistesse."""
+    documento = db.leggi_uno(
+        "SELECT * FROM documenti WHERE id = ? AND " + solo_visibili("documenti"),
+        (id_documento, utente["id"], utente["id"]),
+    )
     if documento is None:
         raise errore(404, "documento_non_trovato", "We couldn't find this document.")
+    return documento
+
+
+def documento_da_caricare(db: Database, id_documento: str, utente: dict) -> dict:
+    """Le pagine le manda solo chi ha creato il documento, anche in un gruppo."""
+    documento = documento_di(db, id_documento, utente)
+    if documento["id_utente"] != utente["id"]:
+        raise errore(403, "solo_chi_carica", "Only the person who added this document can upload its pages.")
     return documento
 
 
@@ -861,30 +928,43 @@ def completa_vettori(id_documento: str, pezzi: list[dict]) -> None:
 @router.get("/documenti")
 def lista_documenti(utente: dict = Depends(utente_corrente)) -> list[dict]:
     with Database() as db:
+        # quelli di gruppo ancora a metà li vede solo chi li sta caricando
         documenti = db.leggi_tutti(
-            """SELECT documenti.id, documenti.titolo, documenti.id_corso, documenti.pronto, documenti.creato,
-                      COUNT(pagine.numero) AS pagine
-               FROM documenti LEFT JOIN pagine ON pagine.id_documento = documenti.id
-               WHERE documenti.id_utente = ?
-               GROUP BY documenti.id
-               ORDER BY documenti.creato DESC, documenti.titolo""",
-            (utente["id"],),
+            """SELECT documenti.id, documenti.id_utente, documenti.id_gruppo, documenti.id_corso, documenti.titolo,
+                      documenti.pronto, documenti.creato, utenti.soprannome AS caricato_da,
+                      (SELECT COUNT(*) FROM pagine WHERE pagine.id_documento = documenti.id) AS pagine
+               FROM documenti JOIN utenti ON utenti.id = documenti.id_utente
+               WHERE (documenti.pronto = 1 OR documenti.id_utente = ?) AND """
+            + solo_visibili("documenti")
+            + " ORDER BY documenti.creato DESC, documenti.titolo",
+            (utente["id"], utente["id"], utente["id"]),
         )
-    for documento in documenti:
-        documento["pronto"] = bool(documento["pronto"])
+        for documento in documenti:
+            documento["pronto"] = bool(documento["pronto"])
+            documento["posso_toglierlo"] = puo_cambiare(db, documento, utente)
+            del documento["id_utente"]
     return documenti
 
 
 @router.post("/documenti")
 def crea_documento(dati: NuovoDocumento, utente: dict = Depends(utente_corrente)) -> dict:
+    if dati.id_gruppo is not None and not fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
+        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
     with Database() as db:
-        conto = db.leggi_uno("SELECT COUNT(*) AS quanti FROM documenti WHERE id_utente = ?", (utente["id"],))
+        if dati.id_gruppo is None:
+            conto = db.leggi_uno(
+                "SELECT COUNT(*) AS quanti FROM documenti WHERE id_utente = ? AND id_gruppo IS NULL", (utente["id"],)
+            )
+            messaggio = "You can keep up to 20 documents. Delete one to add another."
+        else:
+            conto = db.leggi_uno("SELECT COUNT(*) AS quanti FROM documenti WHERE id_gruppo = ?", (dati.id_gruppo,))
+            messaggio = "A group can keep up to 20 documents. Delete one to add another."
         if conto["quanti"] >= MASSIMO_DOCUMENTI:
-            raise errore(409, "troppi_documenti", "You can keep up to 20 documents. Delete one to add another.")
+            raise errore(409, "troppi_documenti", messaggio)
         id_documento = nuovo_id()
         db.esegui(
-            "INSERT INTO documenti (id, id_utente, id_corso, titolo, creato) VALUES (?, ?, ?, ?, ?)",
-            (id_documento, utente["id"], dati.id_corso, dati.titolo, adesso()),
+            "INSERT INTO documenti (id, id_utente, id_gruppo, id_corso, titolo, creato) VALUES (?, ?, ?, ?, ?, ?)",
+            (id_documento, utente["id"], dati.id_gruppo, dati.id_corso, dati.titolo, adesso()),
         )
     return {"id": id_documento}
 
@@ -942,7 +1022,7 @@ def salva_pagina(
     if numero < 1 or numero > MASSIMO_PAGINE:
         raise errore(400, "troppe_pagine", "Documents can have up to 60 pages. Pick the chapter you need.")
     with Database() as db:
-        documento = documento_di(db, id_documento, utente)
+        documento = documento_da_caricare(db, id_documento, utente)
     if documento["pronto"]:
         raise errore(409, "documento_chiuso", "This document is already saved. Upload it again to change it.")
 
@@ -965,11 +1045,24 @@ def salva_pagina(
     return {"ok": True}
 
 
+@router.get("/documenti/{id_documento}/pagine/{numero}")
+def leggi_pagina(id_documento: str, numero: int, utente: dict = Depends(utente_corrente)) -> dict:
+    """Il PDF ce l'ha solo chi l'ha caricato: gli altri del gruppo aprono da qui il testo della pagina citata."""
+    with Database() as db:
+        documento_pronto_di(db, id_documento, utente)
+        pagina = db.leggi_uno(
+            "SELECT numero, testo FROM pagine WHERE id_documento = ? AND numero = ?", (id_documento, numero)
+        )
+    if pagina is None:
+        raise errore(404, "pagina_non_trovata", "This document doesn't have that page.")
+    return pagina
+
+
 @router.post("/documenti/{id_documento}/pronto")
 def documento_pronto(id_documento: str, utente: dict = Depends(utente_corrente)) -> dict:
     """Arrivate tutte le pagine, il testo si divide in pezzi. Qui l'AI non serve ancora."""
     with Database() as db:
-        documento = documento_di(db, id_documento, utente)
+        documento = documento_da_caricare(db, id_documento, utente)
         pagine = leggi_pagine(db, id_documento)
         caratteri = 0
         for pagina in pagine:
@@ -991,9 +1084,10 @@ def documento_pronto(id_documento: str, utente: dict = Depends(utente_corrente))
 
 @router.delete("/documenti/{id_documento}")
 def cancella_documento(id_documento: str, utente: dict = Depends(utente_corrente)) -> dict:
-    """Con il documento spariscono pagine e pezzi. I mazzi restano: lo studente li sta ripassando."""
+    """Con il documento spariscono pagine e pezzi. I mazzi restano: qualcuno li sta ripassando."""
     with Database() as db:
-        documento_di(db, id_documento, utente)
+        documento = documento_di(db, id_documento, utente)
+        controlla_permesso(db, documento, utente)
         db.esegui("DELETE FROM documenti WHERE id = ?", (id_documento,))
     return {"ok": True}
 
@@ -1027,18 +1121,20 @@ def fai_domanda(
 
     if not precedenti:
         with Database() as db:
-            db.esegui(
-                """INSERT INTO risposte (id_documento, domanda, risposta) VALUES (?, ?, ?)
-                   ON CONFLICT (id_documento, domanda) DO NOTHING""",
-                (id_documento, chiave, json.dumps(risposta)),
-            )
+            # se intanto il documento è stato tolto la risposta si dà lo stesso, ma non c'è più dove salvarla
+            if db.leggi_uno("SELECT id FROM documenti WHERE id = ?", (id_documento,)) is not None:
+                db.esegui(
+                    """INSERT INTO risposte (id_documento, domanda, risposta) VALUES (?, ?, ?)
+                       ON CONFLICT (id_documento, domanda) DO NOTHING""",
+                    (id_documento, chiave, json.dumps(risposta)),
+                )
     return risposta
 
 
 def leggi_materiale(db: Database, id_documento: str, tipo: str) -> dict | None:
     """Il materiale già generato, oppure None."""
     if tipo == "flashcard":
-        # le flashcard stanno nel mazzo: se lo studente ne cancella una sparisce anche qui
+        # le flashcard stanno nel mazzo: se qualcuno ne cancella una sparisce anche qui
         carte = db.leggi_tutti(
             """SELECT carte.id, carte.fronte, carte.retro, carte.pagina
                FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
@@ -1057,14 +1153,17 @@ def leggi_materiale(db: Database, id_documento: str, tipo: str) -> dict | None:
     return json.loads(riga["contenuto"])
 
 
-def salva_materiale(db: Database, documento: dict, tipo: str, materiale: dict, oggi: date) -> None:
+def salva_materiale(db: Database, documento: dict, tipo: str, materiale: dict) -> None:
     if tipo == "flashcard":
         id_mazzo = nuovo_id()
+        # il mazzo è di chi ha caricato il documento, non di chi ha premuto il pulsante
         db.esegui(
-            "INSERT INTO mazzi (id, id_utente, id_corso, id_documento, nome, creato) VALUES (?, ?, ?, ?, ?, ?)",
+            """INSERT INTO mazzi (id, id_utente, id_gruppo, id_corso, id_documento, nome, creato)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (
                 id_mazzo,
                 documento["id_utente"],
+                documento["id_gruppo"],
                 documento["id_corso"],
                 documento["id"],
                 documento["titolo"][:80],
@@ -1072,7 +1171,7 @@ def salva_materiale(db: Database, documento: dict, tipo: str, materiale: dict, o
             ),
         )
         for carta in materiale["carte"]:
-            aggiungi_carta(db, id_mazzo, carta["fronte"], carta["retro"], carta["pagina"], oggi)
+            aggiungi_carta(db, id_mazzo, carta["fronte"], carta["retro"], carta["pagina"])
         return
     db.esegui(
         "INSERT INTO materiali (id_documento, tipo, contenuto, creato) VALUES (?, ?, ?, ?)",
@@ -1084,7 +1183,7 @@ class RichiestaMateriale(BaseModel):
     tipo: str = Field(pattern="^(mappa|schema|flashcard|quiz)$")
 
 
-# i materiali che si stanno generando adesso: un doppio clic non deve pagare due volte
+# i materiali che si stanno generando adesso: due clic, o due amici insieme, non devono pagare due volte
 IN_PREPARAZIONE = set()
 
 
@@ -1095,23 +1194,28 @@ def genera_materiale(
     with Database() as db:
         documento = documento_pronto_di(db, id_documento, utente)
         pezzi = leggi_pezzi(db, id_documento)
-        salvato = leggi_materiale(db, id_documento, dati.tipo)
-    if salvato is not None:
-        return salvato
 
     lavoro = (id_documento, dati.tipo)
     if lavoro in IN_PREPARAZIONE:
         raise errore(409, "in_preparazione", "We're already working on it. This can take a minute.")
     IN_PREPARAZIONE.add(lavoro)
     try:
-        controlla_limite(richiesta, utente, "materiale")
+        # si guarda solo adesso che gli altri sono fermi: un amico può averlo finito un attimo fa
+        with Database() as db:
+            salvato = leggi_materiale(db, id_documento, dati.tipo)
+        if salvato is not None:
+            return salvato
+
+        controlla_limite(richiesta, utente, "materiale", documento["id_gruppo"])
         try:
             materiale = genera(pezzi, dati.tipo)
         except Exception:
-            restituisci_prova(richiesta, utente, "materiale")
+            restituisci_prova(richiesta, utente, "materiale", documento["id_gruppo"])
             raise
         with Database() as db:
-            salva_materiale(db, documento, dati.tipo, materiale, oggi_dello_studente(utente))
+            # mentre il modello lavorava qualcuno del gruppo può aver tolto il documento: qui si ferma con 404
+            documento_di(db, id_documento, utente)
+            salva_materiale(db, documento, dati.tipo, materiale)
             return leggi_materiale(db, id_documento, dati.tipo)
     finally:
         IN_PREPARAZIONE.remove(lavoro)
@@ -1178,34 +1282,40 @@ def oggi_dello_studente(utente: dict) -> date:
 
 
 def mazzo_di(db: Database, id_mazzo: str, utente: dict) -> dict:
-    """Il mazzo, se è di questo utente. Quello di un altro risponde come se non esistesse."""
-    mazzo = db.leggi_uno("SELECT * FROM mazzi WHERE id = ? AND id_utente = ?", (id_mazzo, utente["id"]))
+    """Il mazzo, se questa persona lo può vedere. Altrimenti risponde come se non esistesse."""
+    mazzo = db.leggi_uno(
+        "SELECT * FROM mazzi WHERE id = ? AND " + solo_visibili("mazzi"), (id_mazzo, utente["id"], utente["id"])
+    )
     if mazzo is None:
         raise errore(404, "mazzo_non_trovato", "We couldn't find this deck.")
     return mazzo
 
 
 def carta_di(db: Database, id_carta: str, utente: dict) -> dict:
-    """La carta, se sta in un mazzo di questo utente."""
+    """La carta, se sta in un mazzo che questa persona può vedere. Dal mazzo prende anche di chi è."""
     carta = db.leggi_uno(
-        """SELECT carte.* FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
-           WHERE carte.id = ? AND mazzi.id_utente = ?""",
-        (id_carta, utente["id"]),
+        """SELECT carte.id, mazzi.id_utente, mazzi.id_gruppo FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
+           WHERE carte.id = ? AND """
+        + solo_visibili("mazzi"),
+        (id_carta, utente["id"], utente["id"]),
     )
     if carta is None:
         raise errore(404, "carta_non_trovata", "We couldn't find this card.")
     return carta
 
 
-def aggiungi_carta(db: Database, id_mazzo: str, fronte: str, retro: str, pagina: int | None, oggi: date) -> str:
-    """Una carta nuova sta nella scatola 0 e scade oggi. La pagina c'è solo se viene da un documento."""
+def aggiungi_carta(db: Database, id_mazzo: str, fronte: str, retro: str, pagina: int | None) -> str:
+    """La pagina c'è solo se la carta viene da un documento."""
     id_carta = nuovo_id()
     db.esegui(
-        """INSERT INTO carte (id, id_mazzo, fronte, retro, pagina, scatola, scade, creata)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?)""",
-        (id_carta, id_mazzo, fronte, retro, pagina, oggi.isoformat(), adesso()),
+        "INSERT INTO carte (id, id_mazzo, fronte, retro, pagina, creata) VALUES (?, ?, ?, ?, ?, ?)",
+        (id_carta, id_mazzo, fronte, retro, pagina, adesso()),
     )
     return id_carta
+
+
+# I progressi di una persona stanno in "ripassi". Una carta che non ha mai ripassato lì non c'è:
+# conta come scatola 0 e da rivedere subito, per questo la scadenza mancante diventa un testo vuoto.
 
 
 @router.get("/mazzi")
@@ -1213,16 +1323,21 @@ def lista_mazzi(utente: dict = Depends(utente_corrente)) -> list[dict]:
     oggi = oggi_dello_studente(utente).isoformat()
     with Database() as db:
         # LEFT JOIN: così compaiono anche i mazzi ancora vuoti
-        return db.leggi_tutti(
-            """SELECT mazzi.id, mazzi.nome, mazzi.id_corso, mazzi.id_documento,
+        mazzi = db.leggi_tutti(
+            """SELECT mazzi.id, mazzi.id_utente, mazzi.id_gruppo, mazzi.nome, mazzi.id_corso, mazzi.id_documento,
                       COUNT(carte.id) AS carte,
-                      COUNT(CASE WHEN carte.scade <= ? THEN 1 END) AS da_ripassare
+                      COUNT(CASE WHEN COALESCE(ripassi.scade, '') <= ? THEN carte.id END) AS da_ripassare
                FROM mazzi LEFT JOIN carte ON carte.id_mazzo = mazzi.id
-               WHERE mazzi.id_utente = ?
-               GROUP BY mazzi.id
-               ORDER BY mazzi.creato DESC, mazzi.nome""",
-            (oggi, utente["id"]),
+                          LEFT JOIN ripassi ON ripassi.id_carta = carte.id AND ripassi.id_utente = ?
+               WHERE """
+            + solo_visibili("mazzi")
+            + " GROUP BY mazzi.id ORDER BY mazzi.creato DESC, mazzi.nome",
+            (oggi, utente["id"], utente["id"], utente["id"]),
         )
+        for mazzo in mazzi:
+            mazzo["posso_cambiarlo"] = puo_cambiare(db, mazzo, utente)
+            del mazzo["id_utente"]
+    return mazzi
 
 
 @router.post("/mazzi")
@@ -1238,18 +1353,24 @@ def crea_mazzo(dati: NuovoMazzo, utente: dict = Depends(utente_corrente)) -> dic
 
 @router.get("/mazzi/{id_mazzo}")
 def leggi_mazzo(id_mazzo: str, utente: dict = Depends(utente_corrente)) -> dict:
+    oggi = oggi_dello_studente(utente).isoformat()
     with Database() as db:
         mazzo = mazzo_di(db, id_mazzo, utente)
+        posso_cambiarlo = puo_cambiare(db, mazzo, utente)
         carte = db.leggi_tutti(
-            """SELECT id, fronte, retro, pagina, scatola, scade FROM carte
-               WHERE id_mazzo = ? ORDER BY creata, pagina""",
-            (id_mazzo,),
+            """SELECT carte.id, carte.fronte, carte.retro, carte.pagina,
+                      COALESCE(ripassi.scatola, 0) AS scatola, COALESCE(ripassi.scade, ?) AS scade
+               FROM carte LEFT JOIN ripassi ON ripassi.id_carta = carte.id AND ripassi.id_utente = ?
+               WHERE carte.id_mazzo = ? ORDER BY carte.creata, carte.pagina""",
+            (oggi, utente["id"], id_mazzo),
         )
     return {
         "id": mazzo["id"],
+        "id_gruppo": mazzo["id_gruppo"],
         "nome": mazzo["nome"],
         "id_corso": mazzo["id_corso"],
         "id_documento": mazzo["id_documento"],
+        "posso_cambiarlo": posso_cambiarlo,
         "carte": carte,
     }
 
@@ -1257,7 +1378,8 @@ def leggi_mazzo(id_mazzo: str, utente: dict = Depends(utente_corrente)) -> dict:
 @router.delete("/mazzi/{id_mazzo}")
 def cancella_mazzo(id_mazzo: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
-        mazzo_di(db, id_mazzo, utente)
+        mazzo = mazzo_di(db, id_mazzo, utente)
+        controlla_permesso(db, mazzo, utente)
         # le sue carte le cancella il database (ON DELETE CASCADE)
         db.esegui("DELETE FROM mazzi WHERE id = ?", (id_mazzo,))
     return {"ok": True}
@@ -1266,15 +1388,17 @@ def cancella_mazzo(id_mazzo: str, utente: dict = Depends(utente_corrente)) -> di
 @router.post("/mazzi/{id_mazzo}/carte")
 def crea_carta(id_mazzo: str, dati: NuovaCarta, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
-        mazzo_di(db, id_mazzo, utente)
-        id_carta = aggiungi_carta(db, id_mazzo, dati.fronte, dati.retro, None, oggi_dello_studente(utente))
+        mazzo = mazzo_di(db, id_mazzo, utente)
+        controlla_permesso(db, mazzo, utente)
+        id_carta = aggiungi_carta(db, id_mazzo, dati.fronte, dati.retro, None)
     return {"id": id_carta}
 
 
 @router.delete("/carte/{id_carta}")
 def cancella_carta(id_carta: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
-        carta_di(db, id_carta, utente)
+        carta = carta_di(db, id_carta, utente)
+        controlla_permesso(db, carta, utente)
         db.esegui("DELETE FROM carte WHERE id = ?", (id_carta,))
     return {"ok": True}
 
@@ -1283,31 +1407,48 @@ def cancella_carta(id_carta: str, utente: dict = Depends(utente_corrente)) -> di
 def ripasso(id_mazzo: str = "", utente: dict = Depends(utente_corrente)) -> dict:
     """Le carte da rivedere oggi, le più in ritardo per prime. Senza id_mazzo le prende da tutti i mazzi."""
     oggi = oggi_dello_studente(utente).isoformat()
-    sql = """SELECT carte.id, carte.fronte, carte.retro, carte.pagina, carte.scatola,
-                    mazzi.id AS id_mazzo, mazzi.nome AS nome_mazzo
-             FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
-             WHERE mazzi.id_utente = ? AND carte.scade <= ?"""
-    valori = (utente["id"], oggi)
+    sql = (
+        """SELECT carte.id, carte.fronte, carte.retro, carte.pagina, COALESCE(ripassi.scatola, 0) AS scatola,
+                  mazzi.id AS id_mazzo, mazzi.nome AS nome_mazzo
+           FROM carte JOIN mazzi ON mazzi.id = carte.id_mazzo
+                      LEFT JOIN ripassi ON ripassi.id_carta = carte.id AND ripassi.id_utente = ?
+           WHERE COALESCE(ripassi.scade, '') <= ? AND """
+        + solo_visibili("mazzi")
+    )
+    valori = (utente["id"], oggi, utente["id"], utente["id"])
     with Database() as db:
         if id_mazzo != "":
             mazzo_di(db, id_mazzo, utente)
             sql = sql + " AND mazzi.id = ?"
-            valori = (utente["id"], oggi, id_mazzo)
-        carte = db.leggi_tutti(sql + " ORDER BY carte.scade, carte.creata, carte.pagina", valori)
+            valori = valori + (id_mazzo,)
+        # le carte mai viste valgono come scadute oggi: vengono dopo quelle in ritardo
+        sql = sql + " ORDER BY COALESCE(ripassi.scade, ?), carte.creata, carte.pagina"
+        carte = db.leggi_tutti(sql, valori + (oggi,))
     return {"carte": carte}
 
 
 @router.post("/carte/{id_carta}/voto")
 def vota_carta(id_carta: str, dati: Voto, utente: dict = Depends(utente_corrente)) -> dict:
+    """Il voto cambia solo i progressi di chi lo dà, anche se la carta è di un gruppo."""
     with Database() as db:
-        carta = carta_di(db, id_carta, utente)
+        carta_di(db, id_carta, utente)
+        ripassata = db.leggi_uno(
+            "SELECT scatola, scade FROM ripassi WHERE id_carta = ? AND id_utente = ?", (id_carta, utente["id"])
+        )
         oggi = oggi_dello_studente(utente)
-        if carta["scade"] > oggi.isoformat():
-            # un doppio clic manda due voti: il secondo trova la carta già spostata e non deve contare
-            raise errore(409, "carta_non_in_scadenza", "You already reviewed this card. It will come back later.")
-        scatola = nuova_scatola(carta["scatola"], dati.voto)
+        vecchia_scatola = 0
+        if ripassata is not None:
+            vecchia_scatola = ripassata["scatola"]
+            if ripassata["scade"] > oggi.isoformat():
+                # un doppio clic manda due voti: il secondo trova la carta già spostata e non deve contare
+                raise errore(409, "carta_non_in_scadenza", "You already reviewed this card. It will come back later.")
+        scatola = nuova_scatola(vecchia_scatola, dati.voto)
         giorni = GIORNI_SCATOLA[scatola]
         # si conta da oggi, non dalla vecchia scadenza: chi è in ritardo riparte da adesso
         scade = (oggi + timedelta(days=giorni)).isoformat()
-        db.esegui("UPDATE carte SET scatola = ?, scade = ? WHERE id = ?", (scatola, scade, id_carta))
+        db.esegui(
+            """INSERT INTO ripassi (id_carta, id_utente, scatola, scade) VALUES (?, ?, ?, ?)
+               ON CONFLICT (id_carta, id_utente) DO UPDATE SET scatola = excluded.scatola, scade = excluded.scade""",
+            (id_carta, utente["id"], scatola, scade),
+        )
     return {"scatola": scatola, "scade": scade, "giorni": giorni}
