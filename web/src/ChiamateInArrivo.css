@@ -1,0 +1,54 @@
+/* Un cartellino in alto, sopra a tutto: con più chiamate se ne vede una sotto l'altra */
+
+.chiamate {
+  position: fixed;
+  inset: 0.8rem 0 auto;
+  z-index: 10;
+  width: min(34rem, 100vw - 1.6rem);
+  max-width: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+}
+.chiamate::backdrop {
+  background: none;
+}
+.chiamate > div {
+  display: grid;
+  gap: 0.6rem;
+}
+.chiamate .cartellino {
+  --alta: 5.4rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 1.1rem 0.9rem 0.8rem;
+  box-shadow:
+    0 0 0 3px var(--sole),
+    0 0.5rem 0 3px rgb(0 0 0 / 0.4);
+}
+.chiamate .ritratto {
+  flex: none;
+}
+.chiamate strong {
+  font: 400 1.3rem/1.2 var(--titoli);
+}
+.chiamate .cartellino > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 46rem) {
+  .chiamate .cartellino {
+    flex-wrap: wrap;
+  }
+  .chiamate .fila {
+    width: 100%;
+  }
+  .chiamate .fila .bottone {
+    flex: 1;
+  }
+}

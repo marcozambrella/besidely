@@ -5,6 +5,7 @@ import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } 
 import type { Utente } from './api.ts'
 import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
 import Amici from './Amici.tsx'
+import { ChiamateInArrivo } from './ChiamateInArrivo.tsx'
 import Esplora from './Esplora.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
@@ -12,9 +13,22 @@ import Profilo from './Profilo.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
+import { useStrada } from './strada.ts'
 import { messaggioDi } from './testi.ts'
 
 const Demo = lazy(() => import('./Demo.tsx'))
+// la stanza porta con sé LiveKit e il 3D: si scarica solo quando serve
+const PaginaStanza = lazy(() => import('./PaginaStanza.tsx'))
+const ApriStanza = lazy(async () => {
+  const pagina = await import('./PaginaStanza.tsx')
+  return { default: pagina.ApriStanza }
+})
+
+// chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
+let partenza = '/friends' // la home arriva dopo: per ora si parte dagli amici
+if (window.location.pathname.startsWith('/room/')) {
+  partenza = window.location.pathname
+}
 
 export default function App() {
   return (
@@ -46,6 +60,8 @@ function DaCapo() {
 }
 
 function ConAccesso() {
+  const { pathname } = useLocation()
+  const { entra } = useStrada()
   const [utente, setUtente] = useState<Utente | null>(null)
   const [aspetta, setAspetta] = useState(haAccesso)
   const [errore, setErrore] = useState('')
@@ -109,17 +125,22 @@ function ConAccesso() {
   }
   return (
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
-      <Routes>
-        <Route path="/friends" element={<Amici />} />
-        <Route path="/groups" element={<Gruppi />} />
-        <Route path="/groups/:id" element={<Gruppo />} />
-        <Route path="/explore" element={<Esplora />} />
-        <Route path="/profile" element={<Profilo />} />
-        <Route path="/profile/:id" element={<Profilo />} />
-        {/* la home arriva dopo: per ora si parte dagli amici */}
-        <Route path="*" element={<Navigate to="/friends" replace />} />
-      </Routes>
-      {utente.preferenze.tour !== true && <Tour />}
+      <Suspense fallback={<p className="risveglio">Opening the room…</p>}>
+        <Routes>
+          <Route path="/friends" element={<Amici />} />
+          <Route path="/groups" element={<Gruppi />} />
+          <Route path="/groups/:id" element={<Gruppo />} />
+          <Route path="/explore" element={<Esplora />} />
+          <Route path="/room" element={<ApriStanza />} />
+          <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
+          <Route path="/profile" element={<Profilo />} />
+          <Route path="/profile/:id" element={<Profilo />} />
+          <Route path="*" element={<Navigate to={partenza} replace />} />
+        </Routes>
+      </Suspense>
+      <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
+      {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
+      {utente.preferenze.tour !== true && !pathname.startsWith('/room') && <Tour />}
       <Fotografo />
     </ContestoUtente>
   )

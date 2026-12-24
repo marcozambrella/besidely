@@ -23,6 +23,7 @@ import { Ritratto } from './Ritratto.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import luoghi from './luoghi.json'
+import { trovaStanzaDelGruppo, useStrada } from './strada.ts'
 import { messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
 
 const LUOGO_INIZIALE = 'gaming' // finché nessuno sceglie: è lo stesso che usa il server per la stanza
@@ -50,7 +51,9 @@ export default function Gruppo() {
   const { id } = useParams()
   const vai = useNavigate()
   const { utente } = useUtente()
+  const { entra, apri } = useStrada()
   const [gruppo, setGruppo] = useState<DatiGruppo | null>(null)
+  const [apro, setApro] = useState(false) // sta aprendo la stanza
   const [amici, setAmici] = useState<Amico[]>([])
   const [aperta, setAperta] = useState<Aperta>(null)
   const [errore, setErrore] = useState('')
@@ -87,6 +90,29 @@ export default function Gruppo() {
       setErrore('')
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
+    }
+  }
+
+  /** Entra dove il gruppo sta già studiando, altrimenti apre la stanza e chiama tutti gli altri. */
+  async function studiaInsieme(insieme: DatiGruppo) {
+    setApro(true)
+    setErrore('')
+    try {
+      const aperta = await trovaStanzaDelGruppo(insieme, await leggiAmici())
+      if (aperta !== null) {
+        entra(aperta, { inVoce: true })
+        return
+      }
+      const altri = []
+      for (const altra of insieme.persone) {
+        if (altra.stato === 'membro' && altra.id !== utente.id) {
+          altri.push(altra.id)
+        }
+      }
+      await apri({ nome: insieme.nome, modalita: 'libera', id_gruppo: insieme.id }, altri)
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+      setApro(false)
     }
   }
 
@@ -127,11 +153,16 @@ export default function Gruppo() {
       prima={indietro}
       posti={posti}
       accanto={
-        comando && (
-          <button className="bottone sole" onClick={() => setAperta('luogo')}>
-            {gruppo.luogo === '' ? 'Pick a place' : 'Change place'}
+        <>
+          <button className="bottone sole" disabled={apro} onClick={() => studiaInsieme(gruppo)}>
+            Study together
           </button>
-        )
+          {comando && (
+            <button className="bottone chiaro" onClick={() => setAperta('luogo')}>
+              {gruppo.luogo === '' ? 'Pick a place' : 'Change place'}
+            </button>
+          )}
+        </>
       }
     >
       {errore !== '' && (

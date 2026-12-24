@@ -18,6 +18,7 @@ const PORTE: Porta[] = [
     testo: 'Talk, draw and share your screen while you work.',
     colore: '#BC6350',
     disegno: 'M3 5h18v11H3zM8 20h8M12 16v4',
+    indirizzo: '/room',
   },
   {
     nome: 'Friends',

@@ -11,13 +11,10 @@ import {
   finisciSessione,
   FOGLIO_SCHERMO,
   iniziaSessione,
-  leggiInviti,
-  rifiutaInvito,
 } from './api.ts'
 import type {
   AccessoChiamata,
   EsitoSessione,
-  Invito,
   MessaggiSito,
   Permesso,
   PersonaStanza,
@@ -32,8 +29,6 @@ const ATTESA_PERMESSO = 3000 // quanto si aspetta che LiveKit sappia di un perme
 const FOTOGRAMMI_GALLERIA = 20 // al secondo, per i video presi dalla galleria
 const LATO_VIDEO = 640
 const PAUSA_BATTITO = 30_000 // ogni quanto si dice al server "sto ancora studiando"
-const PAUSA_INVITI = 5000 // ogni quanto si chiede se qualcuno ci sta chiamando
-const PAUSA_INVITI_NASCOSTA = 15_000 // con la scheda in secondo piano: il server gratuito ha poco processore
 const ATTESA_BONUS = 5000 // se `sessione_finita` non arriva, dopo un po' si chiude lo stesso
 
 // ---------- Foto ----------
@@ -639,45 +634,6 @@ function chiCondivide(stato: StatoStanza): string | null {
 }
 
 // ---------- Chiamate in arrivo ----------
-
-/** Le chiamate che squillano per me, ovunque io sia nel sito. Da usare una volta sola, nella pagina più esterna. */
-export function useInviti(collegato: boolean) {
-  const [inviti, setInviti] = useState<Invito[]>([])
-
-  useEffect(() => {
-    if (!collegato) {
-      return
-    }
-    let attuale = true
-    let sveglia = 0
-    async function chiedi() {
-      try {
-        const arrivati = await leggiInviti()
-        if (attuale) {
-          setInviti(arrivati)
-        }
-      } catch {
-        // manca la rete: si riprova al prossimo giro
-      }
-      if (attuale) {
-        sveglia = window.setTimeout(chiedi, document.hidden ? PAUSA_INVITI_NASCOSTA : PAUSA_INVITI)
-      }
-    }
-    chiedi()
-    return () => {
-      attuale = false
-      clearTimeout(sveglia)
-      setInviti([])
-    }
-  }, [collegato])
-
-  async function rifiuta(codice: string) {
-    setInviti((attuali) => attuali.filter((invito) => invito.codice !== codice))
-    await rifiutaInvito(codice)
-  }
-
-  return { inviti, rifiuta }
-}
 
 // ---------- Tempo di studio ----------
 

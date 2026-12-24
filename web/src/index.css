@@ -307,11 +307,13 @@ img {
 
 /* ---------- La scena: il luogo in alto, sotto i ripiani ---------- */
 
-.scena {
+:is(.scena, .aula-stanza) {
   --parete: #8b9678;
   --ripiano: #b06f3f;
   --fronte: #74401f;
   --scritta: #fff4df;
+}
+.scena {
   /* Le misure del ripiano. Con poche persone, tutte in una fila, l'asse scende e loro crescono: la scena riempie lo
      schermo. Il "se stanno in una fila" è lo spazio che avanza per 999: tantissimo se avanza, sotto zero se manca. */
   --posti: 99; /* lo scrive Pezzi.tsx */
@@ -332,37 +334,37 @@ img {
   background: var(--parete);
   overflow: clip; /* con hidden i pezzi "sticky" non resterebbero in vista */
 }
-.scena[data-luogo='lofi'] {
+:is(.scena, .aula-stanza)[data-luogo='lofi'] {
   --parete: #5e2b38;
   --ripiano: #a2562c;
   --fronte: #6a3018;
   --scritta: #ffefd6;
 }
-.scena[data-luogo='gaming'] {
+:is(.scena, .aula-stanza)[data-luogo='gaming'] {
   --parete: #18123e;
   --ripiano: #8be3ff;
   --fronte: #211d4e;
   --scritta: #f6eeff;
 }
-.scena[data-luogo='colosseo'] {
+:is(.scena, .aula-stanza)[data-luogo='colosseo'] {
   --parete: #f0cda0;
   --ripiano: #f7dcb0;
   --fronte: #e2ae6c;
   --scritta: #1d2b33;
 }
-.scena[data-luogo='parigi'] {
+:is(.scena, .aula-stanza)[data-luogo='parigi'] {
   --parete: #a8ba84;
   --ripiano: #f0dcb4;
   --fronte: #d9b984;
   --scritta: #1d2b33;
 }
-.scena[data-luogo='spagna'] {
+:is(.scena, .aula-stanza)[data-luogo='spagna'] {
   --parete: #eed6b0;
   --ripiano: #fbecd0;
   --fronte: #e3c48f;
   --scritta: #1d2b33;
 }
-.scena[data-luogo='washington'] {
+:is(.scena, .aula-stanza)[data-luogo='washington'] {
   --parete: #bcd4e2;
   --ripiano: #fdfaf0;
   --fronte: #ddd6c2;
@@ -559,6 +561,11 @@ img {
   position: absolute;
   inset: 0 0.4rem;
   border-radius: 1rem;
+}
+/* un pulsante in più, sopra all'area da toccare che copre tutto il posto */
+.posto .apri ~ .bottone {
+  position: relative;
+  z-index: 1;
 }
 .posto .apri:focus-visible {
   outline: 0;
@@ -861,4 +868,14 @@ img {
   width: 450px;
   height: 595px;
   pointer-events: none;
+}
+
+/* ---------- Aprire una stanza, o tornarne ---------- */
+
+.porta-stanza {
+  position: relative;
+  display: grid;
+  gap: 1rem;
+  width: min(30rem, 100% - 1.6rem);
+  margin: 18dvh auto 6rem;
 }

@@ -34,17 +34,19 @@ import type {
   RiassuntoStanza,
   StatoStanza,
 } from './api.ts'
+import { Aula } from './Aula.tsx'
+import type { Presente } from './Aula.tsx'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
+import { suona } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import {
   leggiFoto,
   rimpicciolisci,
   secondiPassati,
   secondiRimasti,
-  useInviti,
   useSessione,
   useStanza,
 } from './stanza.ts'
@@ -53,8 +55,8 @@ import type { Reazione, StanzaAperta } from './stanza.ts'
 type Sessione = ReturnType<typeof useSessione>
 
 const POSTI = 6
+const LUOGHI_PRONTI: string[] = [] // gli id dei luoghi con il modello in public/modelli/luogo_<id>.glb
 const DURATA_AVVISO = 7000 // millisecondi
-const PAUSA_SQUILLO = 3000
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
 const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
@@ -62,7 +64,6 @@ const LATO_SFONDO = 1600 // pixel
 const CARATTERI_SFONDO = 400_000 // il limite del server
 
 const NOTE_CI_SEI = [659, 880] // hertz
-const NOTE_SQUILLO = [523, 659, 784]
 
 const FRASI_MODALITA: Record<Modalita, string> = {
   sprint: 'One short push, everyone together.',
@@ -107,26 +108,6 @@ const NOMI_PERMESSI: Record<Permesso, string> = {
 }
 
 // ---------- Piccole cose usate da più pezzi ----------
-
-/** Qualche nota breve, senza scaricare niente. */
-function suona(note: number[]) {
-  const contesto = new AudioContext()
-  let quando = contesto.currentTime
-  for (const nota of note) {
-    const oscillatore = contesto.createOscillator()
-    const volume = contesto.createGain()
-    oscillatore.frequency.value = nota
-    volume.gain.setValueAtTime(0.001, quando)
-    volume.gain.exponentialRampToValueAtTime(0.25, quando + 0.02)
-    volume.gain.exponentialRampToValueAtTime(0.001, quando + 0.6)
-    oscillatore.connect(volume)
-    volume.connect(contesto.destination)
-    oscillatore.start(quando)
-    oscillatore.stop(quando + 0.6)
-    quando = quando + 0.2
-  }
-  setTimeout(() => contesto.close(), note.length * 200 + 1000)
-}
 
 function spiegaErrore(guasto: unknown): string {
   if (guasto instanceof ErroreServer) {
@@ -242,21 +223,22 @@ function SceltaFile(proprieta: {
 /** Chi c'è e cosa si fa, prima di entrare con un codice. */
 export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnnulla: () => void }) {
   const { codice, suEntra, suAnnulla } = proprieta
-  const [riassunto, setRiassunto] = useState<RiassuntoStanza | null>(null)
+  const [letta, setLetta] = useState<{ chiesto: string; riassunto: RiassuntoStanza } | null>(null)
   const [errore, setErrore] = useState('')
 
   useEffect(() => {
     let attuale = true
     leggiStanza(codice)
-      .then((letto) => attuale && setRiassunto(letto))
+      .then((riassunto) => attuale && setLetta({ chiesto: codice, riassunto }))
       .catch((guasto) => attuale && setErrore(spiegaErrore(guasto)))
     return () => {
       attuale = false
     }
   }, [codice])
 
-  // con un codice nuovo, finché non arriva la risposta, qui c'è ancora la stanza di prima
-  if (riassunto === null || riassunto.codice !== codice) {
+  // con un codice nuovo, finché non arriva la risposta, qui c'è ancora la stanza di prima. Si confronta il codice
+  // chiesto e non quello della stanza: chi scrive "otter 4821" trova OTTER-4821
+  if (letta === null || letta.chiesto !== codice) {
     return (
       <div className="stanza-porta">
         <style>{STILE}</style>
@@ -268,6 +250,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
     )
   }
 
+  const { riassunto } = letta
   const dentro = []
   for (const persona of riassunto.persone) {
     dentro.push(persona.soprannome)
@@ -293,41 +276,6 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
   )
 }
 
-/** Le chiamate degli amici, da mettere una volta sola nella pagina più esterna. */
-export function ChiamateInArrivo({ suAccetta }: { suAccetta: (codice: string) => void }) {
-  const { inviti, rifiuta } = useInviti(true)
-  const squilla = inviti.length > 0
-
-  useEffect(() => {
-    if (!squilla) {
-      return
-    }
-    suona(NOTE_SQUILLO)
-    const squillo = setInterval(() => suona(NOTE_SQUILLO), PAUSA_SQUILLO)
-    return () => clearInterval(squillo)
-  }, [squilla])
-
-  return (
-    <div className="stanza-chiamate" role="alert">
-      <style>{STILE}</style>
-      {inviti.map((invito) => (
-        <div key={invito.codice} className="stanza-avviso">
-          <p>
-            <strong>{invito.da.soprannome} is calling you.</strong> {invito.nome},{' '}
-            {NOMI_MODALITA[invito.modalita]}
-          </p>
-          <button type="button" onClick={() => suAccetta(invito.codice)}>
-            Join
-          </button>
-          <button type="button" onClick={() => rifiuta(invito.codice)}>
-            Not now
-          </button>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 // ---------- La stanza ----------
 
 type Palco = 'luogo' | 'lavagna' | 'schermo'
@@ -349,14 +297,16 @@ interface ProprietaStanza {
   io: string
   idCorso?: string // la materia che sta studiando: è di ciascuno, non della stanza
   subitoInVoce?: boolean // chi risponde a una chiamata vuole già parlare
+  chiama?: string[] // id di chi far squillare appena entrati: da fuori il server non lo permette
   suUscita: (esito: EsitoSessione | null) => void // con le monete guadagnate, se ha studiato
 }
 
-export default function Stanza({ codice, io, idCorso, subitoInVoce = false, suUscita }: ProprietaStanza) {
+export default function Stanza(proprieta: ProprietaStanza) {
+  const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
   const sessione = useSessione(stanza, io, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
-  const [pannello, setPannello] = useState<Pannello>('persone')
+  const [pannello, setPannello] = useState<Pannello>(chiama.length > 0 ? 'chiama' : 'persone')
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
   const [problema, setProblema] = useState('')
   const [chatLetta, setChatLetta] = useState(0)
@@ -364,6 +314,7 @@ export default function Stanza({ codice, io, idCorso, subitoInVoce = false, suUs
   const [schermoVisto, setSchermoVisto] = useState<string | null>(null)
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
+  const giaChiamati = useRef(false)
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
@@ -384,6 +335,14 @@ export default function Stanza({ codice, io, idCorso, subitoInVoce = false, suUs
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [subitoInVoce, collegamento])
+
+  useEffect(() => {
+    if (chiama.length > 0 && !giaChiamati.current && collegamento === 'collegato') {
+      giaChiamati.current = true
+      prova(() => invitaInStanza(codice, chiama))
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [collegamento])
 
   function apriPannello(nuovo: Pannello) {
     if (pannello === 'chat') {
@@ -465,7 +424,7 @@ export default function Stanza({ codice, io, idCorso, subitoInVoce = false, suUs
       <main className="stanza-corpo">
         <section className="stanza-palco" aria-label="View">
           <Scelte titolo="View" voci={viste} scelta={palco} suScelta={setPalco} />
-          {palco === 'luogo' && <Scena stanza={stanza} stato={stato} posti={posti} />}
+          {palco === 'luogo' && <Scena {...comune} posti={posti} suInvita={() => apriPannello('chiama')} />}
           {palco !== 'luogo' && <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />}
         </section>
 
@@ -740,13 +699,77 @@ function useImmagine(indirizzo: string | null): HTMLImageElement | null {
   return caricata
 }
 
-function Scena(proprieta: { stanza: StanzaAperta; stato: StatoStanza; posti: (string | null)[] }) {
-  const { stanza, stato, posti } = proprieta
-  const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
-  let chiSpiega: string | null = null
-  if ('chi' in stato.gioco) {
-    chiSpiega = stato.gioco.chi
+interface ProprietaScena extends Comune {
+  posti: (string | null)[]
+  suInvita: () => void
+}
+
+/** Il luogo in 3D se il suo modello c'è già, altrimenti la foto con le persone sui cuscini. */
+function Scena(proprieta: ProprietaScena) {
+  if (LUOGHI_PRONTI.includes(proprieta.stato.luogo)) {
+    return <NelLuogo {...proprieta} />
   }
+  return <SuiCuscini {...proprieta} />
+}
+
+function chiSpiegaAdesso(stato: StatoStanza): string | null {
+  if ('chi' in stato.gioco) {
+    return stato.gioco.chi
+  }
+  return null
+}
+
+function comeAvatar(stanza: StanzaAperta, persona: PersonaStanza): ProprietaAvatar {
+  return {
+    avatar: persona.avatar,
+    mano: persona.mano_alzata,
+    gesto: gestoDi(stanza.reazioni, persona.id),
+    inMano: cosaHaInMano(stanza, persona),
+    volume: () => stanza.chiamata!.volume(persona.id),
+  }
+}
+
+function SuiCuscini({ stanza, stato, io, posti, suInvita }: ProprietaScena) {
+  const persone: Presente[] = []
+  for (const id of posti) {
+    const persona = trovaPersona(stato, id)
+    if (persona === null) {
+      continue
+    }
+    let dice
+    for (const reazione of stanza.reazioni) {
+      if (reazione.da === persona.id) {
+        dice = REAZIONI[reazione.nome]?.testo ?? reazione.nome
+      }
+    }
+    persone.push({
+      ...comeAvatar(stanza, persona),
+      id: persona.id,
+      nome: persona.id === io ? 'You' : persona.soprannome,
+      seduto: persona.id !== chiSpiegaAdesso(stato),
+      dice,
+    })
+  }
+  let libero
+  if (persone.length < POSTI) {
+    libero = (
+      <button type="button" className="aula-invita" onClick={suInvita}>
+        Call a friend
+      </button>
+    )
+  }
+  return (
+    <div className="stanza-scena">
+      <SenzaScena>
+        <Aula luogo={stato.luogo} persone={persone} libero={libero} />
+      </SenzaScena>
+    </div>
+  )
+}
+
+function NelLuogo({ stanza, stato, posti }: ProprietaScena) {
+  const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
+  const chiSpiega = chiSpiegaAdesso(stato)
   const sedute: (ProprietaAvatar | null)[] = []
   const nomi = []
   let spiega = null
@@ -760,13 +783,7 @@ function Scena(proprieta: { stanza: StanzaAperta; stato: StatoStanza; posti: (st
     if (persona.id === chiSpiega) {
       spiega = posto
     }
-    sedute.push({
-      avatar: persona.avatar,
-      mano: persona.mano_alzata,
-      gesto: gestoDi(stanza.reazioni, persona.id),
-      inMano: cosaHaInMano(stanza, persona),
-      volume: () => stanza.chiamata!.volume(persona.id),
-    })
+    sedute.push(comeAvatar(stanza, persona))
   }
 
   return (
@@ -1435,7 +1452,7 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
   )
 }
 
-function Guadagno({ esito }: { esito: EsitoSessione }) {
+export function Guadagno({ esito }: { esito: EsitoSessione }) {
   // zero monete dopo tanti minuti vuol dire un'altra cosa: per oggi si è già preso il massimo
   if (esito.monete === 0 && esito.minuti < MINUTI_OPEN_ROOM) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>

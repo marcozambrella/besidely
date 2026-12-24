@@ -1,0 +1,105 @@
+/* L'aula riempie il riquadro che la contiene: foto in alto, asse, e sotto la fascia pulita dei nomi */
+
+.aula-stanza {
+  --fascia: 4.6rem; /* sotto l'asse, per i nomi */
+  --foto-fino-a: 100%;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--scritta);
+  background: var(--parete);
+}
+.aula-stanza .panorama {
+  height: calc(100% - var(--fascia));
+  background-position: center 30%;
+}
+/* qui la foto finisce sull'asse: resta nitida in alto e si sfoca solo dietro le persone */
+.aula-stanza .panorama::before {
+  -webkit-mask: linear-gradient(transparent 30%, #000 62%);
+  mask: linear-gradient(transparent 30%, #000 62%);
+}
+.aula-stanza .panorama::after {
+  background: linear-gradient(transparent 45%, var(--parete) 115%);
+}
+.aula-stanza::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: var(--fascia);
+  background: linear-gradient(
+    var(--ripiano) 0.7rem,
+    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
+    rgb(0 0 0 / 0.2) 0.9rem,
+    transparent 2.2rem
+  );
+  background-color: var(--fronte);
+}
+.aula-ripiano {
+  container-type: size;
+  position: absolute;
+  inset: 0 0 calc(var(--fascia) - 0.7rem);
+}
+/* un metro della scena, in pixel: lo stesso conto di Inquadra in Scene3D.tsx */
+.aula-ripiano > * {
+  --metro: min(100cqh / var(--alto), 100cqw / var(--largo));
+}
+.aula-tela {
+  position: absolute;
+  inset: 0;
+}
+.aula-nome {
+  position: absolute;
+  left: calc(50% + var(--x) * var(--metro));
+  top: calc(100% + 0.35rem);
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  max-width: calc(var(--metro) * 1.25);
+  line-height: 1.25;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.aula-nome strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aula-nome.dietro {
+  top: auto;
+  bottom: calc(var(--metro) * 2.42);
+  padding: 0 0.6rem 0.15rem;
+  border-radius: 0.5rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.aula-ripiano [role='log'] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fumetto {
+  position: absolute;
+  left: calc(50% + var(--x) * var(--metro));
+  bottom: calc(var(--metro) * (1.66 + var(--y)));
+  padding: 0.3rem 0.9rem 0.45rem;
+  border-radius: 1rem;
+  font-weight: 900;
+  white-space: nowrap;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.3);
+  transform: translateX(-50%);
+}
+.fumetto::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 1px);
+  border: 0.45rem solid transparent;
+  border-top-color: var(--carta);
+  border-bottom: 0;
+  transform: translateX(-50%);
+}

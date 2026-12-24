@@ -6,7 +6,7 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { NeutralToneMapping } from 'three'
 import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
-import type { Gesto } from './Avatar3D.tsx'
+import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
@@ -96,13 +96,13 @@ export default function Benvenuto({ frase }: { frase: string }) {
 }
 
 /** Un avatar che si può rivestire: resta com'è finché i pezzi nuovi non sono caricati, così non sparisce mai. */
-function AvatarInProva(props: { avatar: Avatar; gesto: Gesto | null; seduto?: boolean; mano?: boolean }) {
+function AvatarInProva(props: ProprietaAvatar) {
   const { avatar } = props
   const [addosso, setAddosso] = useState(avatar)
   const pronto = useCallback(() => setAddosso(avatar), [avatar])
   return (
     <>
-      <Avatar3D avatar={addosso} gesto={props.gesto} seduto={props.seduto} mano={props.mano} />
+      <Avatar3D {...props} avatar={addosso} />
       {avatar !== addosso && (
         <Suspense fallback={null}>
           <PreparaAvatar avatar={avatar} pronto={pronto} />
@@ -129,40 +129,39 @@ export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | 
 // i cuscini su cui ci si siede: per ora il luogo è una foto e i posti veri non ci sono
 const CUSCINI = ['#C9573F', '#D9A441', '#2F6166', '#7A4E57', '#4B6A8A']
 
-export interface InClasse {
-  nome: string
-  avatar: Avatar
+export interface InClasse extends Omit<ProprietaAvatar, 'avatar'> {
+  nome: string // non cambia mai per la stessa persona
+  avatar: Avatar | null // null = un cuscino libero
   x: number
   dietro: boolean // seconda fila, su un gradino: serve sugli schermi stretti
-  gesto: Gesto | null
-  mano: boolean
 }
 
-export const GRADINO = 0.85 // quanto è più in alto la seconda fila
+const GRADINO = 0.85 // quanto è più in alto la seconda fila
 
-/** Il gruppo della pagina demo, seduto a studiare; quando la sessione finisce si alzano tutti. */
-export function Classe(props: { persone: InClasse[]; seduti: boolean; largo: number; alto: number }) {
+/** Un gruppo seduto a studiare sui cuscini. Chi non è seduto sta in piedi, e il suo cuscino sparisce. */
+export function Classe(props: { persone: InClasse[]; largo: number; alto: number }) {
+  let gradino = 0 // quanto è largo: fin sotto l'ultimo della seconda fila
+  for (const persona of props.persone) {
+    if (persona.dietro) {
+      gradino = Math.max(gradino, Math.abs(persona.x) * 2 + 1.46)
+    }
+  }
   return (
     <Vetrina largo={props.largo} alto={props.alto}>
       {props.persone.map((persona, numero) => (
         <group key={persona.nome} position={persona.dietro ? [persona.x, GRADINO, -0.9] : [persona.x, 0, 0]}>
-          {props.seduti && (
+          {(persona.seduto === true || persona.avatar === null) && (
             <mesh position={[0, 0.13, -0.04]} scale={[0.44, 0.15, 0.36]} castShadow receiveShadow>
               <sphereGeometry args={[1, 32, 16]} />
               <meshStandardMaterial color={CUSCINI[numero % CUSCINI.length]} roughness={0.8} />
             </mesh>
           )}
-          <AvatarInProva
-            avatar={persona.avatar}
-            gesto={persona.gesto}
-            seduto={props.seduti}
-            mano={persona.mano}
-          />
+          {persona.avatar !== null && <AvatarInProva {...persona} avatar={persona.avatar} />}
         </group>
       ))}
-      {props.persone.some((persona) => persona.dietro) && (
+      {gradino > 0 && (
         <mesh position={[0, GRADINO / 2, -0.95]} receiveShadow>
-          <boxGeometry args={[2.7, GRADINO, 0.9]} />
+          <boxGeometry args={[gradino, GRADINO, 0.9]} />
           <meshStandardMaterial color="#8A4B28" roughness={0.75} />
         </mesh>
       )}

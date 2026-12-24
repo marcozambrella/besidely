@@ -1,6 +1,6 @@
 // La pagina da provare senza registrarsi. Gira tutta nel browser: funziona anche mentre il server si sveglia.
 // I compagni sono finti e la pagina lo dice. Gli esempi dell'AI sono veri, preparati prima.
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { svegliaServer } from './api.ts'
 import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
@@ -9,6 +9,7 @@ import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from '.
 import { Fiamma, Panorama, Scelta } from './Pezzi.tsx'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
+import { useStretto } from './schermo.ts'
 import './Demo.css'
 
 const Classe = lazy(() => import('./Scene3D.tsx').then((modulo) => ({ default: modulo.Classe })))
@@ -95,13 +96,6 @@ const IN_POSA: Posto[] = [
   { nome: 'Priya', x: 0.62, dietro: true },
 ]
 
-const stretto = window.matchMedia('(max-width: 46rem)') // la stessa misura di Demo.css
-
-function ascoltaLarghezza(avvisa: () => void) {
-  stretto.addEventListener('change', avvisa)
-  return () => stretto.removeEventListener('change', avvisa)
-}
-
 type Fase = 'prima' | 'studia' | 'finita'
 
 export default function Demo() {
@@ -110,7 +104,7 @@ export default function Demo() {
   const [monete, setMonete] = useState(0)
   const [comprato, setComprato] = useState('') // id dell'oggetto
   const [festa, setFesta] = useState(false)
-  const inPosa = useSyncExternalStore(ascoltaLarghezza, () => stretto.matches)
+  const inPosa = useStretto()
 
   useEffect(() => {
     document.title = 'Demo · Besidely'
@@ -151,7 +145,7 @@ export default function Demo() {
   const persone: InClasse[] = []
   for (const posto of inPosa ? IN_POSA : IN_FILA) {
     const compagno = COMPAGNI.find((altro) => altro.nome === posto.nome)
-    const persona: InClasse = { ...posto, avatar: IO, gesto: null, mano: false }
+    const persona: InClasse = { ...posto, avatar: IO, seduto: fase !== 'finita' }
     if (compagno === undefined && comprato !== '') {
       persona.avatar = { ...IO, testa: comprato }
     }
@@ -187,12 +181,7 @@ export default function Demo() {
         <section className="aula" aria-label="Study room">
           <div className="personaggi">
             <Suspense fallback={null}>
-              <Classe
-                persone={persone}
-                seduti={fase !== 'finita'}
-                largo={inPosa ? 3.5 : 6.6}
-                alto={inPosa ? 2.75 : 2.2}
-              />
+              <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
             </Suspense>
           </div>
           {persone.map((persona) => (

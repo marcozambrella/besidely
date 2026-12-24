@@ -18,6 +18,7 @@ import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
+import { useStrada } from './strada.ts'
 import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
 
 const OGNI_MINUTO = 60_000
@@ -41,6 +42,7 @@ function statoScritto(presenza: Presenza): string {
 }
 
 export default function Amici() {
+  const { entra } = useStrada()
   const [amici, setAmici] = useState<Amico[] | null>(null)
   const [ricevute, setRicevute] = useState<PersonaVicina[]>([])
   const [inviate, setInviate] = useState<PersonaVicina[]>([])
@@ -137,6 +139,14 @@ export default function Amici() {
                 {amico.soprannome}
               </button>
               <span className="stato">{statoScritto(amico.presenza)}</span>
+              {amico.presenza.codice_stanza && (
+                <button
+                  className="bottone sole piccolo"
+                  onClick={() => entra(amico.presenza.codice_stanza!, { inVoce: true })}
+                >
+                  Join<span className="nascosto"> {amico.soprannome}</span>
+                </button>
+              )}
             </div>
           </li>
         ))}
@@ -257,11 +267,25 @@ function FinestraAmico(props: {
   chiudi: () => void
 }) {
   const { amico } = props
+  const { utente } = useUtente()
+  const { entra, apri } = useStrada()
+  const [chiamo, setChiamo] = useState(false)
   const [giorni, setGiorni] = useState(String(amico.settimana_insieme.obiettivo_prossimo))
   const [pericolo, setPericolo] = useState<Pericolo | null>(null)
   const [motivo, setMotivo] = useState('')
   const [segnalato, setSegnalato] = useState(false)
   const [errore, setErrore] = useState('')
+
+  async function chiama() {
+    setChiamo(true)
+    setErrore('')
+    try {
+      await apri({ nome: utente.soprannome + "'s room", modalita: 'libera', luogo: 'salotto' }, [amico.id])
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+      setChiamo(false)
+    }
+  }
 
   async function obiettivo(azione: Promise<Amico>) {
     setErrore('')
@@ -293,6 +317,7 @@ function FinestraAmico(props: {
     }
   }
 
+  const stanza = amico.presenza.codice_stanza
   const settimana = amico.settimana_insieme
   const proposta = amico.proposta
 
@@ -308,10 +333,26 @@ function FinestraAmico(props: {
           <p className="aiuto">
             {settimana.salva_streak} {settimana.salva_streak === 1 ? 'skip' : 'skips'} left this month
           </p>
-          <Link className="bottone chiaro piccolo" to={'/profile/' + amico.id}>
+          <Link className="link" to={'/profile/' + amico.id}>
             See profile
           </Link>
         </div>
+      </div>
+
+      <div className="campo">
+        <div className="fila">
+          {stanza && (
+            <button className="bottone sole" onClick={() => entra(stanza, { inVoce: true })}>
+              Join their room
+            </button>
+          )}
+          <button className={stanza ? 'bottone chiaro' : 'bottone sole'} disabled={chiamo} onClick={chiama}>
+            Call {amico.soprannome}
+          </button>
+        </div>
+        {amico.presenza.stato === 'offline' && (
+          <small>{amico.soprannome} is offline: the call rings only while Besidely is open.</small>
+        )}
       </div>
 
       {proposta !== null && !proposta.mia && (
