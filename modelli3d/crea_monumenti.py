@@ -25,6 +25,9 @@ CAMERA = (0, -7.9, 2.75)
 CENTRO = (0, 0, 1.75)
 SOLE = (-4.5, -7, 8.5)
 
+# le pietre per terra sono sollevate di un dito sopra il terreno: se facessero ombra, le fughe verrebbero nere
+SENZA_OMBRA = 1
+
 dadi = random.Random(21)    # sempre gli stessi numeri a caso, a ogni giro
 
 
@@ -334,7 +337,7 @@ def piazzola(legno, colore_coperta, colori):
                      (-2.2, -1.5, 0, 0.88, 0.88), (2.25, -1.5, 0, 0.88, 0.88), (0, -0.75, 0, 1.25, 0.55),
                      (-3.4, 2.15, 0, 2.9, 0.2), (2.55, 2.15, 0, 2.4, 0.2), (-3.2, 1.62, 0, 1.3, 0.46),
                      (2.55, 1.62, 0, 1.3, 0.46)],
-        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [],
+        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [], "senza_ombra": SENZA_OMBRA,
     }
 
 
@@ -539,7 +542,7 @@ def rovine():
 
 def colosseo():
     """Roma al tramonto: il Colosseo, l'Arco di Costantino, pini e cipressi."""
-    prato = "#A9B163"
+    prato = "#A3B566"
     cielo(["#F7DCA6", "#F6CFA0", "#F2B79A", "#E79F98", "#C98AA0", "#A57BA6"])
     terreno(prato, "#D8AE7C")
     # la strada di pietra che porta al Colosseo, e la terra battuta attorno al prato
@@ -549,8 +552,10 @@ def colosseo():
             x = -3.4 + 0.62 * colonna_numero - 0.12 * riga
             y = 5.2 + 0.62 * riga
             tinta = dadi.choice(["#A88F86", "#B59C90", "#9C847E", "#BFA799"])
-            strada.append(tra(x - 0.29, x + 0.29, y - 0.29, y + 0.29, 0, dadi.uniform(0.02, 0.045), tinta))
-    costruisci("strada", strada)
+            pietra = [(x - 0.29, y - 0.29, 0.02), (x + 0.29, y - 0.29, 0.02), (x + 0.29, y + 0.29, 0.02),
+                      (x - 0.29, y + 0.29, 0.02)]
+            strada.append(quadro(pietra, tinta))
+    metti(strada, 0, 0, gruppo=SENZA_OMBRA)
     bordo = [colora(porta(ciambella((0, 0, 0), 9.2, 5.6, 0.12, 48, 6, alto=0.5), 0, -0.4, 0.0), "#F0D7AE")]
     costruisci("bordo", bordo)
     anfiteatro((-0.5, 32))
@@ -574,9 +579,9 @@ def colosseo():
     erba_e_fiori(70, 44, ["#7E9C46", "#8FA94F", "#6F8E3E"], ["#E0503A", "#EB6A48"])
 
     misure = piazzola("#A9683A", "#CF4A34", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
-    luce_del_giorno("#FFD2A0", 2.8, "#F3CDB4", 0.48)
+    luce_del_giorno("#FFDDB6", 2.9, "#EFD3CC", 0.52)
     misure["luci"] = {"sfondo": "#F2B79A", "cielo": "#FFE9D2", "terra": "#C9A070", "forza_cielo": 2.2,
-                      "colore": "#FFD9AC", "forza": 2.6}
+                      "colore": "#FFDEB8", "forza": 2.6}
     return misure
 
 
@@ -1203,7 +1208,8 @@ def spagna():
     """Piazza di Spagna in una mattina di sole: la scalinata con le azalee, la chiesa e la fontana a barca."""
     cielo(["#FBEBD6", "#EDE6E4", "#CFE0F0", "#A9CDEE", "#8DBBE8"])
     terreno("#D2B688", "#DDBD8C")
-    costruisci("selciato", selciato(-10, 10, -7, 9, 0.62, 0.4, ["#EAD0A2", "#E3C695", "#F0D9AF", "#DFC08C"]))
+    pietre = selciato(-10, 10, -7, 9, 0.62, 0.4, ["#EAD0A2", "#E3C695", "#F0D9AF", "#DFC08C"])
+    metti(pietre, 0, 0, gruppo=SENZA_OMBRA)
     scalinata()
     metti(chiesa(), 0, 22.5, 3.9)
     metti(obelisco_egizio(), 0, 18.8, 3.9)
@@ -1381,8 +1387,9 @@ def washington():
     terreno("#8DB860", "#9CC06C")
     # il pavimento di marmo finisce con due gradini verso il prato
     pavimento = [tra(-14, 14, -20, 4.6, 0, 0.004, MARMO_SCURO), tra(-14, 14, 4.6, 5.0, 0, 0.05, MARMO)]
-    pavimento += selciato(-14, 14, -7, 4.5, 1.7, 1.15, ["#F4ECDC", "#EFE5D1", "#F8F1E3", "#EADFC9"])
     costruisci("pavimento", pavimento)
+    lastre = selciato(-14, 14, -7, 4.5, 1.7, 1.15, ["#F4ECDC", "#EFE5D1", "#F8F1E3", "#EADFC9"])
+    metti(lastre, 0, 0, gruppo=SENZA_OMBRA)
     portico()
     vasca()
     metti(obelisco(), 0, 32, giro=0)

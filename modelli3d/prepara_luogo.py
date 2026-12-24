@@ -46,7 +46,8 @@ QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2} 
 #   ingombri   (x, y, giro, largo, fondo): i mobili, che camminando non si attraversano
 #   camera, centro, sole    (x, y, z)
 #   luci       i colori che legge Luogo3D.tsx
-#   gruppi, senza_ombra    solo nel palazzo: i pezzi che il sito muove, e il numero di quello che non fa ombra
+#   gruppi                 solo nel palazzo: i pezzi che il sito muove
+#   senza_ombra            il numero del gruppo che non fa ombra
 #   togli      inizio dei nomi dei pezzi che nel sito non servono: le persone, le scritte sulla lavagna
 LUOGHI = {}
 
