@@ -20,6 +20,8 @@ const VISTE = [
   { inizio: '/stats', vista: 'profile' },
   { inizio: '/login', vista: 'porta' },
   { inizio: '/join', vista: 'porta' },
+  { inizio: '/forgot-password', vista: 'porta' },
+  { inizio: '/new-password', vista: 'porta' },
 ]
 
 // dove il palazzo si spegne: la stanza dal vivo ha il suo luogo, le altre coprono tutto

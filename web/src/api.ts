@@ -169,6 +169,18 @@ export async function accedi(email: string, password: string): Promise<Utente> {
   return accesso.utente
 }
 
+/** Risponde sempre bene, anche se quell'email non ha un account. Errori: troppi_tentativi, email_spenta. */
+export function chiediCollegamento(email: string) {
+  return chiama<{ ok: boolean }>('POST', '/password/dimenticata', { email })
+}
+
+/** Dal collegamento nell'email: si entra subito, e gli altri dispositivi escono. Errori: collegamento_scaduto. */
+export async function cambiaPassword(gettone: string, password: string): Promise<Utente> {
+  const accesso = await chiama<Accesso>('POST', '/password/nuova', { gettone, password })
+  salvaToken(accesso.token)
+  return accesso.utente
+}
+
 export async function esci() {
   try {
     await chiama('POST', '/esci')
