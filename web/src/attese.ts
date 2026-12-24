@@ -158,6 +158,7 @@ export const ATTESE = {
       { a: 2, viso: 'felice', mano_dx: [0.52, 1.12, 0.2] },
       { a: 2.2, mano_dx: [0.52, 1.24, 0.18] },
       { a: 2.4, mano_dx: [0.52, 1.12, 0.2] },
+      { a: 3, mano_dx: [0.52, 1.2, 0.18] },
       { a: 3.2, cose: [] },
     ],
   },
@@ -338,7 +339,7 @@ export const ATTESE = {
       {
         a: 0.85,
         scatto: true,
-        mano_dx: [0.3, 1.02, 0.3],
+        mano_dx: [0.36, 1.03, 0.32],
         testa: [14, -8, 0],
         busto: [8, 0, 0],
         schiaccia: 0.94,
@@ -821,8 +822,8 @@ export const ATTESE = {
     momenti: [
       {
         a: 0.4,
-        mano_sx: [0.14, 0.12, -0.3],
-        mano_dx: [0.14, 0.12, -0.3],
+        mano_sx: [0.19, 0.1, -0.35],
+        mano_dx: [0.19, 0.1, -0.35],
         viso: 'fischietta',
         sguardo: [0.6, 0.9],
         cose: ['nota_musicale'],
@@ -976,7 +977,7 @@ export const RIPOSI: { seduti: Figura[]; in_piedi: Figura[] } = {
   in_piedi: [
     IN_PIEDI,
     { ...IN_PIEDI, ...MANI_AI_FIANCHI, gamba_sx: [0, 5, 1], gamba_dx: [0, 5, 1] },
-    { ...IN_PIEDI, mano_sx: [0.14, 0.12, -0.3], mano_dx: [0.14, 0.12, -0.3], busto: [-2, 0, 0] },
+    { ...IN_PIEDI, mano_sx: [0.19, 0.1, -0.35], mano_dx: [0.19, 0.1, -0.35], busto: [-2, 0, 0] },
     { ...IN_PIEDI, ...BRACCIA_CONSERTE, corpo: [0.03, 0, 0], busto: [0, -4, 0], testa: [0, 6, 0] },
     { ...IN_PIEDI, mano_dx: [0.3, 0.13, 0.05], corpo: [-0.03, 0, 0], busto: [0, 5, 0], testa: [0, -6, 0] },
     { ...IN_PIEDI, ...MANI_IN_GREMBO, testa: [2, 6, 0] },
