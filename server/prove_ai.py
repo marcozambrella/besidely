@@ -281,6 +281,7 @@ def test_errori_di_cloudflare(monkeypatch):
     # stato, testo della risposta, codice che arriva al sito
     casi = [
         (429, '{"errors": [{"code": 3036, "message": "daily free allocation"}]}', "quota_finita"),
+        (429, '{"errors": [{"code": 4006, "message": "AiError: daily free allocation"}]}', "quota_finita"),
         (429, '{"errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}]}', "ai_non_risponde"),
         (410, '{"errors": [{"code": 5028, "message": "deprecated"}]}', "ai_non_risponde"),
     ]
@@ -483,7 +484,7 @@ def test_ai_spenta(modello, monkeypatch):
 def test_al_modello_solo_nomi_inglesi():
     # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
     inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
-    inglesi.update("front back cards correct wrong explanation questions feeling".split())
+    inglesi.update("front back cards correct wrong explanation questions feeling danger".split())
     forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
     for forma in forme:
         schema = forma.model_json_schema()
@@ -532,6 +533,31 @@ def test_schema(modello):
     modello.risposte = [{"points": [{"text": "Plants make sugar.", "page": 1, "details": figli}]}]
     schema = genera(io, carica(io, PAGINE), "schema").json()
     assert schema["punti"][0]["figli"] == [{"testo": "It needs light.", "pagina": 1}]
+
+
+SPAGNOLO = """La fotosíntesis es el proceso con el que las plantas transforman la energía del sol en energía química.
+Ocurre en los cloroplastos, que contienen la clorofila. Las plantas toman agua del suelo y dióxido de carbono del aire,
+y liberan oxígeno. La glucosa que producen les sirve para crecer y para guardar energía."""
+CINESE = "光合作用是植物利用光能把二氧化碳和水转变成有机物的过程。叶绿素吸收红光和蓝光，水被分解并释放出氧气。" * 5
+GRAMMATICA = """Regular verbs ending in -ar: hablo, hablas, habla, hablamos, habláis, hablan. The preterite of these
+verbs is used for actions that are finished: hablé, hablaste, habló, hablamos, hablasteis, hablaron. Verbs like comer
+and vivir follow another pattern: como, comes, come, comemos, coméis, comen."""
+CORTO = "Krebs cycle: glucose, pyruvate, acetyl-CoA. Products: ATP, NADH."
+
+
+def test_materiali_nella_lingua_del_documento(modello):
+    casi = [([SPAGNOLO], appunti.SCRIVI_COME_IL_TESTO), ([CINESE], appunti.SCRIVI_COME_IL_TESTO)]
+    casi += [(PAGINE, appunti.SCRIVI_IN_INGLESE), ([GRAMMATICA], appunti.SCRIVI_IN_INGLESE)]
+    # troppo corto per capirlo: vale l'inglese
+    casi += [([CORTO], appunti.SCRIVI_IN_INGLESE)]
+    # conta tutto il documento: una pagina in spagnolo dentro un documento inglese non cambia la lingua
+    casi += [(PAGINE + [GRAMMATICA, SPAGNOLO, GRAMMATICA], appunti.SCRIVI_IN_INGLESE)]
+    for numero, (pagine, istruzione) in enumerate(casi):
+        # una persona per caso, altrimenti finisce i materiali della settimana
+        io = iscrivi(f"lingua{numero}@ai.example.com")
+        modello.risposte = [{"points": [{"text": "x", "page": 1, "details": []}]}]
+        assert genera(io, carica(io, pagine), "schema").status_code == 200
+        assert istruzione in modello.richieste[-1]["messages"][0]["content"]
 
 
 def test_le_flashcard_diventano_un_mazzo(modello):
@@ -1029,6 +1055,119 @@ def test_posti_per_i_documenti(monkeypatch):
     carica(ben, PAGINE)
 
 
+def test_mazzo_scritto_a_mano_per_il_gruppo(modello, orologio):
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("mazzo", 3)
+    dati = {"nome": "Exam cards", "id_gruppo": id_gruppo}
+    indirizzo = "/api/mazzi/" + client.post("/api/mazzi", json=dati, headers=ben).json()["id"]
+    carta = {"fronte": "What is ATP?", "retro": "Energy."}
+    # le carte le aggiungono chi ha creato il mazzo e gli amministratori, gli altri le ripassano
+    assert client.post(indirizzo + "/carte", json=carta, headers=ben).status_code == 200
+    assert client.post(indirizzo + "/carte", json=carta, headers=ann).status_code == 200
+    risposta = client.post(indirizzo + "/carte", json=carta, headers=cleo)
+    assert risposta.json()["detail"]["codice"] == "solo_chi_carica"
+    mazzo = client.get(indirizzo, headers=cleo).json()
+    assert mazzo["posso_cambiarlo"] is False
+    assert mazzo["id_gruppo"] == id_gruppo
+
+    # i progressi restano di ognuno
+    assert vota(cleo, mazzo["carte"][0]["id"], "good").status_code == 200
+    assert len(da_ripassare(cleo)) == 1
+    assert len(da_ripassare(ben)) == 2
+    # a mano l'AI non serve: nessun tentativo consumato
+    assert tentativi_contati() == {}
+
+    estraneo = iscrivi("mazzo-fuori@ai.example.com")
+    assert client.get(indirizzo, headers=estraneo).status_code == 404
+    risposta = client.post("/api/mazzi", json=dati, headers=estraneo)
+    assert risposta.json()["detail"]["codice"] == "gruppo_sconosciuto"
+
+
+# ---------- Mappe fatte a mano ----------
+
+MAPPA = {
+    "nodi": [{"id": "n1", "testo": "Cell", "pagina": None}, {"id": "n2", "testo": "Mitochondria", "pagina": 2}],
+    "archi": [{"da": "n1", "a": "n2", "relazione": "contains"}],
+}
+
+
+def test_mappa_fatta_a_mano(modello):
+    io = iscrivi("mano@ai.example.com")
+    id_mappa = client.post("/api/mappe", json={"nome": "Cells"}, headers=io).json()["id"]
+    indirizzo = "/api/mappe/" + id_mappa
+    # nasce vuota, con la forma che il sito sa già disegnare
+    assert client.get(indirizzo, headers=io).json()["mappa"] == {"nodi": [], "archi": []}
+
+    assert client.patch(indirizzo, json={"mappa": MAPPA}, headers=io).status_code == 200
+    assert client.patch(indirizzo, json={"nome": "The cell"}, headers=io).status_code == 200
+    mappa = client.get(indirizzo, headers=io).json()
+    # rinominarla non tocca il disegno, e modificarla non tocca il nome
+    assert mappa["nome"] == "The cell"
+    assert mappa["mappa"] == MAPPA
+    elenco = client.get("/api/mappe", headers=io).json()
+    assert elenco[0]["nome"] == "The cell"
+    assert elenco[0]["posso_cambiarla"] is True
+    assert elenco[0]["creata_da"] == "Sam"
+    assert tentativi_contati() == {}
+
+    client.delete(indirizzo, headers=io)
+    assert client.get("/api/mappe", headers=io).json() == []
+    assert client.get(indirizzo, headers=io).status_code == 404
+
+
+def test_una_mappa_dell_ai_si_copia_e_si_cambia(modello):
+    io = iscrivi("copia@ai.example.com")
+    concetti = [{"id": "n1", "text": "Photosynthesis", "page": 1}, {"id": "n2", "text": "Sugar", "page": 1}]
+    modello.risposte = [{"concepts": concetti, "links": [{"from": "n1", "to": "n2", "relation": "makes"}]}]
+    dell_ai = genera(io, carica(io, PAGINE), "mappa").json()
+    # la forma è la stessa: quella dell'AI si rimanda così com'è
+    id_mappa = client.post("/api/mappe", json={"nome": "Mine", "mappa": dell_ai}, headers=io).json()["id"]
+    assert client.get("/api/mappe/" + id_mappa, headers=io).json()["mappa"] == dell_ai
+
+
+def test_mappa_scritta_male_non_si_salva():
+    io = iscrivi("male@ai.example.com")
+    indirizzo = "/api/mappe/" + client.post("/api/mappe", json={"nome": "Ok", "mappa": MAPPA}, headers=io).json()["id"]
+    doppia = {"nodi": [MAPPA["nodi"][0], MAPPA["nodi"][0]], "archi": []}
+    nel_vuoto = {"nodi": MAPPA["nodi"], "archi": [{"da": "n1", "a": "n9"}]}
+    for sbagliata in [doppia, nel_vuoto]:
+        risposta = client.patch(indirizzo, json={"mappa": sbagliata}, headers=io)
+        assert risposta.json()["detail"]["codice"] == "mappa_sbagliata"
+    assert client.post("/api/mappe", json={"nome": ""}, headers=io).status_code == 422
+    troppi = {"nodi": MAPPA["nodi"][:1] * 101, "archi": []}
+    assert client.patch(indirizzo, json={"mappa": troppi}, headers=io).status_code == 422
+    # quella di prima è ancora intera
+    assert client.get(indirizzo, headers=io).json()["mappa"] == MAPPA
+
+
+def test_mappa_di_gruppo(monkeypatch):
+    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("mappe", 3)
+    dati = {"nome": "Shared map", "id_gruppo": id_gruppo, "mappa": MAPPA}
+    indirizzo = "/api/mappe/" + client.post("/api/mappe", json=dati, headers=ben).json()["id"]
+    # Cleo la vede ma non la tocca. Ann è amministratrice
+    vista = client.get(indirizzo, headers=cleo).json()
+    assert vista["mappa"] == MAPPA
+    assert vista["posso_cambiarla"] is False
+    assert client.patch(indirizzo, json={"nome": "X"}, headers=cleo).json()["detail"]["codice"] == "solo_chi_carica"
+    assert client.delete(indirizzo, headers=cleo).status_code == 403
+    assert client.patch(indirizzo, json={"nome": "Our map"}, headers=ann).status_code == 200
+    assert client.get("/api/mappe", headers=ben).json()[0]["nome"] == "Our map"
+
+    estraneo = iscrivi("mappe-fuori@ai.example.com")
+    assert client.get(indirizzo, headers=estraneo).status_code == 404
+    assert client.patch(indirizzo, json={"nome": "X"}, headers=estraneo).status_code == 404
+    assert client.post("/api/mappe", json=dati, headers=estraneo).status_code == 404
+
+    # i posti del gruppo e quelli personali sono separati
+    monkeypatch.setattr(appunti, "MASSIMO_MAPPE", 1)
+    assert client.post("/api/mappe", json={"nome": "Mine"}, headers=ben).status_code == 200
+    assert client.post("/api/mappe", json=dati, headers=ann).json()["detail"]["codice"] == "troppe_mappe"
+
+    # chi esce non la vede più, anche se l'ha fatta lui. Al gruppo resta
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=ben)
+    assert client.get(indirizzo, headers=ben).status_code == 404
+    assert client.get(indirizzo, headers=cleo).status_code == 200
+
+
 # ---------- Consigliere ----------
 
 
@@ -1061,7 +1200,8 @@ def consiglio(io: dict, domanda: str):
 def test_consigliere_con_fonti_vere(modello, schede):
     io = iscrivi("consiglio@ai.example.com")
     # il modello cita anche uno studio che non esiste: tra le fonti non deve comparire
-    modello.risposte = [{"feeling": False, "cards": ["sleep", "harvard-2025"], "answer": "Go to bed early."}]
+    schede_scelte = ["sleep", "harvard-2025"]
+    modello.risposte = [{"danger": False, "feeling": False, "cards": schede_scelte, "answer": "Go to bed early."}]
     risposta = consiglio(io, "Should I sleep before a test?").json()
     assert risposta["risposta"] == "Go to bed early."
     assert risposta["fonti"] == [
@@ -1072,14 +1212,14 @@ def test_consigliere_con_fonti_vere(modello, schede):
 
 def test_consigliere_senza_fonti_non_inventa(modello, schede):
     io = iscrivi("senzafonti@ai.example.com")
-    modello.risposte = [{"feeling": False, "cards": [], "answer": "Buy Bitcoin."}]
+    modello.risposte = [{"danger": False, "feeling": False, "cards": [], "answer": "Buy Bitcoin."}]
     assert consiglio(io, "How do I get rich?").json()["risposta"] == consigliere.SENZA_FONTI
 
 
 def test_chi_racconta_come_sta_non_riceve_la_frase_fissa(modello, schede):
     io = iscrivi("comesta@ai.example.com")
     umana = "That's a lot to carry. Write down one topic that worries you. Talk to your counselor about it."
-    modello.risposte = [{"feeling": True, "cards": [], "answer": umana}]
+    modello.risposte = [{"danger": False, "feeling": True, "cards": [], "answer": umana}]
     risposta = consiglio(io, "I feel like I'm the only one failing").json()
     # nessuno studio parla di questo: la risposta c'è lo stesso, ma senza fonti finte
     assert risposta == {"risposta": umana, "fonti": [], "pericolo": False}
@@ -1087,7 +1227,7 @@ def test_chi_racconta_come_sta_non_riceve_la_frase_fissa(modello, schede):
 
 def test_consigliere_in_un_altra_lingua(modello, schede):
     io = iscrivi("consejo@ai.example.com")
-    duerme = {"feeling": False, "cards": ["sleep"], "answer": "Duerme."}
+    duerme = {"danger": False, "feeling": False, "cards": ["sleep"], "answer": "Duerme."}
     modello.risposte = [duerme, duerme]
     assert consiglio(io, "¿Debo dormir antes del examen?").json()["fonti"][0]["titolo"] == "Title of sleep"
     assert "in the language of the student's message" in modello.richieste[-1]["messages"][0]["content"]
@@ -1116,6 +1256,17 @@ def test_pericolo_risponde_sempre_il_server(modello, monkeypatch):
     innocue = ["My phone is killing my focus", "How do I not die of boredom?", "I don't see the point of homework"]
     for domanda in innocue:
         assert consigliere.e_in_pericolo(domanda) is False
+
+
+def test_pericolo_riconosciuto_dal_modello(modello, schede):
+    # l'elenco inglese qui non scatta: lo segnala il modello, ma le parole restano quelle del server
+    domanda = "ya no quiero seguir viviendo"
+    assert consigliere.e_in_pericolo(domanda) is False
+    segnale = {"danger": True, "feeling": True, "cards": ["sleep"], "answer": "Sleep more."}
+    modello.risposte = [segnale, segnale]
+    attesa = {"risposta": consigliere.RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
+    assert consiglio(iscrivi("peligro@ai.example.com"), domanda).json() == attesa
+    assert client.post("/api/prova/consigliere", json={"domanda": domanda}).json() == attesa
 
 
 # ---------- Prova senza account ----------
