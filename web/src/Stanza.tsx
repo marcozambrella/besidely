@@ -48,7 +48,7 @@ import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
-import type { Libero } from './Luogo3D.tsx'
+import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona, Panorama } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
@@ -927,13 +927,13 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 }
 
 function NelLuogo(proprieta: ProprietaScena) {
-  const { stanza, stato, posti, suInvita } = proprieta
+  const { stanza, stato, io, posti, suInvita } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   const riquadro = useRef<HTMLDivElement>(null)
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
 
-  const persone: (ProprietaAvatar | null)[] = []
+  const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
   const segnati = []
   const nomi = []
@@ -948,7 +948,7 @@ function NelLuogo(proprieta: ProprietaScena) {
         spiega = posto
       }
       nomi.push(presente.nome)
-      persone.push(comeAvatar(stanza, persona))
+      persone.push({ ...comeAvatar(stanza, persona), chi: persona.id })
       sopra.push(<Targhetta {...presente} />)
       continue
     }
@@ -980,6 +980,9 @@ function NelLuogo(proprieta: ProprietaScena) {
             <Suspense fallback={null}>
               <Luogo3D
                 quale={stato.luogo}
+                stanza={stato.codice}
+                io={io}
+                scarto={stanza.scarto}
                 persone={persone}
                 segnati={segnati}
                 scritte={scritte}

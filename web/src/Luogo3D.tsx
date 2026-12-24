@@ -4,6 +4,9 @@
 // cerca questi nodi per nome, e davanti è sempre +z.
 //   posto_1 ... posto_6    il punto della seduta (o del pavimento, con la proprietà in_piedi) dove sta una persona
 //   posto_lavagna          dove sta in piedi chi spiega
+//   ingresso               da dove si entra
+//   sosta_1, sosta_2 ...   dove si va a fare due passi
+//   ingombro_1, _2 ...     un mobile da non attraversare: il centro, con le proprietà largo e fondo in metri
 //   lavagna, schermo       due rettangoli piatti: dicono dove va l'immagine e quanto è grande, ma non si vedono
 //   tappeto_1, terra_1 ... _6, piano_1 ... _6, parete_1 ... _5, appeso_1, _2
 //                          dove vanno gli oggetti guadagnati studiando: ognuno in un punto del suo tipo
@@ -21,6 +24,8 @@ import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
+import { occupato, trovaStrada } from './percorsi.ts'
+import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
 
 const ALTEZZA_SEDUTA = 0.26 // da terra a sotto le cosce: chi si siede scende di tanto
@@ -32,6 +37,12 @@ const MEZZA_PERSONA = 0.62 // metri: quanto spazio lasciare di lato, con le brac
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
+
+const VELOCITA = 0.9 // metri al secondo
+const DISTANZA = 0.75 // metri: chi cammina si ferma se davanti ha un altro che cammina
+const LARGO_SEDUTA = 0.7 // metri: un pouf, da girarci attorno
+const OGNI = 60_000 // millisecondi: ogni quanto qualcuno può andare a fare due passi
+const A_SPASSO = 35_000 // e dopo quanti torna a sedersi
 
 // ---------- Leggere il file ----------
 
@@ -78,10 +89,10 @@ function preparaLuogo(scena: Object3D): Object3D {
 // ---------- I pezzi della scena ----------
 
 /** Mette qualcosa nel punto e nella direzione di un nodo del file. */
-function Presso({ nodo, scendi = 0, children }: { nodo: Object3D; scendi?: number; children: ReactNode }) {
+function Presso({ nodo, children }: { nodo: Object3D; children: ReactNode }) {
   return (
     <group
-      position={[nodo.position.x, nodo.position.y - scendi, nodo.position.z]}
+      position={[nodo.position.x, nodo.position.y, nodo.position.z]}
       quaternion={[nodo.quaternion.x, nodo.quaternion.y, nodo.quaternion.z, nodo.quaternion.w]}
     >
       {children}
@@ -130,7 +141,7 @@ export interface Libero {
  * Su uno schermo largo si vede tutto il luogo, com'è stato composto. Su uno stretto si inquadrano i posti da far
  * vedere: con poche persone le figure sono grandi.
  */
-function scegliInquadratura(scena: Object3D, posti: Object3D[], libero: Libero): [number, number] {
+function scegliInquadratura(scena: Object3D, posti: Vector3[], libero: Libero): [number, number] {
   const proporzioni = libero.largo / libero.alto
   if (proporzioni >= PROPORZIONI_STRETTE || posti.length === 0) {
     return [0, Math.tan(MathUtils.degToRad(APERTURA / 2)) * Math.max(1, PROPORZIONI / proporzioni)]
@@ -140,9 +151,9 @@ function scegliInquadratura(scena: Object3D, posti: Object3D[], libero: Libero):
   const dritto = Math.atan2(centro.x - camera.x, camera.z - centro.z)
   let sinistra = Infinity
   let destra = -Infinity
-  for (const { position } of posti) {
-    const verso = Math.atan2(position.x - camera.x, camera.z - position.z) - dritto
-    const margine = Math.atan(MEZZA_PERSONA / Math.hypot(position.x - camera.x, position.z - camera.z))
+  for (const posto of posti) {
+    const verso = Math.atan2(posto.x - camera.x, camera.z - posto.z) - dritto
+    const margine = Math.atan(MEZZA_PERSONA / Math.hypot(posto.x - camera.x, posto.z - camera.z))
     sinistra = Math.min(sinistra, verso - margine)
     destra = Math.max(destra, verso + margine)
   }
@@ -155,7 +166,7 @@ function scegliInquadratura(scena: Object3D, posti: Object3D[], libero: Libero):
 
 const SU = new Vector3(0, 1, 0)
 
-function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Object3D[]; libero: Libero }) {
+function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector3[]; libero: Libero }) {
   const fermo = useCalma()
   const attuale = useRef<[number, number] | null>(null)
 
@@ -240,27 +251,311 @@ function Oggetto({ nome, nuovo }: { nome: string; nuovo: boolean }) {
   )
 }
 
-interface Punto {
+// ---------- Le persone che si muovono ----------
+
+export interface InScena extends ProprietaAvatar {
+  chi: string // id della persona
+}
+
+/** Un punto dove qualcuno va: ci arriva in piedi, e se c'è una seduta si siede. */
+interface Meta {
+  nodo: string
+  piedi: Vector3
+  giro: number // radianti, da che parte si guarda
+  seduta: number | null // metri da terra
+  dietro: number // metri tra i piedi e il centro della seduta
+}
+
+function giroDi(nodo: Object3D): number {
+  const davanti = new Vector3(0, 0, 1).applyQuaternion(nodo.quaternion)
+  return Math.atan2(davanti.x, davanti.z)
+}
+
+/** I mobili e le sedute: non si muovono, e sono uguali per tutti. */
+function ostacoliDi(scena: Object3D): Ostacolo[] {
+  const trovati: Ostacolo[] = []
+  scena.traverse((nodo) => {
+    const { x, z } = nodo.position
+    if (nodo.name.startsWith('ingombro_')) {
+      trovati.push({ x, z, giro: giroDi(nodo), largo: nodo.userData.largo, fondo: nodo.userData.fondo })
+    } else if (/^posto_\d$/.test(nodo.name) && nodo.userData.in_piedi !== true) {
+      trovati.push({ x, z, giro: giroDi(nodo), largo: LARGO_SEDUTA, fondo: LARGO_SEDUTA })
+    }
+  })
+  return trovati
+}
+
+function metaDi(scena: Object3D, nome: string, ostacoli: Ostacolo[]): Meta {
+  const nodo = trova(scena, nome)
+  const giro = giroDi(nodo)
+  const piedi = nodo.position.clone()
+  if (!/^posto_\d$/.test(nome) || nodo.userData.in_piedi === true) {
+    return { nodo: nome, piedi, giro, seduta: null, dietro: 0 }
+  }
+  // i piedi stanno davanti alla seduta: tanto avanti da uscire dal letto o dal divano
+  let dietro = 0.34
+  while (dietro < 0.8 && occupato({ x: piedi.x, z: piedi.z }, ostacoli)) {
+    dietro += 0.02
+    piedi.set(nodo.position.x + Math.sin(giro) * dietro, 0, nodo.position.z + Math.cos(giro) * dietro)
+  }
+  return { nodo: nome, piedi, giro, seduta: nodo.position.y, dietro }
+}
+
+/** Dov'è una persona in questo momento e cosa sta facendo. Cambia a ogni fotogramma. */
+interface Cammino {
+  dove: Vector3
+  giro: number
+  strada: Punto[] // i punti ancora da raggiungere
+  verso: string | null // il nodo dove porta la strada
+  arrivato: string | null // il nodo dove si è fermata
+  seduto: boolean
+  aspetta: number // secondi: finisce di sedersi o di alzarsi
+  alzata: number // da 0 in piedi a 1 seduta: per tenere il nome sopra la testa
+  partito: boolean // chi aspetta il suo turno per entrare non si vede ancora
+}
+
+function giraVerso(cammino: Cammino, giro: number, secondi: number): number {
+  let manca = giro - cammino.giro
+  manca -= Math.round(manca / (2 * Math.PI)) * 2 * Math.PI // dalla parte più corta
+  cammino.giro += MathUtils.damp(0, manca, 7, secondi)
+  return Math.abs(manca)
+}
+
+/** Chi c'è da più tempo passa per primo: gli altri che camminano, se sono vicini, aspettano. */
+function devoAspettare(cammino: Cammino, cammini: Map<string, Cammino>): boolean {
+  for (const altro of cammini.values()) {
+    if (altro === cammino) {
+      return false
+    }
+    if (altro.strada.length > 0 && altro.dove.distanceTo(cammino.dove) < DISTANZA) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Un fotogramma di vita: si alza, cammina, si gira, si siede. */
+function avanza(
+  cammino: Cammino,
+  meta: Meta,
+  ostacoli: Ostacolo[],
+  cammini: Map<string, Cammino>,
+  secondi: number,
+) {
+  cammino.alzata = MathUtils.damp(cammino.alzata, cammino.seduto ? 1 : 0, 5, secondi)
+  if (cammino.aspetta > 0) {
+    cammino.aspetta -= secondi
+    return
+  }
+  if (cammino.arrivato === meta.nodo) {
+    return
+  }
+  if (cammino.seduto) {
+    cammino.seduto = false
+    cammino.arrivato = null
+    cammino.aspetta = DURATA_ALZARSI
+    return
+  }
+  if (cammino.verso !== meta.nodo) {
+    cammino.arrivato = null
+    cammino.strada = trovaStrada(cammino.dove, meta.piedi, ostacoli)
+    cammino.verso = meta.nodo
+  }
+  if (cammino.strada.length === 0) {
+    if (giraVerso(cammino, meta.giro, secondi) < 0.05) {
+      cammino.arrivato = meta.nodo
+      cammino.verso = null
+      cammino.seduto = meta.seduta !== null
+      cammino.aspetta = cammino.seduto ? DURATA_SEDERSI : 0
+    }
+    return
+  }
+  if (devoAspettare(cammino, cammini)) {
+    return
+  }
+  const [prossimo] = cammino.strada
+  const dx = prossimo.x - cammino.dove.x
+  const dz = prossimo.z - cammino.dove.z
+  const lontano = Math.hypot(dx, dz)
+  const storto = giraVerso(cammino, Math.atan2(dx, dz), secondi)
+  // prima si gira, poi va: girato dalla parte sbagliata camminerebbe all'indietro
+  const passo = Math.min(lontano, VELOCITA * secondi * Math.max(0, Math.cos(storto)))
+  if (lontano < 0.02) {
+    cammino.strada.shift()
+    return
+  }
+  cammino.partito = true
+  cammino.dove.x += (dx / lontano) * passo
+  cammino.dove.z += (dz / lontano) * passo
+  const vicino = Math.hypot(meta.piedi.x - cammino.dove.x, meta.piedi.z - cammino.dove.z) < 0.5
+  cammino.dove.y = MathUtils.damp(cammino.dove.y, vicino ? meta.piedi.y : 0, 8, secondi) // la pedana
+}
+
+/** Con "Less motion" nessuno cammina: si è già dove si deve stare. */
+function vaiSubito(cammino: Cammino, meta: Meta) {
+  cammino.dove.copy(meta.piedi)
+  cammino.giro = meta.giro
+  cammino.strada = []
+  cammino.verso = null
+  cammino.arrivato = meta.nodo
+  cammino.seduto = meta.seduta !== null
+  cammino.alzata = cammino.seduto ? 1 : 0
+  cammino.aspetta = 0
+}
+
+interface ProprietaPersona {
+  persona: InScena
+  meta: Meta
+  da: Meta | null // da dove arriva, null se c'era già. Conta solo la prima volta
+  ostacoli: Ostacolo[]
+  cammini: RefObject<Map<string, Cammino>> // quelli di tutti, per id della persona
+  suArrivo?: () => void
+}
+
+function Persona({ persona, meta, da, ostacoli, cammini, suArrivo }: ProprietaPersona) {
+  const fermo = useCalma()
+  const gruppo = useRef<Group>(null)
+  const [partenza] = useState(da ?? meta)
+  const [seduto, setSeduto] = useState(partenza.seduta !== null)
+  const cammino = useRef<Cammino>(null)
+
+  useFrame((_, passati) => {
+    if (cammino.current === null) {
+      cammino.current = {
+        dove: new Vector3(),
+        giro: 0,
+        strada: [],
+        verso: null,
+        arrivato: null,
+        seduto: false,
+        aspetta: 0,
+        alzata: 0,
+        partito: da === null,
+      }
+      vaiSubito(cammino.current, partenza)
+    }
+    const mio = cammino.current
+    cammini.current.set(persona.chi, mio)
+    if (fermo) {
+      vaiSubito(mio, meta)
+    } else {
+      avanza(mio, meta, ostacoli, cammini.current, Math.min(passati, 0.1))
+    }
+    if (mio.seduto !== seduto) {
+      setSeduto(mio.seduto)
+    }
+    gruppo.current!.visible = mio.partito || fermo
+    gruppo.current!.position.copy(mio.dove)
+    gruppo.current!.rotation.y = mio.giro
+    if (mio.arrivato === meta.nodo && suArrivo !== undefined) {
+      suArrivo()
+    }
+  })
+  useEffect(() => {
+    const tutti = cammini.current
+    return () => {
+      tutti.delete(persona.chi)
+    }
+  }, [cammini, persona.chi])
+
+  // ognuno compare quando ha i suoi pezzi: intanto il luogo e gli altri restano
+  return (
+    <group ref={gruppo}>
+      <SullaSeduta seduto={seduto} meta={meta}>
+        <Suspense fallback={null}>
+          <Avatar3D {...persona} seduto={seduto} />
+        </Suspense>
+      </SullaSeduta>
+    </group>
+  )
+}
+
+// provvisorio: sedersi e alzarsi li farà Avatar3D, con le proprietà `seduta` e `dietro`
+const DURATA_SEDERSI = 0.6
+const DURATA_ALZARSI = 0.6
+function SullaSeduta({ seduto, meta, children }: { seduto: boolean; meta: Meta; children: ReactNode }) {
+  const gruppo = useRef<Group>(null)
+  useFrame((_, passati) => {
+    const { position } = gruppo.current!
+    const secondi = Math.min(passati, 0.1)
+    position.y = MathUtils.damp(position.y, seduto ? meta.seduta! - ALTEZZA_SEDUTA : 0, 8, secondi)
+    position.z = MathUtils.damp(position.z, seduto ? -meta.dietro : 0, 8, secondi)
+  })
+  return <group ref={gruppo}>{children}</group>
+}
+
+function contaSoste(scena: Object3D): number {
+  let quante = 0
+  while (scena.getObjectByName('sosta_' + (quante + 1)) !== undefined) {
+    quante++
+  }
+  return quante
+}
+
+/** Un numero che sembra a caso, ma è lo stesso in tutti i browser. */
+function sorte(testo: string): number {
+  let numero = 2166136261
+  for (let i = 0; i < testo.length; i++) {
+    numero = Math.imul(numero ^ testo.charCodeAt(i), 16777619)
+  }
+  return (numero ^ (numero >>> 13)) >>> 0
+}
+
+/**
+ * Ogni minuto, se va bene, uno si alza e va a fare due passi. Chi e dove si ricava dall'ora del server: tutti vedono
+ * la stessa scena senza dirsi niente. Da soli capita un minuto su tre.
+ */
+function useSpasso(stanza: string, scarto: number, chi: string[], soste: number): [string, string] | null {
+  const [adesso, setAdesso] = useState(() => Date.now() + scarto)
+  useEffect(() => {
+    const giro = setInterval(() => setAdesso(Date.now() + scarto), 2000)
+    return () => clearInterval(giro)
+  }, [scarto])
+
+  if (soste === 0 || adesso % OGNI > A_SPASSO) {
+    return null
+  }
+  const caso = sorte(stanza + Math.floor(adesso / OGNI))
+  const inOrdine = [...chi].sort()
+  const scelto = caso % Math.max(3, inOrdine.length)
+  if (scelto >= inOrdine.length) {
+    return null
+  }
+  return [inOrdine[scelto], 'sosta_' + (((caso >>> 8) % soste) + 1)]
+}
+
+// ---------- Le scritte ----------
+
+interface Sopra {
   posto: number
   dove: Vector3
 }
 
-/** Metri sopra il punto da cui parte la persona. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
-function altezzaScritta(persona: ProprietaAvatar | null): number {
-  if (persona === null) {
-    return 0.6
-  }
+/** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
+function altezzaScritta(persona: ProprietaAvatar): number {
   if (persona.inMano?.cosa === 'cartello') {
     return 2.45
   }
   return 1.72
 }
 
+/** Dov'è adesso la testa di chi cammina, si alza o si siede. */
+function sopraLaTesta(cammino: Cammino, meta: Meta, persona: ProprietaAvatar): Vector3 {
+  const dove = cammino.dove.clone()
+  dove.y += altezzaScritta(persona)
+  if (meta.seduta !== null) {
+    dove.y += (meta.seduta - ALTEZZA_SEDUTA) * cammino.alzata
+    dove.x -= Math.sin(cammino.giro) * meta.dietro * cammino.alzata
+    dove.z -= Math.cos(cammino.giro) * meta.dietro * cammino.alzata
+  }
+  return dove
+}
+
 /**
  * Tiene ogni scritta della pagina sopra il suo punto della scena, dentro la parte libera. Se due si coprirebbero,
  * quella di chi sta dietro sale. `scritte` ha un figlio per posto.
  */
-function posaScritte(punti: Punto[], scritte: HTMLElement, libero: Libero, camera: Camera, tela: Size) {
+function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camera: Camera, tela: Size) {
   const daDavanti = [...punti]
   daDavanti.sort(
     (uno, altro) => camera.position.distanceTo(uno.dove) - camera.position.distanceTo(altro.dove),
@@ -292,11 +587,27 @@ function posaScritte(punti: Punto[], scritte: HTMLElement, libero: Libero, camer
   }
 }
 
-function Scritte(props: { punti: Punto[]; scritte: RefObject<HTMLElement | null>; libero: Libero }) {
+interface ProprietaScritte {
+  presenti: { posto: number; persona: InScena; meta: Meta }[]
+  vuoti: Sopra[]
+  cammini: RefObject<Map<string, Cammino>>
+  scritte: RefObject<HTMLElement | null>
+  libero: Libero
+}
+
+function Scritte({ presenti, vuoti, cammini, scritte, libero }: ProprietaScritte) {
   useFrame(({ camera, size }) => {
-    if (props.scritte.current !== null) {
-      posaScritte(props.punti, props.scritte.current, props.libero, camera, size)
+    if (scritte.current === null) {
+      return
     }
+    const punti = [...vuoti]
+    for (const { posto, persona, meta } of presenti) {
+      const cammino = cammini.current.get(persona.chi)
+      if (cammino !== undefined) {
+        punti.push({ posto, dove: sopraLaTesta(cammino, meta, persona) })
+      }
+    }
+    posaScritte(punti, scritte.current, libero, camera, size)
   })
   return null
 }
@@ -305,10 +616,14 @@ function Scritte(props: { punti: Punto[]; scritte: RefObject<HTMLElement | null>
 
 // resta in memoria: andando alla lavagna e tornando non si riscarica. Ce n'è sempre uno solo
 let ultimo: string | null = null
+let ultimaStanza: string | null = null // la prima volta io entro a piedi, tornando dalla lavagna sono già seduto
 
 interface Proprieta {
   quale: string // id del luogo
-  persone: (ProprietaAvatar | null)[] // una per posto; null = posto vuoto
+  stanza: string // il codice
+  io: string
+  scarto: number // l'ora del server meno la nostra, in millisecondi
+  persone: (InScena | null)[] // una per posto; null = posto vuoto
   segnati: number[] // i posti vuoti che hanno una scritta: chi sta squillando, e quello per invitare
   scritte: RefObject<HTMLElement | null> // grande come la tela: il figlio numero 0 è la scritta del primo posto
   libero: Libero
@@ -320,7 +635,7 @@ interface Proprieta {
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
 export function Luogo3D(props: Proprieta) {
-  const { quale, persone, spiega, oggetti } = props
+  const { quale, stanza, io, scarto, persone, spiega, oggetti } = props
   const indirizzo = indirizzoModello('luogo_' + quale)
   const modello = useGLTF(indirizzo, false)
   const scena = useMemo(() => preparaLuogo(modello.scene), [modello])
@@ -334,34 +649,84 @@ export function Luogo3D(props: Proprieta) {
     ultimo = indirizzo
   }, [indirizzo])
 
-  const daVedere: Object3D[] = []
-  const punti: Punto[] = []
+  const ostacoli = useMemo(() => ostacoliDi(scena), [scena])
+  const cammini = useRef(new Map<string, Cammino>())
+  const [entroAdesso] = useState(() => ultimaStanza !== stanza)
+  const [appenaAperta, setAppenaAperta] = useState(true)
+  useEffect(() => {
+    ultimaStanza = stanza
+    // chi c'è nel primo secondo c'era già, chi arriva dopo entra a piedi
+    const attesa = setTimeout(() => setAppenaAperta(false), 1000)
+    return () => clearTimeout(attesa)
+  }, [stanza])
+
+  const chi: string[] = []
+  const dentro: InScena[] = []
+  for (const persona of persone) {
+    if (persona !== null) {
+      chi.push(persona.chi)
+      dentro.push({ chi: persona.chi, avatar: persona.avatar })
+    }
+  }
+  // chi se ne va non sparisce: esce a piedi
+  const [prima, setPrima] = useState(dentro)
+  const [uscenti, setUscenti] = useState<InScena[]>([])
+  const cambiati = prima.length !== chi.length || prima.some((persona) => !chi.includes(persona.chi))
+  if (cambiati) {
+    setPrima(dentro)
+    setUscenti([...uscenti, ...prima].filter((persona) => !chi.includes(persona.chi)))
+  }
+  const spasso = useSpasso(stanza, scarto, chi, contaSoste(scena))
+
+  const daVedere: Vector3[] = []
+  const vuoti: Sopra[] = []
+  const presenti = []
   const seduti = []
   for (let posto = 0; posto < persone.length; posto++) {
     const persona = persone[posto]
-    if (persona === null && !props.segnati.includes(posto)) {
-      continue
-    }
-    let nodo = trova(scena, 'posto_' + (posto + 1))
-    if (posto === spiega) {
-      nodo = trova(scena, 'posto_lavagna')
-    }
-    daVedere.push(nodo)
-    const seduto = posto !== spiega && nodo.userData.in_piedi !== true
-    const scendi = seduto ? ALTEZZA_SEDUTA : 0
-    const dove = nodo.position.clone()
-    dove.y += altezzaScritta(persona) - scendi
-    punti.push({ posto, dove })
+    const seduta = metaDi(scena, 'posto_' + (posto + 1), ostacoli)
     if (persona === null) {
+      if (props.segnati.includes(posto)) {
+        const { position } = trova(scena, seduta.nodo)
+        daVedere.push(position)
+        vuoti.push({ posto, dove: position.clone().add(new Vector3(0, 0.34, 0)) })
+      }
       continue
     }
-    // ognuno compare quando ha i suoi pezzi: intanto il luogo e gli altri restano
+    let meta = seduta
+    if (posto === spiega) {
+      meta = metaDi(scena, 'posto_lavagna', ostacoli)
+    } else if (spasso !== null && spasso[0] === persona.chi && !persona.inMano && !persona.mano) {
+      meta = metaDi(scena, spasso[1], ostacoli)
+      daVedere.push(seduta.piedi)
+    }
+    daVedere.push(meta.piedi)
+    presenti.push({ posto, persona, meta })
+    const arriva = appenaAperta ? persona.chi === io && entroAdesso : true
     seduti.push(
-      <Presso nodo={nodo} scendi={scendi} key={'posto ' + posto}>
-        <Suspense fallback={null}>
-          <Avatar3D {...persona} seduto={seduto} />
-        </Suspense>
-      </Presso>,
+      <Persona
+        key={persona.chi}
+        persona={persona}
+        meta={meta}
+        da={arriva ? metaDi(scena, 'ingresso', ostacoli) : null}
+        ostacoli={ostacoli}
+        cammini={cammini}
+      />,
+    )
+  }
+
+  for (const persona of uscenti) {
+    const porta = metaDi(scena, 'ingresso', ostacoli)
+    seduti.push(
+      <Persona
+        key={persona.chi}
+        persona={persona}
+        meta={porta}
+        da={porta}
+        ostacoli={ostacoli}
+        cammini={cammini}
+        suArrivo={() => setUscenti((altri) => altri.filter((altro) => altro.chi !== persona.chi))}
+      />,
     )
   }
 
@@ -380,12 +745,18 @@ export function Luogo3D(props: Proprieta) {
     <>
       <primitive object={scena} dispose={null} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} />
-      <Scritte punti={punti} scritte={props.scritte} libero={props.libero} />
       <LuciDelLuogo scena={scena} />
       <Superficie nodo={trova(scena, 'lavagna')} immagine={props.lavagna} />
       <Superficie nodo={trova(scena, 'schermo')} immagine={video} />
       {seduti}
       {appoggiati}
+      <Scritte
+        presenti={presenti}
+        vuoti={vuoti}
+        cammini={cammini}
+        scritte={props.scritte}
+        libero={props.libero}
+      />
     </>
   )
 }
