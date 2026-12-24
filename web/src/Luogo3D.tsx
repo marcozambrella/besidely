@@ -35,7 +35,7 @@ const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
 const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
 const MEZZA_PERSONA = 0.5 // metri: quanto spazio lasciare di lato
-const INDIETRO = 0.25 // sul telefono in piedi, da più lontano chi sta in fondo è grande quasi come chi è davanti
+const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.09 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
@@ -183,7 +183,7 @@ function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector
     const inPiedi = libero.alto > libero.largo
     const centro = trova(scena, 'centro').position
     const daDove = trova(scena, 'camera').position.clone()
-    daDove.lerp(centro, inPiedi ? -INDIETRO : 0)
+    daDove.z += inPiedi ? INDIETRO : 0 // senza alzarsi: sopra c'è il soffitto
     const [giro, apertura] = scegliInquadratura(scena, daDove, posti, libero)
     if (attuale.current === null || fermo) {
       attuale.current = [giro, apertura]
