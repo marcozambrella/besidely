@@ -1,10 +1,11 @@
 // Le statistiche: ogni giorno è una pila di libri sull'asse, un libro ogni quarto d'ora studiato.
-// Sotto, le ultime cinque settimane, le streak e gli oggetti della stanza personale.
+// Sotto, le ultime cinque settimane, materie e modalità, le streak e gli oggetti della stanza personale.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { leggiGruppi, leggiProfilo, leggiProgressi } from './api.ts'
 import type { Gruppo, Profilo, Progressi } from './api.ts'
 import { Fiamma, Icona, Scena } from './Pezzi.tsx'
+import { NOMI_MODALITA } from './modalita.ts'
 import { Ritratto } from './Ritratto.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
 import { useUtente } from './contesto.ts'
@@ -85,6 +86,7 @@ export default function Statistiche() {
           <Pile giorni={settimana.giorni} tutte={tutte} obiettivo={dati.progressi.obiettivo_minuti} />
           <main className="schede">
             <CinqueSettimane tutte={tutte} ore={dati.profilo.ore} />
+            <Divisi progressi={dati.progressi} />
             <Streak {...dati} />
             <div className="cartellino">
               <StanzaMese
@@ -171,26 +173,65 @@ function Pila({ giorno }: { giorno: Giorno }) {
 // ---------- Le schede ----------
 
 function CinqueSettimane({ tutte, ore }: { tutte: SettimanaStudio[]; ore: number }) {
-  let massimo = 1
-  for (const settimana of tutte) {
-    massimo = Math.max(massimo, settimana.minuti)
-  }
   return (
-    <section className="cartellino cinque">
+    <section className="cartellino tempi">
       <h3>Last {SETTIMANE} weeks</h3>
-      <ul>
-        {tutte.map((settimana) => (
-          <li key={settimana.nome}>
-            <span>{settimana.nome}</span>
-            <strong>{durata(settimana.minuti)}</strong>
-            <span className="barra" style={{ width: (settimana.minuti / massimo) * 100 + '%' }} />
-          </li>
-        ))}
-      </ul>
+      <Barre righe={tutte} />
       <p>
         {ore} {ore === 1 ? 'hour' : 'hours'} since you joined.
       </p>
     </section>
+  )
+}
+
+/** Gli stessi minuti divisi in due modi. 35 giorni esatti: la scheda delle settimane parte da un lunedì. */
+function Divisi({ progressi }: { progressi: Progressi }) {
+  const materie: Riga[] = []
+  for (const { materia, minuti } of progressi.per_materia) {
+    materie.push({ nome: materia === null ? 'No course' : materia, minuti })
+  }
+  const modalita: Riga[] = []
+  for (const divisa of progressi.per_modalita) {
+    modalita.push({ nome: NOMI_MODALITA[divisa.modalita], minuti: divisa.minuti })
+  }
+  return (
+    <>
+      {materie.length > 0 && (
+        <section className="cartellino tempi">
+          <h3>Subjects, last 35 days</h3>
+          <Barre righe={materie} />
+        </section>
+      )}
+      {modalita.length > 0 && (
+        <section className="cartellino tempi">
+          <h3>Study modes, last 35 days</h3>
+          <Barre righe={modalita} />
+        </section>
+      )}
+    </>
+  )
+}
+
+interface Riga {
+  nome: string
+  minuti: number
+}
+
+function Barre({ righe }: { righe: Riga[] }) {
+  let massimo = 1
+  for (const riga of righe) {
+    massimo = Math.max(massimo, riga.minuti)
+  }
+  return (
+    <ul>
+      {righe.map((riga) => (
+        <li key={riga.nome}>
+          <span>{riga.nome}</span>
+          <strong>{durata(riga.minuti)}</strong>
+          <span className="barra" style={{ width: (riga.minuti / massimo) * 100 + '%' }} />
+        </li>
+      ))}
+    </ul>
   )
 }
 

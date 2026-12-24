@@ -488,6 +488,8 @@ export interface Progressi {
   minuti_oggi: number
   obiettivo_minuti: number
   calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
+  per_materia: { materia: string | null; minuti: number }[] // null = senza un corso
+  per_modalita: { modalita: Modalita; minuti: number }[]
   mascotte: Mascotte
   stanza_mese: StanzaMese
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]

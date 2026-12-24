@@ -191,20 +191,20 @@
 .schede h3 {
   font-size: 1.35rem;
 }
-.cinque,
+.tempi,
 .streak {
   display: grid;
   gap: 0.8rem;
 }
-.cinque ul {
+.tempi ul {
   display: grid;
   gap: 0.7rem;
 }
-.cinque li {
+.tempi li {
   display: grid;
   grid-template-columns: 1fr auto;
 }
-.cinque .barra {
+.tempi .barra {
   grid-column: 1 / -1;
   height: 0.8rem;
   border-radius: 0 0.25rem 0.25rem 0;
