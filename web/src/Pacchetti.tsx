@@ -18,7 +18,6 @@ import type {
   Oggetto,
   Pacchetti,
   Pacchetto,
-  Progressi,
   TipoPacchetto,
 } from './api.ts'
 import { CartellinoRarita, Finestra, FotoOggetto, Icona, Monete } from './Pezzi.tsx'
@@ -47,8 +46,6 @@ function FotoPacchetto({ tipo, aperto }: { tipo: TipoPacchetto; aperto?: boolean
 
 // ---------- Il banco ----------
 
-type ConRegalo = Progressi & { regalo_compleanno: boolean } // via appena il campo è in api.ts
-
 /** Quello che si guarda da vicino: un pacchetto in vendita, oppure quello di una missione. */
 interface Guardato {
   pacchetto: Pacchetto
@@ -68,7 +65,7 @@ export function Banco({ dopo }: { dopo: () => void }) {
       .then(setDati)
       .catch((guasto) => setErrore(messaggioDi(guasto)))
     leggiProgressi()
-      .then((progressi) => setRegalo((progressi as ConRegalo).regalo_compleanno))
+      .then((progressi) => setRegalo(progressi.regalo_compleanno))
       .catch(() => {}) // senza progressi manca solo il regalo, il negozio funziona
   }, [])
 
