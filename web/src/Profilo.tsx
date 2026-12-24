@@ -705,7 +705,9 @@ function Impostazioni() {
       )}
       <p role="status">{risposta}</p>
 
-      <p className="aiuto">You're logged in as {utente.email}</p>
+      <p className="aiuto">
+        You're logged in as {utente.email}. <Link to="/privacy">What we save and who sees it</Link>
+      </p>
       <div className="fila">
         <button
           className="bottone chiaro"

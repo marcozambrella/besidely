@@ -53,6 +53,9 @@
 .altrimenti {
   margin-top: 1.2rem;
 }
+.altrimenti + .altrimenti {
+  margin-top: 0.5rem;
+}
 .altrimenti a {
   font-weight: 900;
   color: var(--blu);

@@ -15,6 +15,7 @@ import Gruppo from './Gruppo.tsx'
 import Negozio from './Negozio.tsx'
 import { Palazzo } from './Palazzo.tsx'
 import Pesca from './Pesca.tsx'
+import Privacy from './Privacy.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
 import { Fotografo } from './Ritratto.tsx'
@@ -46,8 +47,9 @@ export default function App() {
     <BrowserRouter>
       <DaCapo />
       <Filtri />
+      <Palazzo />
       <Routes>
-        {/* la demo sta fuori da tutto il resto: non deve aspettare il server */}
+        {/* questi due stanno fuori da tutto il resto: non devono aspettare il server */}
         <Route
           path="/demo"
           element={
@@ -56,15 +58,8 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route
-          path="*"
-          element={
-            <>
-              <Palazzo />
-              <ConAccesso />
-            </>
-          }
-        />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="*" element={<ConAccesso />} />
       </Routes>
     </BrowserRouter>
   )
