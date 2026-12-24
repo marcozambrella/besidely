@@ -99,8 +99,8 @@ class Amico:
         self.intestazione = {"Authorization": "Bearer " + self.token}
         self.ricevuti = []  # i messaggi arrivati con l'ultimo `leggi`
 
-    def crea(self, modalita_scelta: str = "sprint", impostazioni: dict | None = None, id_gruppo=None) -> str:
-        dati = {"nome": "Bio study", "modalita": modalita_scelta, "id_gruppo": id_gruppo}
+    def crea(self, modalita_scelta: str = "sprint", impostazioni: dict | None = None, id_aula=None) -> str:
+        dati = {"nome": "Bio study", "modalita": modalita_scelta, "id_aula": id_aula}
         if impostazioni is not None:
             dati["impostazioni"] = impostazioni
         risposta = client.post("/api/stanze", json=dati, headers=self.intestazione)
@@ -249,7 +249,7 @@ def test_luogo_della_stanza():
 def test_nella_stanza_di_un_gruppo_vale_il_luogo_del_gruppo():
     ana = Amico("Ana")
     gruppo = client.post("/api/gruppi", json={"nome": "Bio Squad"}, headers=ana.intestazione).json()
-    dati = {"nome": "Bio study", "modalita": "sprint", "luogo": "parigi", "id_gruppo": gruppo["id"]}
+    dati = {"nome": "Bio study", "modalita": "sprint", "luogo": "parigi", "id_aula": gruppo["id_aula"]}
     codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
     assert ana.entra(codice)["stato"]["luogo"] == "parigi"  # il gruppo non ha ancora scelto
 
@@ -262,9 +262,46 @@ def test_nella_stanza_di_un_gruppo_vale_il_luogo_del_gruppo():
     assert ana.entra(codice)["stato"]["luogo"] == "lofi"
 
 
+def test_senza_scegliere_si_torna_nell_ultimo_luogo():
+    ana = Amico("Ana")
+    codice = ana.crea("libera")
+    assert ana.entra(codice)["stato"]["luogo"] == stanze.LUOGO_DI_PARTENZA
+    se_ne_vanno(ana)
+    dati = {"nome": "Bio study", "modalita": "libera", "luogo": "parigi"}
+    codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
+    # non è ancora entrata e cambia idea: vale l'ultima scelta
+    dati["luogo"] = "spagna"
+    assert client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"] == codice
+    assert ana.entra(codice)["stato"]["luogo"] == "spagna"
+    se_ne_vanno(ana)
+    assert le_mie_aule(ana)[0]["luogo"] == "spagna"
+    assert ana.entra(ana.crea("libera"))["stato"]["luogo"] == "spagna"
+
+
+def le_mie_aule(amico: Amico) -> list[dict]:
+    return client.get("/api/aule", headers=amico.intestazione).json()
+
+
+def aula_del_gruppo(amico: Amico, id_gruppo: str) -> str:
+    for gruppo in client.get("/api/gruppi", headers=amico.intestazione).json():
+        if gruppo["id"] == id_gruppo:
+            return gruppo["id_aula"]
+    raise AssertionError("non è nel gruppo")
+
+
+def aula_con(amico: Amico, *altri: Amico) -> str:
+    """L'aula di queste persone, scelte dalla pagina."""
+    persone = []
+    for altro in altri:
+        persone.append(altro.id)
+    risposta = client.post("/api/aule", json={"persone": persone}, headers=amico.intestazione)
+    assert risposta.status_code == 200, risposta.text
+    return risposta.json()["id"]
+
+
 def studia_insieme(amico: Amico, id_gruppo: str, modalita_scelta: str = "libera") -> str:
     """Il pulsante del gruppo."""
-    return amico.crea(modalita_scelta, id_gruppo=id_gruppo)
+    return amico.crea(modalita_scelta, id_aula=aula_del_gruppo(amico, id_gruppo))
 
 
 def stanza_del_gruppo(amico: Amico) -> str | None:
@@ -529,7 +566,7 @@ def test_chiamata_senza_risposta_o_rifiutata():
         client.delete(f"/api/inviti/{codice}", headers=ben.intestazione)
         assert squilla(ben) == []
     # aprire un'altra stanza non serve ad aggirare la pausa
-    altro_codice = ana.crea("flow")
+    altro_codice = ana.crea("flow", id_aula=aula_con(ana, ben))
     ana.entra(altro_codice)
     assert chiama(altro_codice, ana, ben) == "troppo_veloce"
     # può comunque ripensarci ed entrare. Rifiutare due volte, o un codice inventato, non rompe niente
@@ -582,23 +619,60 @@ def test_nella_stanza_di_gruppo_si_chiama_tutto_il_gruppo():
     ben.entra(codice_libero)
     assert chiama(codice_libero, ben, cleo) == "non_amici"  # fuori dalla stanza del gruppo non cambia niente
 
-    codice = ben.crea("flow", id_gruppo=id_gruppo)
+    codice = studia_insieme(ben, id_gruppo)
     ben.entra(codice)
-    assert chiama(codice, ben, ana, cleo, dario) == "ok"
+    assert chiama(codice, ben, ana, cleo) == "ok"  # con Cleo non è amico, ma sono nello stesso gruppo
     assert squilla(cleo)[0]["da"]["soprannome"] == "Ben"
     assert len(squilla(ana)) == 1
-    assert len(squilla(dario)) == 1  # gli amici si possono chiamare anche qui
-    # Dario è dentro ma non è del gruppo: non può far squillare chi non conosce
-    dario.entra(codice)
-    client.delete(f"/api/inviti/{codice}", headers=cleo.intestazione)
-    assert chiama(codice, dario, cleo) == "non_amici"
-    assert chiama(codice, ben, Amico("Eva")) == "non_amici"
+
+
+def test_in_un_gruppo_non_entra_nessuno_da_fuori():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    dario = Amico("Dario")
+    diventano_amici(ana, dario)
+    codice = studia_insieme(ana, id_gruppo)
+    ana.entra(codice)
+    # nemmeno un amico di chi comanda, nemmeno col codice, nemmeno se è già stato invitato nel gruppo
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": dario.id}, headers=ana.intestazione)
+    assert chiama(codice, ana, dario) == "solo_del_gruppo"
+    assert squilla(dario) == []
+    risposta = client.get(f"/api/stanze/{codice}", headers=dario.intestazione)
+    assert [risposta.status_code, risposta.json()["detail"]["codice"]] == [403, "solo_del_gruppo"]
+    assert dario.entra(codice)["codice"] == "solo_del_gruppo"
+    with pytest.raises(WebSocketDisconnect) as chiusura:
+        dario.canale.receive_json()
+    assert chiusura.value.code == stanze.CHIUSURA_DEFINITIVA
+    # e chi non ne fa parte non può nemmeno aprirla
+    dati = {"nome": "Bio study", "modalita": "libera", "id_aula": aula_del_gruppo(ana, id_gruppo)}
+    risposta = client.post("/api/stanze", json=dati, headers=dario.intestazione)
+    assert [risposta.status_code, risposta.json()["detail"]["codice"]] == [404, "aula_sconosciuta"]
+
+    # quando accetta l'invito entra come gli altri, e l'aula resta quella del gruppo
+    prima = stato_di(codice)["id_aula"]
+    client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=dario.intestazione)
+    assert dario.entra(codice)["tipo"] == "benvenuto"
+    assert [stato_di(codice)["id_aula"], stato_di(codice)["id_gruppo"]] == [prima, id_gruppo]
+
+
+def test_chi_e_bloccato_entra_lo_stesso_nella_stanza_del_gruppo():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    client.post(f"/api/amici/{ben.id}/blocca", headers=ana.intestazione)
+    codice = studia_insieme(ana, id_gruppo)
+    ana.entra(codice)
+    # la chiamata di Ana non gli arriva, quella di Cleo sì anche se comanda Ana
+    assert chiama(codice, ana, ben) == "ok"
+    assert squilla(ben) == []
+    cleo.entra(codice)
+    passano(stanze.SECONDI_INVITO)
+    assert chiama(codice, cleo, ben) == "ok"
+    assert len(squilla(ben)) == 1
+    assert ben.entra(codice)["tipo"] == "benvenuto"
 
 
 def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
-    codice = ben.crea("flow", id_gruppo=id_gruppo)
+    codice = studia_insieme(ben, id_gruppo)
     ben.entra(codice)
     assert chiama(codice, ben, cleo) == "ok"  # Ben non viene a sapere del blocco
     assert squilla(cleo) == []
@@ -607,7 +681,7 @@ def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
 
     # la stanza di un'altra persona non cambia niente: conta chi sta chiamando
     se_ne_vanno(ben)
-    codice = ana.crea("flow", id_gruppo=id_gruppo)
+    codice = studia_insieme(ana, id_gruppo)
     ana.entra(codice)
     ben.entra(codice)
     assert chiama(codice, ben, cleo) == "ok"
@@ -618,7 +692,7 @@ def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
 
     # vale anche al contrario: chi ha bloccato non può chiamare la persona bloccata
     se_ne_vanno(ana, ben)
-    codice = cleo.crea("flow", id_gruppo=id_gruppo)
+    codice = studia_insieme(cleo, id_gruppo)
     cleo.entra(codice)
     assert chiama(codice, cleo, ben) == "ok"
     assert squilla(ben) == []
@@ -889,10 +963,10 @@ def test_uno_schermo_alla_volta_e_solo_col_permesso():
 def test_fine_della_sessione_condivisa(monkeypatch):
     chiamate = []
 
-    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
-        chiamate.append((codice_stanza, id_presenti, id_gruppo))
+    def finta(codice_stanza: str, id_presenti: list[str], id_aula: str) -> None:
+        chiamate.append((codice_stanza, id_presenti, id_aula))
 
-    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
+    monkeypatch.setattr(progressi, "segna_studio", finta)
     codice, ana, ben, cleo = in_tre()
     cleo.cade()  # chi non c'è alla fine non conta
     stanze.stanze_aperte[codice]["timer"]["fase"] = "fine"
@@ -902,7 +976,7 @@ def test_fine_della_sessione_condivisa(monkeypatch):
     while finita["tipo"] != "sessione_finita":
         finita = ben.canale.receive_json()
     assert finita["presenti"] == [ana.id, ben.id]
-    assert chiamate == [(codice, [ana.id, ben.id], None)]  # una volta sola
+    assert chiamate == [(codice, [ana.id, ben.id], stato_di(codice)["id_aula"])]  # una volta sola
 
 
 def apre_sessione(amico: Amico, codice: str, secondi: int, modalita_scelta: str = "sprint") -> str:
@@ -950,13 +1024,13 @@ def test_la_streak_di_gruppo_cresce_solo_nella_stanza_del_gruppo():
     dati = {"nome": "Bio Squad", "invitati": [ben.id, cleo.id]}
     gruppo = client.post("/api/gruppi", json=dati, headers=ana.intestazione).json()
 
-    stanza_del_gruppo = {"nome": "Bio study", "modalita": "sprint", "id_gruppo": gruppo["id"]}
+    stanza_del_gruppo = {"nome": "Bio study", "modalita": "sprint", "id_aula": gruppo["id_aula"]}
 
     # chi non ha ancora accettato, o non c'entra niente, non può aprire la stanza del gruppo
     for estraneo in [ben, Amico("Dario")]:
         risposta = client.post("/api/stanze", json=stanza_del_gruppo, headers=estraneo.intestazione)
         assert risposta.status_code == 404
-        assert risposta.json()["detail"]["codice"] == "gruppo_sconosciuto"
+        assert risposta.json()["detail"]["codice"] == "aula_sconosciuta"
     for amico in [ben, cleo]:
         client.post(f"/api/gruppi/{gruppo['id']}/accetta", headers=amico.intestazione)
 
@@ -1519,13 +1593,13 @@ async def finiscono_i_lavori() -> None:
     await asyncio.gather(*stanze.compiti_in_corso)
 
 
-def test_open_room_si_conta_ogni_mezzo_minuto(monkeypatch):
+def test_si_conta_ogni_mezzo_minuto_in_ogni_modalita(monkeypatch):
     chiamate = []
 
-    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
+    def finta(codice_stanza: str, id_presenti: list[str], id_aula: str) -> None:
         chiamate.append(id_presenti)
 
-    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
+    monkeypatch.setattr(progressi, "segna_studio", finta)
     codice, ana, ben, cleo = in_tre("libera")
     passano(30)
     passano(10)  # non è ancora ora
@@ -1533,7 +1607,7 @@ def test_open_room_si_conta_ogni_mezzo_minuto(monkeypatch):
         cleo.fa("esci")
     passano(20)
     ben.cade()
-    passano(30)  # da soli non è studio insieme
+    passano(30)  # chi resta solo nell'aula di tre non sta studiando insieme
     client.portal.call(finiscono_i_lavori)
     assert chiamate == [[ana.id, ben.id, cleo.id], [ana.id, ben.id]]
 
@@ -1541,7 +1615,14 @@ def test_open_room_si_conta_ogni_mezzo_minuto(monkeypatch):
     ana.fa("modalita", modalita="sprint")
     passano(30)
     client.portal.call(finiscono_i_lavori)
-    assert len(chiamate) == 2
+    assert chiamate[2:] == [[ana.id, ben.id]]
+
+    # nella propria aula invece conta anche da soli
+    dora = Amico("Dora")
+    dora.entra(dora.crea("sprint"))
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    assert [dora.id] in chiamate[3:]
 
 
 def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
@@ -1558,7 +1639,7 @@ def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
 def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
     """Con il vero progressi.py: streak di coppia, streak del gruppo e bonus."""
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
-    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    codice = studia_insieme(ana, id_gruppo)
     sessioni = {}
     # il server perdona mezzo minuto: chi resta cinque minuti li ha di sicuro al controllo prima di uscire
     for amico, secondi in [(ana, 270), (ben, 200), (cleo, 60)]:
@@ -1584,70 +1665,138 @@ def oggetti_in_scena(codice: str) -> list[str]:
     return stato_di(codice)["stanza_mese"]["oggetti"]
 
 
-def regala(amico: Amico, oggetto: str) -> None:
-    """Un oggetto nella stanza personale, come se lo avesse vinto questo mese."""
-    mese = client.get("/api/progressi", headers=amico.intestazione).json()["stanza_mese"]["mese"]
-    with Database() as db:
-        db.esegui("INSERT INTO oggetti_stanza (id_utente, mese, oggetto) VALUES (?, ?, ?)", (amico.id, mese, oggetto))
+def studiano_abbastanza(codice: str, *amici: Amico) -> None:
+    for amico in amici:
+        apre_sessione(amico, codice, 270, "libera")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
 
 
-def test_gli_oggetti_sono_quelli_della_streak_giusta():
+def test_la_stanza_passa_all_aula_di_chi_c_e():
+    """Da sola, in due, in tre: ogni volta un'altra aula con i suoi oggetti, ma sempre la stessa chiamata."""
     ana = Amico("Ana")
     ben = Amico("Ben")
     cleo = Amico("Cleo")
-    regala(ana, "lampada")
-    regala(ben, "pianta")
     diventano_amici(ana, ben)
+    diventano_amici(ben, cleo)
     codice = ana.crea("libera")
     ana.entra(codice)
-    assert oggetti_in_scena(codice) == ["lampada"]  # da sola: i suoi
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    assert stato_di(codice)["id_aula"] is None
+    studiano_abbastanza(codice, ana)
+    di_ana = oggetti_in_scena(codice)
+    assert len(di_ana) == 1  # arriva mentre si studia, anche da soli
+    assert le_mie_aule(ana)[0]["stanza_mese"]["oggetto_di_oggi"] == di_ana[0]
 
     ben.entra(codice)
-    assert oggetti_in_scena(codice) == ["lampada"]  # con Ben non c'è ancora una streak: restano quelli di chi comanda
-
-    # appena il giorno insieme conta, la scena passa agli oggetti della coppia, e il primo è appena arrivato
-    apre_sessione(ana, codice, 270, "libera")
-    apre_sessione(ben, codice, 270, "libera")
-    passano(30)
-    client.portal.call(finiscono_i_lavori)
-    della_coppia = client.get("/api/amici", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
+    in_due = stato_di(codice)["id_aula"]
+    assert in_due == aula_con(ben, ana)
+    assert oggetti_in_scena(codice) == []
+    assert ben.ricevuto("stato")["stato"]["id_aula"] == in_due
+    studiano_abbastanza(codice, ana, ben)
+    della_coppia = oggetti_in_scena(codice)
     assert len(della_coppia) == 1
-    assert oggetti_in_scena(codice) == della_coppia
-    assert ben.ricevuto("stato")["stato"]["stanza_mese"]["oggetti"] == della_coppia
+    assert client.get("/api/amici", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"] == della_coppia
 
+    # Cleo la aggiunge Ben: con Ana non è nemmeno amica
+    assert chiama(codice, ben, cleo) == "ok"
     cleo.entra(codice)
-    assert oggetti_in_scena(codice) == ["lampada"]  # in tre: di chi comanda
-    ana.fa("ruolo", id_utente=ben.id, ruolo="host")
-    assert oggetti_in_scena(codice) == ["pianta"]
+    in_tre_id = stato_di(codice)["id_aula"]
+    assert in_tre_id not in [None, in_due]
+    assert oggetti_in_scena(codice) == []
+    for amico in [ana, ben, cleo]:
+        aula = le_mie_aule(amico)[0]
+        assert [aula["id"], aula["codice_stanza"], len(aula["dentro"])] == [in_tre_id, codice, 3]
+    assert list(disegno_di(codice)) == ["a1"]  # la lavagna è ancora quella
 
-    # Ben vince un oggetto chiudendo la sua sessione: il sito lo dice e la scena si aggiorna
-    regala(ben, "poster")
-    assert oggetti_in_scena(codice) == ["pianta"]
-    ben.fa("oggetti")
-    assert oggetti_in_scena(codice) == ["pianta", "poster"]
+    # chi esce, cade o rientra non cambia l'aula, e nelle altre se ne può aprire una nuova
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    ben.cade()
+    assert stato_di(codice)["id_aula"] == in_tre_id
+    ben.entra(codice)
+    cleo.entra(codice)
+    assert stato_di(codice)["id_aula"] == in_tre_id
+    assert ben.crea("libera", id_aula=in_due) != codice
+    assert ana.crea("libera", id_aula=in_tre_id) == codice
+
+    # dopo un riavvio la stanza è ancora nella sua aula
+    passano(1)
+    stanze.stanze_aperte.clear()
+    assert client.get(f"/api/stanze/{codice}", headers=ana.intestazione).json()["id_aula"] == in_tre_id
+
+
+def test_nell_aula_di_due_chi_arriva_dopo_trova_la_stessa_stanza():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    diventano_amici(ana, ben)
+    in_due = aula_con(ana, ben)
+    codice = ana.crea("libera", id_aula=in_due)
+    ana.entra(codice)
+    assert ben.crea("sprint", id_aula=in_due) == codice
+    ben.entra(codice)
+    assert [stato_di(codice)["id_aula"], stato_di(codice)["modalita"]] == [in_due, "libera"]
+    # tolta l'amicizia l'aula non c'è più, ma chi sta parlando non viene buttato fuori
+    client.delete(f"/api/amici/{ben.id}", headers=ana.intestazione)
+    studiano_abbastanza(codice, ana, ben)
+    ana.fa("chat", testo="hi")
+    assert ben.ricevuto("chat")["testo"] == "hi"
+    dati = {"nome": "Bio study", "modalita": "libera", "id_aula": in_due}
+    risposta = client.post("/api/stanze", json=dati, headers=ana.intestazione)
+    assert risposta.json()["detail"]["codice"] == "aula_sconosciuta"
+
+
+def test_entrano_in_quattro_nello_stesso_istante():
+    ana = Amico("Ana")
+    codice = ana.crea("libera")
+    ana.entra(codice)
+    altri = []
+    for nome in ["Ben", "Cleo", "Dario", "Eva"]:
+        altri.append(Amico(nome))
+    with ThreadPoolExecutor() as fili:
+        for benvenuto in fili.map(Amico.entra, altri, [codice] * 4):
+            assert benvenuto["tipo"] == "benvenuto"
+    persone = set()
+    for persona in le_mie_aule(ana)[0]["persone"]:
+        persone.add(persona["id"])
+    assert len(persone) == 5
+    assert le_mie_aule(ana)[0]["id"] == stato_di(codice)["id_aula"]
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM stanze_aule WHERE codice = ?", (codice,))) == 1
 
 
 def test_nella_stanza_del_gruppo_ci_sono_gli_oggetti_del_gruppo():
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
-    regala(ana, "lampada")
-    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    codice = studia_insieme(ana, id_gruppo)
     ana.entra(codice)
     assert oggetti_in_scena(codice) == []
     ben.entra(codice)
-    apre_sessione(ana, codice, 270, "libera")
-    apre_sessione(ben, codice, 270, "libera")
-    passano(30)
-    client.portal.call(finiscono_i_lavori)
+    studiano_abbastanza(codice, ana, ben)
     del_gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]["stanza_mese"]["oggetti"]
     assert len(del_gruppo) == 1
     assert oggetti_in_scena(codice) == del_gruppo
 
 
+def test_un_amico_vede_dove_studio_solo_se_ci_puo_entrare():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    dario = Amico("Dario")
+    diventano_amici(ana, dario)
+    codice = studia_insieme(ana, id_gruppo)
+    ana.entra(codice)
+    apre_sessione(ana, codice, 60, "libera")
+    visti = []
+    for amico in [ben, dario]:
+        presenza = client.get("/api/amici", headers=amico.intestazione).json()[0]["presenza"]
+        assert presenza["stato"] == "studying"
+        visti.append(presenza["codice_stanza"])
+    assert visti == [codice, ""]
+
+
 def test_senza_database_la_scena_resta_senza_oggetti(monkeypatch):
-    def rotta(id_gruppo: str | None, id_presenti: list[str], id_host: str | None) -> dict:
+    def rotta(id_aula: str) -> dict:
         raise ConnectionError("database spento")
 
-    monkeypatch.setattr(progressi, "stanza_da_mostrare", rotta)
+    monkeypatch.setattr(stanze, "leggi_oggetti", rotta)
     codice, ana, ben, cleo = in_tre("libera")
     client.portal.call(finiscono_i_lavori)
     assert stato_di(codice)["stanza_mese"] is None
@@ -1668,10 +1817,10 @@ def test_la_modalita_libera_conta_come_studio():
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
     chiamate = []
 
-    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
+    def finta(codice_stanza: str, id_presenti: list[str], id_aula: str) -> None:
         chiamate.append(id_presenti)
 
-    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
+    monkeypatch.setattr(progressi, "segna_studio", finta)
     codice, ana, ben, cleo = in_tre()
     for nome in ["flow", "sprint"]:
         ana.fa("modalita", modalita=nome)

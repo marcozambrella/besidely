@@ -954,7 +954,7 @@ def test_il_materiale_si_crea_una_volta_per_tutto_il_gruppo(modello):
 
 
 def test_il_limite_dei_materiali_vale_anche_per_il_gruppo(modello, monkeypatch):
-    monkeypatch.setattr(limiti, "MATERIALI_GRUPPO", 1)
+    monkeypatch.setattr(limiti, "MATERIALI_AULA", 1)
     id_gruppo, [ann, ben] = gruppo_di_prova("limite", 2)
     id_documento = carica_nel_gruppo(ben, id_gruppo)
     flashcard = {"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}
@@ -968,7 +968,7 @@ def test_il_limite_dei_materiali_vale_anche_per_il_gruppo(modello, monkeypatch):
     # Ben non ha ancora creato niente, ma il gruppo ha finito. I suoi documenti personali non c'entrano
     risposta = genera(ben, id_documento, "quiz").json()["detail"]
     assert risposta["codice"] == "limite_raggiunto"
-    assert "Your group" in risposta["messaggio"]
+    assert "This study room" in risposta["messaggio"]
     modello.risposte = [flashcard]
     assert genera(ben, carica(ben, PAGINE), "flashcard").status_code == 200
 

@@ -53,6 +53,8 @@ import { Icona, Panorama } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
+import { NOMI_BRANI, useMusica } from './musica.ts'
+import type { Brano } from './musica.ts'
 import { nomiOggetti } from './oggetti.ts'
 import {
   leggiFoto,
@@ -68,6 +70,7 @@ import './Lettura.css'
 import './Stanza.css'
 
 type Sessione = ReturnType<typeof useSessione>
+type Musica = ReturnType<typeof useMusica>
 
 const POSTI = 6
 const LUOGHI_PRONTI: string[] = [] // gli id dei luoghi con il modello in public/modelli/luogo_<id>.glb
@@ -76,6 +79,7 @@ const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia s
 const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
 const LATO_SFONDO = 1600 // pixel
+const VOLUME_VOCE = 0.02 // da qui in su qualcuno sta parlando, e non è solo il rumore della stanza
 const CARATTERI_SFONDO = 400_000 // il limite del server
 
 const NOTE_CI_SEI = [659, 880] // hertz
@@ -97,6 +101,7 @@ const ICONE = {
     'M16.5 12V9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1c-2 0-3.5-.8-4.6-2.5L4.3 14a1.5 1.5 0 0 1 2.5-1.6L7.5 13',
   reagisci: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M8.3 14a4.3 4.3 0 0 0 7.4 0M9 9.5v.1M15 9.5v.1',
   mostra: 'M3.5 4h17v10h-17zM12 14v7M8 9h8',
+  musica: 'M9 17.5V5l11-2v12.5M9 17.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 15.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
 }
 
 const FRASI_MODALITA: Record<Modalita, string> = {
@@ -317,7 +322,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
 
 type Palco = 'luogo' | 'lavagna' | 'schermo' | 'scopo'
 type Pannello = 'persone' | 'chat' | 'studio' | 'chiama'
-type Cassetto = 'mostra' | 'reagisci'
+type Cassetto = 'mostra' | 'reagisci' | 'musica'
 
 /** Quello che serve a quasi tutti i pezzi della schermata. */
 interface Comune {
@@ -355,6 +360,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const giaChiamati = useRef(false)
   const piccolo = usePiccolo()
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
+  const musica = useMusica(qualcunoParla)
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
@@ -374,6 +380,19 @@ export default function Stanza(proprieta: ProprietaStanza) {
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [subitoInVoce, collegamento])
+
+  /** Gli altri, non io: mentre parlo la mia musica la sento solo io. */
+  function qualcunoParla(): boolean {
+    if (stato === null || chiamata === null) {
+      return false
+    }
+    for (const persona of stato.persone) {
+      if (persona.id !== io && chiamata.volume(persona.id) > VOLUME_VOCE) {
+        return true
+      }
+    }
+    return false
+  }
 
   useEffect(() => {
     if (chiama.length > 0 && !giaChiamati.current && collegamento === 'collegato') {
@@ -540,6 +559,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
           <div className="cartellino stanza-cassetto">
             {cassetto === 'reagisci' && <Reazioni stanza={stanza} />}
             {cassetto === 'mostra' && <Mostra {...comune} prova={prova} suFatto={() => setCassetto(null)} />}
+            {cassetto === 'musica' && <SceltaMusica musica={musica} prova={prova} />}
           </div>
         )}
       </footer>
@@ -1534,6 +1554,10 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
         <Icona disegno={ICONE.mostra} />
         Show
       </button>
+      <button type="button" aria-expanded={cassetto === 'musica'} onClick={() => apri('musica')}>
+        <Icona disegno={ICONE.musica} />
+        Music
+      </button>
       {chiamata.stato === 'accesa' && (
         <button type="button" className="riaggancia" onClick={() => chiamata.spegni()}>
           <Icona disegno={ICONE.riaggancia} />
@@ -1545,6 +1569,39 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
           Tap to hear the others
         </button>
       )}
+    </div>
+  )
+}
+
+/** Ognuno ha la sua: gli altri non la sentono e non sanno cosa hai scelto. */
+function SceltaMusica({ musica, prova }: { musica: Musica; prova: Prova }) {
+  return (
+    <div className="stanza-musica" role="group" aria-label="Music, only for you">
+      <p>Only you can hear it. It gets quieter when someone talks.</p>
+      <div className="fila">
+        {(Object.keys(NOMI_BRANI) as Brano[]).map((brano) => (
+          <button
+            key={brano}
+            type="button"
+            className="bottone chiaro"
+            aria-pressed={musica.brano === brano}
+            onClick={() => prova(() => musica.scegli(brano))}
+          >
+            {NOMI_BRANI[brano]}
+          </button>
+        ))}
+      </div>
+      <label>
+        Volume
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={musica.volume}
+          onChange={(evento) => musica.setVolume(evento.target.valueAsNumber)}
+        />
+      </label>
     </div>
   )
 }

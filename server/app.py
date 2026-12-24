@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 import appunti
+import aule
 import consigliere
 import limiti
 import negozio
@@ -19,8 +20,9 @@ import stanze
 import utenti
 from database import crea_tabelle
 
-# l'ordine conta: le altre tabelle si collegano a quella degli utenti
 MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
+# l'ordine conta: le tabelle si collegano a quelle dei moduli prima. aule.py ha solo tabelle, senza rotte
+CON_TABELLE = [utenti, limiti, aule, progressi, negozio, stanze, appunti, consigliere]
 
 app = FastAPI(title="Besidely")
 
@@ -41,7 +43,7 @@ app.add_middleware(
 for modulo in MODULI:
     app.include_router(modulo.router)
 
-crea_tabelle(MODULI)
+crea_tabelle(CON_TABELLE)
 
 
 @app.exception_handler(RequestValidationError)
