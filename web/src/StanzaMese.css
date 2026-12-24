@@ -17,25 +17,17 @@
 
 .mensole {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
+  row-gap: 0.45rem;
   overflow: hidden;
   border-radius: 0.8rem;
   background: var(--parete);
 }
-/* ogni posto porta il suo pezzo di mensola: in fila diventano un'asse sola */
-.mensole > span {
-  padding: 0.5rem 0.1rem 0;
-  border-bottom: 0.45rem solid var(--ripiano);
-}
-.mensole > span:nth-child(-n + 6) {
-  box-shadow: 0 0.25rem 0 var(--fronte);
-}
+/* ogni oggetto porta il suo pezzo di mensola: in fila diventano un'asse sola */
 .mensole img {
+  box-sizing: border-box;
   width: 100%;
   height: auto;
-}
-/* quello che manca è un'ombra sul muro: si riconosce, ma non è ancora tuo */
-.mensole .manca img {
-  filter: brightness(0);
-  opacity: 0.32;
+  padding: 0.5rem 0.1rem 0;
+  border-bottom: 0.45rem solid var(--ripiano);
 }

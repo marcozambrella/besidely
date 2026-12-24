@@ -21,11 +21,16 @@
 .aiuto-ai > .bottone {
   align-self: start;
 }
-.riposo {
-  padding: 0.7rem 0.9rem 0.8rem;
-  border-radius: 0.8rem;
-  font-size: 0.95rem;
-  background: var(--carta-scura);
+/* "Ask" o "Study tools": si capisce da solo, il titolo serve a chi ascolta la pagina */
+.aiuto-ai > .scelta legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.aiuto-ai > .scelta > div {
+  padding-right: 3.2rem; /* sul telefono lì c'è il pulsante per chiudere */
+}
+.aiuto-ai > .scelta label {
+  flex-grow: 0;
 }
 
 .domande {
@@ -53,21 +58,6 @@
 }
 .scambi .scambio + .scambio {
   margin-top: 1.6rem;
-}
-.scrivi-domanda {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  gap: 0.6rem;
-}
-.scrivi-domanda textarea {
-  display: block;
-  resize: none;
-}
-.scrivi-domanda small {
-  grid-column: 1 / -1;
-  font-size: 0.9rem;
-  line-height: 1.4;
 }
 
 @media (max-width: 59.99rem), (max-height: 33.99rem) {

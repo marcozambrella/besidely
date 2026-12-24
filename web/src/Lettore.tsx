@@ -388,7 +388,7 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
 
 export function Indietro({ suChiudi }: { suChiudi: () => void }) {
   return (
-    <button className="indietro" aria-label="Back to Notes" onClick={suChiudi}>
+    <button className="indietro" aria-label="Back to the room" onClick={suChiudi}>
       <Icona disegno="M14 5l-7 7 7 7" />
     </button>
   )

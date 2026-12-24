@@ -80,7 +80,7 @@ export default function Negozio() {
 
   return (
     <Scena
-      luogo="spagna"
+      luogo="shop"
       titolo="Shop"
       classe="negozio"
       accanto={

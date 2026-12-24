@@ -20,6 +20,8 @@ GlobalWorkerOptions.workerSrc = indirizzoWorker
 
 export type Libro = {
   id: string
+  di: string // l'account che l'ha messo: su un computer condiviso ognuno vede solo i suoi
+  aula: string | null // dove l'ha messo, null = la sua da solo
   titolo: string
   pagine: number
   pagina: number // ultima pagina letta
@@ -102,10 +104,11 @@ function apriArchivio(): Promise<IDBDatabase> {
   return aspetta(richiesta)
 }
 
-export async function elencaLibri(): Promise<Libro[]> {
+export async function elencaLibri(idUtente: string): Promise<Libro[]> {
   const archivio = await apriArchivio()
-  const libri: Libro[] = await aspetta(archivio.transaction('libri').objectStore('libri').getAll())
+  const tutti: Libro[] = await aspetta(archivio.transaction('libri').objectStore('libri').getAll())
   archivio.close()
+  const libri = tutti.filter((libro) => libro.di === idUtente)
   libri.sort((a, b) => b.aperto - a.aperto)
   return libri
 }
@@ -142,6 +145,16 @@ export async function eliminaLibro(id: string) {
   }
   await concludi(operazione)
   archivio.close()
+}
+
+/** Quando si cancella l'account: di quella persona in questo browser non resta niente. */
+export async function eliminaTutto(idUtente: string) {
+  for (const libro of await elencaLibri(idUtente)) {
+    await eliminaLibro(libro.id)
+    if (libro.documento !== undefined) {
+      await eliminaConversazione(idUtente + libro.documento)
+    }
+  }
 }
 
 export async function elencaEvidenziazioni(id_libro: string): Promise<Evidenziazione[]> {
@@ -282,23 +295,28 @@ export async function vietaCopia(documento: PDFDocumentProxy): Promise<boolean> 
   return permessi !== null && !permessi.has(PermissionFlag.COPY)
 }
 
-/** Mette un PDF nell'archivio. `idDocumento` c'è se il suo testo è già sul server. */
+export interface NuovoLibro {
+  di: string
+  aula: string | null
+  titolo: string
+  documento?: string // c'è se il suo testo è già sul server
+}
+
+/** Mette un PDF nell'archivio. */
 export async function aggiungiLibro(
   file: Blob,
   documento: PDFDocumentProxy,
-  titolo: string,
-  idDocumento?: string,
+  nuovo: NuovoLibro,
 ): Promise<Libro> {
   const libro: Libro = {
+    ...nuovo,
     id: crypto.randomUUID(),
-    titolo,
     pagine: documento.numPages,
     pagina: 1,
     peso: file.size,
     copertina: await fotografaPagina(await documento.getPage(1), LATO_COPERTINA),
     aperto: Date.now(),
     copiaVietata: await vietaCopia(documento),
-    documento: idDocumento,
   }
   // senza, il browser può cancellare i libri quando lo spazio è poco
   navigator.storage?.persist?.()

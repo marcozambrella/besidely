@@ -1,10 +1,9 @@
-// Le pagine di chi è fuori: iscriversi ed entrare. In fondo, la scelta di un nome nuovo se il vecchio non va bene.
+// Le pagine di chi è fuori: iscriversi ed entrare.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 import { Link } from 'react-router'
-import { accedi, cambiaUtente, registrati } from './api.ts'
+import { accedi, registrati } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
-import { Panorama } from './Pezzi.tsx'
 import { messaggioDi } from './testi.ts'
 import './Accesso.css'
 
@@ -59,8 +58,8 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
     document.title = titolo + ' · Besidely'
   }, [titolo])
   return (
-    <div className="scena palco accesso" data-luogo="salotto">
-      <Panorama luogo="salotto" />
+    <div className="scena palco accesso" data-luogo="friends">
+      <div className="velo" />
       <header className="testata">
         <p className="insegna marchio">Besidely</p>
         <Link className="bottone sole" to="/demo">
@@ -230,6 +229,9 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
       <p className="altrimenti">
         Already have an account? <Link to="/login">Log in</Link>
       </p>
+      <p className="altrimenti">
+        <Link to="/privacy">What we save and who sees it</Link>
+      </p>
     </Ingresso>
   )
 }
@@ -279,52 +281,6 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
       <p className="altrimenti">
         New here? <Link to="/join">Create an account</Link>
       </p>
-    </Ingresso>
-  )
-}
-
-/** Il soprannome è stato segnalato e contiene una parolaccia: prima di tutto il resto se ne sceglie un altro. */
-export function NomeNuovo({ fatto }: { fatto: (utente: Utente) => void }) {
-  const [soprannome, setSoprannome] = useState('')
-  const [invio, setInvio] = useState(false)
-  const [errore, setErrore] = useState('')
-
-  async function manda(evento: SubmitEvent) {
-    evento.preventDefault()
-    setInvio(true)
-    setErrore('')
-    try {
-      fatto(await cambiaUtente({ soprannome: soprannome.trim() }))
-    } catch (guasto) {
-      setErrore(messaggioDi(guasto))
-      setInvio(false)
-    }
-  }
-
-  return (
-    <Ingresso titolo="Pick a new nickname" frase="Let's fix your name tag">
-      <p>Your nickname was reported and it isn't allowed here. Pick a different one to keep going.</p>
-      <form onSubmit={manda}>
-        <label className="campo">
-          <span>Nickname</span>
-          <input
-            required
-            minLength={2}
-            maxLength={24}
-            autoComplete="nickname"
-            value={soprannome}
-            onChange={(evento) => setSoprannome(evento.target.value)}
-          />
-        </label>
-        {errore !== '' && (
-          <p className="errore" role="alert">
-            {errore}
-          </p>
-        )}
-        <button className="bottone" disabled={invio}>
-          Save nickname
-        </button>
-      </form>
     </Ingresso>
   )
 }

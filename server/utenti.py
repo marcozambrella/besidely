@@ -1,20 +1,19 @@
 """Account e amici: iscrizione, accesso, profilo, cosmetici posseduti, corsi, richieste di amicizia e blocchi."""
 
-import base64
-import binascii
 import hashlib
 import hmac
 import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Annotated
 from zoneinfo import available_timezones
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from database import Database, adesso, nuovo_id
+from aule import cambia_fuso, cancella_aula_di, cancella_aule_con, cancella_aule_insieme
+from database import Database, adesso, leggi_file_del_sito, nuovo_id
+from foto import controlla_foto
 from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
 
@@ -213,6 +212,7 @@ class ModificaProfilo(BaseModel):
     obiettivo_minuti: int | None = Field(default=None, ge=15, le=600)
     avatar: Avatar | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
+    ricorso: bool = False  # chiede il secondo controllo per un banner fermato: vedi foto.py
     preferenze: dict | None = None
     # per il giudice che si era iscritto senza il codice. Uno sbagliato si ignora
     codice_giudici: str = Field(default="", max_length=100)
@@ -367,15 +367,9 @@ def togli_monete(db: Database, id_utente: str, quante: int) -> None:
         raise errore(409, "monete_insufficienti", "You don't have enough coins yet. Study a little more!")
 
 
-def leggi_elenco(nome_file: str) -> list[dict]:
-    """Cosmetici, mascotte e luoghi dei gruppi stanno in tre file letti sia dal sito sia dal server."""
-    file_elenco = Path(__file__).parent.parent / "web" / "src" / nome_file
-    return json.loads(file_elenco.read_text(encoding="utf-8"))
-
-
-CATALOGO = leggi_elenco("catalogo.json")
-MASCOTTE_GRUPPI = leggi_elenco("mascotte_gruppi.json")
-LUOGHI = leggi_elenco("luoghi.json")
+CATALOGO = leggi_file_del_sito("catalogo.json")
+MASCOTTE_GRUPPI = leggi_file_del_sito("mascotte_gruppi.json")
+LUOGHI = leggi_file_del_sito("luoghi.json")
 
 
 def trova_oggetto(id_oggetto: str) -> dict | None:
@@ -520,21 +514,9 @@ def controlla_avatar(db: Database, id_utente: str, avatar: dict) -> None:
             raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
 
 
-def controlla_immagine(immagine: str) -> None:
-    """Solo foto vere: niente SVG, che può contenere codice."""
-    tipo, _, contenuto = immagine.partition(",")
-    if tipo not in ("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64"):
-        raise errore(400, "immagine_non_valida", "Use a JPG, PNG or WebP picture.")
-    try:
-        base64.b64decode(contenuto, validate=True)
-    except binascii.Error:
-        raise errore(400, "immagine_non_valida", "This picture looks broken. Try another one.")
-
-
 def salva_banner(db: Database, id_utente: str, banner: str) -> str:
     """Restituisce cosa scrivere nella colonna banner: vuoto, un id del catalogo oppure "caricato"."""
     if banner.startswith("data:"):
-        controlla_immagine(banner)
         db.esegui(
             """INSERT INTO banner_caricati (id_utente, immagine) VALUES (?, ?)
                ON CONFLICT (id_utente) DO UPDATE SET immagine = excluded.immagine""",
@@ -564,13 +546,17 @@ def immagine_banner(db: Database, utente: dict) -> str | None:
 def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
-    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici"})
+    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici", "ricorso"})
     if codice_giudici_giusto(dati.codice_giudici):
         modifiche["giudice"] = 1
     if "soprannome" in modifiche:
         controlla_nome_di(utente, modifiche["soprannome"])
         modifiche["nome_da_cambiare"] = 0
+    if "banner" in modifiche and modifiche["banner"].startswith("data:"):
+        controlla_foto(utente["id"], modifiche["banner"], dati.ricorso)
     with Database() as db:
+        if "fuso" in modifiche:
+            cambia_fuso(db, utente["id"], modifiche["fuso"])
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
             modifiche["avatar"] = json.dumps(modifiche["avatar"])
@@ -595,6 +581,7 @@ def cancella_account(utente: dict = Depends(utente_corrente)) -> dict:
         creati = db.leggi_tutti("SELECT id FROM gruppi WHERE creatore = ? ORDER BY id", (utente["id"],))
         for gruppo in creati:
             lascia_gruppo(db, gruppo["id"], utente["id"])
+        cancella_aule_con(db, utente["id"])
         db.esegui("DELETE FROM utenti WHERE id = ?", (utente["id"],))
     return {"ok": True}
 
@@ -675,6 +662,7 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
+    cancella_aula_di(db, [primo, secondo])
 
 
 @router.post("/amici")
@@ -770,6 +758,7 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
     with Database() as db:
         controlla_persona(db, id_utente)
         togli_amicizia(db, utente["id"], id_utente)
+        cancella_aule_insieme(db, utente["id"], id_utente)
         db.esegui("INSERT INTO blocchi (da, a) VALUES (?, ?) ON CONFLICT DO NOTHING", (utente["id"], id_utente))
     return {"ok": True}
 

@@ -54,7 +54,7 @@ export default function Gruppi() {
   }
 
   return (
-    <Scena luogo="gaming" titolo="Groups" posti={(gruppi ?? []).length + 2}>
+    <Scena luogo="groups" titolo="Groups" posti={(gruppi ?? []).length + 2}>
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}

@@ -120,7 +120,6 @@ export interface Utente {
   anno: Anno
   fuso: string
   codice_amico: string
-  nome_da_cambiare: boolean // vero = prima di tutto il resto il sito fa scegliere un soprannome nuovo
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
@@ -240,17 +239,19 @@ export interface Amico {
   streak_insieme: number
   settimana_insieme: Settimana
   stanza_mese: StanzaMese
+  id_aula: string // la stanza di noi due
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
 }
 
 /**
- * Gli oggetti che ogni streak ha guadagnato questo mese: una stanza mia, una per ogni amico, una per ogni gruppo.
- * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI (oggetti.ts), non l'ordine in questa lista.
+ * Gli oggetti guadagnati questo mese in un'aula, cioè da un insieme di persone. Escono a caso, uno al giorno, e sono
+ * in ordine di arrivo: il primo di ogni tipo sta sul primo punto di quel tipo (oggetti.ts).
  */
 export interface StanzaMese {
   mese: string // es. "2027-01"
   oggetti: string[]
   oggetti_totali: number
+  oggetto_di_oggi: string | null // null se deve ancora arrivare
 }
 
 /** I giorni di studio della settimana: la fiamma cresce da `fatti` = 0 a `fatti` = `obiettivo`. */
@@ -310,10 +311,6 @@ export function bloccaAmico(id: string) {
   return chiama('POST', '/amici/' + id + '/blocca')
 }
 
-export function segnalaAmico(id: string, motivo: string) {
-  return chiama('POST', '/amici/' + id + '/segnala', { motivo })
-}
-
 /** Propone quanti giorni a settimana studiare insieme. Lo stesso numero proposto dall'altro vuol dire sì. */
 export function proponiObiettivo(idAmico: string, giorniSettimana: number) {
   return chiama<Amico>('POST', '/amici/' + idAmico + '/obiettivo', { giorni_settimana: giorniSettimana })
@@ -326,6 +323,34 @@ export function togliProposta(idAmico: string) {
 
 export function leggiProfilo(id: string) {
   return chiama<Profilo>('GET', '/profilo/' + id)
+}
+
+// ---------- Aule ----------
+
+/** La stanza che resta: una per ogni insieme di persone, con i suoi oggetti e i suoi materiali. */
+export interface Aula {
+  id: string | null // null = la mia, da solo: è così ovunque ci sia un `id_aula`
+  tipo: 'solo' | 'amici' | 'gruppo'
+  id_gruppo: string | null
+  nome: string // solo per i gruppi: le altre le chiama aule.ts
+  persone: PersonaVicina[] // ci sono anch'io
+  luogo: string // l'ultimo scelto, vuoto se non ci si è mai entrati
+  stanza_mese: StanzaMese
+  streak: number | null // null per tre o più amici senza gruppo
+  fatta_oggi: boolean | null
+  codice_stanza: string | null // la chiamata aperta adesso
+  dentro: string[] // gli id di chi è collegato in questo momento
+  ultima_volta: string | null
+}
+
+/** Prima dove c'è qualcuno, poi la mia, poi dall'ultima usata. */
+export function leggiAule() {
+  return chiama<Aula[]>('GET', '/aule')
+}
+
+/** L'aula di queste persone e me: se c'è già risponde con quella. Errore: non_amici. */
+export function apriAula(persone: string[]) {
+  return chiama<Aula>('POST', '/aule', { persone })
 }
 
 // ---------- Gruppi ----------
@@ -360,6 +385,7 @@ export interface Gruppo {
   fatta_oggi: boolean
   settimana: Settimana
   stanza_mese: StanzaMese
+  id_aula: string | null // null se non sono membro
   codice_stanza: string | null // la stanza del gruppo già aperta. Può essere vuota: chi c'è lo dice leggiStanza
 }
 
@@ -476,7 +502,6 @@ export interface EsitoSessione {
   dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
   streak: number
   settimana: Settimana
-  oggetti_stanza: string[] // quelli appena arrivati nella stanza del mese
   pescata_gratis: boolean
 }
 
@@ -606,15 +631,18 @@ export function pesca(gratis: boolean) {
 
 export interface Documento {
   id: string
-  id_gruppo: string | null // null = è solo mio
+  id_aula: string | null // null = è solo mio
   id_corso: string | null
   titolo: string
   pronto: boolean // finché non lo è, i compagni non lo vedono
   creato: string
   caricato_da: string // soprannome
   pagine: number
+  materiali: TipoMateriale[] // quelli che ci sono già
   posso_toglierlo: boolean
 }
+
+export type TipoMateriale = 'mappa' | 'schema' | 'flashcard' | 'quiz'
 
 export interface Scambio {
   domanda: string
@@ -625,10 +653,11 @@ export interface RispostaDocumento {
   risposta: string
   citazioni: { pagina: number; frase: string }[]
   trovata: boolean
+  pericolo?: boolean // come in RispostaConsigliere. Manca nelle risposte salvate prima del 24/12
 }
 
 export interface Mappa {
-  nodi: { id: string; testo: string; pagina: number }[]
+  nodi: { id: string; testo: string; pagina: number | null }[] // null nelle idee scritte a mano
   archi: { da: string; a: string; relazione: string }[]
 }
 
@@ -667,9 +696,9 @@ export function leggiDocumenti() {
   return chiama<Documento[]>('GET', '/documenti')
 }
 
-/** Con un gruppo lo vedono e lo interrogano tutti i membri. */
-export function creaDocumento(titolo: string, idCorso?: string, idGruppo?: string) {
-  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso, id_gruppo: idGruppo })
+/** Lo vede e lo interroga chi è di quell'aula. */
+export function creaDocumento(titolo: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_aula: idAula })
 }
 
 /** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
@@ -698,7 +727,7 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
  * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
  * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
  */
-export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
+export function generaMateriale(id: string, tipo: TipoMateriale) {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
 
@@ -710,12 +739,12 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  da_ripassare: number // sempre le mie: in un'aula le carte sono uguali per tutti, i progressi no
   posso_cambiarlo: boolean
 }
 
@@ -729,7 +758,7 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
@@ -746,8 +775,9 @@ export function leggiMazzi() {
   return chiama<Mazzo[]>('GET', '/mazzi')
 }
 
-export function creaMazzo(nome: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_corso: idCorso })
+/** Lo vede e lo ripassa chi è di quell'aula, ognuno con i suoi progressi. */
+export function creaMazzo(nome: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_aula: idAula })
 }
 
 export function apriMazzo(id: string) {
@@ -777,11 +807,55 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
   })
 }
 
+// ---------- Mappe fatte a mano ----------
+
+export interface MappaMia {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  creata_da: string // soprannome
+  posso_cambiarla: boolean
+}
+
+export interface MappaAperta {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  posso_cambiarla: boolean
+  mappa: Mappa
+}
+
+export function leggiMappe() {
+  return chiama<MappaMia[]>('GET', '/mappe')
+}
+
+export function creaMappa(nome: string, idAula: string | null, mappa: Mappa) {
+  return chiama<{ id: string }>('POST', '/mappe', { nome, id_aula: idAula, mappa })
+}
+
+export function apriMappa(id: string) {
+  return chiama<MappaAperta>('GET', '/mappe/' + id)
+}
+
+/** Con `mappa` si manda sempre tutto il disegno. */
+export function cambiaMappa(id: string, modifica: { nome?: string; mappa?: Mappa }) {
+  return chiama('PATCH', '/mappe/' + id, modifica)
+}
+
+export function eliminaMappa(id: string) {
+  return chiama('DELETE', '/mappe/' + id)
+}
+
 // ---------- Consigliere e prova senza account ----------
 
 export interface RispostaConsigliere {
   risposta: string
   fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  modalita: Modalita | null // quella che consiglia
   pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
 }
 
@@ -818,9 +892,9 @@ export interface ImpostazioniStanza {
 export interface NuovaStanza {
   nome: string
   modalita: Modalita
-  luogo?: string // un id di luoghi.json. Nella stanza di un gruppo vale quello del gruppo
+  luogo?: string // un id di luoghi.json. Nell'aula di un gruppo vale quello del gruppo
   id_corso?: string
-  id_gruppo?: string // stanza del gruppo: solo lì cresce la sua streak. Non si può aggiungere dopo
+  id_aula?: string | null // null = da solo
   impostazioni?: ImpostazioniStanza
 }
 
@@ -877,6 +951,7 @@ export interface StatoStanza {
   modalita: Modalita
   luogo: string
   id_corso: string | null
+  id_aula: string | null // null = sono da solo. Cambia quando si aggiunge qualcuno
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
@@ -934,6 +1009,7 @@ export interface RiassuntoStanza {
   modalita: Modalita
   luogo: string
   id_corso: string | null
+  id_aula: string | null // null = sono da solo. Cambia quando si aggiunge qualcuno
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
@@ -1081,7 +1157,6 @@ export interface MessaggiSito {
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
   voce_collegata: object
-  oggetti: object // ne ho appena vinto uno: il server riguarda quali mettere nella scena
   ci_sono: object // la risposta a "Still here?"
 }
 

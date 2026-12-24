@@ -54,11 +54,11 @@ export default function Statistiche() {
 
   return (
     <Scena
-      luogo="spagna"
+      luogo="profile"
       titolo="Stats"
       classe="statistiche"
       prima={
-        <Link className="chiudi" to="/explore" aria-label="Back to Explore">
+        <Link className="chiudi" to="/profile" aria-label="Back to Profile">
           <Icona disegno="M15 5l-7 7 7 7" />
         </Link>
       }
@@ -156,7 +156,7 @@ function Pile(props: {
       {vuoto && (
         <div className="cartellino primo">
           <p>Your first book lands here after {MINUTI_LIBRO} minutes of studying.</p>
-          <Link className="bottone sole" to="/room">
+          <Link className="bottone sole" to="/rooms/me">
             Open a room
           </Link>
         </div>
@@ -339,7 +339,7 @@ function Streak({ progressi, gruppi }: Dati) {
         ))}
       </ul>
       {accesi.length === 0 && progressi.streak_amici.length === 0 && (
-        <p>Study with a friend for 15 minutes and you two start a streak.</p>
+        <p>Study with a friend for 10 minutes and you two start a streak.</p>
       )}
     </section>
   )

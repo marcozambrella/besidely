@@ -48,7 +48,7 @@ import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
-import type { Libero } from './Luogo3D.tsx'
+import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona, Panorama } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
@@ -76,7 +76,7 @@ const POSTI = 6
 const LUOGHI_PRONTI: string[] = [] // gli id dei luoghi con il modello in public/modelli/luogo_<id>.glb
 const DURATA_AVVISO = 7000 // millisecondi
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
-const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
+const MINUTI_GIORNO = 10 // in tutta la giornata. Sotto non conta: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
 const LATO_SFONDO = 1600 // pixel
 const VOLUME_VOCE = 0.02 // da qui in su qualcuno sta parlando, e non è solo il rumore della stanza
@@ -947,13 +947,13 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 }
 
 function NelLuogo(proprieta: ProprietaScena) {
-  const { stanza, stato, posti, suInvita } = proprieta
+  const { stanza, stato, io, posti, suInvita } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   const riquadro = useRef<HTMLDivElement>(null)
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
 
-  const persone: (ProprietaAvatar | null)[] = []
+  const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
   const segnati = []
   const nomi = []
@@ -968,7 +968,7 @@ function NelLuogo(proprieta: ProprietaScena) {
         spiega = posto
       }
       nomi.push(presente.nome)
-      persone.push(comeAvatar(stanza, persona))
+      persone.push({ ...comeAvatar(stanza, persona), chi: persona.id })
       sopra.push(<Targhetta {...presente} />)
       continue
     }
@@ -1000,6 +1000,9 @@ function NelLuogo(proprieta: ProprietaScena) {
             <Suspense fallback={null}>
               <Luogo3D
                 quale={stato.luogo}
+                stanza={stato.codice}
+                io={io}
+                scarto={stanza.scarto}
                 persone={persone}
                 segnati={segnati}
                 scritte={scritte}
@@ -1447,20 +1450,26 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
 
   return (
     <div className="stanza-studio">
-      <div className="codice">
-        <p>
-          Room code: <strong>{stato.codice}</strong>
-        </p>
-        <button
-          type="button"
-          className="bottone chiaro piccolo"
-          onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
-        >
-          Copy code
-        </button>
-      </div>
+      {stato.id_gruppo === null ? (
+        <div className="codice">
+          <p>
+            Room code: <strong>{stato.codice}</strong>
+          </p>
+          <button
+            type="button"
+            className="bottone chiaro piccolo"
+            onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
+          >
+            Copy code
+          </button>
+        </div>
+      ) : (
+        <p>Only group members can join this room. An admin can add people from the group page.</p>
+      )}
       {amici === null && <p>Loading…</p>}
-      {amici !== null && amici.length === 0 && <p>Add some friends first, or share the code.</p>}
+      {amici !== null && amici.length === 0 && stato.id_gruppo === null && (
+        <p>Add some friends first, or share the code.</p>
+      )}
       <ul className="stanza-persone">
         {amici !== null &&
           amici.map((amico) => (
@@ -1726,8 +1735,8 @@ function Studio({
           {sessione.minutiOggi !== null && ', ' + sessione.minutiOggi + ' today'}
         </p>
       )}
-      {libera && sessione.minuti < MINUTI_OPEN_ROOM && (
-        <p>Stay {MINUTI_OPEN_ROOM} minutes and it counts for your streak and coins.</p>
+      {libera && (sessione.minutiOggi ?? 0) < MINUTI_GIORNO && (
+        <p>Study {MINUTI_GIORNO} minutes today, in any mode, and the day counts for your streak.</p>
       )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}
       {inScena !== null && inScena.oggetti.length > 0 && (
@@ -1783,13 +1792,12 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
 
 export function Guadagno({ esito }: { esito: EsitoSessione }) {
   // zero monete dopo tanti minuti vuol dire un'altra cosa: per oggi si è già preso il massimo
-  if (esito.monete === 0 && esito.minuti < MINUTI_OPEN_ROOM) {
+  if (esito.monete === 0 && esito.minuti < MINUTI_GIORNO) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>
   }
   return (
     <p role="status">
       Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
-      {esito.oggetti_stanza.length > 0 && ' New in your own room: ' + nomiOggetti(esito.oggetti_stanza) + '.'}
     </p>
   )
 }

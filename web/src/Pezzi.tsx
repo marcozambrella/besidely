@@ -1,7 +1,7 @@
 // I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { NavLink } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import type { Rarita, Settimana } from './api.ts'
 import { RARITA } from './testi.ts'
 
@@ -13,7 +13,13 @@ export function Icona({ disegno }: { disegno: string }) {
   )
 }
 
+// al massimo cinque: sul telefono di più non ci stanno. Il resto sta nella pagina a cui appartiene
 const PAGINE = [
+  {
+    indirizzo: '/rooms',
+    nome: 'Study Rooms',
+    disegno: 'M4 3h16v18H4zM4 12h16M12 3v18',
+  },
   {
     indirizzo: '/friends',
     nome: 'Friends',
@@ -26,18 +32,18 @@ const PAGINE = [
     disegno: 'M5 21V4M5 5c3-2 6-2 8 0s4 1.5 6 .5v9c-2 1-4 1.5-6-.5s-5-2-8 0',
   },
   {
+    indirizzo: '/shop',
+    nome: 'Shop',
+    disegno: 'M5 8h14l1 13H4zM8.5 8a3.5 3.5 0 0 1 7 0',
+  },
+  {
     indirizzo: '/profile',
     nome: 'Profile',
     disegno: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 21c0-4.5 3.5-6.5 7.5-6.5s7.5 2 7.5 6.5',
   },
-  {
-    indirizzo: '/explore',
-    nome: 'Explore',
-    disegno: 'M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14.5 12v.6',
-  },
 ]
 
-function Navigazione() {
+export function Navigazione() {
   return (
     <nav className="navigazione" aria-label="Main">
       {PAGINE.map((pagina) => (
@@ -51,16 +57,16 @@ function Navigazione() {
 }
 
 interface ProprietaScena {
-  luogo: string // un id di luoghi.json: dà la foto in alto e i colori dei ripiani
+  luogo: string // il posto del palazzo, come in Palazzo.tsx: dà i colori dei ripiani
   titolo: string
-  prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
+  prima?: ReactNode // la freccia per tornare. Senza, prima del titolo c'è la casa
   accanto?: ReactNode // accanto all'insegna
   classe?: string
   posti?: number // quanti posti ha il ripiano: se stanno in una fila sola il CSS li ingrandisce
   children: ReactNode
 }
 
-/** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
+/** Una schermata di chi è dentro: l'insegna, la navigazione e poi il contenuto. Dietro si vede il palazzo. */
 export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }: ProprietaScena) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
@@ -68,11 +74,15 @@ export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }
   const misure = { '--posti': posti } as React.CSSProperties
   return (
     <div className={'scena ' + (classe ?? '')} data-luogo={luogo} style={misure}>
-      <Panorama luogo={luogo} />
+      <div className="velo" />
       <header className="testata">
         <div className="fila">
           <div className="insegna">
-            {prima}
+            {prima ?? (
+              <Link className="chiudi" to="/" aria-label="Home">
+                <Icona disegno="M4 11l8-7 8 7M6 10v10h12V10" />
+              </Link>
+            )}
             <h1>{titolo}</h1>
           </div>
           {accanto}
@@ -84,6 +94,7 @@ export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }
   )
 }
 
+/** La foto di un luogo dove si studia: solo per le lezioni. */
 export function Panorama({ luogo }: { luogo: string }) {
   const foto = { '--foto': 'url(/luoghi/' + luogo + '.webp)' } as React.CSSProperties
   return <div className="panorama" style={foto} />
@@ -182,6 +193,25 @@ export function FotoFermata(props: { messaggio: string; ricorri: () => void; inv
   )
 }
 
+// i contorni della fiamma, con il centro in basso a 0,0
+const FUORI =
+  'M0 0C-12 0-18-8-18-17c0-8 5-12 7-20 3 2 5 5 5 8 3-5 5-12 3-20 9 5 14 13 15 20 2-1 3-3 3-6 3 5 4 11 4 17C19-8 12 0 0 0Z'
+const DENTRO = 'M0-1c-7 0-10-5-10-10 0-6 5-9 7-16 6 4 13 9 13 16 0 6-4 10-10 10Z'
+
+/** Solo il numero dei giorni di fila, dove la settimana non serve. */
+export function Fiammella({ streak }: { streak: number }) {
+  return (
+    <span className="fiamma">
+      <svg viewBox="0 0 40 50" width="18" height="22" aria-hidden="true">
+        <path d={FUORI} transform="translate(20 49)" fill="#F0682B" />
+        <path d={DENTRO} transform="translate(20 49)" fill="#FFD35C" />
+      </svg>
+      {streak}
+      <span className="nascosto"> days in a row</span>
+    </span>
+  )
+}
+
 /**
  * La fiamma di una streak: nasce piccola a inizio settimana e arriva grande quando i giorni sono completi.
  * Senza streak è grigia.
@@ -206,11 +236,8 @@ export function Fiamma(props: { streak: number; settimana: Settimana; alta?: num
       <span className="nascosto">{frase}</span>
       <svg viewBox="0 0 40 50" width={alta * 0.8} height={alta} aria-hidden="true">
         <g transform={'translate(20 49) scale(' + grandezza + ')'}>
-          <path
-            d="M0 0C-12 0-18-8-18-17c0-8 5-12 7-20 3 2 5 5 5 8 3-5 5-12 3-20 9 5 14 13 15 20 2-1 3-3 3-6 3 5 4 11 4 17C19-8 12 0 0 0Z"
-            fill={fuori}
-          />
-          <path d="M0-1c-7 0-10-5-10-10 0-6 5-9 7-16 6 4 13 9 13 16 0 6-4 10-10 10Z" fill={dentro} />
+          <path d={FUORI} fill={fuori} />
+          <path d={DENTRO} fill={dentro} />
         </g>
       </svg>
       <span aria-hidden="true">{streak}</span>

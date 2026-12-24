@@ -1,0 +1,24 @@
+/* Quello che hanno in comune l'AI accanto ai documenti e la chat del consigliere */
+
+.riposo {
+  padding: 0.7rem 0.9rem 0.8rem;
+  border-radius: 0.8rem;
+  font-size: 0.95rem;
+  background: var(--carta-scura);
+}
+
+.scrivi-domanda {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.6rem;
+}
+.scrivi-domanda textarea {
+  display: block;
+  resize: none;
+}
+.scrivi-domanda small {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}

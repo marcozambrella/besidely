@@ -1,21 +1,29 @@
-// I 12 oggetti che si guadagnano studiando, con lo stesso nome e lo stesso ordine del server.
-// L'ordine conta: nei luoghi 3D il primo sta sul nodo oggetto_1, il secondo su oggetto_2, e così via.
-const NOMI: Record<string, string> = {
-  tappeto: 'rug',
-  lampada: 'lamp',
-  pianta: 'plant',
-  poster: 'poster',
-  libreria: 'bookshelf',
-  pouf: 'pouf',
-  orologio: 'clock',
-  lucine: 'string lights',
-  mappamondo: 'globe',
-  coperta: 'blanket',
-  giradischi: 'record player',
-  acquario: 'fish tank',
+// Gli oggetti che si guadagnano studiando. Il catalogo è in oggetti_stanza.json, che legge anche il server.
+// Il tipo dice dove può stare: nei luoghi 3D i punti si chiamano terra_1, terra_2, parete_1, e così via.
+import catalogo from './oggetti_stanza.json'
+
+const NOMI: Record<string, string> = {}
+const TIPI: Record<string, string> = {}
+for (const { id, nome, tipo } of catalogo.oggetti) {
+  NOMI[id] = nome
+  TIPI[id] = tipo
 }
 
 export const OGGETTI = Object.keys(NOMI)
+
+/** Ogni oggetto prende il primo punto libero del suo tipo, nell'ordine in cui è arrivato. */
+export function mettiAPosto(oggetti: string[]): { oggetto: string; punto: string }[] {
+  const occupati: Record<string, number> = {}
+  const messi = []
+  for (const oggetto of oggetti) {
+    const tipo = TIPI[oggetto]
+    if (tipo !== undefined) {
+      occupati[tipo] = (occupati[tipo] ?? 0) + 1
+      messi.push({ oggetto, punto: tipo + '_' + occupati[tipo] })
+    }
+  }
+  return messi
+}
 
 export function nomiOggetti(oggetti: string[]): string {
   return oggetti.map((id) => NOMI[id] ?? id).join(', ')
