@@ -1,5 +1,6 @@
-// Le pagine a due o più colonne. Alcuni PDF salvano il testo riga per riga da un bordo all'altro del foglio: letto
-// così, metà frase di sinistra finisce attaccata a metà frase di destra. Qui le colonne si separano.
+// Come stanno le righe su una pagina: quanto distano di solito, e le colonne. Alcuni PDF con due o più colonne salvano
+// il testo riga per riga da un bordo all'altro del foglio: letto così, metà frase di sinistra finisce attaccata a metà
+// frase di destra. Qui le colonne si separano.
 
 /** Un pezzetto di riga come lo dà PDF.js, con le misure in punti. */
 export interface Parte {
@@ -16,6 +17,8 @@ const BUCO = 0.8 // il vuoto tra due colonne, in altezze del carattere: tra due 
 const RIGHE_MINIME = 4 // con meno righe non sono colonne: un titolo, una formula, due etichette
 const LARGA = 10 // una colonna di testo, in altezze del carattere: le celle di una tabella sono più strette
 const A_META = 0.35 // quante righe cominciano a metà di una frase: nei testi tante, nelle tabelle quasi nessuna
+export const CORTA = 0.7 // sotto questa parte della larghezza solita una riga finisce prima: lì finisce il paragrafo
+const CONTINUA = /^[\p{Ll}\p{Lo}]/u // comincia minuscola, o con una lettera di un alfabeto senza maiuscole
 
 /** Le stesse parti, con le colonne una dopo l'altra. Una pagina già in ordine torna com'era. */
 export function separaColonne(parti: Parte[]): Parte[] {
@@ -134,8 +137,7 @@ function eTesto(righe: Parte[][]): boolean {
     const piene = riga.filter(piena)
     const ultima = piene[piene.length - 1]
     larghezze += (ultima.x + ultima.larghezza - piene[0].x) / ultima.altezza
-    // minuscola, o una lettera di un alfabeto senza maiuscole
-    if (/^[\p{Ll}\p{Lo}]/u.test(piene[0].str)) {
+    if (CONTINUA.test(piene[0].str)) {
       aMeta++
     }
   }
@@ -151,4 +153,45 @@ function conACapo(righe: Parte[][]): Parte[] {
     }
   }
   return parti
+}
+
+/**
+ * Quanto distano di solito le righe scritte in quel corpo, e quanto sono larghe. Conta solo dove una frase continua
+ * sulla riga dopo, cioè dove la riga dopo comincia minuscola. Zero se sono poche o tutte diverse, come le formule.
+ */
+export function misuraACapo(parti: Parte[], corpo: number): { distanza: number; larghezza: number } {
+  const distanze: number[] = []
+  const larghezze: number[] = []
+  let sopra: Parte[] = []
+  for (const riga of dividiInRighe(parti)) {
+    const piene = riga.filter(piena)
+    if (piene.length === 0 || Math.abs(piene[0].altezza - corpo) > corpo * 0.05) {
+      continue
+    }
+    if (sopra.length > 0 && CONTINUA.test(piene[0].str) && piene[0].y > sopra[0].y) {
+      const ultima = sopra[sopra.length - 1]
+      distanze.push(piene[0].y - sopra[0].y)
+      larghezze.push(ultima.x + ultima.larghezza - sopra[0].x)
+    }
+    sopra = piene
+  }
+
+  const distanza = mediana(distanze)
+  const larghezza = mediana(larghezze)
+  let regolari = 0
+  for (let i = 0; i < distanze.length; i++) {
+    if (Math.abs(distanze[i] - distanza) < distanza * 0.1 && larghezze[i] > larghezza * CORTA) {
+      regolari++
+    }
+  }
+  if (regolari < RIGHE_MINIME || regolari < distanze.length * 0.75) {
+    return { distanza: 0, larghezza: 0 }
+  }
+  return { distanza, larghezza }
+}
+
+/** Il numero in mezzo, dal più piccolo al più grande. */
+function mediana(numeri: number[]): number {
+  const inFila = [...numeri].sort((uno, due) => uno - due)
+  return inFila[Math.floor(inFila.length / 2)]
 }
