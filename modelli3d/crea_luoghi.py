@@ -14,10 +14,12 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
+import crea_modelli
 import prepara_luogo
-from crea_modelli import (aggiungi_luce, ciambella, colore_lineare, crea_oggetto, curva_morbida, ellissoide,
-                          materiale, scatola_morbida, svuota_scena, tornio, tubo)
+from crea_modelli import (aggiungi_luce, ciambella, colore_lineare, curva_morbida, ellissoide, materiale,
+                          scatola_morbida, svuota_scena, tornio, tubo)
 from crea_oggetti import colora, disco, gira, materiali, porta
 
 # Le misure del palco, uguali per tutti i luoghi: le ha provate `stanze` con le persone vere
@@ -32,6 +34,34 @@ SOLE = (-1, -6, 6)
 
 
 # ------------------------------------------------------------------ aiuti
+
+def costruisci(nome, pezzi):
+    """Come crea_oggetto, ma le facce piatte e isolate guardano dalla parte giusta.
+
+    crea_oggetto gira tutte le facce verso fuori, e per una faccia da sola "fuori" non vuol dire niente: tira a caso.
+    Quelle forme (lastre, vetri, colline) nascono già girate bene: qui si rimettono come erano.
+    """
+    oggetto = crea_modelli.crea_oggetto(nome, pezzi)
+    facce_finite = oggetto.data.polygons
+    numero = 0
+    for forma, colore in pezzi:
+        vertici = forma[0]
+        facce = forma[1]
+        angoli = 0
+        for faccia in facce:
+            angoli += len(faccia)
+        isolate = angoli == len(vertici)    # ogni vertice è di una faccia sola
+        for faccia in facce:
+            if isolate:
+                a = Vector(vertici[faccia[0]])
+                b = Vector(vertici[faccia[1]])
+                c = Vector(vertici[faccia[2]])
+                if (b - a).cross(c - a).dot(facce_finite[numero].normal) < 0:
+                    facce_finite[numero].flip()
+            numero += 1
+    oggetto.data.update()
+    return oggetto
+
 
 def scatola(centro, misure, colore, tondo=0.12, passi=1):
     """Una scatola con gli spigoli morbidi. "misure" = larga, profonda, alta."""
@@ -64,7 +94,7 @@ def metti(pezzi, x, y, z=0.0, giro=0.0, gruppo=0):
     portati = []
     for forma, colore in pezzi:
         portati.append((porta(gira(forma, z=giro), x, y, z), colore))
-    mobile = crea_oggetto("mobile", portati)
+    mobile = costruisci("mobile", portati)
     mobile["gruppo"] = gruppo
 
 
@@ -127,7 +157,7 @@ def guscio(largo, davanti, colore_pavimento, colore_pareti, colore_soffitto):
     for y in (da_porta, a_porta):
         pezzi.append(lastra((-largo - 0.03, y, ALTA_PORTA / 2), (0.16, 0.1, ALTA_PORTA + 0.1), "#F3DFC6"))
     pezzi.append(lastra((-largo - 0.03, in_mezzo, ALTA_PORTA + 0.05), (0.16, a_porta - da_porta + 0.2, 0.1), "#F3DFC6"))
-    crea_oggetto("guscio", pezzi)
+    costruisci("guscio", pezzi)
 
     dadi = random.Random(7)    # sempre le stesse assi, a ogni giro
     assi = [lastra((0, (FONDO + davanti) / 2, -0.06), (largo * 2, FONDO - davanti, 0.08), "#4A2616")]
@@ -142,9 +172,10 @@ def guscio(largo, davanti, colore_pavimento, colore_pareti, colore_soffitto):
             fine = min(y, FONDO)
             if fine > inizio:
                 tinta = dadi.choice(colore_pavimento)
-                assi.append(lastra((x, (inizio + fine) / 2, -0.02), (larga - 0.012, fine - inizio - 0.012, 0.04), tinta))
+                misure = (larga - 0.012, fine - inizio - 0.012, 0.04)
+                assi.append(lastra((x, (inizio + fine) / 2, -0.02), misure, tinta))
             y -= lunga
-    crea_oggetto("pavimento", assi)
+    costruisci("pavimento", assi)
 
 
 def quanto_fitto(centro):
@@ -251,10 +282,10 @@ def mobile_basso(largo, fondo, alto, colore, colori_libri, dadi):
     return pezzi
 
 
-def lavagna(largo, alto, colore_legno):
+def lavagna(largo, alto, colore_legno, colore_quadro="#4A7364"):
     """Il centro del quadro sta nell'origine e il dietro tocca la parete."""
     bordo = 0.075
-    pezzi = [lastra((0, -0.02, 0), (largo + 0.02, 0.03, alto + 0.02), "#2F4F43")]
+    pezzi = [lastra((0, -0.02, 0), (largo + 0.02, 0.03, alto + 0.02), colore_quadro)]
     for lato in (-1, 1):
         pezzi.append(scatola((lato * (largo + bordo) / 2, -0.035, 0), (bordo, 0.07, alto + bordo * 2), colore_legno))
         pezzi.append(scatola((0, -0.035, lato * (alto + bordo) / 2), (largo + bordo * 2, 0.07, bordo), colore_legno))
@@ -272,7 +303,7 @@ def cielo_dietro(x, y, z, largo, alto, colori):
     """Il cielo di una finestra: un rettangolo sfumato, con il centro in (x, y, z)."""
     vertici = [(x - largo / 2, y, z - alto / 2), (x + largo / 2, y, z - alto / 2), (x + largo / 2, y, z + alto / 2),
                (x - largo / 2, y, z + alto / 2)]
-    cielo = crea_oggetto("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo", colori, 0.95))])
+    cielo = costruisci("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo", colori, 0.95))])
     stendi_in_altezza(cielo, z - alto / 2, z + alto / 2)
 
 
@@ -283,7 +314,8 @@ def finestra(largo, alto, colore_legno):
     pezzi.append(colora(porta(luna, largo * 0.22, -0.004, alto * 0.2), "#FFEFC9", luce=1.0))
     palazzi = [(-0.42, 0.2, 0.42), (-0.2, 0.17, 0.62), (0.0, 0.2, 0.36), (0.2, 0.18, 0.66), (0.4, 0.22, 0.5)]
     for x, larga, alta in palazzi:
-        pezzi.append(lastra((x * largo, -0.008, -alto / 2 + alta / 2), (larga * largo, 0.006, alta), "#1E1636", luce=0.9))
+        centro = (x * largo, -0.008, -alto / 2 + alta / 2)
+        pezzi.append(lastra(centro, (larga * largo, 0.006, alta), "#1E1636", luce=0.9))
         for riga in range(int(alta / 0.15)):
             for lato in (-1, 1):
                 if (riga * 3 + lato + round(x * 10)) % 3 != 0:
@@ -298,12 +330,40 @@ def finestra(largo, alto, colore_legno):
     return pezzi
 
 
-def tappeto_tondo(raggio_x, raggio_y, colori):
+def mensola(largo, colore):
+    """Il dietro tocca la parete (y = 0), il ripiano sta a 0."""
+    pezzi = [scatola((0, -0.1, -0.02), (largo, 0.2, 0.04), colore, tondo=0.2)]
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * (largo / 2 - 0.14), -0.07, -0.08), (0.04, 0.12, 0.08), colore, tondo=0.2))
+    return pezzi
+
+
+def piantina(colore_vaso, dadi):
+    """Un vasetto con otto foglie che si aprono, alta circa 0,3."""
+    vaso = [(0, 0.12), (0.07, 0.12), (0.075, 0.11), (0.052, 0.01), (0, 0)]
+    pezzi = [colora(tornio(vaso, 16, 1, quadrato=2), colore_vaso)]
+    for numero in range(8):
+        foglia = porta(ellissoide((0, 0, 0), (0.034, 0.009, 0.1), 8, 8), 0, 0, 0.09)
+        storta = gira(foglia, y=dadi.uniform(12, 48))
+        verde = dadi.choice(["#4E8F5C", "#3F7D55", "#6AA56B"])
+        pezzi.append(colora(porta(gira(storta, z=numero * 45), 0, 0, 0.11), verde))
+    return pezzi
+
+
+def lampada_tonda(raggio):
+    """Una palla di luce su un piedino di legno."""
+    return [
+        colora(disco(raggio * 0.6, 0.03), "#8A5230"),
+        colora(ellissoide((0, 0, raggio + 0.02), (raggio, raggio, raggio), 20, 14), "#FFE9BF", luce=1.0),
+    ]
+
+
+def tappeto_tondo(raggio_x, raggio_y, colori, scalino=0.003):
     """Anelli di colori diversi, dal più grande al più piccolo, uno appena sopra l'altro."""
     pezzi = []
     for numero in range(len(colori)):
         quota = 1 - numero / len(colori)
-        contorno = disco(1, 0.012 + 0.003 * numero)
+        contorno = disco(1, 0.012 + scalino * numero)
         vertici = []
         for x, y, z in contorno[0]:
             vertici.append((x * raggio_x * quota, y * raggio_y * quota, z))
@@ -329,6 +389,210 @@ def gatto(colore):
     return pezzi
 
 
+def poltrona(largo, colore, colore_cuscino, posti=1):
+    """L'origine è dove ci si siede, a 0,43. Larga il doppio e con posti=2 è un divano."""
+    pezzi = [
+        scatola((0, 0.13, 0.19), (largo, 0.74, 0.24), colore, tondo=0.35, passi=2),
+        scatola((0, 0.42, 0.52), (largo, 0.24, 0.72), colore, tondo=0.5, passi=2),
+    ]
+    comodo = largo - 0.32
+    for numero in range(posti):
+        x = -comodo / 2 + comodo * (numero + 0.5) / posti
+        pezzi.append(scatola((x, 0.04, 0.35), (comodo / posti, 0.6, 0.18), colore_cuscino, tondo=0.4, passi=2))
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * (largo / 2 - 0.09), 0.1, 0.38), (0.2, 0.72, 0.42), colore, tondo=0.55, passi=2))
+        for y in (-0.16, 0.42):
+            piedino = tubo([(lato * (largo / 2 - 0.12), y, 0.08), (lato * (largo / 2 - 0.12), y, 0.02)], [0.03, 0.022],
+                           spicchi=8)
+            pezzi.append(colora(piedino, "#8A5230"))
+    return pezzi
+
+
+def sacco(raggio, alto, colore):
+    """Una poltrona a sacco: la seduta è a "alto", dietro (+y) sale lo schienale."""
+    profilo = [(0, alto), (raggio * 0.55, alto * 0.98), (raggio * 0.92, alto * 0.75), (raggio, alto * 0.42),
+               (raggio * 0.88, alto * 0.1), (raggio * 0.6, 0), (0, 0)]
+    schienale = gira(ellissoide((0, 0, 0), (raggio * 0.82, raggio * 0.4, 0.36), 24, 16), x=-14)
+    return [
+        colora(tornio(profilo, 32, 3, quadrato=2), colore),
+        colora(porta(schienale, 0, raggio * 0.72, 0.4), colore),
+    ]
+
+
+def camino():
+    """Il dietro tocca la parete (y = 0). La mensola, a 1,0, tiene due oggetti guadagnati."""
+    pezzi = [
+        scatola((0, -0.23, 0.98), (1.75, 0.5, 0.07), "#A9683A", tondo=0.2),
+        scatola((0, -0.32, 0.03), (1.6, 0.66, 0.06), "#B9AA94", tondo=0.15),
+        lastra((0, -0.03, 0.45), (0.8, 0.04, 0.9), "#3A2621"),
+        lastra((0, -0.2, 0.065), (0.8, 0.36, 0.02), "#4A302A"),
+        scatola((0, -0.2, 0.84), (1.5, 0.4, 0.24), "#F6EAD8", tondo=0.06),
+    ]
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * 0.57, -0.2, 0.44), (0.36, 0.4, 0.78), "#F6EAD8", tondo=0.06))
+        ceppo = tubo([(-0.24, -0.2 + lato * 0.05, 0.12), (0.24, -0.2 - lato * 0.05, 0.13)], [0.05, 0.05], spicchi=10)
+        pezzi.append(colora(ceppo, "#6B4028"))
+    fiamme = [(-0.15, 0.3, 0.1, "#F2803A"), (0.14, 0.34, 0.1, "#F2803A"), (0, 0.46, 0.13, "#F79A3C"),
+              (-0.04, 0.3, 0.075, "#FFD76A"), (0.09, 0.2, 0.05, "#FFD76A")]
+    avanti = 0
+    for x, alta, larga, colore in fiamme:
+        profilo = [(0, alta), (larga * 0.35, alta * 0.68), (larga, alta * 0.26), (larga * 0.6, 0.02), (0, 0)]
+        fiamma = tornio(profilo, 14, 3, quadrato=2, profondita=0.45)
+        pezzi.append(colora(porta(fiamma, x, -0.2 - avanti, 0.14), colore, luce=1.0))
+        avanti += 0.025
+    return pezzi
+
+
+def tenda(largo, alto, colore):
+    """Una tenda a pieghe che pende dall'origine."""
+    pezzi = []
+    pieghe = round(largo / 0.065)
+    for numero in range(pieghe):
+        x = -largo / 2 + largo * (numero + 0.5) / pieghe
+        piega = tubo([(x, 0, 0), (x * 1.04, 0, -alto / 2), (x * 1.12, 0, -alto)], [0.036, 0.04, 0.046], spicchi=8)
+        pezzi.append(colora(piega, colore))
+    return pezzi
+
+
+def finestra_di_giorno(largo, alto, colore_legno):
+    """Il centro sta nell'origine. Le colline sono accese da sole, il cielo è a parte."""
+    pezzi = []
+    colline = [(-0.28, 0.3, 0.36, "#8CC27A"), (0.26, 0.34, 0.4, "#7DB870"), (0.02, 0.26, 0.22, "#A6D48C")]
+    avanti = 0.004
+    for x, larga, alta, colore in colline:
+        vertici = []
+        for passo in range(17):
+            giro = math.pi * passo / 16
+            di_lato = x * largo + larga * largo * math.cos(giro)
+            di_lato = min(max(di_lato, -largo / 2), largo / 2)
+            vertici.append((di_lato, -avanti, -alto / 2 + alta * math.sin(giro)))
+        facce = [tuple(range(17))]
+        pezzi.append(colora((vertici, facce), colore, luce=0.9))
+        avanti += 0.004
+    bordo = 0.08
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * (largo + bordo) / 2, -0.04, 0), (bordo, 0.1, alto + bordo * 2), colore_legno))
+        pezzi.append(scatola((0, -0.04, lato * (alto + bordo) / 2), (largo + bordo * 2, 0.1, bordo), colore_legno))
+        pezzi.append(scatola((lato * largo / 6, -0.035, 0), (0.04, 0.06, alto), colore_legno))
+    return pezzi
+
+
+def scaffale(largo, fondo, alto, ripiani, vuoto, colore, dadi):
+    """Una libreria alta. Il ripiano numero "vuoto" resta libero per gli oggetti guadagnati."""
+    grosso = 0.05
+    pezzi = [lastra((0, fondo / 2 - 0.01, alto / 2), (largo, 0.02, alto), "#7A4A28")]
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * (largo - grosso) / 2, 0, alto / 2), (grosso, fondo, alto), colore, tondo=0.1))
+    pezzi.append(scatola((0, 0, alto - grosso / 2), (largo + 0.04, fondo + 0.02, grosso), colore, tondo=0.15))
+    for numero in range(len(ripiani)):
+        z = ripiani[numero]
+        pezzi.append(lastra((0, 0, z - grosso / 2), (largo - 0.06, fondo - 0.02, grosso), colore))
+        if numero != vuoto:
+            pieno = (largo - 0.14) * dadi.uniform(0.8, 1)
+            for forma, tinta in fila_di_libri(pieno, 0.28, LIBRI, dadi):
+                pezzi.append((porta(forma, (pieno - largo) / 2 + 0.07, -0.02, z), tinta))
+    return pezzi
+
+
+def lampada_da_terra():
+    paralume = [(0, 1.62), (0.13, 1.62), (0.15, 1.6), (0.23, 1.3), (0.22, 1.29), (0, 1.31)]
+    return [
+        colora(disco(0.15, 0.03), "#8A5230"),
+        colora(tubo([(0, 0, 0.02), (0, 0, 1.35)], [0.016, 0.016], spicchi=8), "#8A5230"),
+        colora(tornio(paralume, 28, 1, quadrato=2), "#FFE6B0", luce=0.95),
+    ]
+
+
+def pianta_da_terra(dadi):
+    pezzi = [colora(tornio([(0, 0.3), (0.16, 0.3), (0.17, 0.28), (0.12, 0.01), (0, 0)], 20, 1, quadrato=2), "#C9684A")]
+    for numero in range(11):
+        lunga = dadi.uniform(0.2, 0.3)
+        foglia = porta(ellissoide((0, 0, 0), (0.06, 0.012, lunga), 8, 10), 0, 0, lunga * 0.9)
+        storta = gira(foglia, y=dadi.uniform(8, 50))
+        verde = dadi.choice(["#3F8A55", "#2F7A4A", "#58A065"])
+        pezzi.append(colora(porta(gira(storta, z=numero * 33), 0, 0, 0.26), verde))
+    return pezzi
+
+
+def neon(punti, colore, grosso=0.018, chiuso=False):
+    """Un tubo acceso lungo una linea."""
+    linea = list(punti)
+    if chiuso:
+        linea.append(punti[0])
+    return colora(tubo(linea, [grosso] * len(linea), spicchi=8, passi=4), colore, luce=1.0)
+
+
+def striscia(x1, x2, y1, y2, z, colore):
+    """Una striscia di luce lungo una parete."""
+    centro = ((x1 + x2) / 2, (y1 + y2) / 2, z)
+    return lastra(centro, (abs(x2 - x1) + 0.03, abs(y2 - y1) + 0.03, 0.04), colore, luce=1.0)
+
+
+def cartuccia(colore, colore_etichetta, dadi):
+    """Una cartuccia di gioco in piedi, con i contatti d'oro in basso e un disegno semplice."""
+    pezzi = [
+        scatola((0, 0, 0.23), (0.34, 0.07, 0.34), colore, tondo=0.2),
+        scatola((0, 0, 0.035), (0.22, 0.05, 0.07), "#E8B84A", tondo=0.05),
+        lastra((0, -0.037, 0.23), (0.26, 0.006, 0.24), colore_etichetta),
+    ]
+    forma = dadi.choice(["palla", "gradini", "croce"])
+    if forma == "palla":
+        pezzi.append(colora(porta(gira(disco(0.075, 0.01), x=90), 0, -0.04, 0.23), "#FFF3E4"))
+    if forma == "gradini":
+        for numero in range(3):
+            centro = (-0.07 + 0.07 * numero, -0.043, 0.15 + 0.025 * numero)
+            pezzi.append(lastra(centro, (0.055, 0.006, 0.05 * numero + 0.05), "#FFF3E4"))
+    if forma == "croce":
+        pezzi.append(lastra((0, -0.043, 0.23), (0.15, 0.006, 0.05), "#FFF3E4"))
+        pezzi.append(lastra((0, -0.043, 0.23), (0.05, 0.007, 0.15), "#FFF3E4"))
+    return pezzi
+
+
+FIAMMA = ["...o...", "...oo..", "..ooo..", ".oogoo.", ".ogggo.", "oggyggo", "ogyyygo", ".gyyyg."]
+
+
+def sala_giochi():
+    """Un gioco da sala giochi, alto 1,75, con una fiamma a quadretti sullo schermo. Il davanti guarda -y."""
+    rosso = "#D9403A"
+    pezzi = [
+        scatola((0, 0.04, 0.45), (0.62, 0.5, 0.9), "#2A2350", tondo=0.06),
+        scatola((0, 0.14, 1.25), (0.62, 0.32, 0.86), "#2A2350", tondo=0.06),
+        scatola((0, 0.02, 1.62), (0.62, 0.46, 0.2), rosso, tondo=0.15),
+        lastra((0, -0.215, 1.62), (0.54, 0.01, 0.13), "#FFC2DC", luce=1.0),
+        lastra((0, -0.025, 1.24), (0.5, 0.01, 0.46), "#1C1838", luce=0.8),
+        scatola((0, -0.17, 0.93), (0.62, 0.32, 0.08), rosso, tondo=0.2),
+        colora(tubo([(-0.14, -0.2, 0.96), (-0.14, -0.21, 1.05)], [0.012, 0.012], spicchi=8), "#F3E7D3"),
+        colora(ellissoide((-0.14, -0.21, 1.07), (0.035, 0.035, 0.035), 12, 8), "#FDC84B"),
+    ]
+    for numero in range(3):
+        bottone = porta(disco(0.026, 0.02), 0.02 + 0.08 * numero, -0.2, 0.97)
+        pezzi.append(colora(bottone, ["#7FE3F0", "#FDC84B", "#8EE07A"][numero]))
+    for lato in (-1, 1):
+        pezzi.append(scatola((lato * 0.33, 0.04, 0.88), (0.05, 0.56, 1.74), rosso, tondo=0.3))
+    colori = {"o": "#F2803A", "g": "#FDB04B", "y": "#FFE9A0"}
+    for riga in range(len(FIAMMA)):
+        for colonna in range(7):
+            segno = FIAMMA[riga][colonna]
+            if segno != ".":
+                centro = ((colonna - 3) * 0.045, -0.034, 1.4 - riga * 0.045)
+                pezzi.append(lastra(centro, (0.043, 0.008, 0.043), colori[segno], luce=1.0))
+    return pezzi
+
+
+def console(largo, fondo, alto):
+    """Il tavolino a forma di vecchia console. Sopra resta libero: i tasti stanno sul bordo."""
+    pezzi = [
+        scatola((0, 0, alto / 2 + 0.01), (largo, fondo, alto - 0.02), "#EDE3DA", tondo=0.3, passi=2),
+        lastra((0, -fondo / 2 - 0.001, alto * 0.62), (largo * 0.9, 0.006, 0.014), "#B9A9B4"),
+        colora(ellissoide((0, -fondo / 2 - 0.004, alto * 0.34), (0.022, 0.01, 0.022), 12, 8), "#9CFFB0", luce=1.0),
+    ]
+    for x in (-0.4, -0.28):
+        pezzi.append(scatola((x, -fondo / 2 - 0.005, alto * 0.36), (0.09, 0.02, 0.035), "#8D8496", tondo=0.5))
+    for x, colore in ((0.3, "#E0503F"), (0.42, "#FDB84B")):
+        pezzi.append(colora(porta(gira(disco(0.036, 0.016), x=90), x, -fondo / 2 - 0.002, alto * 0.36), colore))
+    return pezzi
+
+
 def filo_di_lucine(x, y, scende, dadi):
     """Un filo che cala dal soffitto con le sue lampadine."""
     pezzi = [lastra((x, y, SOFFITTO - scende / 2), (0.006, 0.006, scende), "#8A6A4A")]
@@ -350,13 +614,13 @@ def lofi():
     """La camera da letto: tramonto alla finestra, due letti ad angolo, lucine che calano dal soffitto."""
     legno = "#B0652F"
     dadi = random.Random(3)
-    guscio(LATO, -6, ["#9C5A2C", "#A86231", "#91522A", "#A35E30"], "#8E5A84", "#5E3552")
+    guscio(LATO, -6, ["#9A6440", "#A56C46", "#8F5C3A", "#A06842"], "#A5809F", "#7A5270")
     zoccolo = [
         lastra((0, FONDO - 0.015, 0.09), (LATO * 2, 0.03, 0.18), "#F0DCC4"),
         lastra((-LATO + 0.015, 1.65, 0.09), (0.03, 1.1, 0.18), "#F0DCC4"),
         lastra((LATO - 0.015, 0.35, 0.09), (0.03, FONDO * 2 - 0.7, 0.18), "#F0DCC4"),
     ]
-    crea_oggetto("zoccolo", zoccolo)
+    costruisci("zoccolo", zoccolo)
 
     metti(finestra(1.2, 1.4, "#F3DFC6"), -2.55, FONDO, 2.4)
     cielo_dietro(-2.55, FONDO - 0.003, 2.4, 1.2, 1.4, TRAMONTO)
@@ -374,10 +638,19 @@ def lofi():
     metti(tappeto_tondo(2.5, 1.5, ["#F0D9B8", "#D9795C", "#F0D9B8", "#C9573F"]), 0, -1.0)
     metti(sedia(legno, "#5E8C6A"), -1.45, -0.4, giro=24)
     metti(pouf(0.43, 0.31, "#C2587E", "#E7A2B8"), -2.1, -1.5)
-    metti(pouf(0.46, 0.22, "#4F7F62", "#9CC2A2"), 2.1, -1.5)
+    metti(pouf(0.46, 0.22, "#4F7F62", "#9CC2A2"), 2.15, -1.5)
     metti(tavolino(1.25, 0.55, 0.34, legno), 0, -0.75)
 
     metti(mobile_basso(1.6, 0.4, 0.95, legno, LIBRI, dadi), 2.45, 1.96)
+    # le mensole: quando qualcuno mostra lo schermo, lo schermo ci cala davanti
+    for x, z in ((2.35, 2.62), (2.55, 2.0)):
+        metti(mensola(1.5, legno), x, FONDO, z)
+    metti(piantina("#F0DCC4", dadi), 1.82, FONDO - 0.11, 2.62)
+    metti(fila_di_libri(0.4, 0.27, LIBRI, dadi), 2.35, FONDO - 0.11, 2.62)
+    metti(lampada_tonda(0.11), 2.85, FONDO - 0.11, 2.62)
+    metti(fila_di_libri(0.5, 0.27, LIBRI, dadi), 2.2, FONDO - 0.11, 2.0)
+    metti(piantina("#C9684A", dadi), 2.82, FONDO - 0.11, 2.0)
+    metti(piantina("#F2B66B", dadi), 3.1, FONDO - 0.11, 2.0)
     pedana = [scatola((0, 0, 0.1), (1.0, 0.9, 0.2), "#C98A4E", tondo=0.08)]
     metti(pedana, -3.2, 1.5)
 
@@ -392,18 +665,18 @@ def lofi():
             metti(filo_di_lucine(0, 0, dadi.uniform(1.0, 1.7), dadi), lato * (LATO - 0.08), y)
 
     # le lampade vere, che Blender usa per dipingere luce e ombre
-    aggiungi_luce("calda", (-1.6, -4.4, 3.7), 190, 2.4, "#FFD2A0", (0, 0.6, 0.6))
+    aggiungi_luce("calda", (-1.6, -4.4, 3.7), 260, 2.4, "#FFE6CC", (0, 0.6, 0.6))
     for lato in (-1, 1):
-        aggiungi_luce("lucine", (lato * 3.2, 1.2, 3.6), 42, 1.2, "#FFC37A", (lato * 3.0, 1.0, 0))
-    aggiungi_luce("finestra", (-2.55, 1.75, 2.5), 14, 1.1, "#B58CFF", (-1.6, -1.0, 0.2))
-    mondo("#6A4A78", 0.55)
-
+        aggiungi_luce("lucine", (lato * 3.2, 1.2, 3.6), 52, 1.2, "#FFD9A6", (lato * 3.0, 1.0, 0))
+    aggiungi_luce("lampada", (2.85, 1.7, 2.75), 9, 0.3, "#FFD9A6", (2.6, 1.9, 1.0))
+    aggiungi_luce("finestra", (-2.55, 1.75, 2.5), 18, 1.1, "#C3A2FF", (-1.6, -1.0, 0.2))
+    mondo("#A893CC", 0.7)
     return {
         "posti": [(-0.55, 0.6, 0.43, 8), (0.55, 0.6, 0.43, -8), (-1.45, -0.42, 0.43, 24), (1.62, -0.35, 0.43, -24),
-                  (-2.1, -1.5, 0.3, 36), (2.1, -1.5, 0.21, -36)],
+                  (-2.1, -1.5, 0.3, 36), (2.15, -1.5, 0.21, -36)],
         "in_piedi": (-3.2, 1.45, 0.2, 20),
         "lavagna": (0, FONDO - 0.045, 2.5, 0, 1.96, 1.47),
-        "schermo": (2.45, FONDO - 0.03, 2.28, 0, 1.72, 0.97),
+        "schermo": (2.45, FONDO - 0.27, 2.28, 0, 1.72, 0.97),
         "punti": {
             "tappeto": [(0, -0.85, 0.024, 0)],
             "terra": [(-1.38, 1.88, 0, 0), (3.25, -0.3, 0, -20), (-3.2, -0.35, 0, 20), (-2.22, 1.88, 0, 0),
@@ -417,11 +690,194 @@ def lofi():
         "ingresso": (-4.7, 0.6, 0, 80),
         "soste": [(3.0, 1.2, 0, 165), (-2.35, 1.0, 0, 175), (0.0, 1.88, 0, 180), (3.4, 0.42, 0, -90)],
         "ingombri": [(0, 0.98, -90, 1.1, 2.3), (1.9, 0.5, 0, 1.15, 2.1), (-1.45, -0.4, 24, 0.55, 0.55),
-                     (-2.1, -1.5, 0, 0.86, 0.86), (2.1, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.25, 0.55),
+                     (-2.1, -1.5, 0, 0.86, 0.86), (2.15, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.25, 0.55),
                      (2.45, 1.96, 0, 1.65, 0.43)],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
-        "luci": {"sfondo": "#3A2238", "cielo": "#FFE6CC", "terra": "#A8606A", "forza_cielo": 1.9,
-                 "colore": "#FFDDB0", "forza": 2.1},
+        "luci": {"sfondo": "#3A2238", "cielo": "#FFE6CC", "terra": "#D2A0A8", "forza_cielo": 2.3,
+                 "colore": "#FFDDB0", "forza": 1.9},
+        "togli": [],
+    }
+
+
+def salotto():
+    """Il salotto di giorno: due poltrone davanti al camino acceso, tende gialle, colline alla finestra."""
+    legno = "#A9683A"
+    crema = "#F6EAD8"
+    dadi = random.Random(5)
+    guscio(LATO, -6, ["#C08A55", "#C99560", "#B67F4B", "#C48E58"], "#B9C9AE", "#F1E7D6")
+    zoccolo = [
+        lastra((0, FONDO - 0.015, 0.09), (LATO * 2, 0.03, 0.18), crema),
+        lastra((-LATO + 0.015, 1.65, 0.09), (0.03, 1.1, 0.18), crema),
+        lastra((LATO - 0.015, 0.35, 0.09), (0.03, FONDO * 2 - 0.7, 0.18), crema),
+    ]
+    costruisci("zoccolo", zoccolo)
+
+    metti(finestra_di_giorno(1.1, 1.3, crema), -2.25, FONDO, 2.25)
+    cielo_dietro(-2.25, FONDO - 0.002, 2.25, 1.1, 1.3, ["#DDF1F7", "#A9D9F0", "#7FC0EA"])
+    for lato in (-1, 1):
+        metti(tenda(0.34, 1.75, "#EDB13F"), -2.25 + lato * 0.72, FONDO - 0.13, 3.06)
+    bastone = [colora(tubo([(-1.05, 0, 0), (1.05, 0, 0)], [0.022, 0.022], spicchi=10), legno)]
+    metti(bastone, -2.25, FONDO - 0.13, 3.08)
+    metti(lavagna(1.96, 1.4, legno, "#FFFFFF"), 0, FONDO, 2.53)
+
+    metti(camino(), 0, FONDO)
+    metti(scaffale(1.3, 0.34, 2.2, [0.08, 0.5, 0.95, 1.72], 2, legno, dadi), 2.75, FONDO - 0.18)
+    metti(pianta_da_terra(dadi), 1.55, FONDO - 0.3)
+    metti(lampada_da_terra(), -3.9, FONDO - 0.3)
+
+    metti(tappeto_tondo(2.5, 1.5, ["#F3E3C4", "#4A6EA0", "#F3E3C4", "#C96A45"]), 0, -1.0)
+    metti(poltrona(0.86, "#C9684A", "#D97F60"), -0.72, 0.6, giro=8)
+    metti(poltrona(0.86, "#4A6EA0", "#6286B5"), 0.72, 0.6, giro=-8)
+    metti(poltrona(1.4, "#E8A92F", "#F2B844", posti=2), -1.87, -0.52, giro=24)
+    metti(cuscino(0.36, 0.17, 0.34, "#C9483C"), -2.09, -0.4, 0.43, giro=24)
+    metti(poltrona(0.94, "#2F7D5F", "#3E9271"), 1.6, -0.4, giro=-24)
+    metti(pouf(0.41, 0.3, "#8FB3C9", "#D7E6EE"), -2.3, -1.62)
+    metti(pouf(0.46, 0.22, "#D9715A", "#F2B9A6"), 2.15, -1.5)
+    metti(tavolino(1.25, 0.55, 0.34, legno), 0, -0.75)
+    pedana = [scatola((0, 0, 0.1), (1.0, 0.9, 0.2), "#B67F4B", tondo=0.08)]
+    metti(pedana, -3.2, 1.45)
+
+    aggiungi_luce("giorno", (-1.6, -4.4, 3.7), 300, 2.6, "#FFF1DC", (0, 0.6, 0.6))
+    aggiungi_luce("finestra", (-2.25, 1.8, 2.3), 40, 1.1, "#EAF6FF", (-1.2, -1.2, 0.2))
+    aggiungi_luce("fuoco", (0, 1.72, 0.42), 12, 0.35, "#FF9A4A", (0, 0, 0.2))
+    aggiungi_luce("lampada", (-3.7, 1.6, 1.5), 8, 0.3, "#FFDFA0", (-3.4, 0.8, 0.6))
+    mondo("#F2EBDD", 0.8)
+    return {
+        "posti": [(-0.72, 0.6, 0.43, 8), (0.72, 0.6, 0.43, -8), (-1.63, -0.42, 0.43, 24), (1.6, -0.4, 0.43, -24),
+                  (-2.3, -1.6, 0.29, 36), (2.15, -1.5, 0.21, -36)],
+        "in_piedi": (-3.2, 1.45, 0.2, 20),
+        "lavagna": (0, FONDO - 0.045, 2.53, 0, 1.96, 1.4),
+        "schermo": (2.72, FONDO - 0.42, 2.28, 0, 1.72, 0.97),
+        "punti": {
+            "tappeto": [(0, -0.85, 0.024, 0)],
+            "terra": [(-1.4, 1.85, 0, 0), (3.25, -0.3, 0, -20), (-3.25, -0.35, 0, 20), (-2.3, 1.88, 0, 0),
+                      (3.78, 1.6, 0, -12), (3.75, 0.85, 0, -20)],
+            "piano": [(0.3, -0.75, 0.34, 0), (0.42, 1.95, 1.015, 0), (-0.42, 1.95, 1.015, 0), (2.46, 2.0, 0.95, 0),
+                      (-0.3, -0.75, 0.34, 0), (3.04, 2.0, 0.95, 0)],
+            "parete": [(1.58, FONDO, 2.4, 0), (-3.62, FONDO, 2.4, 0), (3.8, FONDO, 2.4, 0),
+                       (LATO, 1.45, 2.3, -90), (-LATO, 1.45, 2.3, 90)],
+            "appeso": [(-2.6, FONDO - 0.02, 3.4, 0), (2.6, FONDO - 0.02, 3.35, 0)],
+        },
+        "ingresso": (-4.7, 0.6, 0, 80),
+        "soste": [(2.8, 1.2, 0, 165), (-2.35, 0.9, 0, 175), (0.0, 1.35, 0, 180), (3.4, 0.42, 0, -90)],
+        "ingombri": [(-0.72, 0.73, 8, 0.86, 0.8), (0.72, 0.73, -8, 0.86, 0.8), (-1.87, -0.4, 24, 1.4, 0.8),
+                     (1.62, -0.28, -24, 0.94, 0.8), (-2.3, -1.62, 0, 0.82, 0.82), (2.15, -1.5, 0, 0.92, 0.92),
+                     (0, -0.75, 0, 1.25, 0.55), (0, 1.9, 0, 1.75, 0.6), (2.75, 2.02, 0, 1.34, 0.36)],
+        "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
+        "luci": {"sfondo": "#8FA287", "cielo": "#FFF8EC", "terra": "#DCC3A0", "forza_cielo": 2.5,
+                 "colore": "#FFF0D8", "forza": 1.9},
+        "togli": [],
+    }
+
+
+def gaming():
+    """La sala gaming: buio viola, neon, cartucce sulle mensole, il tavolino è una vecchia console."""
+    viola = "#5B3FA8"
+    azzurro = "#7FE9FF"
+    rosa = "#FF9AD8"
+    dadi = random.Random(9)
+    guscio(LATO, -6, ["#3A3270", "#40377A", "#352D68", "#3D3474"], "#5A4A9C", "#2B2456")
+
+    # le strisce accese lungo gli spigoli
+    strisce = [
+        striscia(-LATO, LATO, FONDO - 0.02, FONDO - 0.02, 3.3, "#C9A6FF"),
+        striscia(-LATO + 0.02, -LATO + 0.02, -5.5, FONDO, 3.3, rosa),
+        striscia(LATO - 0.02, LATO - 0.02, -5.5, FONDO, 3.3, azzurro),
+        striscia(-LATO, LATO, FONDO - 0.02, FONDO - 0.02, 0.06, "#A98BFF"),
+        striscia(LATO - 0.02, LATO - 0.02, -5.5, FONDO, 0.06, azzurro),
+        striscia(-LATO + 0.02, -LATO + 0.02, 1.2, FONDO, 0.06, rosa),
+        striscia(-LATO + 0.02, -LATO + 0.02, -5.5, 0, 0.06, rosa),
+    ]
+    costruisci("strisce", strisce)
+
+    metti(lavagna(1.96, 1.47, "#241E4A", "#28243F"), 0, FONDO, 2.42)
+    # la cornice di luce attorno alla lavagna, con gli angoli tondi
+    cornice = []
+    for x, z, da in ((0.98, 0.735, 0), (-0.98, 0.735, 90), (-0.98, -0.735, 180), (0.98, -0.735, 270)):
+        for passo in range(4):
+            giro = math.radians(da + 30 * passo)
+            cornice.append((x + 0.13 * math.cos(giro), -0.03, z + 0.13 * math.sin(giro)))
+    metti([neon(cornice, azzurro, 0.025, chiuso=True)], 0, FONDO, 2.42)
+
+    # il gamepad di luce, con croce e bottoni
+    gamepad = [(-0.22, 0.24), (0.22, 0.24), (0.4, 0.22), (0.5, 0.02), (0.55, -0.24), (0.42, -0.3), (0.24, -0.1),
+               (-0.24, -0.1), (-0.42, -0.3), (-0.55, -0.24), (-0.5, 0.02), (-0.4, 0.22)]
+    contorno = []
+    for x, z in gamepad:
+        contorno.append((x, -0.03, z))
+    insegna = [
+        neon(contorno, rosa, 0.02, chiuso=True),
+        neon([(-0.34, -0.03, 0.08), (-0.16, -0.03, 0.08)], azzurro),
+        neon([(-0.25, -0.03, -0.01), (-0.25, -0.03, 0.17)], azzurro),
+    ]
+    for x, z in ((0.19, 0.13), (0.31, 0.04)):
+        bottone = gira(ciambella((0, 0, 0), 0.05, 0.05, 0.014), x=90)
+        insegna.append(colora(porta(bottone, x, -0.03, z), "#FFE08A", luce=1.0))
+    metti(insegna, -2.62, FONDO, 2.62)
+    fulmine = [(0.1, -0.03, 0.4), (-0.13, -0.03, 0.02), (-0.01, -0.03, 0.02), (-0.09, -0.03, -0.38),
+               (0.15, -0.03, 0.08), (0.03, -0.03, 0.08)]
+    lati = []
+    for numero in range(len(fulmine)):
+        dopo = fulmine[(numero + 1) % len(fulmine)]
+        lati.append(neon([fulmine[numero], dopo], "#FFE08A", 0.018))
+    metti(lati, 1.52, FONDO, 2.5)
+
+    metti(sala_giochi(), -1.62, FONDO - 0.32, giro=4)
+    colori = [("#E8683A", "#C93A32"), ("#D9403A", "#F2A03A"), ("#EDE3DA", "#2F8F6B"), ("#3A62C9", "#D94A4A"),
+              ("#2F8F6B", "#F2C14A"), ("#8E5BD0", "#7FD9E8")]
+    for x, z in ((2.75, 2.5), (2.75, 1.9)):
+        metti(mensola(1.4, "#8F84C9"), x, FONDO, z)
+    for numero in range(6):
+        colore, etichetta = colori[numero]
+        x = 2.33 + 0.42 * (numero % 3)
+        z = 2.5 - 0.6 * (numero // 3)
+        metti(cartuccia(colore, etichetta, dadi), x, FONDO - 0.11, z)
+    metti(mobile_basso(1.5, 0.4, 0.9, "#6A5AB8", ["#E8683A", "#3A62C9", "#EDE3DA", "#2F8F6B", "#E0A93A"], dadi),
+          2.75, 1.96)
+
+    metti(tappeto_tondo(2.5, 1.5, ["#5A3FA6", "#6E4FBE", "#7F5FD0", "#4A3590"]), 0, -1.0)
+    metti(poltrona(2.05, viola, "#6E52C4", posti=2), 0, 0.6)
+    metti(cuscino(0.36, 0.17, 0.34, "#FF7FA6"), 0, 0.78, 0.43, giro=6)
+    metti(sacco(0.47, 0.32, "#2FB5AE"), -1.5, -0.4, giro=24)
+    metti(sacco(0.47, 0.32, "#F06A3C"), 1.5, -0.4, giro=-24)
+    metti(pouf(0.43, 0.31, "#F05A8C", "#FFB3D0"), -2.1, -1.5)
+    metti(pouf(0.46, 0.22, "#4A7BE0", "#A9C4FF"), 2.1, -1.5)
+    metti(console(1.3, 0.62, 0.34), 0, -0.75)
+    pedana = [
+        scatola((0, 0, 0.1), (1.0, 0.9, 0.2), "#2B2456", tondo=0.08),
+        lastra((0, -0.455, 0.12), (0.9, 0.012, 0.03), azzurro, luce=1.0),
+    ]
+    metti(pedana, -3.2, 1.45)
+
+    aggiungi_luce("sala", (-1.2, -4.4, 3.7), 260, 2.8, "#D9C8FF", (0, 0.6, 0.6))
+    aggiungi_luce("rosa", (-3.6, 0.6, 2.9), 48, 1.0, "#FF6FC4", (-1.4, 0.6, 0.6))
+    aggiungi_luce("azzurra", (3.6, 0.6, 2.9), 48, 1.0, "#4FC8FF", (1.4, 0.6, 0.6))
+    aggiungi_luce("lavagna", (0, 1.7, 2.4), 16, 1.2, "#7FDCFF", (0, 0, 0.6))
+    mondo("#7F6BD0", 0.6)
+    return {
+        "posti": [(-0.55, 0.6, 0.43, 8), (0.55, 0.6, 0.43, -8), (-1.5, -0.42, 0.32, 24), (1.5, -0.42, 0.32, -24),
+                  (-2.1, -1.5, 0.3, 36), (2.1, -1.5, 0.21, -36)],
+        "in_piedi": (-3.2, 1.45, 0.2, 20),
+        "lavagna": (0, FONDO - 0.045, 2.42, 0, 1.96, 1.47),
+        "schermo": (2.72, FONDO - 0.3, 2.32, 0, 1.72, 0.97),
+        "punti": {
+            "tappeto": [(0, -0.85, 0.024, 0)],
+            "terra": [(-2.45, 1.88, 0, 0), (3.25, -0.3, 0, -20), (-3.2, -0.35, 0, 20), (1.45, 1.85, 0, 0),
+                      (3.8, 1.5, 0, -12), (3.75, 0.8, 0, -20)],
+            "piano": [(0.3, -0.75, 0.34, 0), (3.25, 1.95, 0.9, 0), (2.75, 1.95, 0.9, 0), (2.25, 1.95, 0.9, 0),
+                      (-0.3, -0.75, 0.34, 0), (-3.75, 2.0, 0.0, 0)],
+            "parete": [(-1.55, FONDO, 2.45, 0), (3.8, FONDO, 2.4, 0), (-3.68, FONDO, 2.4, 0),
+                       (LATO, 1.45, 2.3, -90), (-LATO, 1.45, 2.3, 90)],
+            "appeso": [(-2.75, FONDO - 0.02, 3.35, 0), (2.7, FONDO - 0.02, 3.35, 0)],
+        },
+        "ingresso": (-4.7, 0.6, 0, 80),
+        "soste": [(2.8, 1.2, 0, 165), (-2.35, 1.0, 0, 175), (0.0, 1.6, 0, 180), (3.4, 0.42, 0, -90)],
+        "ingombri": [(0, 0.73, 0, 2.05, 0.8), (-1.45, -0.3, 24, 0.96, 1.1), (1.45, -0.3, -24, 0.96, 1.1),
+                     (-2.1, -1.5, 0, 0.86, 0.86), (2.1, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.3, 0.62),
+                     (2.75, 1.96, 0, 1.55, 0.43), (-1.62, 1.88, 0, 0.72, 0.62)],
+        "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
+        "luci": {"sfondo": "#1E1840", "cielo": "#DCCBFF", "terra": "#8A6CC0", "forza_cielo": 2.1,
+                 "colore": "#EBDFFF", "forza": 1.9},
         "togli": [],
     }
 
@@ -438,6 +894,8 @@ def mondo(colore, forza):
 
 CREA = {
     "lofi": lofi,
+    "salotto": salotto,
+    "gaming": gaming,
 }
 
 
