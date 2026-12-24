@@ -908,7 +908,7 @@ if __name__ == "__main__":
         print("Uso: python crea_luoghi.py ID CARTELLA [bozza]. Luoghi:", ", ".join(CREA))
     else:
         if len(sys.argv) > 3:
-            prepara_luogo.CAMPIONI = 24
+            prepara_luogo.CAMPIONI = 12
             prepara_luogo.LATO_LUCE = 1024
         svuota_scena()
         materiali.clear()

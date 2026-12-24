@@ -32,7 +32,7 @@ MASSIMO_PEZZI = 100
 MASSIMO_TRIANGOLI = 200_000
 MASSIMO_PESO = 1_500_000    # byte
 LATO_LUCE = 2048            # punti per lato dell'immagine con la luce
-CAMPIONI = 192              # raggi per punto: di più = meno grana, ma più tempo
+CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
 QUANTI_POSTI = 6
 QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}    # come in oggetti_stanza.json
 
@@ -311,6 +311,29 @@ def togli_ombra(materia, gruppo):
     return [numero, e_del_gruppo, raggio, di_passaggio, insieme, vuoto, scelta]
 
 
+def togli_la_grana(luce, normali):
+    """Ogni punto diventa la media dei vicini che guardano dalla sua parte e hanno una luce simile.
+
+    Così spariscono i puntini ma restano i bordi delle ombre. Con quattro volte i raggi il risultato è lo stesso, e
+    ci vogliono sette minuti invece di due.
+    """
+    luce = luce.reshape(LATO_LUCE, LATO_LUCE, 3)
+    normali = normali.reshape(LATO_LUCE, LATO_LUCE, 3).astype(np.float32)
+    quanta = luce.mean(axis=2, keepdims=True)
+    somma = np.zeros_like(luce)
+    pesi = np.zeros_like(quanta)
+    for riga in range(-3, 4):
+        for colonna in range(-3, 4):
+            passo = (riga, colonna)
+            quanta_vicina = np.roll(quanta, passo, axis=(0, 1))
+            diversa = (quanta_vicina - quanta) / (quanta + 0.05)
+            stesso_verso = (np.roll(normali, passo, axis=(0, 1)) * normali).sum(axis=2, keepdims=True) > 0.97
+            peso = np.exp(-(diversa / 0.3) ** 2) * stesso_verso
+            somma += np.roll(luce, passo, axis=(0, 1)) * peso
+            pesi += peso
+    return np.where(pesi > 0, somma / np.maximum(pesi, 0.001), luce).reshape(-1, 3)
+
+
 def cuoci_la_luce(luogo_intero, luogo):
     """Calcola la luce vera e la dà al materiale come immagine, da moltiplicare per i colori nei vertici."""
     materia = luogo_intero.data.materials[0]
@@ -332,7 +355,7 @@ def cuoci_la_luce(luogo_intero, luogo):
         materia.node_tree.nodes.remove(nodo)
     principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
     materia.node_tree.links.new(principale, materia.node_tree.nodes["Material Output"].inputs["Surface"])
-    dipinta = vera / luce_del_sito(normali, luogo)
+    dipinta = togli_la_grana(vera, normali) / luce_del_sito(normali, luogo)
     print("luce: media %.2f, punti troppo chiari %.1f%%" % (dipinta.mean(), 100 * (dipinta.max(axis=1) > 1).mean()))
     colori = np.ones((len(dipinta), 4), dtype=np.float32)
     colori[:, :3] = in_srgb(np.clip(dipinta, 0, 1))
