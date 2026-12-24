@@ -15,8 +15,8 @@ import bpy
 from mathutils import Vector
 
 import prepara_luogo
-from crea_luoghi import (TRAMONTO, costruisci, fila_di_libri, lastra, letto, metti, mondo, scatola, stendi_in_altezza,
-                         tappeto_tondo, tinta_sfumata)
+from crea_luoghi import (TRAMONTO, costruisci, fiamma, fila_di_libri, lastra, letto, metti, mondo, scatola,
+                         stendi_in_altezza, tappeto_tondo, tinta_sfumata)
 from crea_modelli import (aggiungi_alla_scena, aggiungi_luce, ciambella, colore_lineare, ellissoide,
                           svuota_scena, tornio, tubo)
 from crea_oggetti import colora, disco, gira, materiali, porta
@@ -564,8 +564,10 @@ def tetto():
     conca = tornio([(0, 0.3), (0.42, 0.42), (0.5, 0.38), (0.3, 0.08), (0, 0.04)], 20, 2, quadrato=2)
     braciere = [
         colora(porta(conca, 0, 3.0, TETTO + 0.12), FERRO),
-        colora(ellissoide((0, 3.0, TETTO + 0.52), (0.26, 0.26, 0.2), 12, 8), "#FF9A3D", luce=1.0),
-        colora(ellissoide((0.05, 3.0, TETTO + 0.72), (0.13, 0.13, 0.26), 12, 8), "#FFD36B", luce=1.0),
+        colora(porta(fiamma(0.2, 0.75), -0.16, 3.1, TETTO + 0.4), "#F2803A", luce=1.0),
+        colora(porta(fiamma(0.2, 0.62), 0.2, 3.1, TETTO + 0.4), "#F2803A", luce=1.0),
+        colora(porta(fiamma(0.22, 0.95), 0.03, 3.0, TETTO + 0.4), "#F79A3C", luce=1.0),
+        colora(porta(fiamma(0.13, 0.5), 0.0, 2.9, TETTO + 0.4), "#FFD76A", luce=1.0),
     ]
     costruisci("braciere", braciere)
     lampada_vera(0, 2.9, TETTO + 1.0, 60, "#FFA04D", 0.3)
@@ -598,21 +600,21 @@ def serbatoio(x, y):
 def fili_di_lampadine():
     """I fili tesi sopra le tende. Stanno in un gruppo, così il sito può accenderli."""
     pali = []
-    for x in (-7.9, 0.0, 7.9):
+    for x in (-7.9, -2.9, 2.9, 7.9):    # nessuno in mezzo: lì la pagina ha il titolo
         pali.append(colora(tubo([(x, 4.6, TETTO), (x, 4.6, TETTO + 3.5)], [0.05, 0.04], 8, 1), FERRO))
     costruisci("pali", pali)
     pezzi = []
-    for da, a in ((-7.9, 0.0), (0.0, 7.9)):
+    for da, a in ((-7.9, -2.9), (-2.9, 2.9), (2.9, 7.9)):
         filo = []
-        passi = 13
+        passi = 9
         for numero in range(passi):
             quota = numero / (passi - 1)
-            calo = 0.75 * (1 - (2 * quota - 1) ** 2)
+            calo = 0.55 * (1 - (2 * quota - 1) ** 2)
             filo.append((da + (a - da) * quota, 4.6, TETTO + 3.45 - calo))
         pezzi.append(colora(tubo(filo, [0.015] * passi, 6, 1), FERRO))
         for x, y, z in filo[1:-1]:
             pezzi.append(colora(ellissoide((x, y, z - 0.11), (0.07, 0.07, 0.09), 10, 7), "#FFE3AE", luce=1.0))
-        aggiungi_luce("fili", ((da + a) / 2, 4.3, TETTO + 3.0), 60, 5.0, "#FFC37A", ((da + a) / 2, 4.6, 0))
+        aggiungi_luce("fili", ((da + a) / 2, 4.3, TETTO + 3.0), 45, 4.0, "#FFC37A", ((da + a) / 2, 4.6, 0))
     metti(pezzi, 0, 0, gruppo=LAMPADINE)
 
 
