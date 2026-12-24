@@ -178,7 +178,7 @@ interface Proprieta {
   spiega?: number | null // l'indice di chi è in piedi alla lavagna
   lavagna?: Texture | null
   schermo?: MediaStream | null
-  // il posto di un oggetto è il suo numero nell'elenco dei 12, non l'ordine in cui è arrivato: null = manca ancora
+  // uno per ogni nome di OGGETTI_STANZA (modelli.ts), nello stesso ordine: null = manca ancora
   oggetti?: (ReactNode | null)[]
 }
 
