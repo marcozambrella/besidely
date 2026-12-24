@@ -490,6 +490,9 @@
     margin: 0;
     font-size: min(8vw, 20dvh, 5rem);
   }
+  .premio :is(p, .bottone) {
+    align-self: start;
+  }
   .trionfo[data-scena='banner_eclissi'] {
     --disco: min(76dvh, 44vw);
     --alto-disco: 50%;

@@ -429,6 +429,9 @@ html:has(:is(.apertura, .trionfo)[open]) {
   width: 100%;
   text-align: center;
 }
+.uscite .fila {
+  justify-content: center;
+}
 .carte {
   display: flex;
   flex-wrap: wrap;
@@ -571,6 +574,10 @@ html:has(:is(.apertura, .trionfo)[open]) {
 /* ---------- Telefono ---------- */
 
 @media (max-width: 56rem) {
+  /* due file da cinque: con lo spazio di prima l'ultimo timbro restava da solo */
+  .tessera ol {
+    grid-template-columns: repeat(5, 1fr);
+  }
   .bancone .sopra {
     grid-template-columns: 1fr;
     padding: 6.2rem 0.2rem 0;
@@ -580,6 +587,7 @@ html:has(:is(.apertura, .trionfo)[open]) {
     left: 0.4rem;
     padding: 0.4rem 0.9rem 0.5rem;
     font-size: 1rem;
+    text-wrap: balance;
   }
   /* il gatto dorme sopra all'insegna */
   .gatto {
@@ -608,7 +616,6 @@ html:has(:is(.apertura, .trionfo)[open]) {
     padding: 1rem 0.9rem 1.1rem;
   }
   .tessera ol {
-    grid-template-columns: repeat(5, 1fr);
     gap: 1rem 0.2rem;
   }
   .timbro {
@@ -677,9 +684,16 @@ html:has(:is(.apertura, .trionfo)[open]) {
   .cosa {
     width: 8.4rem;
     min-height: 11rem;
+    padding-inline: 0.35rem;
   }
   .cosa > img {
     width: 4.6rem;
     height: 4.6rem;
+  }
+  .cosa > .quadro {
+    scale: 0.85;
+  }
+  .cosa .rarita > span {
+    display: none;
   }
 }
