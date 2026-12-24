@@ -1,0 +1,83 @@
+/* Il tour copre tutto lo schermo: buio dappertutto tranne che nel riflettore */
+
+.tour {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+}
+.tour::backdrop {
+  background: none;
+}
+/* senza niente da illuminare, buio dappertutto */
+.tour:not(:has(.riflettore)) {
+  background: rgb(13 22 27 / 0.72);
+}
+.riflettore {
+  position: absolute;
+  border-radius: 1.2rem;
+  box-shadow:
+    0 0 0 4px var(--sole),
+    0 0 0 200vmax rgb(13 22 27 / 0.72);
+  transition:
+    left 0.35s,
+    top 0.35s,
+    width 0.35s,
+    height 0.35s;
+}
+.tour .cartellino {
+  --alta: 9.5rem;
+  --largo: min(34rem, 100vw - 2rem);
+  position: absolute;
+  left: clamp(1rem, var(--centro) - var(--largo) / 2, 100vw - var(--largo) - 1rem);
+  width: var(--largo);
+  display: flex;
+  align-items: end;
+  gap: 1rem;
+}
+.tour .in-basso {
+  bottom: 1.5rem;
+}
+.tour .in-alto {
+  top: 1.5rem;
+}
+.tour .in-mezzo {
+  top: 50%;
+  translate: 0 -50%;
+}
+.tour .fiamme {
+  display: flex;
+  align-items: end;
+  gap: 1.4rem;
+  margin-top: 0.8rem;
+}
+.tour .ritratto {
+  flex: none;
+}
+.tour .cartellino > div {
+  flex: 1;
+  display: grid;
+  gap: 1rem;
+}
+.tour h2 {
+  margin-bottom: 0.4rem;
+}
+.tour .conto {
+  margin-left: auto;
+}
+
+@media (max-width: 46rem) {
+  .tour .cartellino {
+    --alta: 5.6rem;
+    gap: 0.6rem;
+    padding: 1rem;
+  }
+  .tour .ritratto {
+    width: 3.8rem;
+  }
+}

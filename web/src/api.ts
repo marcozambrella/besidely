@@ -146,6 +146,7 @@ export interface ModificheUtente {
   obiettivo_minuti?: number
   avatar?: Avatar
   banner?: string
+  ricorso?: boolean // chiede il secondo controllo per la foto che il primo ha fermato
   preferenze?: Record<string, unknown>
   codice_giudici?: string // per il giudice che si era iscritto senza
 }
@@ -181,7 +182,10 @@ export function leggiUtente() {
   return chiama<Utente>('GET', '/io')
 }
 
-/** Può rispondere `nome_non_adatto`: allora si chiede un altro soprannome. */
+/**
+ * Può rispondere `nome_non_adatto`: allora si chiede un altro soprannome.
+ * Un'immagine nuova nel banner può essere fermata: `foto_fermata` (si può fare ricorso), poi `foto_rifiutata`.
+ */
 export function cambiaUtente(modifiche: ModificheUtente) {
   return chiama<Utente>('PATCH', '/io', modifiche)
 }
@@ -412,8 +416,10 @@ export interface ModificheGruppo {
   mascotte?: string
   giorni_settimana?: number
   foto?: string // data:image/jpeg fino a 100.000 caratteri, quadrata, circa 256 pixel; vuota la toglie
+  ricorso?: boolean // chiede il secondo controllo per la foto che il primo ha fermato
 }
 
+/** Per la foto gli stessi errori del banner: `foto_fermata` e `foto_rifiutata`. */
 export function cambiaGruppo(id: string, modifiche: ModificheGruppo) {
   return chiama<Gruppo>('PATCH', '/gruppi/' + id, modifiche)
 }

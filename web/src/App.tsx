@@ -5,10 +5,12 @@ import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } 
 import type { Utente } from './api.ts'
 import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
 import Amici from './Amici.tsx'
+import Esplora from './Esplora.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Profilo from './Profilo.tsx'
 import { Fotografo } from './Ritratto.tsx'
+import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { messaggioDi } from './testi.ts'
 
@@ -111,11 +113,13 @@ function ConAccesso() {
         <Route path="/friends" element={<Amici />} />
         <Route path="/groups" element={<Gruppi />} />
         <Route path="/groups/:id" element={<Gruppo />} />
+        <Route path="/explore" element={<Esplora />} />
         <Route path="/profile" element={<Profilo />} />
         <Route path="/profile/:id" element={<Profilo />} />
         {/* la home arriva dopo: per ora si parte dagli amici */}
         <Route path="*" element={<Navigate to="/friends" replace />} />
       </Routes>
+      {utente.preferenze.tour !== true && <Tour />}
       <Fotografo />
     </ContestoUtente>
   )

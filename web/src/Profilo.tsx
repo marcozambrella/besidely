@@ -7,6 +7,7 @@ import {
   cambiaObiettivoStreak,
   cambiaUtente,
   eliminaAccount,
+  ErroreServer,
   esci,
   leggiNegozio,
   leggiProfilo,
@@ -15,7 +16,7 @@ import {
 import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana } from './api.ts'
 import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
-import { Codice, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Codice, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, COLORI_VESTITI, PELLI } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -248,6 +249,7 @@ function Aspetto(props: {
   // 'caricato' è quella che sta già sul server, altrimenti è l'immagine appena scelta
   const [miaImmagine, setMiaImmagine] = useState(utente.banner === 'caricato' ? 'caricato' : '')
   const [bannerSalvato, setBannerSalvato] = useState(banner)
+  const [fermata, setFermata] = useState('') // cosa dice il server se il controllo ha fermato l'immagine
   const [negozio, setNegozio] = useState<Negozio | null>(null)
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState(false)
@@ -282,6 +284,12 @@ function Aspetto(props: {
     poster.push({ valore: miaImmagine, testo: 'Your picture' })
   }
 
+  function cambiaPoster(nuovo: string) {
+    props.provaBanner(nuovo)
+    setFermata('')
+    setErrore('')
+  }
+
   async function caricaPoster(evento: ChangeEvent<HTMLInputElement>) {
     const file = evento.target.files?.[0]
     if (file === undefined) {
@@ -290,34 +298,65 @@ function Aspetto(props: {
     try {
       const immagine = await preparaImmagine(file, 1000, 500)
       setMiaImmagine(immagine)
-      props.provaBanner(immagine)
-      setErrore('')
+      cambiaPoster(immagine)
     } catch {
       setErrore("We couldn't open this picture. Try a JPG or PNG.")
     }
   }
 
-  async function salva(evento: SubmitEvent) {
-    evento.preventDefault()
+  async function salva(ricorso: boolean) {
     setInvio(true)
     setErrore('')
     try {
       const modifiche: Parameters<typeof cambiaUtente>[0] = { avatar }
       if (banner !== bannerSalvato) {
         modifiche.banner = banner // un'immagine pesa: si manda solo quando cambia
+        modifiche.ricorso = ricorso
       }
       cambia(await cambiaUtente(modifiche))
       setBannerSalvato(banner)
+      setFermata('')
       props.salvato()
     } catch (guasto) {
-      setErrore(messaggioDi(guasto))
+      gestisci(guasto)
     }
     setInvio(false)
   }
 
+  function gestisci(guasto: unknown) {
+    if (guasto instanceof ErroreServer && guasto.codice === 'foto_fermata') {
+      setFermata(guasto.messaggio)
+      return
+    }
+    setFermata('')
+    setErrore(messaggioDi(guasto))
+    if (guasto instanceof ErroreServer && guasto.codice === 'foto_rifiutata') {
+      // si torna al poster di prima: così il resto dell'aspetto si può salvare
+      props.provaBanner(bannerSalvato)
+      if (bannerSalvato === 'caricato' || bannerSalvato.startsWith('data:')) {
+        setMiaImmagine(bannerSalvato)
+      } else {
+        setMiaImmagine('')
+      }
+    }
+  }
+
+  function mandaModulo(evento: SubmitEvent) {
+    evento.preventDefault()
+    salva(false)
+  }
+
+  let scritta = 'Save look'
+  if (invio) {
+    scritta = 'Saving…'
+    if (banner !== bannerSalvato && banner.startsWith('data:')) {
+      scritta = 'Checking your photo…'
+    }
+  }
+
   // le parti si aprono una alla volta: così il personaggio resta in vista mentre si sceglie
   return (
-    <form onSubmit={salva}>
+    <form onSubmit={mandaModulo}>
       <details name="aspetto" open>
         <summary>Skin and hair</summary>
         <Tinte
@@ -395,7 +434,7 @@ function Aspetto(props: {
           nome="banner"
           voci={poster}
           scelto={banner === '' ? NIENTE : banner}
-          cambia={(nuovo) => props.provaBanner(nuovo === NIENTE ? '' : nuovo)}
+          cambia={(nuovo) => cambiaPoster(nuovo === NIENTE ? '' : nuovo)}
         />
         <label className="bottone chiaro piccolo carica">
           Use your own picture
@@ -407,8 +446,9 @@ function Aspetto(props: {
           {errore}
         </p>
       )}
+      {fermata !== '' && <FotoFermata messaggio={fermata} ricorri={() => salva(true)} invio={invio} />}
       <button className="bottone salva" disabled={invio}>
-        {invio ? 'Saving…' : 'Save look'}
+        {scritta}
       </button>
     </form>
   )

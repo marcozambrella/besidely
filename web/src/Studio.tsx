@@ -2,7 +2,7 @@
 import { Suspense, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
-import { Avatar3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { Avatar3D, Mascotte3D, MascotteGruppo3D } from './Avatar3D.tsx'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { consegnaFoto } from './foto.ts'
 import type { Soggetto } from './foto.ts'
@@ -35,6 +35,7 @@ export default function Studio({ chiave }: { chiave: string }) {
           {'mascotte' in soggetto && (
             <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
           )}
+          {'sid' in soggetto && <Mascotte3D livello={soggetto.sid} calma />}
           <Scatto chiave={chiave} />
         </Suspense>
       </Canvas>

@@ -29,6 +29,11 @@ const PAGINE = [
     nome: 'Profile',
     disegno: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 21c0-4.5 3.5-6.5 7.5-6.5s7.5 2 7.5 6.5',
   },
+  {
+    indirizzo: '/explore',
+    nome: 'Explore',
+    disegno: 'M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14.5 12v.6',
+  },
 ]
 
 function Navigazione() {
@@ -159,6 +164,18 @@ export function Codice({ codice }: { codice: string }) {
       <strong>{codice}</strong>
       <button type="button" className="bottone chiaro piccolo" onClick={copia}>
         <span aria-live="polite">{copiato ? 'Copied' : 'Copy'}</span>
+      </button>
+    </div>
+  )
+}
+
+/** Una foto fermata dal controllo automatico: si può chiedere subito il secondo controllo, più attento. */
+export function FotoFermata(props: { messaggio: string; ricorri: () => void; invio: boolean }) {
+  return (
+    <div className="fermata" role="alert">
+      <p>{props.messaggio}</p>
+      <button type="button" className="bottone chiaro piccolo" disabled={props.invio} onClick={props.ricorri}>
+        {props.invio ? 'Taking a closer look…' : 'Ask for a second check'}
       </button>
     </div>
   )

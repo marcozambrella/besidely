@@ -3,8 +3,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Avatar } from './api.ts'
 
-/** Chi va fotografato: un avatar, oppure la mascotte di un gruppo con il suo umore da 0 a 5. */
-export type Soggetto = { avatar: Avatar } | { mascotte: string; livello: number }
+/** Chi va fotografato: un avatar, la mascotte di un gruppo con il suo umore da 0 a 5, oppure Sid con il suo livello. */
+export type Soggetto = { avatar: Avatar } | { mascotte: string; livello: number } | { sid: number }
 
 // Le chiavi sono i soggetti scritti in JSON: due persone vestite uguali usano la stessa foto
 const fatte = new Map<string, string>() // l'indirizzo dell'immagine, vuoto se il modello non si carica
