@@ -47,7 +47,7 @@ export function AiutoAI(props: { idDocumento: string; aperto: boolean; apri: Apr
             if (altro === idDocumento) {
               apri(pagina)
             } else {
-              vai('/notes/' + altro, { state: { pagina } })
+              vai('/notes/' + altro, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
             }
           }}
         />

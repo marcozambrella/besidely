@@ -23,6 +23,26 @@ const PER_COMINCIARE = [
   'Which mode is best to study with a friend?',
 ]
 
+const VISTO = 'besidely_consigliere_visto'
+const PER_LEGGERLA = 6000 // millisecondi prima che la scritta lasci posto, sul telefono
+
+/** La prima volta su questo browser. Se il browser vieta di ricordarlo è sempre la prima. */
+function primaVolta(): boolean {
+  try {
+    return localStorage.getItem(VISTO) === null
+  } catch {
+    return true
+  }
+}
+
+function segnaVisto() {
+  try {
+    localStorage.setItem(VISTO, '1')
+  } catch {
+    // vietato dal browser: la scritta tornerà la prossima volta
+  }
+}
+
 interface Detto {
   domanda: string
   risposta: RispostaConsigliere
@@ -31,7 +51,16 @@ interface Detto {
 /** `scegli` riceve la modalità consigliata, quando la persona preme il pulsante. Manca dove non si può ancora scegliere. */
 export function Consigliere({ scegli }: { scegli?: (modalita: Modalita) => void }) {
   const [aperto, setAperto] = useState(false)
+  const [nuovo, setNuovo] = useState(primaVolta)
   const cerchietto = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const letta = setTimeout(() => {
+      segnaVisto()
+      setNuovo(false)
+    }, PER_LEGGERLA)
+    return () => clearTimeout(letta)
+  }, [])
 
   function chiudi() {
     setAperto(false)
@@ -47,7 +76,11 @@ export function Consigliere({ scegli }: { scegli?: (modalita: Modalita) => void 
   return (
     <>
       {!aperto && (
-        <button className="cerchietto" ref={cerchietto} onClick={() => setAperto(true)}>
+        <button
+          className={nuovo ? 'cerchietto nuovo' : 'cerchietto'}
+          ref={cerchietto}
+          onClick={() => setAperto(true)}
+        >
           <span>Ask the AI for a hand</span>
           <Faccina />
         </button>

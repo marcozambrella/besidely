@@ -29,8 +29,8 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
       <div className="risposta">
         {props.risposta.pericolo === true && <Numeri988 />}
         <p>{props.risposta.risposta}</p>
-        {props.risposta.citazioni.map((citazione) => (
-          <blockquote key={citazione.pagina + citazione.frase}>
+        {props.risposta.citazioni.map((citazione, posto) => (
+          <blockquote key={posto}>
             {citazione.frase}{' '}
             <Pagina numero={citazione.pagina} apri={(numero) => props.apri(numero, citazione.frase)} />
           </blockquote>
@@ -78,12 +78,13 @@ export function MappaConcettuale({ mappa, apri }: { mappa: Mappa; apri: Apri }) 
 export function SchemaPunti({ schema, apri }: { schema: Schema; apri: Apri }) {
   return (
     <ol className="schema">
-      {schema.punti.map((punto) => (
-        <li key={punto.testo}>
+      {/* la chiave è il posto: l'AI può scrivere due volte lo stesso punto */}
+      {schema.punti.map((punto, posto) => (
+        <li key={posto}>
           <h3>{punto.testo}</h3>
           <ul>
-            {punto.figli.map((figlio) => (
-              <li key={figlio.testo}>
+            {punto.figli.map((figlio, quale) => (
+              <li key={quale}>
                 {figlio.testo} <Pagina numero={figlio.pagina} apri={apri} />
               </li>
             ))}
@@ -199,7 +200,7 @@ export function QuizDaFare({ quiz, apri }: { quiz: Quiz; apri: Apri }) {
       <h3>{domanda.testo}</h3>
       <ul>
         {domanda.scelte.map((testo, numero) => (
-          <li key={testo}>
+          <li key={numero}>
             <button className={classeDi(numero)} disabled={scelta !== null} onClick={() => rispondi(numero)}>
               {testo}
               {classeDi(numero) === 'giusta' && <Icona disegno="M4 12.5l5.5 5.5L20 6.5" />}
