@@ -63,7 +63,7 @@ export const ATTESE = {
     senza_mani: true,
     momenti: [
       { a: 0.4, viso: 'assonnato', testa: [6, 0, 0] },
-      { a: 1, viso: 'sbadiglio', testa: [-16, 5, 0], schiaccia: 1.07, mano_dx: [0.2, 0.56, 0.42] },
+      { a: 1, viso: 'sbadiglio', testa: [-16, 5, 0], schiaccia: 1.07, mano_dx: [0.26, 0.5, 0.42] },
       { a: 2, testa: [-20, 7, 0], schiaccia: 1.09 },
       { a: 2.3, viso: 'assonnato', testa: [10, 0, 0], schiaccia: 0.95, mano_dx: 'riposo' },
       { a: 2.45, testa: [6, 0, 22], viso: 'strizzato' }, // scuote la testa per svegliarsi
@@ -172,24 +172,18 @@ export const ATTESE = {
       { a: 1.9, mano_dx: [0.34, 0.5, 0.3], viso: 'contento' },
     ],
   },
-  stropicciarsi_gli_occhi: {
+  stropicciarsi_un_occhio: {
     dove: 'ovunque',
     durata: 3,
     momenti: [
-      {
-        a: 0.5,
-        mano_sx: [0.15, 0.74, 0.42],
-        mano_dx: [0.15, 0.74, 0.42],
-        testa: [14, 0, 0],
-        busto: [5, 0, 0],
-        viso: 'strizzato',
-      },
-      ...ripeti(4, 0.5, 0.36, [
-        { a: 0.18, mano_sx: [0.2, 0.68, 0.42], mano_dx: [0.12, 0.79, 0.42], testa: [14, 4, 0] },
-        { a: 0.36, mano_sx: [0.12, 0.79, 0.42], mano_dx: [0.2, 0.68, 0.42], testa: [14, -4, 0] },
+      { a: 0.45, mano_dx: [0.24, 0.7, 0.4], testa: [10, -8, 0], busto: [4, 0, 0], viso: 'strizzato' },
+      ...ripeti(3, 0.45, 0.36, [
+        { a: 0.18, mano_dx: [0.27, 0.64, 0.4], testa: [10, -13, 0] },
+        { a: 0.36, mano_dx: [0.24, 0.76, 0.4], testa: [10, -6, 0] },
       ]),
-      { a: 2.4, viso: 'sorpreso', testa: [-5, 0, 0], busto: [0, 0, 0], mano_sx: 'riposo', mano_dx: 'riposo' },
-      { a: 2.75, viso: 'normale' },
+      { a: 1.9, viso: 'sorpreso', testa: [-5, 0, 0], busto: [0, 0, 0], mano_dx: 'riposo' },
+      { a: 2.2, testa: [0, 0, 16] },
+      { a: 2.5, testa: [0, 0, -12], viso: 'normale' },
     ],
   },
   ballare_sul_posto: {
@@ -238,16 +232,16 @@ export const ATTESE = {
     dove: 'ovunque',
     durata: 2.8,
     momenti: [
-      { a: 0.4, mano_sx: [0.05, 0.36, 0.33], mano_dx: [0.05, 0.36, 0.33], viso: 'serio' },
+      { a: 0.4, mano_sx: [0.05, 0.3, 0.33], mano_dx: [0.05, 0.3, 0.33], viso: 'serio' },
       {
         a: 0.9,
-        mano_sx: [0.05, 0.5, 0.56],
-        mano_dx: [0.05, 0.5, 0.56],
+        mano_sx: [0.05, 0.36, 0.56],
+        mano_dx: [0.05, 0.36, 0.56],
         busto: [-7, 0, 0],
         testa: [6, 0, 0],
         viso: 'strizzato',
       },
-      { a: 1.5, mano_sx: [0.05, 0.54, 0.58], mano_dx: [0.05, 0.54, 0.58] },
+      { a: 1.5, mano_sx: [0.05, 0.4, 0.58], mano_dx: [0.05, 0.4, 0.58] },
       { a: 1.8, mano_sx: [0.34, 0.4, 0.34], mano_dx: [0.34, 0.4, 0.34], busto: [0, 0, 0], viso: 'contento' },
       { a: 1.93, mano_sx: [0.36, 0.26, 0.34], mano_dx: [0.36, 0.46, 0.34] }, // e le scuote
       { a: 2.06, mano_sx: [0.36, 0.46, 0.34], mano_dx: [0.36, 0.26, 0.34] },
@@ -270,7 +264,7 @@ export const ATTESE = {
         testa: [30, 0, 0],
         busto: [20, 0, 0],
         schiaccia: 0.86,
-        mano_dx: [0.06, 0.5, 0.46],
+        mano_dx: [0.12, 0.4, 0.44],
         viso: 'strizzato',
       },
       { a: 1.9, schiaccia: 1 },
@@ -340,12 +334,12 @@ export const ATTESE = {
     durata: 3.6,
     momenti: [
       { a: 0.25, scatto: true, viso: 'sorpreso', testa: [-8, 0, 0], schiaccia: 1.07 },
-      { a: 0.7, mano_dx: [0.4, 0.8, 0.5] },
+      { a: 0.7, mano_dx: [0.5, 0.86, 0.36] },
       {
         a: 0.85,
         scatto: true,
-        mano_dx: [0.05, 0.9, 0.42],
-        testa: [16, 0, 0],
+        mano_dx: [0.3, 1.02, 0.3],
+        testa: [14, -8, 0],
         busto: [8, 0, 0],
         schiaccia: 0.94,
         viso: 'strizzato',
@@ -359,7 +353,6 @@ export const ATTESE = {
   sbuffare: {
     dove: 'ovunque',
     durata: 3.4,
-    senza_mani: true,
     momenti: [
       { a: 0.9, schiaccia: 1.1, testa: [-10, 0, 0], busto: [-6, 0, 0], viso: 'serio', sguardo: [0, 1] },
       { a: 1.1, viso: 'fischietta', sguardo: [0, 0] },
@@ -407,8 +400,8 @@ export const ATTESE = {
     momenti: [
       {
         a: 0.4,
-        mano_sx: [0.05, 0.5, 0.44],
-        mano_dx: [0.05, 0.5, 0.44],
+        mano_sx: [0.05, 0.42, 0.42],
+        mano_dx: [0.05, 0.42, 0.42],
         testa: [10, 0, 0],
         busto: [6, 0, 0],
         viso: 'fischietta',
@@ -418,12 +411,12 @@ export const ATTESE = {
       ...ripeti(6, 1.3, 0.28, [
         {
           a: 0.14,
-          mano_sx: [0.05, 0.36, 0.38],
-          mano_dx: [0.05, 0.46, 0.42],
+          mano_sx: [0.05, 0.3, 0.38],
+          mano_dx: [0.05, 0.41, 0.42],
           viso: 'contento',
           testa: [6, 3, 0],
         },
-        { a: 0.28, mano_sx: [0.05, 0.46, 0.42], mano_dx: [0.05, 0.36, 0.38], testa: [6, -3, 0] },
+        { a: 0.28, mano_sx: [0.05, 0.41, 0.42], mano_dx: [0.05, 0.3, 0.38], testa: [6, -3, 0] },
       ]),
     ],
   },
@@ -484,8 +477,8 @@ export const ATTESE = {
         { a: 0.7, sguardo: [-0.8, -0.8], testa: [16, 0, -6] },
         { a: 0.9, sguardo: [0.8, -0.8], testa: [16, 0, 6] },
       ]),
-      { a: 3.5, mano_dx: [0.14, 0.46, 0.44] }, // gira la pagina
-      { a: 3.8, mano_dx: [-0.12, 0.48, 0.48], viso: 'curioso' },
+      { a: 3.5, mano_dx: [0.14, 0.42, 0.46] }, // gira la pagina
+      { a: 3.8, mano_dx: [-0.12, 0.42, 0.5], viso: 'curioso' },
       { a: 4.2, mano_dx: [0.2, 0.32, 0.4] },
       ...ripeti(2, 4.2, 0.9, [
         { a: 0.7, sguardo: [-0.8, -0.8], testa: [16, 0, -6] },
@@ -498,7 +491,6 @@ export const ATTESE = {
   appisolarsi: {
     dove: 'seduti',
     durata: 7,
-    senza_mani: true,
     momenti: [
       { a: 0.6, viso: 'assonnato', testa: [8, 5, 0] },
       { a: 1.8, testa: [24, 14, 4], busto: [7, 5, 0], schiaccia: 0.95 },

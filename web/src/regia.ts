@@ -79,6 +79,7 @@ export function entra(persona: Persona) {
   while (prese.includes(persona.ferma) && persona.ferma < FERME.seduti.length - 1) {
     persona.ferma += 1
   }
+  riposati(persona)
   presenti.add(persona)
 }
 
@@ -154,9 +155,25 @@ function comincia(persona: Persona, nome: string, animazione: Animazione, ora: n
   persona.allo_specchio = animazione.con_la_destra !== true && Math.random() < 0.5
 }
 
+/** Una posa di riposo che adesso non ha nessun altro. */
 function riposati(persona: Persona) {
-  const pose = persona.seduto ? RIPOSI.seduti : RIPOSI.in_piedi
-  persona.riposo = pose[Math.floor(Math.random() * pose.length)]
+  const prese: Figura[] = []
+  for (const altra of presenti) {
+    if (altra !== persona) {
+      prese.push(altra.riposo)
+    }
+  }
+  const libere = []
+  for (const posa of persona.seduto ? RIPOSI.seduti : RIPOSI.in_piedi) {
+    if (!prese.includes(posa)) {
+      libere.push(posa)
+    }
+  }
+  if (libere.length > 0) {
+    persona.riposo = libere[Math.floor(Math.random() * libere.length)]
+  } else {
+    persona.riposo = persona.seduto ? SEDUTO : IN_PIEDI
+  }
 }
 
 function muovi(persona: Persona, nome: keyof typeof MOVIMENTI, ora: number) {
