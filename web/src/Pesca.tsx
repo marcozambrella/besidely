@@ -252,7 +252,7 @@ function Uscita(props: {
   if (oggetto === null) {
     frase = 'They are already in your pocket.'
   } else if (pescata.doppione) {
-    frase = 'You already had this one, so you get ' + pescata.monete + ' coins back.'
+    frase = 'You already had this one, so you get ' + pescata.monete.toLocaleString('en-US') + ' coins back.'
   } else if (haAddosso(utente, oggetto)) {
     frase = poster ? "It's on your wall." : "You're wearing it."
   } else if (poster && utente.banner === 'caricato') {

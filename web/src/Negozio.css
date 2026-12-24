@@ -16,7 +16,7 @@
 .armadio {
   --figura: 8.4rem;
   --asse: 0.8rem;
-  --nomi: 4.9rem;
+  --nomi: 5.3rem;
   --colonne: 6;
   container-type: inline-size;
   padding: 0.7rem;
@@ -145,6 +145,7 @@
 .ingombro img {
   width: min(100%, 7.4rem);
   height: auto;
+  translate: 0 11%; /* le foto hanno un po' di vuoto sotto: senza, le cose resterebbero sospese */
 }
 .ingombro:nth-child(even) img {
   scale: -0.86 0.86;
@@ -155,7 +156,7 @@
     --colonne: 8;
   }
   [data-ripiano='gratis'] .quadro {
-    scale: 0.8;
+    scale: 0.74;
   }
 }
 @container (max-width: 34rem) {
