@@ -399,8 +399,9 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
         if "result" in dati:
             return dati["result"]
         return dati
-    # 3036 è il codice di Cloudflare per "quota gratuita del giorno finita"
-    if risposta.status_code == 429 and "3036" in risposta.text:
+    # "quota gratuita del giorno finita": la documentazione dice codice 3036, ma il 24 dicembre è arrivato 4006.
+    # La frase è la stessa, quindi si guarda quella
+    if risposta.status_code == 429 and "daily free allocation" in risposta.text:
         segna_quota_finita()
         raise errore(429, "quota_finita", QUOTA_FINITA)
     # nel registro del server vanno solo i codici, mai il testo dello studente

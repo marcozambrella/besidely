@@ -281,6 +281,7 @@ def test_errori_di_cloudflare(monkeypatch):
     # stato, testo della risposta, codice che arriva al sito
     casi = [
         (429, '{"errors": [{"code": 3036, "message": "daily free allocation"}]}', "quota_finita"),
+        (429, '{"errors": [{"code": 4006, "message": "AiError: daily free allocation"}]}', "quota_finita"),
         (429, '{"errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}]}', "ai_non_risponde"),
         (410, '{"errors": [{"code": 5028, "message": "deprecated"}]}', "ai_non_risponde"),
     ]
