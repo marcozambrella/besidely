@@ -1,9 +1,9 @@
 // Il mondo che sta dietro a tutte le pagine: un palazzo solo, dove da una pagina all'altra si sposta la telecamera.
 // Prima si vede un'immagine ferma della stessa vista; il 3D si scarica dopo, quando la pagina si può già usare.
-import { Component, lazy, Suspense, useEffect, useState } from 'react'
+import { Component, lazy, Suspense, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { useCalma, useStretto } from './schermo.ts'
+import { useCalma, useStretto, useTranquillo } from './schermo.ts'
 import './Palazzo.css'
 
 const Palazzo3D = lazy(() => import('./Palazzo3D.tsx'))
@@ -81,29 +81,8 @@ function Immagine({ vista }: { vista: string }) {
   )
 }
 
-/** Diventa vero quando la pagina ha finito di caricarsi e il browser non ha altro da fare. */
-function useTranquillo(): boolean {
-  const [tranquillo, setTranquillo] = useState(false)
-  useEffect(() => {
-    let attesa = 0
-    function aspetta() {
-      attesa = window.setTimeout(() => setTranquillo(true), 600)
-    }
-    if (document.readyState === 'complete') {
-      aspetta()
-    } else {
-      window.addEventListener('load', aspetta)
-    }
-    return () => {
-      window.removeEventListener('load', aspetta)
-      clearTimeout(attesa)
-    }
-  }, [])
-  return tranquillo
-}
-
 /** Senza grafica 3D, o se il modello non arriva, restano le immagini ferme. */
-class Riparo extends Component<{ children: ReactNode }, { rotto: boolean }> {
+export class Riparo extends Component<{ children: ReactNode }, { rotto: boolean }> {
   state = { rotto: false }
   static getDerivedStateFromError() {
     return { rotto: true }

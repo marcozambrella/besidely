@@ -232,6 +232,7 @@
   scrollbar-width: none;
 }
 .luoghi li {
+  position: relative;
   flex: 0 0 100%;
   scroll-snap-align: start;
 }
@@ -244,6 +245,17 @@
 .luoghi > img {
   position: absolute;
   inset: 0;
+}
+/* la stanza 3D sta sopra alla sua immagine. Non si tocca: il dito deve poter scorrere i luoghi */
+.dal-vivo {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.dal-vivo.pronta {
+  opacity: 1;
 }
 .nome-luogo {
   position: absolute;
