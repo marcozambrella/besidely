@@ -1789,7 +1789,6 @@ export function Guadagno({ esito }: { esito: EsitoSessione }) {
 }
 
 function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
-  const [nota, setNota] = useState('')
   const [niente, setNiente] = useState(false)
   const { esito, pronta } = sessione
 
@@ -1800,21 +1799,14 @@ function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
     return <p role="status">You joined at the very end: nothing to collect this time.</p>
   }
   return (
-    <form
-      className="stanza-studio"
-      onSubmit={(evento) => {
-        evento.preventDefault()
-        prova(async () => setNiente((await sessione.concludi(nota)) === null))
-      }}
+    <button
+      type="button"
+      className="bottone sole"
+      disabled={!pronta}
+      onClick={() => prova(async () => setNiente((await sessione.concludi()) === null))}
     >
-      <label className="campo">
-        <span>What will you remember? (optional)</span>
-        <textarea value={nota} maxLength={500} onChange={(evento) => setNota(evento.target.value)} />
-      </label>
-      <button type="submit" className="bottone sole" disabled={!pronta}>
-        {pronta ? 'Collect coins' : 'Counting…'}
-      </button>
-    </form>
+      {pronta ? 'Collect coins' : 'Counting…'}
+    </button>
   )
 }
 

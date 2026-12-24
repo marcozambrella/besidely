@@ -716,13 +716,13 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
   }, [spiegoIo])
 
   /** Chiude la sessione e restituisce il riepilogo, anche prima della fine se si esce. Lancia ErroreServer. */
-  async function concludi(nota = '') {
+  async function concludi() {
     const id = idSessione.current
     if (id === null) {
       return null
     }
     idSessione.current = null // subito: se intanto ne comincia un'altra, i battiti non devono finire in questa
-    const fine = { nota, risposte_giuste: giuste.current, ha_spiegato: haSpiegato.current }
+    const fine = { risposte_giuste: giuste.current, ha_spiegato: haSpiegato.current }
     let riepilogo
     try {
       riepilogo = await finisciSessione(id, fine)
