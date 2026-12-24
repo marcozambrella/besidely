@@ -36,10 +36,11 @@ router = APIRouter(prefix="/api")
 
 # --- Numeri del gioco: si cambiano solo qui ---
 
-MODALITA = "^(sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim)$"
+MODALITA = "^(sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim|libera)$"
 
 # tempo
 SECONDI_BLOCCO = 15 * 60
+SECONDI_BLOCCO_LIBERA = 5 * 60  # nella stanza vuota, che non ha un timer: chi resta meno non prende niente
 # il primo battito parte qualche secondo dopo il timer: senza tolleranza uno Sprint da 15 minuti varrebbe 14
 TOLLERANZA_BLOCCO = 30
 # una scheda in secondo piano manda un battito al minuto: i buchi più lunghi di così non si contano
@@ -59,6 +60,7 @@ PERCENTO_GRUPPO = 10
 
 # streak
 OBIETTIVO_DI_PARTENZA = 3  # giorni a settimana, per chi non ha ancora scelto
+OBIETTIVO_MINIMO = 2  # con 1 bastavano i salva-streak: si poteva non studiare per un mese intero
 # quanti giorni mancanti si possono coprire in un mese: il primo del mese tornano pieni
 SALVA_STREAK = 4  # per una persona e per un gruppo
 SALVA_STREAK_AMICI = 3  # per una coppia di amici
@@ -162,18 +164,18 @@ TABELLE = [
 class NuovaSessione(BaseModel):
     modalita: str = Field(pattern=MODALITA)
     id_corso: str | None = None
-    minuti_previsti: int = Field(ge=1, le=600)
+    minuti_previsti: int = Field(default=0, ge=0, le=600)  # 0 nella stanza vuota, che non ha una durata
     codice_stanza: str = Field(default="", max_length=20)
 
 
 class FineSessione(BaseModel):
-    nota: str = Field(default="", max_length=300)
+    nota: str = Field(default="", max_length=500)
     risposte_giuste: int = Field(default=0, ge=0)
     ha_spiegato: bool = False
 
 
 class Obiettivo(BaseModel):
-    giorni_settimana: int = Field(ge=1, le=7)
+    giorni_settimana: int = Field(ge=OBIETTIVO_MINIMO, le=7)
 
 
 class NuovoGruppo(BaseModel):
@@ -182,13 +184,13 @@ class NuovoGruppo(BaseModel):
     invitati: list[str] = Field(default=[], max_length=PERSONE_MASSIME_GRUPPO - 1)
     # chi non sceglie ha la prima dell'elenco
     mascotte: str = MASCOTTE_GRUPPI[0]["id"]
-    giorni_settimana: int = Field(default=OBIETTIVO_DI_PARTENZA, ge=1, le=7)
+    giorni_settimana: int = Field(default=OBIETTIVO_DI_PARTENZA, ge=OBIETTIVO_MINIMO, le=7)
 
 
 class ModificaGruppo(BaseModel):
     nome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=30)
     mascotte: str | None = None
-    giorni_settimana: int | None = Field(default=None, ge=1, le=7)
+    giorni_settimana: int | None = Field(default=None, ge=OBIETTIVO_MINIMO, le=7)
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
 
 
@@ -268,7 +270,8 @@ def obiettivo_della_settimana(obiettivi: dict, lunedi: date) -> int:
     for dal in sorted(obiettivi):
         if dal <= lunedi.isoformat():
             giorni = obiettivi[dal]
-    return giorni
+    # chi aveva scelto 1 quando si poteva passa al minimo di adesso
+    return max(giorni, OBIETTIVO_MINIMO)
 
 
 def conta_streak(studiati: set[date], obiettivi: dict, salva_al_mese: int, oggi: date) -> dict:
@@ -437,8 +440,12 @@ def monete_dei_minuti(minuti: int) -> int:
     return pieni + a_meta // 2
 
 
-def blocchi_fatti(secondi: int) -> int:
-    return (secondi + TOLLERANZA_BLOCCO) // SECONDI_BLOCCO
+def blocchi_fatti(sessione: dict) -> int:
+    """Con almeno un blocco la sessione è valida: dà il giorno di streak, l'oggetto e i bonus."""
+    durata = SECONDI_BLOCCO
+    if sessione["modalita"] == "libera":
+        durata = SECONDI_BLOCCO_LIBERA
+    return (sessione["secondi"] + TOLLERANZA_BLOCCO) // durata
 
 
 def secondi_del_giorno(db: Database, id_utente: str, giorno: date) -> int:
@@ -465,7 +472,7 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
     prima = secondi_del_giorno(db, utente["id"], oggi)
     dopo = prima + passati
     monete = monete_dei_minuti(dopo // 60) - monete_dei_minuti(prima // 60)
-    blocchi_prima = blocchi_fatti(sessione["secondi"])
+    blocchi_prima = blocchi_fatti(sessione)
 
     sessione["secondi"] = sessione["secondi"] + passati
     sessione["monete"] = sessione["monete"] + monete
@@ -480,7 +487,7 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
         (utente["id"], oggi.isoformat(), dopo),
     )
 
-    if blocchi_fatti(sessione["secondi"]) > blocchi_prima:
+    if blocchi_fatti(sessione) > blocchi_prima:
         # blocco finito: oggi diventa un giorno studiato
         db.esegui(
             "UPDATE giorni SET stato = 'studiato' WHERE id_utente = ? AND giorno = ?",
@@ -517,7 +524,7 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
     dettaglio = {"tempo": sessione["monete"], "quiz": 0, "spiegazione": 0, "gruppo": 0}
     oggetti = []
 
-    if blocchi_fatti(sessione["secondi"]) > 0:
+    if blocchi_fatti(sessione) > 0:
         # i bonus valgono solo se si è studiato davvero almeno un blocco
         if fine.risposte_giuste >= RISPOSTE_PER_BONUS and presi["quiz"] < BONUS_QUIZ_AL_GIORNO:
             dettaglio["quiz"] = BONUS_QUIZ
@@ -526,6 +533,9 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
         if sessione["in_gruppo"]:
             dettaglio["gruppo"] = sessione["monete"] * PERCENTO_GRUPPO // 100
         oggetti = dai_oggetto_stanza(db, utente)
+    elif sessione["modalita"] == "libera":
+        # le altre modalità pagano ogni minuto, questa no: si potrebbe entrare e uscire solo per le monete
+        dettaglio["tempo"] = 0
 
     monete = sum(dettaglio.values())
     aggiungi_monete(db, utente["id"], monete)
@@ -749,7 +759,7 @@ def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str], id_gru
             if sessione["stato"] == "aperta":
                 # aggiunge i secondi dopo l'ultimo battito, altrimenti uno Sprint sembrerebbe più corto
                 conta_tempo(db, utente, sessione)
-            if blocchi_fatti(sessione["secondi"]) > 0:
+            if blocchi_fatti(sessione) > 0:
                 valide[id_utente] = sessione["id"]
 
         if len(valide) < 2:
@@ -1324,7 +1334,7 @@ def attivita(utente: dict = Depends(utente_corrente)) -> list[dict]:
                 (amico["id"], dal.isoformat(timespec="seconds")),
             )
             for sessione in sessioni:
-                if blocchi_fatti(sessione["secondi"]) == 0:
+                if blocchi_fatti(sessione) == 0:
                     # le sessioni di pochi minuti non fanno notizia
                     continue
                 kudos = chi_ha_dato_kudos(db, sessione["id"])
