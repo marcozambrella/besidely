@@ -25,6 +25,18 @@ export function usePiccolo(): boolean {
   return useSyncExternalStore(ascoltaPiccolo, () => piccolo.matches)
 }
 
+const affiancati = window.matchMedia('(min-width: 60rem) and (min-height: 34rem)') // la misura di Lettore.css
+
+function ascoltaAffiancati(avvisa: () => void) {
+  affiancati.addEventListener('change', avvisa)
+  return () => affiancati.removeEventListener('change', avvisa)
+}
+
+/** C'è posto per il documento e l'AI uno accanto all'altra. */
+export function useAffiancati(): boolean {
+  return useSyncExternalStore(ascoltaAffiancati, () => affiancati.matches)
+}
+
 const fermo = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function ascoltaCalma(avvisa: () => void) {

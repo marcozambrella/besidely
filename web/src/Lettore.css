@@ -1,0 +1,522 @@
+/* Il lettore di PDF: la barra in alto, le pagine al centro, un pannello a sinistra quando serve.
+   A destra può esserci l'AI (AiutoAI.css). */
+
+.lettore {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  color: var(--inchiostro);
+  background: var(--carta-scura);
+}
+
+/* ---------- La barra ---------- */
+
+.cruscotto {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem 0.5rem 0.7rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.cruscotto h1 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cruscotto button:not(.bottone) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 0.7rem;
+  font: 900 0.95rem/1.2 var(--testi);
+  color: var(--carta);
+  background: none;
+  cursor: pointer;
+}
+.cruscotto button:not(.bottone):hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+.cruscotto button:not(.bottone):is([aria-pressed='true'], [aria-expanded='true']) {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.cruscotto button:not(.bottone):disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cruscotto :focus-visible {
+  box-shadow: 0 0 0 7px var(--inchiostro-scuro);
+}
+.strumenti {
+  display: flex;
+  gap: 0.15rem;
+}
+.vai-a-pagina {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+.vai-a-pagina input {
+  width: 3.4rem;
+  height: 2.2rem;
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: 0.5rem;
+  font: 900 1rem/1 var(--testi);
+  text-align: center;
+  color: var(--inchiostro);
+  background: var(--carta);
+  appearance: textfield;
+}
+.vai-a-pagina input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.lettore > .errore {
+  margin: 1.5rem;
+}
+.piano {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ---------- Il pannello: indice, evidenziazioni, ricerca, opzioni ---------- */
+
+.pannello {
+  flex: none;
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
+  width: 20rem;
+  padding: 1.1rem 1.1rem 2rem;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+  background: var(--carta);
+  box-shadow: 0.3rem 0 0 rgb(0 0 0 / 0.14);
+}
+.pannello > * {
+  grid-column: 1;
+}
+.pannello > .chiudi {
+  grid-row: 1;
+  justify-self: end;
+}
+.pannello > h2 {
+  grid-row: 1;
+  align-self: center;
+  margin-right: 3rem;
+}
+.pannello .campo {
+  flex: 1;
+}
+.pannello .riga-codice .campo {
+  flex-basis: 9rem;
+}
+.indice {
+  display: grid;
+  gap: 0.2rem;
+}
+.indice .indice {
+  padding-left: 1rem;
+}
+:is(.indice, .trovati) button {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 0.6rem;
+  font: 700 1rem/1.35 var(--testi);
+  text-align: left;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+:is(.indice, .trovati) button:hover {
+  background: var(--carta-scura);
+}
+.trovati {
+  display: grid;
+  gap: 0.3rem;
+}
+.trovati strong {
+  display: block;
+}
+.lettore mark {
+  padding: 0 0.1em;
+  border-radius: 0.2rem;
+  color: #1d2b33;
+  background: #ffd97a;
+}
+.segnate {
+  display: grid;
+  gap: 0.8rem;
+}
+.scheda {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem 0.9rem;
+  border-radius: 0.9rem;
+  background: var(--carta-scura);
+}
+.scheda blockquote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Le pagine ---------- */
+
+.foglietti {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.attesa {
+  padding: 2rem;
+}
+.pagine {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 0.6rem 0.5rem 40vh;
+  scrollbar-color: #a8987a transparent;
+}
+:is(.pagine, .scorri, .solo-testo):focus-visible {
+  outline-offset: -3px;
+  box-shadow: none;
+}
+.foglio {
+  position: relative;
+  margin: 0 auto 0.9rem;
+  background: #fff;
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.2);
+}
+.tela canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.segni {
+  position: absolute;
+  inset: 0;
+}
+.segni .segno {
+  position: absolute;
+  box-sizing: content-box;
+  mix-blend-mode: multiply;
+}
+
+/* Tipi di evidenziazione: colore più motivo (riga piena, doppia, a puntini, tratteggiata) */
+.segno-idea {
+  --tinta: #f7e463;
+  --riga: solid;
+}
+.segno-definizione {
+  --tinta: #a9d8f5;
+  --riga: double;
+  --spessore: 4px;
+}
+.segno-domanda {
+  --tinta: #efbfd9;
+  --riga: dotted;
+}
+.segno-esempio {
+  --tinta: #a5e3cb;
+  --riga: dashed;
+}
+.segno {
+  background: var(--tinta);
+  border-bottom: var(--spessore, 2px) var(--riga) #333;
+}
+.segno.segno-bozza {
+  background: rgb(30 74 122 / 0.28);
+  border: 0;
+}
+.segno.segno-trovato {
+  background: #ffd97a;
+  border-bottom: 2px solid #8a4b00;
+}
+.lettore .tipo {
+  min-height: 2.6rem;
+  padding: 0.3rem 0.9rem;
+  border: 2px solid #333;
+  border-bottom: 5px var(--riga) #333;
+  border-radius: 0.6rem;
+  font: 900 0.95rem/1.2 var(--testi);
+  color: #1d2b33;
+  background: var(--tinta);
+  cursor: pointer;
+}
+.lettore .linguetta {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  min-width: 1.8rem;
+  min-height: 1.6rem;
+  padding: 0 0.3rem;
+  border-left: 0;
+  border-radius: 0 0.4rem 0.4rem 0;
+  font-size: 0.8rem;
+}
+
+/* Testo invisibile sopra la pagina: regole che TextLayer di PDF.js si aspetta */
+.testo-pdf {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  transform-origin: 0 0;
+  text-size-adjust: none;
+  --min-font-size: 1;
+}
+.testo-pdf :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+.testo-pdf span {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+}
+.testo-pdf .markedContent {
+  display: contents;
+}
+.testo-pdf ::selection {
+  color: transparent;
+  background: rgb(30 74 122 / 0.35);
+}
+.testo-pdf br::selection {
+  background: transparent;
+}
+.testo-pdf[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.testo-pdf[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.testo-pdf[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+/* mentre si trascina copre il bianco: senza, la selezione salta a tutta la pagina */
+.testo-pdf .fine {
+  position: absolute;
+  inset: 100% 0 0;
+  user-select: none;
+}
+.testo-pdf:active .fine {
+  top: 0;
+}
+
+.zoom {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 0.2rem;
+  border-radius: 0.9rem;
+  font-size: 0.95rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.3);
+}
+.zoom output {
+  min-width: 3.1rem;
+  text-align: center;
+}
+.zoom button {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 0.7rem;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.zoom button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+.zoom button:disabled {
+  opacity: 0.4;
+}
+.zoom svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.barra-evidenzia {
+  position: absolute;
+  inset: auto 0.8rem 0.8rem;
+  z-index: 3;
+  display: grid;
+  gap: 0.7rem;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0.9rem 1.1rem 1.1rem;
+  border-radius: 1.1rem;
+  background: var(--carta);
+  box-shadow: 0 0.4rem 0 rgb(0 0 0 / 0.28);
+}
+.barra-evidenzia .scelto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.barra-evidenzia .campo {
+  flex: 1;
+}
+
+/* ---------- Vista testo ---------- */
+
+.vista-testo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scorri {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lettore .testo-pagina {
+  min-height: 100%;
+  margin: 0;
+  padding: 1.6rem 1.2rem 40vh;
+  border-radius: 0;
+}
+.testo-pagina > .lettura-testo {
+  max-width: var(--larghezza);
+  margin: 0 auto;
+  font-size: 1.25rem;
+}
+.frase.segno {
+  color: #1d2b33;
+  box-decoration-break: clone;
+}
+.frase.trovata {
+  color: #1d2b33;
+  background: #ffd97a;
+}
+.frase.attuale {
+  color: #1d2b33;
+  background: #ffd97a;
+  outline: 2px solid #8a4b00;
+}
+.vista-testo > .errore {
+  margin: 0.6rem;
+}
+.barra-voce {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.7rem 0.9rem;
+  background: var(--carta);
+}
+
+/* il testo dal server, dove il PDF non c'è */
+.solo-testo {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  justify-content: center;
+  grid-template-columns: minmax(0, 46rem);
+  gap: 1.4rem;
+  padding: 1.2rem 1.2rem 30vh;
+  overflow: auto;
+  background: var(--carta);
+}
+.solo-testo .lettura {
+  font-size: 1.15rem;
+}
+.senza-pdf {
+  display: grid;
+  gap: 0.7rem;
+  justify-items: start;
+  padding: 0.8rem 1rem 1rem;
+  border-radius: 0.9rem;
+  font-size: 0.95rem;
+  background: var(--carta-scura);
+}
+
+/* ---------- Schermi più stretti ---------- */
+
+@media (max-width: 84rem) {
+  .strumenti span {
+    display: none; /* il nome resta nel suggerimento e per chi ascolta */
+  }
+}
+@media (max-width: 46rem) {
+  .cruscotto {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.3rem 0.4rem;
+    padding: 0.4rem;
+  }
+  .cruscotto h1 {
+    grid-column: 2;
+    font-size: 1.1rem;
+  }
+  .cruscotto > .bottone {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .vai-a-pagina {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    gap: 0.2rem;
+  }
+  .vai-a-pagina input {
+    width: 2.8rem;
+  }
+  .strumenti {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-self: end;
+    gap: 0;
+  }
+  .cruscotto button:not(.bottone) {
+    min-width: 2.45rem;
+    padding: 0 0.3rem;
+  }
+  .pannello {
+    position: absolute;
+    inset: 45% 0 0;
+    z-index: 4;
+    width: auto;
+    border-radius: 1.1rem 1.1rem 0 0;
+    box-shadow: 0 -0.3rem 0 rgb(0 0 0 / 0.2);
+  }
+}

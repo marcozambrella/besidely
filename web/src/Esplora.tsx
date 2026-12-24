@@ -40,6 +40,7 @@ const PORTE: Porta[] = [
     testo: 'Open a PDF and ask it questions.',
     colore: '#8E3B32',
     disegno: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5',
+    indirizzo: '/notes',
   },
   {
     nome: 'Flashcards',

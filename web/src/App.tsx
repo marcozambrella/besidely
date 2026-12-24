@@ -30,6 +30,10 @@ const ApriStanza = lazy(async () => {
   return { default: pagina.ApriStanza }
 })
 
+// questi due portano con sé il lettore di PDF
+const Appunti = lazy(() => import('./Appunti.tsx'))
+const DocumentoAperto = lazy(() => import('./DocumentoAperto.tsx'))
+
 const NIENTE = {} // le preferenze di chi non è ancora entrato
 
 const CASA = '/friends' // la home arriva dopo: per ora si parte dagli amici
@@ -150,7 +154,7 @@ function ConAccesso() {
   return (
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
       <ContestoPreferenze value={scelte}>
-        <Suspense fallback={<p className="risveglio">Opening the room…</p>}>
+        <Suspense fallback={<p className="risveglio">Opening…</p>}>
           <Routes>
             <Route path="/friends" element={<Amici />} />
             <Route path="/groups" element={<Gruppi />} />
@@ -159,6 +163,8 @@ function ConAccesso() {
             <Route path="/stats" element={<Statistiche />} />
             <Route path="/shop" element={<Negozio />} />
             <Route path="/fish" element={<Pesca />} />
+            <Route path="/notes" element={<Appunti />} />
+            <Route path="/notes/:id" element={<DocumentoAperto key={pathname} />} />
             <Route path="/room" element={<ApriStanza />} />
             <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
             <Route path="/profile" element={<Profilo />} />
