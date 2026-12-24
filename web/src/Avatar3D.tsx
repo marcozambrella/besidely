@@ -12,7 +12,7 @@ import type { Figura } from './animazioni.ts'
 import { CAPELLI, coloreFelpa, COLORI_CAPELLI, indossati, PELLI } from './aspetto.ts'
 import { FERME } from './attese.ts'
 import type { NomeAttesa } from './attese.ts'
-import { dritto, FACCIA_FERMA, misuraTesta, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
+import { dritto, FACCIA_FERMA, misuraManica, misuraTesta, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
@@ -102,15 +102,16 @@ function trovaPezzi(radice: Object3D): Pezzi {
   return pezzi
 }
 
-/** Mette da parte la stoffa di un pezzo del braccio: si allunga lei sola, non quello che ci è attaccato. */
-function separaManica(pezzi: Pezzi, nome: string) {
+/** Mette da parte la stoffa di un pezzo del braccio: si allunga lei sola, non quello che ci è attaccato (`dopo`). */
+function separaManica(pezzi: Pezzi, nome: string, dopo: string) {
   const manica = new Group()
   manica.matrixAutoUpdate = false
   for (const figlio of [...pezzi[nome].children]) {
-    if (pezzi[figlio.name] === undefined || figlio.name === '') {
+    if (figlio.name !== dopo) {
       manica.add(figlio)
     }
   }
+  misuraManica(manica, pezzi[dopo].userData.riposo)
   pezzi[nome].add(manica)
   pezzi['manica_' + nome] = manica
 }
@@ -136,8 +137,9 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   const corpo = copia(modelli[0], colori)
   const pezzi = trovaPezzi(corpo)
   pezzi.corpo = corpo
-  for (const nome of ['braccio_sx', 'braccio_dx', 'avambraccio_sx', 'avambraccio_dx']) {
-    separaManica(pezzi, nome)
+  for (const lato of ['sx', 'dx']) {
+    separaManica(pezzi, 'braccio_' + lato, 'avambraccio_' + lato)
+    separaManica(pezzi, 'avambraccio_' + lato, 'mano_' + lato)
   }
 
   const capelli = copia(modelli[1], colori)

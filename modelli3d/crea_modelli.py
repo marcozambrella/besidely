@@ -2338,7 +2338,14 @@ def a_strisce(tubo_intero, spicchi, colori):
 def panda_rosso():
     """Guanciotte e sopracciglia chiare, zampe scure e una coda a strisce grande quanto lui."""
     pezzi, m = inizia_creatura({"corpo": "#CC5527", "chiaro": "#FBEEDB", "scuro": "#4A2A26", "strisce": "#E9A968"})
-    tronco = fondi([palla(0, 0, 0.42, 0.145, 0.14, 0.19), palla(0, -0.01, 0.29, 0.175, 0.16, 0.18)], 560)
+    tronco = fondi(
+        [
+            palla(0, 0, 0.42, 0.145, 0.14, 0.19),
+            palla(0, -0.01, 0.29, 0.175, 0.16, 0.18),
+            palla(0, 0, 0.58, 0.1, 0.1, 0.1),  # il collo: entra nella testa, o si vede una fessura
+        ],
+        560,
+    )
     parti = [(tronco, m["corpo"]), (toppa(albero_di(tronco), 0, 0.33, 0.115, 0.165), m["scuro"])]
     coda = tubo(
         [
