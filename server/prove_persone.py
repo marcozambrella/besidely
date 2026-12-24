@@ -921,6 +921,75 @@ def test_il_moltiplicatore_sale_nella_giornata(orologio, monete_fisse):
     assert studia(orologio, intestazione, 30, risposte_giuste=5, ha_spiegato=True)["monete"] == 30
 
 
+def leggi_sessione(id_sessione: str) -> dict:
+    with Database() as db:
+        return db.leggi_uno("SELECT * FROM sessioni WHERE id = ?", (id_sessione,))
+
+
+def test_still_here_senza_risposta_toglie_solo_l_ultimo_pezzo(orologio, monete_fisse, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("assente")
+    id_sessione = inizia(intestazione, "SOLA-1")
+    batti(orologio, intestazione, id_sessione, 45)
+    progressi.conferma_tempo("SOLA-1", utente["id"])
+    batti(orologio, intestazione, id_sessione, 50)
+    assert leggi_sessione(id_sessione)["monete"] == 95
+
+    # come fa stanze.py quando il tempo per rispondere finisce
+    progressi.assenti.add(("SOLA-1", utente["id"]))
+    progressi.togli_tempo("SOLA-1", utente["id"])
+    batti(orologio, intestazione, id_sessione, 30)  # il sito manda ancora i battiti
+    sessione = leggi_sessione(id_sessione)
+    assert [sessione["secondi"], sessione["monete"], sessione["monete_extra"]] == [45 * 60, 45, 3]
+    assert leggi_progressi(intestazione)["minuti_oggi"] == 45
+    with Database() as db:
+        assert progressi.secondi_di_studio(db, utente["id"]) == 45 * 60  # le ore delle missioni
+
+    # torna: da qui si conta di nuovo, senza recuperare la mezz'ora di prima
+    progressi.assenti.clear()
+    batti(orologio, intestazione, id_sessione, 5)
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione).json()
+    assert [fine["minuti"], fine["monete"], fine["streak"]] == [50, 55, 1]
+
+
+def test_still_here_mai_risposto_ma_il_giorno_resta(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("mairisposto")
+    prima = studia(orologio, intestazione, 20)
+    id_sessione = inizia(intestazione, "SOLA-2")
+    batti(orologio, intestazione, id_sessione, 50)
+    # nell'altra stanza, dove non è, non si tocca niente
+    progressi.togli_tempo("SOLA-9", utente["id"])
+    assert leggi_progressi(intestazione)["minuti_oggi"] == 70
+    progressi.assenti.add(("SOLA-2", utente["id"]))
+    progressi.togli_tempo("SOLA-2", utente["id"])
+
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["minuti_oggi"], progresso["streak"]] == [20, 1]
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione).json()
+    assert [fine["minuti"], fine["monete"]] == [0, 0]
+    # le monete della sessione già finita restano
+    assert leggi_utente(utente["id"])["monete"] == prima["monete"] == 20
+
+    # stanza lasciata aperta tutta la notte: il giorno dopo non vale
+    id_sessione = inizia(intestazione, "SOLA-2")
+    batti(orologio, intestazione, id_sessione, 24 * 60)
+    assert leggi_progressi(intestazione)["studiato_oggi"] is False
+
+
+def test_still_here_senza_risposta_dopo_mezzanotte(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("mezzanotteassente")
+    orologio.avanti(minuti=13 * 60 + 30)  # le 23:30 a New York
+    id_sessione = inizia(intestazione, "SOLA-3")
+    batti(orologio, intestazione, id_sessione, 50)
+    progressi.togli_tempo("SOLA-3", utente["id"])
+    with Database() as db:
+        giorni = db.leggi_tutti("SELECT secondi, stato FROM giorni WHERE id_utente = ?", (utente["id"],))
+    # venti minuti erano di oggi e trenta di ieri: via tutti, ma i due giorni restano studiati
+    assert giorni == [{"secondi": 0, "stato": "studiato"}, {"secondi": 0, "stato": "studiato"}]
+
+
 def test_nuova_sessione_chiude_e_paga_quella_vecchia(orologio):
     _, intestazione = nuovo_utente("duesessioni")
     vecchia = inizia(intestazione)
