@@ -311,7 +311,10 @@ function Striscione({ testo }: { testo: string }) {
 
 /** true se la persona ha chiesto meno animazioni, nel sistema o nelle nostre impostazioni. */
 function vuoleCalma(calma: boolean | undefined): boolean {
-  return calma === true || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (calma === true || document.documentElement.dataset.calma === 'si') {
+    return true
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 /** Porta le giunture verso la posa, un po' a ogni fotogramma. */

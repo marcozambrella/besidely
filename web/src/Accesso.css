@@ -1,0 +1,135 @@
+/* Iscriversi ed entrare: a sinistra i personaggi sul ripiano, a destra il modulo. Sul telefono uno sotto l'altro. */
+
+.accesso {
+  --ripiano-a: 34rem; /* dove passa l'asse, dall'alto */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
+  grid-template-rows: auto 1fr;
+  column-gap: 3rem;
+  padding: 0 max(2rem, calc((100% - 78rem) / 2)) 2rem;
+}
+.accesso::before {
+  content: '';
+  position: absolute;
+  inset: var(--ripiano-a) 0 0;
+  z-index: -1;
+  background: linear-gradient(var(--ripiano) 0.7rem, rgb(0 0 0 / 0.28) 0.7rem 0.9rem, transparent 0.9rem);
+  background-color: var(--fronte);
+}
+.accesso .testata {
+  padding: 1.6rem 0 0;
+}
+.marchio {
+  font: 400 2.1rem/1 var(--titoli);
+}
+.accoglienza {
+  grid-row: 1 / 3;
+  grid-column: 1;
+}
+.accesso .testata {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: start;
+}
+.personaggi {
+  position: absolute;
+  left: 0;
+  top: 8rem;
+  width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
+  height: calc(var(--ripiano-a) - 8rem + 0.7rem);
+}
+.motto {
+  margin-top: calc(var(--ripiano-a) + 2.2rem);
+  max-width: 15em;
+  font: 400 clamp(2rem, 3.4vw, 3.1rem) / 1.12 var(--titoli);
+  text-wrap: balance;
+}
+.modulo {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  margin-top: 2rem;
+}
+.modulo h1 {
+  font-size: 1.9rem;
+  margin-bottom: 1rem;
+}
+.modulo form {
+  display: grid;
+  gap: 0.9rem;
+}
+.modulo > p + form {
+  margin-top: 1rem;
+}
+.modulo .bottone {
+  margin-top: 0.3rem;
+}
+.altrimenti {
+  margin-top: 1.2rem;
+}
+.altrimenti a {
+  font-weight: 900;
+  color: var(--blu);
+}
+.modulo summary {
+  padding: 0.3rem 0;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+/* L'età è la cosa che si deve vedere per forza */
+.eta {
+  padding: 0.7rem 0.9rem 0.9rem;
+  border-radius: 0.9rem;
+  background: var(--sole);
+}
+.eta p {
+  font: 400 1.2rem/1.25 var(--titoli);
+  margin-bottom: 0.2rem;
+}
+
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 4.4rem;
+}
+.password button {
+  position: absolute;
+  right: 0.8rem;
+  top: 0;
+  bottom: 0;
+}
+
+@media (max-width: 56rem) {
+  .accesso {
+    --ripiano-a: 17rem;
+    display: block;
+    padding: 0 1rem 1.5rem;
+  }
+  .accesso .testata {
+    padding-top: 1rem;
+  }
+  .marchio {
+    font-size: 1.6rem;
+  }
+  .personaggi {
+    top: 4.6rem;
+    width: 100%;
+    height: calc(var(--ripiano-a) - 4.6rem + 0.6rem);
+  }
+  .accoglienza {
+    position: static;
+  }
+  .motto {
+    position: absolute;
+    top: var(--ripiano-a);
+    margin-top: 1.7rem;
+    font-size: 1.55rem;
+    padding-right: 1rem;
+  }
+  .modulo {
+    margin-top: calc(var(--ripiano-a) + 2.2rem);
+    padding: 1.1rem;
+  }
+}

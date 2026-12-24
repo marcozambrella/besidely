@@ -1,0 +1,176 @@
+// I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
+import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { NavLink } from 'react-router'
+import type { Settimana } from './api.ts'
+
+export function Icona({ disegno }: { disegno: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor">
+      <path d={disegno} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+const PAGINE = [
+  {
+    indirizzo: '/friends',
+    nome: 'Friends',
+    disegno:
+      'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.3 .8 3.5 2.7 3.5 5.5',
+  },
+  {
+    indirizzo: '/groups',
+    nome: 'Groups',
+    disegno: 'M5 21V4M5 5c3-2 6-2 8 0s4 1.5 6 .5v9c-2 1-4 1.5-6-.5s-5-2-8 0',
+  },
+  {
+    indirizzo: '/profile',
+    nome: 'Profile',
+    disegno: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 21c0-4.5 3.5-6.5 7.5-6.5s7.5 2 7.5 6.5',
+  },
+]
+
+function Navigazione() {
+  return (
+    <nav className="navigazione" aria-label="Main">
+      {PAGINE.map((pagina) => (
+        <NavLink key={pagina.indirizzo} to={pagina.indirizzo}>
+          <Icona disegno={pagina.disegno} />
+          {pagina.nome}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+interface ProprietaScena {
+  luogo: string // un id di luoghi.json: dà la foto in alto e i colori dei ripiani
+  titolo: string
+  prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
+  children: ReactNode
+}
+
+/** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
+export function Scena({ luogo, titolo, prima, children }: ProprietaScena) {
+  useEffect(() => {
+    document.title = titolo + ' · Besidely'
+  }, [titolo])
+  return (
+    <div className="scena" data-luogo={luogo}>
+      <Panorama luogo={luogo} />
+      <header className="testata">
+        <div className="insegna">
+          {prima}
+          <h1>{titolo}</h1>
+        </div>
+        <Navigazione />
+      </header>
+      {children}
+    </div>
+  )
+}
+
+export function Panorama({ luogo }: { luogo: string }) {
+  const foto = { '--foto': 'url(/luoghi/' + luogo + '.webp)' } as React.CSSProperties
+  return <div className="panorama" style={foto} />
+}
+
+/** Una finestra sopra la pagina. Si chiude anche con Esc o toccando fuori. */
+export function Finestra(props: { titolo: string; chiudi: () => void; children: ReactNode }) {
+  const finestra = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    finestra.current!.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={finestra}
+      className="cartellino finestra"
+      aria-label={props.titolo}
+      onClose={props.chiudi}
+      onClick={(evento) => {
+        if (evento.target === finestra.current) {
+          const bordi = finestra.current.getBoundingClientRect()
+          const dentroX = evento.clientX >= bordi.left && evento.clientX <= bordi.right
+          const dentroY = evento.clientY >= bordi.top && evento.clientY <= bordi.bottom
+          if (!dentroX || !dentroY) {
+            finestra.current.close()
+          }
+        }
+      }}
+    >
+      <header>
+        <h2>{props.titolo}</h2>
+        <button className="chiudi" aria-label="Close" onClick={() => finestra.current!.close()}>
+          <Icona disegno="M6 6l12 12M18 6L6 18" />
+        </button>
+      </header>
+      <div className="corpo">{props.children}</div>
+    </dialog>
+  )
+}
+
+/** Le scelte una accanto all'altra. Il valore è sempre testo, come vuole l'HTML. */
+export function Scelta(props: {
+  titolo: string
+  nome: string
+  voci: { valore: string; testo: string }[]
+  scelto: string
+  cambia: (valore: string) => void
+}) {
+  return (
+    <fieldset className="scelta">
+      <legend>{props.titolo}</legend>
+      <div>
+        {props.voci.map((voce) => (
+          <label key={voce.valore}>
+            <input
+              type="radio"
+              name={props.nome}
+              value={voce.valore}
+              checked={props.scelto === voce.valore}
+              onChange={() => props.cambia(voce.valore)}
+            />
+            {voce.testo}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+/**
+ * La fiamma di una streak: nasce piccola a inizio settimana e arriva grande quando i giorni sono completi.
+ * Senza streak è grigia.
+ */
+export function Fiamma(props: { streak: number; settimana: Settimana; alta?: number }) {
+  const { streak, settimana } = props
+  const alta = props.alta ?? 34 // pixel quando è completa
+  const quota = Math.min(settimana.fatti / settimana.obiettivo, 1)
+  const grandezza = 0.5 + 0.5 * quota
+  let fuori = '#F0682B'
+  let dentro = '#FFD35C'
+  if (streak === 0) {
+    fuori = '#8D9AA0'
+    dentro = '#CBD3D4'
+  }
+  let frase = streak + ' day streak, ' + settimana.fatti + ' of ' + settimana.obiettivo + ' days this week'
+  if (streak === 0) {
+    frase = 'No streak yet, ' + settimana.fatti + ' of ' + settimana.obiettivo + ' days this week'
+  }
+  return (
+    <span className="fiamma" title={frase}>
+      <span className="nascosto">{frase}</span>
+      <svg viewBox="0 0 40 50" width={alta * 0.8} height={alta} aria-hidden="true">
+        <g transform={'translate(20 49) scale(' + grandezza + ')'}>
+          <path
+            d="M0 0C-12 0-18-8-18-17c0-8 5-12 7-20 3 2 5 5 5 8 3-5 5-12 3-20 9 5 14 13 15 20 2-1 3-3 3-6 3 5 4 11 4 17C19-8 12 0 0 0Z"
+            fill={fuori}
+          />
+          <path d="M0-1c-7 0-10-5-10-10 0-6 5-9 7-16 6 4 13 9 13 16 0 6-4 10-10 10Z" fill={dentro} />
+        </g>
+      </svg>
+      <span aria-hidden="true">{streak}</span>
+    </span>
+  )
+}

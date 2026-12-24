@@ -19,6 +19,9 @@ export class ErroreServer extends Error {
 
 const POSTO_TOKEN = 'besidely_token'
 
+/** Evento della finestra: il server non riconosce più l'accesso e il sito torna alla pagina per entrare. */
+export const ACCESSO_SCADUTO = 'accesso-scaduto'
+
 // il token vive in questa variabile: localStorage può essere vietato dal browser e serve solo a ritrovarlo dopo
 let token: string | null = null
 try {
@@ -80,6 +83,7 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
   }
   if (dati.detail.codice === 'accesso_scaduto') {
     salvaToken(null)
+    window.dispatchEvent(new Event(ACCESSO_SCADUTO))
   }
   throw new ErroreServer(dati.detail.codice, dati.detail.messaggio)
 }
@@ -131,7 +135,7 @@ export interface Iscrizione {
   livello: Livello
   anno: Anno
   fuso: string // es. America/New_York
-  codice_giudici?: string // salta il limite di account per rete e il controllo delle VPN; se è sbagliato si ignora
+  codice_giudici?: string // salta il controllo delle VPN e i limiti personali dell'AI; se è sbagliato si ignora
 }
 
 export interface ModificheUtente {
@@ -143,6 +147,7 @@ export interface ModificheUtente {
   avatar?: Avatar
   banner?: string
   preferenze?: Record<string, unknown>
+  codice_giudici?: string // per il giudice che si era iscritto senza
 }
 
 interface Accesso {
@@ -150,7 +155,7 @@ interface Accesso {
   utente: Utente
 }
 
-/** Errori: eta_minima, email_usata, nome_non_adatto, proxy (VPN accesa), troppi_account (4 per rete di casa). */
+/** Errori: eta_minima, email_usata, nome_non_adatto, proxy (VPN accesa). */
 export async function registrati(dati: Iscrizione): Promise<Utente> {
   const accesso = await chiama<Accesso>('POST', '/registrati', dati)
   salvaToken(accesso.token)
@@ -228,6 +233,17 @@ export interface Amico {
   presenza: Presenza
   streak: number
   streak_insieme: number
+  settimana_insieme: Settimana
+  proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
+}
+
+/** I giorni di studio della settimana: la fiamma cresce da `fatti` = 0 a `fatti` = `obiettivo`. */
+export interface Settimana {
+  fatti: number // può anche superare l'obiettivo
+  obiettivo: number // giorni a settimana, da 1 a 7
+  obiettivo_prossimo: number // se è diverso vale da lunedì
+  salva_streak: number // quanti ne restano questo mese: si usano da soli
+  libera: boolean // cominciata a metà: questa settimana non si conta, niente avvisi
 }
 
 export interface PersonaVicina {
@@ -282,6 +298,16 @@ export function segnalaAmico(id: string, motivo: string) {
   return chiama('POST', '/amici/' + id + '/segnala', { motivo })
 }
 
+/** Propone quanti giorni a settimana studiare insieme. Lo stesso numero proposto dall'altro vuol dire sì. */
+export function proponiObiettivo(idAmico: string, giorniSettimana: number) {
+  return chiama<Amico>('POST', '/amici/' + idAmico + '/obiettivo', { giorni_settimana: giorniSettimana })
+}
+
+/** Rifiuta la proposta dell'altro o ritira la propria. */
+export function togliProposta(idAmico: string) {
+  return chiama<Amico>('DELETE', '/amici/' + idAmico + '/obiettivo')
+}
+
 export function leggiProfilo(id: string) {
   return chiama<Profilo>('GET', '/profilo/' + id)
 }
@@ -304,6 +330,10 @@ export interface Gruppo {
   nome: string
   codice: string // per chiedere di entrare; vuoto per chi non è membro
   mascotte: string // un id di mascotte_gruppi.json: il modello è gruppo_<id>.glb
+  umore_mascotte: Mascotte // dalla streak del gruppo
+  luogo: string // un id di luoghi.json; vuoto finché nessuno sceglie
+  prezzo_luogo: number // 0 per la prima scelta
+  luogo_gia_cambiato: boolean // il cambio di questo mese è già stato usato
   foto: string // vuota, oppure un codice che cambia a ogni foto nuova: l'immagine la dà leggiFotoGruppo
   id_creatore: string
   mio_stato: StatoGruppo
@@ -312,11 +342,13 @@ export interface Gruppo {
   attivo: boolean // almeno 3 membri: senza, la streak non cresce
   streak: number
   fatta_oggi: boolean
+  settimana: Settimana
 }
 
 export interface NuovoGruppo {
   nome: string // da 2 a 30 caratteri
   mascotte?: string
+  giorni_settimana?: number // da 1 a 7, di base 3
   invitati?: string[] // id di amici, al massimo 5
 }
 
@@ -363,9 +395,23 @@ export function togliDalGruppo(id: string, idPersona: string) {
   return chiama<Gruppo>('DELETE', '/gruppi/' + id + '/persone/' + idPersona)
 }
 
-/** `foto`: data:image/jpeg fino a 100.000 caratteri, quadrata, circa 256 pixel; vuota la toglie. */
-export function cambiaGruppo(id: string, modifiche: { nome?: string; mascotte?: string; foto?: string }) {
+export interface ModificheGruppo {
+  nome?: string
+  mascotte?: string
+  giorni_settimana?: number
+  foto?: string // data:image/jpeg fino a 100.000 caratteri, quadrata, circa 256 pixel; vuota la toglie
+}
+
+export function cambiaGruppo(id: string, modifiche: ModificheGruppo) {
   return chiama<Gruppo>('PATCH', '/gruppi/' + id, modifiche)
+}
+
+/**
+ * Le monete le paga chi cambia. `prezzo` è quello che ha visto: se intanto è cambiato nessuno paga.
+ * Errori: stesso_luogo, prezzo_cambiato, luogo_gia_cambiato, monete_insufficienti.
+ */
+export function cambiaLuogo(id: string, luogo: string, prezzo: number) {
+  return chiama<{ gruppo: Gruppo; monete: number }>('POST', '/gruppi/' + id + '/luogo', { luogo, prezzo })
 }
 
 // Solo per il creatore: agli altri il server risponde `solo_creatore`
@@ -381,7 +427,15 @@ export function eliminaGruppo(id: string) {
 // ---------- Sessioni e progressi ----------
 
 export type Modalita =
-  'sprint' | 'pomodoro' | 'flow' | 'quiz_round' | 'teach_it' | 'flashcard_review' | 'team_battle' | 'exam_sim'
+  | 'sprint'
+  | 'pomodoro'
+  | 'flow'
+  | 'quiz_round'
+  | 'teach_it'
+  | 'flashcard_review'
+  | 'team_battle'
+  | 'exam_sim'
+  | 'libera' // si sta insieme e basta: niente timer, niente gioco, e non si apre una sessione di studio
 
 export interface NuovaSessione {
   modalita: Modalita
@@ -401,24 +455,23 @@ export interface EsitoSessione {
   monete: number
   dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
   streak: number
+  settimana: Settimana
   oggetti_stanza: string[] // quelli appena arrivati nella stanza del mese
   pescata_gratis: boolean
 }
 
-export type StatoGiorno = 'iniziato' | 'studiato' | 'riposo' | 'protetto' | 'recuperato' | 'perso'
+export type StatoGiorno = 'iniziato' | 'studiato'
 
 export interface Progressi {
   streak: number
   studiato_oggi: boolean
-  protezioni: number
-  riposo_usato: boolean
-  recupero: { streak: number; minuti_richiesti: number; minuti_fatti: number } | null // null = niente da riparare
+  settimana: Settimana
   minuti_oggi: number
   obiettivo_minuti: number
   calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
   mascotte: Mascotte
-  stanza_mese: { mese: string; tema: string; oggetti: string[]; oggetti_totali: number }
-  streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean })[]
+  stanza_mese: { mese: string; oggetti: string[]; oggetti_totali: number }
+  streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
 }
@@ -453,12 +506,11 @@ export function leggiProgressi() {
   return chiama<Progressi>('GET', '/progressi')
 }
 
-export function compraProtezione() {
-  return chiama<{ protezioni: number; monete: number }>('POST', '/streak/protezione')
-}
-
-export function recuperaStreak() {
-  return chiama<{ streak: number }>('POST', '/streak/recupera')
+/** Quanti giorni a settimana voglio studiare. Con la streak a zero vale subito, altrimenti da lunedì. */
+export function cambiaObiettivoStreak(giorniSettimana: number) {
+  return chiama<{ streak: number; fatta_oggi: boolean; settimana: Settimana }>('PATCH', '/streak', {
+    giorni_settimana: giorniSettimana,
+  })
 }
 
 /** Le sessioni finite dagli amici, dalla più recente. */
@@ -723,6 +775,7 @@ export interface ImpostazioniStanza {
 export interface NuovaStanza {
   nome: string
   modalita: Modalita
+  luogo?: string // un id di luoghi.json. Nella stanza di un gruppo vale quello del gruppo
   id_corso?: string
   id_gruppo?: string // stanza del gruppo: solo lì cresce la sua streak. Non si può aggiungere dopo
   impostazioni?: ImpostazioniStanza
@@ -777,6 +830,7 @@ export interface StatoStanza {
   codice: string
   nome: string
   modalita: Modalita
+  luogo: string
   id_corso: string | null
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
@@ -832,6 +886,7 @@ export interface RiassuntoStanza {
   codice: string
   nome: string
   modalita: Modalita
+  luogo: string
   id_corso: string | null
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
@@ -854,6 +909,7 @@ export interface Invito {
   codice: string
   nome: string
   modalita: Modalita
+  luogo: string
   da: PersonaVicina
   persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
   scade_tra: number // secondi
