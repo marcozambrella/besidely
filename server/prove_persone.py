@@ -977,6 +977,26 @@ def test_still_here_mai_risposto_ma_il_giorno_resta(orologio, monkeypatch):
     assert leggi_progressi(intestazione)["studiato_oggi"] is False
 
 
+def test_still_here_senza_risposta_niente_pescata_gratis(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("nientepesca")
+    id_sessione = inizia(intestazione, "SOLA-4")
+    batti(orologio, intestazione, id_sessione, 50)
+    assert leggi_progressi(intestazione)["pescata_gratis"] is True
+    progressi.togli_tempo("SOLA-4", utente["id"])
+
+    # il giorno e la streak restano, la pescata no
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["studiato_oggi"], progresso["streak"], progresso["pescata_gratis"]] == [True, 1, False]
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert codice_di(risposta) == "pescata_gratis_usata"
+
+    # torna e studia davvero: bastano dieci minuti
+    batti(orologio, intestazione, id_sessione, 10)
+    assert client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200
+
+
 def test_still_here_senza_risposta_dopo_mezzanotte(orologio, monkeypatch):
     monkeypatch.setattr(progressi, "assenti", set())
     utente, intestazione = nuovo_utente("mezzanotteassente")
