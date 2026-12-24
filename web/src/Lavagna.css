@@ -92,6 +92,10 @@
   font-size: 0.95rem;
   font-weight: 900;
 }
+/* vuoto resta nella pagina, se no chi la ascolta non sentirebbe l'avviso quando arriva; ma non prende posto */
+.lavagna-avviso:empty {
+  margin-top: -0.6rem;
+}
 .lavagna-area {
   position: relative;
   flex: 1;

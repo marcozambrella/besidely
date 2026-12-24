@@ -753,9 +753,16 @@
   .stanza-palco:has(.stanza-foglio) {
     right: 0;
   }
+  /* i pulsanti accanto al foglio, non sotto: l'altezza serve per disegnare */
   .stanza-foglio {
+    flex-direction: row;
     inset: 0 0.8rem 0.4rem;
     padding: 0.4rem;
+  }
+  .stanza-foglio > .fila {
+    flex: 0 1 9rem;
+    flex-direction: column;
+    align-items: stretch;
   }
   .stanza[data-lato='chiuso'] .stanza-foglio {
     top: 3.9rem;
