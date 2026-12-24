@@ -16,7 +16,7 @@
   position: relative;
   z-index: 2;
 }
-.aula {
+.aula-demo {
   position: absolute;
   inset: 0 0 auto;
   height: var(--ripiano-a);

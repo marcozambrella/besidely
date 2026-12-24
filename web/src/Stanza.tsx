@@ -1,7 +1,7 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
 import { Component, Suspense, useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, FormEvent, MouseEvent, ReactNode } from 'react'
+import type { ChangeEvent, FocusEvent, FormEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
 import {
@@ -54,7 +54,7 @@ import {
   useStanza,
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
-import { useStretto } from './schermo.ts'
+import { usePiccolo } from './schermo.ts'
 import './Lettura.css'
 import './Stanza.css'
 
@@ -344,7 +344,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
-  const stretto = useStretto()
+  const piccolo = usePiccolo()
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
@@ -375,12 +375,12 @@ export default function Stanza(proprieta: ProprietaStanza) {
   }, [collegamento])
 
   /**
-   * Su uno schermo stretto lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
+   * Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
    * Chi si vuole concentrare chiude il pannello sempre.
    */
   function apriVista(nuova: Palco) {
     setPalco(nuova)
-    if (nuova === 'scopo' || (stretto && nuova !== 'luogo')) {
+    if (nuova === 'scopo' || (piccolo && nuova !== 'luogo')) {
       apriPannello(null)
     }
   }
@@ -396,6 +396,20 @@ export default function Stanza(proprieta: ProprietaStanza) {
     apriPannello(null)
     // questo pulsante sparisce: chi usa la tastiera riparte dalla prima linguetta
     evento.currentTarget.parentElement!.querySelector('button')!.focus()
+  }
+
+  /** Con la tastiera si passa ad altro: il cassetto si chiude, se no coprirebbe quello che si raggiunge. */
+  function lasciaComandi(evento: FocusEvent<HTMLElement>) {
+    if (evento.relatedTarget !== null && !evento.currentTarget.contains(evento.relatedTarget)) {
+      setCassetto(null)
+    }
+  }
+
+  function tastoComandi(evento: KeyboardEvent<HTMLElement>) {
+    if (evento.key === 'Escape' && cassetto !== null) {
+      evento.currentTarget.querySelector<HTMLElement>('[aria-expanded="true"]')!.focus()
+      setCassetto(null)
+    }
   }
 
   /** Fa una cosa che può andare storta, e se succede lo dice. */
@@ -511,14 +525,14 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </section>
       </main>
 
-      <footer className="stanza-comandi">
+      <footer className="stanza-comandi" onBlur={lasciaComandi} onKeyDown={tastoComandi}>
+        <Comandi {...comune} cassetto={cassetto} suCassetto={setCassetto} prova={prova} />
         {cassetto !== null && (
           <div className="cartellino stanza-cassetto">
             {cassetto === 'reagisci' && <Reazioni stanza={stanza} />}
             {cassetto === 'mostra' && <Mostra {...comune} prova={prova} suFatto={() => setCassetto(null)} />}
           </div>
         )}
-        <Comandi {...comune} cassetto={cassetto} suCassetto={setCassetto} prova={prova} />
       </footer>
 
       {ioPersona.rispondi_entro !== null && chiamata.stato === 'accesa' && (

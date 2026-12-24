@@ -21,6 +21,8 @@
   grid-row: 1;
   grid-column: 1;
   align-self: start;
+  position: relative;
+  z-index: 1; /* la figura qui sotto la coprirebbe, e "Try the demo" non si potrebbe premere */
 }
 .motto {
   margin-top: calc(var(--ripiano-a) + 2.2rem);

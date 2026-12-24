@@ -13,6 +13,18 @@ export function useStretto(): boolean {
   return useSyncExternalStore(ascoltaStretto, () => stretto.matches)
 }
 
+const piccolo = window.matchMedia('(max-width: 46rem), (max-height: 34rem)')
+
+function ascoltaPiccolo(avvisa: () => void) {
+  piccolo.addEventListener('change', avvisa)
+  return () => piccolo.removeEventListener('change', avvisa)
+}
+
+/** Il telefono, dritto o girato, e la pagina molto ingrandita: due cose grandi insieme non ci stanno. */
+export function usePiccolo(): boolean {
+  return useSyncExternalStore(ascoltaPiccolo, () => piccolo.matches)
+}
+
 const fermo = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function ascoltaCalma(avvisa: () => void) {

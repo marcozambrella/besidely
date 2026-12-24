@@ -288,6 +288,9 @@
   min-height: 2.75rem; /* si preme anche col dito */
 }
 
+.stanza .codice {
+  flex-wrap: wrap;
+}
 .stanza .codice strong {
   display: block;
   font-size: 1.5rem;
@@ -572,7 +575,7 @@
 
 /* ---------- Schermi stretti: la scena in alto, il pannello sotto, i comandi sotto il pollice ---------- */
 
-@media (max-width: 60rem) {
+@media (max-width: 60rem) and (min-height: 34.01rem) {
   .stanza,
   .stanza[data-lato='chiuso'] {
     --testa: 8.2rem;
@@ -647,7 +650,14 @@
   .stanza-pannello:has(.stanza-chat) {
     flex: 1;
   }
+  .stanza-foglio,
+  .stanza[data-lato='chiuso'] .stanza-foglio {
+    inset: 2.1rem 0.8rem 0.6rem;
+  }
+}
 
+/* i comandi da un bordo all'altro, sotto il pollice */
+@media (max-width: 60rem) {
   .stanza-comandi {
     inset: auto 0 0;
     height: auto;
@@ -682,23 +692,84 @@
     width: calc(100% - 1.6rem);
     max-width: 34rem;
   }
-  .stanza-foglio,
-  .stanza[data-lato='chiuso'] .stanza-foglio {
-    inset: 2.1rem 0.8rem 0.6rem;
-  }
 }
 
-/* il telefono girato, o la pagina molto ingrandita: tutto più basso */
-@media (max-height: 34rem) and (min-width: 60.01rem) {
+/* il telefono girato, o la pagina molto ingrandita: tutto più basso, e il pannello di fianco */
+@media (max-height: 34rem) {
   .stanza {
-    --testa: 4.6rem;
+    --testa: 4.4rem;
     --nomi: 3rem;
     --comandi: 4rem;
   }
   .stanza-testata {
-    padding-top: 0.6rem;
+    padding-top: 0.5rem;
   }
   .stanza .aula-nome small {
     display: none;
+  }
+  .stanza-scopo {
+    top: 0;
+  }
+  .stanza[data-lato='chiuso'] .stanza-scopo {
+    top: 4rem; /* sotto le linguette del pannello */
+  }
+}
+@media (max-height: 34rem) and (max-width: 60rem) {
+  .stanza[data-lato='aperto'] {
+    --lato: min(55vw, 26rem);
+  }
+  .stanza-testata {
+    gap: 0.5rem;
+    padding: 0.5rem 0.8rem 0;
+  }
+  .stanza-tempo {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 0.2rem 0.5rem 0.2rem 0.8rem;
+  }
+  .stanza-orologio strong {
+    font-size: 1.3rem;
+  }
+  .stanza-esci {
+    min-height: 3.2rem;
+  }
+  .stanza-lato {
+    inset: var(--testa) 0.8rem calc(var(--comandi) + 0.4rem) auto;
+    gap: 0.4rem;
+    width: calc(min(55vw, 26rem) - 0.8rem);
+  }
+  .stanza[data-lato='chiuso'] .stanza-lato {
+    bottom: auto;
+  }
+  .stanza-lato .stanza-scelte > button {
+    min-height: 2.75rem;
+    padding: 0 0.3rem;
+    font-size: 0.9rem;
+  }
+  .stanza-pannello {
+    padding: 0.7rem 0.9rem 0.9rem;
+  }
+  /* la lavagna non si stringe: il pannello, aperto, ne copre un pezzo */
+  .stanza-palco:has(.stanza-foglio) {
+    right: 0;
+  }
+  .stanza-foglio {
+    inset: 0 0.8rem 0.4rem;
+    padding: 0.4rem;
+  }
+  .stanza[data-lato='chiuso'] .stanza-foglio {
+    top: 3.9rem;
+  }
+}
+/* il nome della stanza è quello che serve di meno: lo si è appena scelto */
+@media (max-height: 34rem) and (max-width: 46rem) {
+  .stanza-testata .insegna {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

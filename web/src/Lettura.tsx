@@ -22,7 +22,8 @@ function Cursore(props: { nome: string; quale: ConNumero; minimo: number; massim
   return (
     <label className="cursore">
       <span>{props.nome}</span>
-      <output>{scritto}</output>
+      {/* fuori dal nome del cursore: chi ascolta la pagina lo sente già come valore */}
+      <span aria-hidden="true">{scritto}</span>
       <input
         type="range"
         min={props.minimo}

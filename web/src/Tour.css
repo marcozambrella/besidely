@@ -1,7 +1,7 @@
 /* Il tour copre tutto lo schermo: buio dappertutto tranne che nel riflettore */
 
 .tour {
-  width: 100vw;
+  width: 100%;
   height: 100dvh;
   max-width: none;
   max-height: none;
@@ -32,9 +32,9 @@
 }
 .tour .cartellino {
   --alta: 9.5rem;
-  --largo: min(34rem, 100vw - 2rem);
+  --largo: min(34rem, 100% - 2rem);
   position: absolute;
-  left: clamp(1rem, var(--centro) - var(--largo) / 2, 100vw - var(--largo) - 1rem);
+  left: clamp(1rem, var(--centro) - var(--largo) / 2, 100% - var(--largo) - 1rem);
   width: var(--largo);
   display: flex;
   align-items: end;

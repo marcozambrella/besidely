@@ -181,7 +181,7 @@ export default function Demo() {
       </header>
 
       <main>
-        <section className="aula" aria-label="Study room">
+        <section className="aula-demo" aria-label="Study room">
           <div className="personaggi">
             <Suspense fallback={null}>
               <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />

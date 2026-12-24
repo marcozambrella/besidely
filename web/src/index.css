@@ -571,6 +571,7 @@ img {
 .posto .etichetta {
   grid-row: 3;
   display: grid;
+  grid-auto-rows: max-content; /* se lo spazio manca esce l'ultima riga, non si schiaccia il nome */
   align-content: start;
   justify-items: center;
   gap: 0.15rem;
@@ -860,6 +861,15 @@ img {
   }
   .mensola::before {
     inset: calc(1.5rem + var(--figura)) 0 0;
+  }
+  /* Accept e Decline uno sopra l'altro */
+  .mensola:has(.bandierina) {
+    --nomi: 8.6rem;
+  }
+  .bandierina {
+    padding: 0.15rem 0.5rem 0.25rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
   }
   .posto .nome {
     font-size: 1.05rem;
