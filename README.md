@@ -25,6 +25,14 @@ cd web && npm install && npm run dev
 The code is written with Claude (Anthropic) under the direction of the author, who makes the product and design
 decisions, tests the app and reviews the work.
 
+## Music
+
+Two lofi tracks, both released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) by HoliznaCC0 on
+the album [Winter Lofi](https://freemusicarchive.org/music/holiznacc0/winter-lofi/) (Free Music Archive):
+[Winter Blues](https://freemusicarchive.org/music/holiznacc0/winter-lofi/winter-blues/) and
+[First Snow](https://freemusicarchive.org/music/holiznacc0/winter-lofi/first-snowmp3/). We only lowered the volume,
+trimmed the silence at the end and compressed them.
+
 ## Prior work
 
 Everything in this repository was written during the hackathon. The idea of the fishing mini-game comes from an

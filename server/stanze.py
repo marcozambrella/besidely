@@ -28,15 +28,17 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from livekit import api
 from pydantic import BaseModel, Field, ValidationError
 
+import aule
 import modalita
 import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import blocca_gruppo, controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
+from utenti import controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
 MASSIMO_PERSONE = 6
+LUOGO_DI_PARTENZA = "gaming"  # finché nessuno sceglie: vedi web/src/luoghi.json
 MASSIMO_STANZE_A_TESTA = 5
 MASSIMO_CODICI_SBAGLIATI = 20  # in dieci minuti: impedisce di trovare stanze altrui tirando a caso
 
@@ -49,7 +51,7 @@ SECONDI_INVITO = 120  # per quanto suona una chiamata
 SECONDI_TRA_CHIAMATE = 5  # tra due chiamate alla stessa persona: contro le raffiche fatte da un programma
 SECONDI_TRA_DOMANDE = 45 * 60  # ogni quanto si chiede "Still here?" a chi è in chiamata
 SECONDI_PER_RISPONDERE = 5 * 60  # poi si viene tolti dalla chiamata: i minuti gratis di LiveKit sono contati
-SECONDI_TRA_CONTE = 30  # in Open Room: ogni quanto si guarda chi ha studiato insieme abbastanza
+SECONDI_TRA_CONTE = 30  # ogni quanto si guarda chi ha studiato abbastanza
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 
@@ -68,15 +70,16 @@ MASSIMO_TRATTI_FOGLIO = 1_500
 MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
-PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1, "oggetti": 1}
+PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
 # Questi cambiano qualcosa che resta: chi va veloce aspetta, perché un rifiuto lascerebbe gli altri a prima
-PAUSE_CON_ATTESA = ["mostra", "foglio", "oggetti"]
+PAUSE_CON_ATTESA = ["mostra", "foglio"]
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
 CHIUSURA_RETE_LENTA = 4001
 
 STANZA_NON_TROVATA = "We can't find this room. Check the code, or it may have closed."
+SOLO_DEL_GRUPPO = "This room is only for the group. A group admin can invite new people to the group."
 
 # parole corte che al telefono non si confondono tra loro
 PAROLE_CODICE = [
@@ -103,9 +106,9 @@ TABELLE = [
         tratti TEXT NOT NULL,
         PRIMARY KEY (codice, foglio)
     )""",
-    # ogni gruppo ha al massimo una stanza aperta. La riga sparisce da sola quando la stanza si chiude
-    """CREATE TABLE IF NOT EXISTS stanze_gruppi (
-        id_gruppo TEXT PRIMARY KEY REFERENCES gruppi(id) ON DELETE CASCADE,
+    # ogni aula ha al massimo una stanza aperta. La riga sparisce da sola quando la stanza si chiude
+    """CREATE TABLE IF NOT EXISTS stanze_aule (
+        id_aula TEXT PRIMARY KEY REFERENCES aule(id) ON DELETE CASCADE,
         codice TEXT NOT NULL REFERENCES stanze(codice) ON DELETE CASCADE
     )""",
 ]
@@ -129,8 +132,8 @@ ultime_chiamate: dict[tuple[str, str], float] = {}
 # --- la stanza e le persone ---
 
 
-def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
-    """`scelte` è il contenuto di DatiStanza."""
+def nuova_stanza(codice: str, id_creatore: str, scelte: dict, aula: dict, persone_aula: list[str]) -> dict:
+    """`scelte` è il contenuto di DatiStanza, `aula` è la riga di aule.py in cui la stanza si apre."""
     return {
         "codice": codice,
         "id_creatore": id_creatore,
@@ -138,7 +141,10 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "modalita": scelte["modalita"],
         "luogo": scelte["luogo"],  # la scena 3D: vedi web/src/luoghi.json
         "id_corso": scelte["id_corso"],
-        "id_gruppo": scelte["id_gruppo"],  # None nelle chiamate libere: lì la streak di gruppo non cresce
+        "id_aula": aula["id"],  # cambia quando si aggiunge qualcuno, vedi `porta_nell_aula`
+        "tipo_aula": aula["tipo"],
+        "persone_aula": persone_aula,  # di un gruppo resta vuota: lì si entra e si esce
+        "id_gruppo": aula["id_gruppo"],
         "impostazioni": scelte["impostazioni"],
         "host": id_creatore,
         "supplente": None,  # chi comanda mentre l'host è caduto
@@ -162,9 +168,9 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
         "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
-        "conta_alle": ora_adesso(),  # vedi `conta_open_room`
+        "conta_alle": ora_adesso(),  # vedi `conta_studio`
         "stanza_mese": None,  # gli oggetti nella scena, vedi `aggiorna_oggetti`
-        "oggetti_per": [],  # chi c'era quando li abbiamo chiesti
+        "oggetti_per": None,  # di quale aula li abbiamo chiesti
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
@@ -184,6 +190,10 @@ SOLO_IN_MEMORIA = [
     "da_salvare",
     "salvata_alle",
 ]
+
+
+def aula_per_il_sito(stanza: dict) -> str | None:
+    return aule.id_per_il_sito({"id": stanza["id_aula"], "tipo": stanza["tipo_aula"]})
 
 
 def nuovo_foglio() -> dict:
@@ -288,6 +298,7 @@ def stato_pubblico(stanza: dict) -> dict:
         "modalita": stanza["modalita"],
         "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
+        "id_aula": aula_per_il_sito(stanza),
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
         "ora": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -364,57 +375,58 @@ def controlla_fine(stanza: dict) -> None:
 
 async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
     """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni."""
-    await segna_studio_insieme(stanza, presenti)
+    await segna_studio(stanza, presenti)
     manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
 
 
-async def segna_studio_insieme(stanza: dict, presenti: list[str]) -> None:
-    """Streak tra amici, streak del gruppo e bonus. Chiamarla più volte non conta doppio."""
+async def segna_studio(stanza: dict, presenti: list[str]) -> None:
+    """Streak, bonus e oggetto di oggi. Chiamarla più volte non conta doppio."""
     try:
-        finita = progressi.sessione_condivisa_finita
-        await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
+        await asyncio.to_thread(progressi.segna_studio, stanza["codice"], presenti, stanza["id_aula"])
     except Exception:
         # senza database si perde il bonus, ma il gruppo deve poter andare avanti lo stesso
-        registro.exception("studio insieme, stanza %s", stanza["codice"])
+        registro.exception("studio, stanza %s", stanza["codice"])
     await aggiorna_oggetti(stanza)  # può esserne appena arrivato uno
 
 
 def controlla_oggetti(stanza: dict) -> None:
-    """Gli oggetti nella scena dipendono da chi è collegato e da chi comanda: se cambiano, si richiedono."""
-    adesso_ci_sono = [chi_comanda(stanza)] + collegati(stanza)
-    if adesso_ci_sono != stanza["oggetti_per"]:
-        stanza["oggetti_per"] = adesso_ci_sono
+    """Gli oggetti nella scena sono dell'aula: se è cambiata si richiedono."""
+    if stanza["oggetti_per"] != stanza["id_aula"]:
+        stanza["oggetti_per"] = stanza["id_aula"]
         fai_intanto(aggiorna_oggetti(stanza))
 
 
+def leggi_oggetti(id_aula: str) -> dict | None:
+    with Database() as db:
+        aula = aule.leggi_aula(db, id_aula)
+        if aula is None:
+            return None
+        return progressi.oggetti_di(db, aula)
+
+
 async def aggiorna_oggetti(stanza: dict) -> None:
-    """Li sceglie progressi.py: quelli del gruppo, della coppia di amici o di chi comanda."""
-    presenti = collegati(stanza)
-    if not presenti:
-        return
-    chiesti_per = stanza["oggetti_per"]
-    leggi = progressi.stanza_da_mostrare
+    id_aula = stanza["id_aula"]
     try:
-        nuova = await asyncio.to_thread(leggi, stanza["id_gruppo"], presenti, chi_comanda(stanza))
+        nuova = await asyncio.to_thread(leggi_oggetti, id_aula)
     except Exception:
         # la scena resta com'è: senza oggetti si studia lo stesso
         registro.exception("oggetti, stanza %s", stanza["codice"])
         return
-    if stanza["oggetti_per"] != chiesti_per:
-        return  # intanto è entrato o uscito qualcuno: arriva già la risposta giusta
+    if stanza["id_aula"] != id_aula or nuova is None:
+        return  # intanto è entrato qualcuno e l'aula è un'altra, oppure è stata cancellata con l'amicizia
     if nuova != stanza["stanza_mese"]:
         stanza["stanza_mese"] = nuova
         cambia(stanza)
 
 
-def conta_open_room(stanza: dict) -> None:
-    """Open Room non ha una fine uguale per tutti: si conta mentre si sta insieme, così chi cade non perde niente."""
-    if stanza["modalita"] != "libera" or ora_adesso() < stanza["conta_alle"]:
+def conta_studio(stanza: dict) -> None:
+    """Si conta mentre si studia, senza aspettare la fine: così chi cade o esce prima non perde niente."""
+    if ora_adesso() < stanza["conta_alle"]:
         return
     stanza["conta_alle"] = ora_adesso() + SECONDI_TRA_CONTE
     presenti = collegati(stanza)
-    if len(presenti) >= 2:
-        fai_intanto(segna_studio_insieme(stanza, presenti))
+    if len(presenti) >= 2 or (len(presenti) == 1 and stanza["tipo_aula"] == "solo"):
+        fai_intanto(segna_studio(stanza, presenti))
 
 
 def ferma_schermo_senza_permesso(stanza: dict) -> None:
@@ -441,16 +453,57 @@ def ferma_schermo_senza_permesso(stanza: dict) -> None:
 # --- entrare, cadere, uscire ---
 
 
+def controlla_posto(stanza: dict, id_utente: str) -> None:
+    if id_utente in stanza["allontanati"]:
+        raise Rifiuto("allontanato", "The host removed you from this room.")
+    if id_utente not in stanza["persone"] and len(stanza["persone"]) >= MASSIMO_PERSONE:
+        raise Rifiuto("stanza_piena", "This room is full.")
+
+
+async def porta_nell_aula(stanza: dict, id_utente: str) -> None:
+    """Se entra una persona nuova l'aula diventa quella di chi c'è adesso più lei: la stanza resta la stessa.
+
+    In un gruppo non succede mai: chi non ne fa parte lo ha già fermato `stanza_per`.
+    """
+    if stanza["tipo_aula"] == "gruppo" or id_utente in stanza["persone_aula"]:
+        return
+    async with apertura:  # chi entra nello stesso istante si mette in fila, e la stanza intanto non si chiude
+        if stanze_aperte.get(stanza["codice"]) is not stanza:
+            raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+        if id_utente in stanza["persone_aula"]:
+            return  # è entrata adesso da un'altra scheda
+        controlla_posto(stanza, id_utente)
+        persone = list(stanza["persone"]) + [id_utente]
+        aula = await asyncio.to_thread(sposta_nell_aula, stanza["codice"], persone, stanza["luogo"])
+        stanza["id_aula"] = aula["id"]
+        stanza["tipo_aula"] = aula["tipo"]
+        stanza["persone_aula"] = persone
+
+
+def sposta_nell_aula(codice: str, persone: list[str], luogo: str) -> dict:
+    with Database() as db:
+        aula = aule.aula_di(db, persone)
+        aule.segna_apertura(db, aula["id"], luogo)
+        db.esegui("DELETE FROM stanze_aule WHERE codice = ?", (codice,))
+        apri_nell_aula(db, aula["id"], codice)
+    return aula
+
+
+def apri_nell_aula(db: Database, id_aula: str, codice: str) -> None:
+    """Se c'è ancora la riga di un'altra stanza, questa prende il suo posto."""
+    db.esegui(
+        """INSERT INTO stanze_aule (id_aula, codice) VALUES (?, ?)
+           ON CONFLICT (id_aula) DO UPDATE SET codice = excluded.codice""",
+        (id_aula, codice),
+    )
+
+
 def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     """Fa entrare una persona nuova o fa rientrare chi era caduto. Restituisce la sua posta."""
     id_utente = utente["id"]
-    if id_utente in stanza["allontanati"]:
-        raise Rifiuto("allontanato", "The host removed you from this room.")
-
+    controlla_posto(stanza, id_utente)
     persona = stanza["persone"].get(id_utente)
     if persona is None:
-        if len(stanza["persone"]) >= MASSIMO_PERSONE:
-            raise Rifiuto("stanza_piena", "This room is full.")
         persona = nuova_persona(utente)
         if id_utente == stanza["host"]:
             persona["ruolo"] = "teacher"  # quello che resterà se passa ad altri il ruolo di host
@@ -814,11 +867,6 @@ def su_ci_sono(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
         cambia(stanza)
 
 
-def su_oggetti(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
-    """Ha chiuso la sua sessione e ha vinto un oggetto: se la stanza mostra i suoi, deve comparire subito."""
-    fai_intanto(aggiorna_oggetti(stanza))
-
-
 def messaggio_foto(stanza: dict, id_utente: str) -> dict:
     """La foto viaggia da sola: non sta nello stato, che parte spesso e deve restare leggero."""
     return {"tipo": "mostra", "da": id_utente, "cosa": "foto", "immagine": stanza["foto"][id_utente]}
@@ -1110,7 +1158,6 @@ AZIONI = {
     "voce": (MessaggioVuoto, su_voce),
     "voce_collegata": (MessaggioVuoto, su_voce_collegata),
     "ci_sono": (MessaggioVuoto, su_ci_sono),
-    "oggetti": (MessaggioVuoto, su_oggetti),
     "foglio": (MessaggioFoglio, su_foglio),
     "tratto": (MessaggioTratto, su_tratto),
     "cancella_tratto": (MessaggioCancellaTratto, su_cancella_tratto),
@@ -1387,7 +1434,7 @@ def leggi_stanza(codice: str) -> dict | None:
         stanza["fogli"].append(nuovo_foglio())
     stanza["conta_alle"] = ora_adesso()
     stanza["stanza_mese"] = None
-    stanza["oggetti_per"] = []
+    stanza["oggetti_per"] = None
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -1402,12 +1449,23 @@ def chi_lo_ha_bloccato(id_utente: str) -> list[str]:
     return chi
 
 
+def id_delle_aule(id_utente: str) -> list[str]:
+    with Database() as db:
+        mie = aule.aule_di(db, id_utente)
+    return [aula["id"] for aula in mie]
+
+
 async def stanza_per(codice: str, id_utente: str) -> dict:
-    """La stanza con questo codice, se il suo host non ha bloccato questa persona."""
-    # i blocchi si leggono prima: dopo `prendi_stanza` non si aspetta più niente, o la stanza potrebbe chiudersi
+    """La stanza con questo codice, se questa persona può entrarci."""
+    # si legge tutto prima: dopo `prendi_stanza` non si aspetta più niente, o la stanza potrebbe chiudersi
     bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, id_utente)
+    mie_aule = await asyncio.to_thread(id_delle_aule, id_utente)
     stanza = await prendi_stanza(codice, id_utente)
-    if stanza["host"] in bloccato_da:
+    if stanza["tipo_aula"] == "gruppo":
+        # chi è nel gruppo entra sempre, anche se l'host lo ha bloccato; gli altri mai
+        if stanza["id_aula"] not in mie_aule:
+            raise Rifiuto("solo_del_gruppo", SOLO_DEL_GRUPPO)
+    elif stanza["host"] in bloccato_da:
         # la stessa risposta di un codice sbagliato: chi è bloccato non deve accorgersene
         raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
     return stanza
@@ -1510,7 +1568,7 @@ def controlla_stanza(stanza: dict) -> None:
         cambiata = True
     if cambiata:
         cambia(stanza)
-    conta_open_room(stanza)
+    conta_studio(stanza)
 
 
 async def orologio() -> None:
@@ -1576,64 +1634,126 @@ async def vita_del_server(app):
 router = APIRouter(prefix="/api", lifespan=vita_del_server)
 
 
+class PersoneAula(BaseModel):
+    persone: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=MASSIMO_PERSONE - 1)
+
+
+@router.get("/aule")
+async def lista_aule(utente: dict = Depends(utente_corrente)) -> list[dict]:
+    """Prima quelle dove c'è qualcuno adesso, poi la propria da solo, poi dall'ultima usata."""
+    schede = await asyncio.to_thread(progressi.schede_aule, utente)
+    for scheda in schede:
+        scheda["dentro"] = chi_c_e(scheda["codice_stanza"])
+    # sono già dall'ultima usata: chi ha la stessa precedenza resta in quell'ordine
+    schede.sort(key=precedenza)
+    return schede
+
+
+@router.post("/aule")
+async def apri_aula(dati: PersoneAula, utente: dict = Depends(utente_corrente)) -> dict:
+    scheda = await asyncio.to_thread(progressi.apri_aula_con, utente, dati.persone)
+    scheda["dentro"] = chi_c_e(scheda["codice_stanza"])
+    return scheda
+
+
+def chi_c_e(codice: str | None) -> list[str]:
+    if codice not in stanze_aperte:
+        return []
+    return collegati(stanze_aperte[codice])
+
+
+def precedenza(scheda: dict) -> int:
+    if len(scheda["dentro"]) > 0:
+        return 0
+    if scheda["tipo"] == "solo":
+        return 1
+    return 2
+
+
 class DatiStanza(BaseModel):
     nome: str = Field(min_length=1, max_length=60)
     modalita: str = Field(pattern="^(" + MODALITA + ")$")
-    luogo: str = "gaming"
+    luogo: str = ""  # vuoto = l'ultimo usato in quest'aula
     id_corso: str | None = Field(default=None, max_length=40)
-    id_gruppo: str | None = Field(default=None, max_length=40)
+    id_aula: str | None = Field(default=None, max_length=40)  # None = da solo
     impostazioni: Impostazioni = Impostazioni()
 
 
 @router.post("/stanze")
 async def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
-    """Una stanza nuova. Se il gruppo ne ha già una aperta, quella: devono trovarsi tutti nella stessa."""
+    """Una stanza nuova. Se in quest'aula ce n'è già una aperta, quella: devono trovarsi tutti nella stessa."""
     async with apertura:
         codice = await asyncio.to_thread(trova_o_apri, dati, utente)
-        stanza = stanze_aperte.get(codice)
-        if stanza is not None and stanza["vuota_da"] is not None:
+        if codice not in stanze_aperte:
+            stanze_aperte[codice] = await asyncio.to_thread(leggi_stanza, codice)
+        stanza = stanze_aperte[codice]
+        if stanza["vuota_da"] is not None:
             stanza["vuota_da"] = ora_adesso()  # chi l'ha chiesta deve avere il tempo di entrarci
-            if stanza["host"] is None:
+            if stanza["host"] is None or stanza["host"] == utente["id"]:
                 # se n'erano andati tutti: la lavagna resta, ma la sessione di prima non interessa più
+                stanza["luogo"] = dati.luogo
                 cambia_modalita(stanza, dati.modalita, dati.impostazioni)
                 cambia(stanza)
+        await asyncio.to_thread(ricorda_luogo, stanza["id_aula"], stanza["luogo"])
     return {"codice": codice}
 
 
+def ricorda_luogo(id_aula: str, luogo: str) -> None:
+    with Database() as db:
+        aule.segna_apertura(db, id_aula, luogo)
+
+
 def trova_o_apri(dati: DatiStanza, utente: dict) -> str:
+    """Il codice della stanza. In `dati.luogo` lascia il luogo giusto per quest'aula."""
     controlla_nome_di(utente, dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
-    if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
-        raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
-    progressi.controlla_luogo(dati.luogo)
+    if dati.luogo != "":
+        progressi.controlla_luogo(dati.luogo)
     with Database() as db:
         db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (progressi.limite_abbandono(),))
-        if dati.id_gruppo is not None:
-            if blocca_gruppo(db, dati.id_gruppo) is None:
-                raise errore(404, "gruppo_sconosciuto", "We can't find this group.")  # cancellato proprio adesso
-            gia_aperta = progressi.stanza_aperta(db, dati.id_gruppo)
-            if gia_aperta is not None:
-                return gia_aperta
+        aula = aula_scelta(db, dati.id_aula, utente["id"])
+        dati.luogo = luogo_per(db, aula, dati.luogo)
+        gia_aperta = progressi.stanza_aperta(db, aula["id"])
+        if gia_aperta is not None:
+            # così non scade proprio adesso, prima che `crea_stanza` la legga
+            db.esegui("UPDATE stanze SET aggiornata = ? WHERE codice = ?", (adesso(), gia_aperta))
+            return gia_aperta
         aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
         if aperte["quante"] >= MASSIMO_STANZE_A_TESTA:
             raise errore(429, "troppe_stanze", "You have too many rooms open. Try again in a few minutes.")
         codice = nuovo_codice()
         while db.leggi_uno("SELECT codice FROM stanze WHERE codice = ?", (codice,)) is not None:
             codice = nuovo_codice()
-        if dati.id_gruppo is not None:
-            luogo_del_gruppo = progressi.leggi_gruppo(db, dati.id_gruppo)["luogo"]
-            if luogo_del_gruppo != "":  # finché il gruppo non ha scelto, decide chi apre la stanza
-                dati.luogo = luogo_del_gruppo
 
-        stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
+        persone = []
+        if aula["id_gruppo"] is None:
+            for persona in aule.persone_di(db, aula):
+                persone.append(persona["id"])
+        stanza = nuova_stanza(codice, utente["id"], dati.model_dump(), aula, persone)
         scrivi_righe(db, codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
-        if dati.id_gruppo is not None:
-            # se c'è ancora la riga di una stanza abbandonata, la nuova prende il suo posto
-            db.esegui(
-                """INSERT INTO stanze_gruppi (id_gruppo, codice) VALUES (?, ?)
-                   ON CONFLICT (id_gruppo) DO UPDATE SET codice = excluded.codice""",
-                (dati.id_gruppo, codice),
-            )
+        apri_nell_aula(db, aula["id"], codice)
     return codice
+
+
+def aula_scelta(db: Database, id_aula: str | None, id_utente: str) -> dict:
+    if id_aula is None:
+        return aule.aula_di(db, [id_utente])
+    aula = aule.blocca_aula(db, id_aula)
+    if aula is None or not aule.ne_fa_parte(db, id_aula, id_utente):
+        raise errore(404, "aula_sconosciuta", "We can't find this study room.")
+    return aula
+
+
+def luogo_per(db: Database, aula: dict, scelto: str) -> str:
+    """Quello del gruppo se ne ha uno, poi quello appena scelto, poi l'ultimo usato in quest'aula."""
+    if aula["id_gruppo"] is not None:
+        del_gruppo = progressi.leggi_gruppo(db, aula["id_gruppo"])["luogo"]
+        if del_gruppo != "":
+            return del_gruppo
+    if scelto != "":
+        return scelto
+    if aula["luogo"] != "":
+        return aula["luogo"]
+    return LUOGO_DI_PARTENZA
 
 
 def nuovo_codice() -> str:
@@ -1647,7 +1767,10 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
     try:
         stanza = await stanza_per(pulisci_codice(codice), utente["id"])
     except Rifiuto as rifiuto:
-        raise errore(404, rifiuto.codice, rifiuto.messaggio)
+        stato = 404
+        if rifiuto.codice == "solo_del_gruppo":
+            stato = 403
+        raise errore(stato, rifiuto.codice, rifiuto.messaggio)
     posti_occupati = len(stanza["persone"])
     if utente["id"] in stanza["persone"]:
         posti_occupati = posti_occupati - 1  # il suo posto è ancora tenuto per lui
@@ -1657,6 +1780,7 @@ async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente))
         "modalita": stanza["modalita"],
         "luogo": stanza["luogo"],
         "id_corso": stanza["id_corso"],
+        "id_aula": aula_per_il_sito(stanza),
         "id_gruppo": stanza["id_gruppo"],
         "impostazioni": stanza["impostazioni"],
         "persone": schede_presenti(stanza),
@@ -1689,14 +1813,16 @@ class DatiInviti(BaseModel):
     id_amici: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=MASSIMO_PERSONE - 1)
 
 
-def leggi_chiamabili(id_utente: str, id_gruppo: str | None, id_indicati: list[str]) -> dict[str, dict]:
-    """Tra le persone indicate, quelle che si possono chiamare: gli amici e, nella stanza di un gruppo, i compagni."""
-    sono_del_gruppo = id_gruppo is not None and progressi.fa_parte_del_gruppo(id_gruppo, id_utente)
+def leggi_chiamabili(id_utente: str, stanza: dict, id_indicati: list[str]) -> dict[str, dict]:
+    """Tra le persone indicate, quelle che si possono chiamare: gli amici o, nell'aula di un gruppo, i compagni."""
     chiamabili = {}
     with Database() as db:
         for id_indicato in id_indicati:
-            compagni = sono_del_gruppo and progressi.fa_parte_del_gruppo(id_gruppo, id_indicato)
-            if compagni or sono_amici(db, id_utente, id_indicato):
+            if stanza["tipo_aula"] == "gruppo":
+                si_puo = aule.ne_fa_parte(db, stanza["id_aula"], id_indicato)
+            else:
+                si_puo = sono_amici(db, id_utente, id_indicato)
+            if si_puo:
                 chiamabili[id_indicato] = db.leggi_uno(
                     "SELECT id, soprannome, avatar FROM utenti WHERE id = ?", (id_indicato,)
                 )
@@ -1722,11 +1848,13 @@ async def invita(codice: str, dati: DatiInviti, utente: dict = Depends(utente_co
     stanza = stanze_aperte.get(pulisci_codice(codice))
     if stanza is None or utente["id"] not in stanza["persone"]:
         raise errore(403, "permesso_negato", "Join the room before inviting friends.")
-    chiamabili = await asyncio.to_thread(leggi_chiamabili, utente["id"], stanza["id_gruppo"], dati.id_amici)
+    chiamabili = await asyncio.to_thread(leggi_chiamabili, utente["id"], stanza, dati.id_amici)
     da_chiamare = []
     for id_amico in dati.id_amici:
         if id_amico not in chiamabili:
-            raise errore(403, "non_amici", "You can only call your friends, or group members in the group's room.")
+            if stanza["tipo_aula"] == "gruppo":
+                raise errore(403, "solo_del_gruppo", SOLO_DEL_GRUPPO)
+            raise errore(403, "non_amici", "You can only call your friends.")
         if id_amico in stanza["allontanati"]:
             raise errore(409, "allontanato", "The host removed this person from the room.")
         if id_amico in stanza["persone"] or id_amico in stanza["inviti"] or id_amico in da_chiamare:
@@ -1764,8 +1892,9 @@ async def inviti_ricevuti(utente: dict = Depends(utente_corrente)) -> list[dict]
     inviti = []
     for stanza, invito in chiamate:
         # Un blocco ferma tutto, ma in silenzio: chi chiama vede solo che non risponde nessuno.
-        # Conta anche l'host, perché chi è stato bloccato da lui non può entrare
-        if invito["da"]["id"] not in blocchi and stanza["host"] not in blocchi:
+        # Conta anche l'host, perché chi è stato bloccato da lui può entrare solo nell'aula di un gruppo
+        fermata_da_host = stanza["host"] in blocchi and stanza["tipo_aula"] != "gruppo"
+        if invito["da"]["id"] not in blocchi and not fermata_da_host:
             inviti.append(
                 {
                     "codice": stanza["codice"],
@@ -1896,6 +2025,7 @@ async def canale(websocket: WebSocket, codice: str) -> None:
     try:
         utente = await riconosci(websocket)
         stanza = await stanza_per(pulisci_codice(codice), utente["id"])
+        await porta_nell_aula(stanza, utente["id"])
         posta = fai_entrare(stanza, utente)
     except Rifiuto as rifiuto:
         avviso = {"tipo": "errore", "codice": rifiuto.codice, "messaggio": rifiuto.messaggio}

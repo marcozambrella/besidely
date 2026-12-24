@@ -1,14 +1,16 @@
-"""Collegamento al database.
+"""Collegamento al database, e lettura dei dati che il server ha in comune con il sito.
 
 Sul computer di sviluppo usa SQLite (un file), online usa PostgreSQL su Neon.
 L'SQL si scrive una volta sola, con i segnaposto "?".
 """
 
+import json
 import os
 import queue
 import secrets
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import psycopg
 from dotenv import load_dotenv
@@ -131,3 +133,9 @@ def crea_tabelle(moduli: list) -> None:
         for modulo in moduli:
             for sql in modulo.TABELLE:
                 db.esegui(sql)
+
+
+def leggi_file_del_sito(nome_file: str) -> list | dict:
+    """Cosmetici, mascotte, luoghi e oggetti delle aule stanno in file letti sia dal sito sia dal server."""
+    file_dati = Path(__file__).parent.parent / "web" / "src" / nome_file
+    return json.loads(file_dati.read_text(encoding="utf-8"))
