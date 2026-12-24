@@ -1363,10 +1363,14 @@ def test_modalita_libera():
     assert list(disegno_di(codice)) == ["a1"]
 
 
-def test_la_modalita_libera_non_conta_come_studio():
+def test_la_modalita_libera_conta_come_studio():
     codice, ana, ben, cleo = in_tre("libera")
-    dati = {"modalita": "libera", "minuti_previsti": 15, "codice_stanza": codice}
-    assert client.post("/api/sessioni", json=dati, headers=ana.intestazione).status_code == 422
+    # senza "minuti_previsti": la stanza vuota non ha una durata
+    dati = {"modalita": "libera", "codice_stanza": codice}
+    sessione = client.post("/api/sessioni", json=dati, headers=ana.intestazione)
+    assert sessione.status_code == 200
+    battito = client.post(f"/api/sessioni/{sessione.json()['id_sessione']}/battito", headers=ana.intestazione)
+    assert battito.status_code == 200
 
 
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
