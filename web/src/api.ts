@@ -99,6 +99,7 @@ export interface Avatar {
   pelle?: string
   capelli?: string
   colore_capelli?: string
+  maglia?: string // colore della felpa
   maniche?: string // colore
   pantaloni?: string // colore
   corpo?: string

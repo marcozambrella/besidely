@@ -405,13 +405,13 @@ function Aspetto(props: {
         <summary>Clothes</summary>
         <Tinte
           titolo="Hoodie"
-          nome="corpo"
+          nome="maglia"
           tinte={TINTE_VESTITI}
           scelta={coloreFelpa(avatar)}
-          cambia={(colore) => metti(vestito ? { maniche: colore } : { corpo: colore })}
+          cambia={(maglia) => metti({ maglia, corpo: vestito ? avatar.corpo : undefined })}
         />
-        {/* con qualcosa sopra la felpa il server ha posto per un colore solo */}
-        {!vestito && (
+        {/* il camice ha le maniche sue */}
+        {avatar.corpo !== 'camice' && (
           <Tinte
             titolo="Sleeves"
             nome="maniche"

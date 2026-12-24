@@ -61,7 +61,7 @@ for (const oggetto of catalogo) {
   POSTO_DI[oggetto.id] = oggetto.posto
 }
 
-/** Gli oggetti che ha addosso. In `corpo` può esserci invece il colore della felpa: quello non è un oggetto. */
+/** Gli oggetti che ha addosso. Negli avatar vecchi in `corpo` può esserci il colore della felpa: non è un oggetto. */
 export function indossati(avatar: Avatar): { id: string; posto: Posto }[] {
   const trovati = []
   for (const posto of POSTI) {
@@ -73,8 +73,11 @@ export function indossati(avatar: Avatar): { id: string; posto: Posto }[] {
   return trovati
 }
 
-/** Con una sciarpa addosso il colore della felpa sta in `maniche`: sul server i due usano lo stesso posto. */
+/** Gli avatar salvati prima che ci fosse `maglia` hanno il colore in `corpo` o, con una sciarpa addosso, in `maniche`. */
 export function coloreFelpa(avatar: Avatar): string {
+  if (avatar.maglia !== undefined) {
+    return avatar.maglia
+  }
   if (avatar.corpo !== undefined && avatar.corpo.startsWith('#')) {
     return avatar.corpo
   }
@@ -87,8 +90,7 @@ export function coloreFelpa(avatar: Avatar): string {
 /** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */
 export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): Avatar {
   if (posto === 'corpo') {
-    const colore = coloreFelpa(avatar)
-    return { ...avatar, corpo: id ?? colore, maniche: colore }
+    return { ...avatar, corpo: id, maglia: coloreFelpa(avatar) }
   }
   return { ...avatar, [posto]: id }
 }
