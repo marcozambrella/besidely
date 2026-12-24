@@ -46,7 +46,7 @@ FUNZIONI_A_SETTIMANA = {
 }
 
 # quanti materiali nuovi a settimana può creare un gruppo intero, oltre al limite di ogni persona
-MATERIALI_GRUPPO = 8
+MATERIALI_AULA = 8
 
 # il consigliere ha anche un tetto al giorno per ogni rete di casa, diviso tra tutti gli account che la usano:
 # quanto userebbero 4 persone. Così aprire tanti account non serve a niente
@@ -364,11 +364,11 @@ def limite_raggiunto(funzione: str) -> HTTPException:
     return errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
 
 
-def controlla_limite(richiesta: Request, utente: dict, funzione: str, id_gruppo: str | None = None) -> None:
+def controlla_limite(richiesta: Request, utente: dict, funzione: str, id_aula: str | None = None) -> None:
     """Per chi ha un account. Va chiamata solo quando serve davvero il modello, subito prima di usarlo.
 
     Se non lancia errori, la richiesta è già stata contata. Per i giudici vale solo il tetto di tutta l'app.
-    "id_gruppo" si passa insieme a "materiale", quando il documento è di un gruppo: conta anche per il gruppo.
+    "id_aula" si passa insieme a "materiale", quando il documento è di un'aula con altri: conta anche per l'aula.
     """
     controlla_interruttore()
     cancella_vecchi()
@@ -386,10 +386,10 @@ def controlla_limite(richiesta: Request, utente: dict, funzione: str, id_gruppo:
             if not conta_richiesta(db, impronta_rete(richiesta), funzione, TETTO_RETE_CONSIGLIERE):
                 messaggio = "Your network has used all of today's study coach questions. They start over at 00:00 UTC."
                 raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
-        if id_gruppo is not None and not giudice:
-            if not conta_richiesta(db, "gruppo:" + id_gruppo, funzione, MATERIALI_GRUPPO):
-                quanti = f"{MATERIALI_GRUPPO} {FUNZIONI_A_SETTIMANA[funzione]}"
-                messaggio = f"Your group gets {quanti} a week, and it has used them all. "
+        if id_aula is not None and not giudice:
+            if not conta_richiesta(db, "aula:" + id_aula, funzione, MATERIALI_AULA):
+                quanti = f"{MATERIALI_AULA} {FUNZIONI_A_SETTIMANA[funzione]}"
+                messaggio = f"This study room gets {quanti} a week, and it has used them all. "
                 messaggio = messaggio + "They start over on Monday at 00:00 UTC."
                 raise errore(429, "limite_raggiunto", LIMITI_STRETTI + messaggio)
         if not conta_richiesta(db, "app", "tutte", TETTO_APP):
@@ -437,11 +437,11 @@ def controlla_ospite(
 
 
 def restituisci_prova(
-    richiesta: Request, utente: dict | None, funzione: str, id_gruppo: str | None = None
+    richiesta: Request, utente: dict | None, funzione: str, id_aula: str | None = None
 ) -> None:
     """Da chiamare quando l'AI non ha risposto per colpa nostra: la richiesta non conta più.
 
-    Per gli ospiti "utente" è None e la loro rete può riprovare. "id_gruppo" è lo stesso dato a controlla_limite.
+    Per gli ospiti "utente" è None e la loro rete può riprovare. "id_aula" è lo stesso dato a controlla_limite.
     """
     with Database() as db:
         if utente is None:
@@ -454,6 +454,6 @@ def restituisci_prova(
             togli_richiesta(db, utente["id"], funzione)
             if funzione == "consigliere":
                 togli_richiesta(db, impronta_rete(richiesta), funzione)
-            if id_gruppo is not None:
-                togli_richiesta(db, "gruppo:" + id_gruppo, funzione)
+            if id_aula is not None:
+                togli_richiesta(db, "aula:" + id_aula, funzione)
         togli_richiesta(db, "app", "tutte")
