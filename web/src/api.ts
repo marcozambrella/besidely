@@ -505,7 +505,6 @@ export interface NuovaSessione {
 }
 
 export interface FineSessione {
-  nota?: string
   risposte_giuste?: number
   ha_spiegato?: boolean
 }

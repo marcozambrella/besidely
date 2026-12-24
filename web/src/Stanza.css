@@ -833,7 +833,7 @@
     transform: none;
   }
   .stanza-porta .stanza-tela {
-    inset: 0 0 50%;
+    inset: 0 0 17rem;
   }
   .stanza-nome > div {
     padding: 0.05rem 0.55rem 0.2rem;
@@ -857,5 +857,16 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+/* telefono girato: l'altezza è poca, il cartellino torna di lato */
+@media (max-height: 34rem) {
+  .stanza-porta > .cartellino {
+    inset: 50% auto auto 0.8rem;
+    width: 19rem;
+    transform: translateY(-50%);
+  }
+  .stanza-porta .stanza-tela {
+    inset: 0 0 0 20rem;
   }
 }
