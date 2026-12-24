@@ -41,6 +41,7 @@ const STACCO = 6 // pixel tra una scritta e l'altra
 const VELOCITA = 0.9 // metri al secondo
 const DISTANZA = 0.75 // metri: chi cammina si ferma se davanti ha un altro che cammina
 const LARGO_SEDUTA = 0.7 // metri: un pouf, da girarci attorno
+const ACCANTO = 0.9 // metri: dove si mette chi va a chiacchierare
 const OGNI = 60_000 // millisecondi: ogni quanto qualcuno può andare a fare due passi
 const A_SPASSO = 35_000 // e dopo quanti torna a sedersi
 
@@ -301,6 +302,20 @@ function metaDi(scena: Object3D, nome: string, ostacoli: Ostacolo[]): Meta {
   return { nodo: nome, piedi, giro, seduta: nodo.position.y, dietro }
 }
 
+/** Accanto a chi è seduto, dalla parte di fuori, girati verso di lui: per andare a fare due chiacchiere. */
+function accantoA(posto: Meta, ostacoli: Ostacolo[]): Meta | null {
+  const fuori = posto.piedi.x < 0 ? -ACCANTO : ACCANTO
+  const piedi = posto.piedi.clone()
+  piedi.x += Math.cos(posto.giro) * fuori - Math.sin(posto.giro) * posto.dietro
+  piedi.z += -Math.sin(posto.giro) * fuori - Math.cos(posto.giro) * posto.dietro
+  if (occupato({ x: piedi.x, z: piedi.z }, ostacoli)) {
+    return null
+  }
+  // un po' verso l'altro e un po' verso chi guarda: la faccia si deve vedere
+  const verso = posto.giro - Math.sign(fuori) * 0.9
+  return { nodo: 'accanto a ' + posto.nodo, piedi, giro: verso, seduta: null, dietro: 0 }
+}
+
 /** Dov'è una persona in questo momento e cosa sta facendo. Cambia a ogni fotogramma. */
 interface Cammino {
   dove: Vector3
@@ -501,18 +516,23 @@ function sorte(testo: string): number {
   return (numero ^ (numero >>> 13)) >>> 0
 }
 
+interface Giretto {
+  chi: string
+  caso: number // decide dove
+}
+
 /**
- * Ogni minuto, se va bene, uno si alza e va a fare due passi. Chi e dove si ricava dall'ora del server: tutti vedono
- * la stessa scena senza dirsi niente. Da soli capita un minuto su tre.
+ * Ogni minuto, se va bene, uno si alza: va a trovare un altro, o a fare due passi. Si ricava tutto dall'ora del
+ * server: ognuno vede la stessa scena senza dirsi niente. Da soli capita un minuto su tre.
  */
-function useSpasso(stanza: string, scarto: number, chi: string[], soste: number): [string, string] | null {
+function useGiretto(stanza: string, scarto: number, chi: string[]): Giretto | null {
   const [adesso, setAdesso] = useState(() => Date.now() + scarto)
   useEffect(() => {
     const giro = setInterval(() => setAdesso(Date.now() + scarto), 2000)
     return () => clearInterval(giro)
   }, [scarto])
 
-  if (soste === 0 || adesso % OGNI > A_SPASSO) {
+  if (adesso % OGNI > A_SPASSO) {
     return null
   }
   const caso = sorte(stanza + Math.floor(adesso / OGNI))
@@ -521,7 +541,41 @@ function useSpasso(stanza: string, scarto: number, chi: string[], soste: number)
   if (scelto >= inOrdine.length) {
     return null
   }
-  return [inOrdine[scelto], 'sosta_' + (((caso >>> 8) % soste) + 1)]
+  return { chi: inOrdine[scelto], caso: caso >>> 8 }
+}
+
+/** Da che parte si guarda un punto, dalla camera: radianti, 0 al centro della scena. */
+function versoCamera(scena: Object3D, punto: Vector3): number {
+  const camera = trova(scena, 'camera').position
+  return Math.atan2(punto.x - camera.x, camera.z - punto.z)
+}
+
+/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli seduti. */
+function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
+  const verso = versoCamera(scena, punto)
+  for (const posto of seduti) {
+    if (Math.abs(versoCamera(scena, posto.piedi) - verso) < 0.1) {
+      return false
+    }
+  }
+  return Math.abs(verso) < 0.42
+}
+
+/** Con qualcuno in stanza una volta su due si va da lui, altrimenti a una sosta. null se non c'è dove andare. */
+function doveVa(scena: Object3D, giretto: Giretto, altri: Meta[], ostacoli: Ostacolo[]): Meta | null {
+  const visite = []
+  for (const posto of altri) {
+    const accanto = accantoA(posto, ostacoli)
+    if (accanto !== null && siVede(scena, accanto.piedi, altri)) {
+      visite.push(accanto)
+    }
+  }
+  const quale = giretto.caso >>> 1
+  if (visite.length > 0 && giretto.caso % 2 === 0) {
+    return visite[quale % visite.length]
+  }
+  const soste = contaSoste(scena)
+  return soste === 0 ? null : metaDi(scena, 'sosta_' + ((quale % soste) + 1), ostacoli)
 }
 
 // ---------- Le scritte ----------
@@ -676,7 +730,15 @@ export function Luogo3D(props: Proprieta) {
     setPrima(dentro)
     setUscenti([...uscenti, ...prima].filter((persona) => !chi.includes(persona.chi)))
   }
-  const spasso = useSpasso(stanza, scarto, chi, contaSoste(scena))
+  const giretto = useGiretto(stanza, scarto, chi)
+
+  const occupati: Meta[] = [] // i posti di chi resta seduto mentre uno va in giro
+  for (let posto = 0; posto < persone.length; posto++) {
+    const persona = persone[posto]
+    if (persona !== null && posto !== spiega && persona.chi !== giretto?.chi) {
+      occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
+    }
+  }
 
   const daVedere: Vector3[] = []
   const vuoti: Sopra[] = []
@@ -696,8 +758,8 @@ export function Luogo3D(props: Proprieta) {
     let meta = seduta
     if (posto === spiega) {
       meta = metaDi(scena, 'posto_lavagna', ostacoli)
-    } else if (spasso !== null && spasso[0] === persona.chi && !persona.inMano && !persona.mano) {
-      meta = metaDi(scena, spasso[1], ostacoli)
+    } else if (persona.chi === giretto?.chi && !persona.inMano && !persona.mano) {
+      meta = doveVa(scena, giretto, occupati, ostacoli) ?? seduta
       daVedere.push(seduta.piedi)
     }
     daVedere.push(meta.piedi)
