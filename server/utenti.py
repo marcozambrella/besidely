@@ -4,18 +4,20 @@ import hashlib
 import hmac
 import json
 import secrets
+from calendar import isleap
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from zoneinfo import available_timezones
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from aule import cambia_fuso, cancella_aula_di, cancella_aule_con, cancella_aule_insieme
 from database import Database, adesso, leggi_file_del_sito, nuovo_id
 from foto import controlla_foto
-from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
+from limiti import cancella_vecchi, codice_giudici_giusto, conta_richiesta, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
+from posta import INDIRIZZO_SITO, posta_accesa, spedisci
 
 router = APIRouter(prefix="/api")
 
@@ -27,6 +29,11 @@ MINUTI_DI_ATTESA = 15
 TENTATIVI_PER_PERSONA = 5  # stessa email dalla stessa rete
 TENTATIVI_PER_RETE = 50  # tante email dalla stessa rete: alto, perché una scuola intera ha una rete sola
 TENTATIVI_PER_EMAIL = 50  # stessa email da tante reti
+
+# password dimenticata: quanto vale il collegamento, e quanti se ne possono chiedere al giorno
+MINUTI_COLLEGAMENTO = 30
+COLLEGAMENTI_PER_EMAIL = 3
+COLLEGAMENTI_PER_RETE = 20
 
 CORSI_MASSIMI = 20
 LUNGHEZZA_PREFERENZE = 4000
@@ -60,7 +67,6 @@ TABELLE = [
         pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
         giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
         ultimo_segno TEXT NOT NULL DEFAULT '',
-        nome_da_cambiare INTEGER NOT NULL DEFAULT 0,
         nomi_vietati INTEGER NOT NULL DEFAULT 0,
         giudice INTEGER NOT NULL DEFAULT 0,
         creato TEXT NOT NULL
@@ -75,6 +81,12 @@ TABELLE = [
         email TEXT NOT NULL,
         rete TEXT NOT NULL,
         quando TEXT NOT NULL
+    )""",
+    # i collegamenti spediti a chi ha dimenticato la password. Anche qui si salva solo l'impronta
+    """CREATE TABLE IF NOT EXISTS password_dimenticate (
+        impronta TEXT PRIMARY KEY,
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        scade TEXT NOT NULL
     )""",
     # solo gli oggetti comprati o pescati: quelli gratis del catalogo sono di tutti
     """CREATE TABLE IF NOT EXISTS posseduti (
@@ -145,12 +157,11 @@ TABELLE = [
         a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         PRIMARY KEY (da, a)
     )""",
-    """CREATE TABLE IF NOT EXISTS segnalazioni (
-        id TEXT PRIMARY KEY,
-        da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
-        a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
-        motivo TEXT NOT NULL,
-        creata TEXT NOT NULL
+    # uno all'anno, e si apre solo quel giorno
+    """CREATE TABLE IF NOT EXISTS regali_compleanno (
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        anno INTEGER NOT NULL,
+        PRIMARY KEY (id_utente, anno)
     )""",
 ]
 
@@ -183,6 +194,15 @@ class Iscrizione(BaseModel):
 class Credenziali(BaseModel):
     email: str = Field(max_length=200)
     password: str = Field(max_length=200)
+
+
+class EmailDimenticata(BaseModel):
+    email: str = Field(max_length=200)
+
+
+class PasswordNuova(BaseModel):
+    gettone: str = Field(max_length=100)
+    password: str = Field(min_length=8, max_length=200)
 
 
 class Avatar(BaseModel):
@@ -229,10 +249,6 @@ class CodiceAmico(BaseModel):
     codice_amico: str = Field(max_length=20)
 
 
-class Segnalazione(BaseModel):
-    motivo: str = Field(min_length=1, max_length=500)
-
-
 def momento_fa(secondi: int) -> str:
     """L'ora di qualche secondo fa, nello stesso formato di adesso()."""
     momento = datetime.now(timezone.utc) - timedelta(seconds=secondi)
@@ -246,6 +262,15 @@ def anni_compiuti(nascita: date) -> int:
         # il compleanno di quest'anno deve ancora arrivare
         anni = anni - 1
     return anni
+
+
+def e_compleanno(utente: dict, oggi: date) -> bool:
+    """"oggi" è il giorno dove si trova questa persona. Chi è nato il 29 febbraio negli altri anni festeggia il 28."""
+    nascita = date.fromisoformat(utente["nascita"])
+    giorno = nascita.day
+    if nascita.month == 2 and nascita.day == 29 and not isleap(oggi.year):
+        giorno = 28
+    return oggi.month == nascita.month and oggi.day == giorno
 
 
 def nome_rifiutato() -> HTTPException:
@@ -335,7 +360,6 @@ def scheda_utente(utente: dict) -> dict:
         "banner": utente["banner"],
         "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
-        "nome_da_cambiare": utente["nome_da_cambiare"] == 1,
     }
 
 
@@ -388,6 +412,23 @@ def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
     for riga in db.leggi_tutti("SELECT id_oggetto FROM posseduti WHERE id_utente = ?", (id_utente,)):
         posseduti.append(riga["id_oggetto"])
     return posseduti
+
+
+def regali_possibili(db: Database, utente: dict, oggi: date) -> list[dict]:
+    """Gli oggetti di compleanno che le mancano. Nessuno se non è il giorno, o se quello di quest'anno l'ha già."""
+    if not e_compleanno(utente, oggi):
+        return []
+    gia_avuto = db.leggi_uno(
+        "SELECT anno FROM regali_compleanno WHERE id_utente = ? AND anno = ?", (utente["id"], oggi.year)
+    )
+    if gia_avuto is not None:
+        return []
+    posseduti = oggetti_posseduti(db, utente["id"])
+    possibili = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] == "compleanno" and oggetto["id"] not in posseduti:
+            possibili.append(oggetto)
+    return possibili
 
 
 # --- Iscrizione e accesso ---
@@ -493,6 +534,76 @@ def esci(authorization: str = Header(default="")) -> dict:
     return {"ok": True}
 
 
+# --- Password dimenticata ---
+
+
+def manda_collegamento(email: str) -> None:
+    """Se l'email ha un account, le spedisce il collegamento per scegliere una password nuova."""
+    gettone = secrets.token_urlsafe(32)
+    scade = datetime.now(timezone.utc) + timedelta(minutes=MINUTI_COLLEGAMENTO)
+    with Database() as db:
+        db.esegui("DELETE FROM password_dimenticate WHERE scade <= ?", (adesso(),))
+        utente = db.leggi_uno("SELECT id FROM utenti WHERE email = ?", (email,))
+        if utente is None:
+            return
+        db.esegui(
+            "INSERT INTO password_dimenticate (impronta, id_utente, scade) VALUES (?, ?, ?)",
+            (impronta_token(gettone), utente["id"], scade.isoformat(timespec="seconds")),
+        )
+    # il gettone sta dopo "#" perché il browser quella parte non la manda a nessun server
+    testo = (
+        "Hi,\n\n"
+        "Someone asked to reset the password of your Besidely account. To choose a new one, open this link:\n\n"
+        f"{INDIRIZZO_SITO}/new-password#{gettone}\n\n"
+        f"It works once and expires in {MINUTI_COLLEGAMENTO} minutes. "
+        "If it wasn't you, ignore this email: your password stays the same."
+    )
+    spedisci(email, "Reset your Besidely password", testo)
+
+
+@router.post("/password/dimenticata")
+def password_dimenticata(dati: EmailDimenticata, richiesta: Request, dopo: BackgroundTasks) -> dict:
+    if not posta_accesa():
+        raise errore(503, "email_spenta", "Password reset by email isn't available yet.")
+    email = dati.email.strip().lower()
+    with Database() as db:
+        # si conta anche se l'email non ha un account: altrimenti dal limite si capirebbe chi è iscritto
+        contata = conta_richiesta(db, impronta_rete(richiesta), "password", COLLEGAMENTI_PER_RETE)
+        if contata:
+            contata = conta_richiesta(db, impronta_token(email), "password", COLLEGAMENTI_PER_EMAIL)
+        if not contata:
+            raise errore(429, "troppi_tentativi", "Too many password resets for today. Try again tomorrow.")
+    # parte dopo la risposta: così nemmeno il tempo di attesa dice se l'email ha un account
+    dopo.add_task(manda_collegamento, email)
+    return {"ok": True}
+
+
+@router.post("/password/nuova")
+def password_nuova(dati: PasswordNuova) -> dict:
+    """Cambia la password e fa entrare. Tutti gli altri dispositivi vengono scollegati."""
+    scaduto = errore(410, "collegamento_scaduto", "This link has expired or was already used. Ask for a new one.")
+    impronta = impronta_token(dati.gettone)
+    with Database() as db:
+        collegamento = db.leggi_uno(
+            "SELECT id_utente FROM password_dimenticate WHERE impronta = ? AND scade > ?", (impronta, adesso())
+        )
+        if collegamento is None:
+            raise scaduto
+        utente = blocca_utente(db, collegamento["id_utente"])
+        usato = db.esegui("DELETE FROM password_dimenticate WHERE impronta = ?", (impronta,))
+        if usato.rowcount == 0:
+            # lo stesso collegamento è stato usato mentre aspettavamo il nostro turno
+            raise scaduto
+        password = cifra_password(dati.password, secrets.token_hex(16))
+        db.esegui("UPDATE utenti SET password = ? WHERE id = ?", (password, utente["id"]))
+        db.esegui("DELETE FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))
+        db.esegui("DELETE FROM accessi WHERE id_utente = ?", (utente["id"],))
+        # chi si era bloccato provando password sbagliate può rientrare subito
+        db.esegui("DELETE FROM tentativi_accesso WHERE email = ?", (utente["email"],))
+        token = crea_accesso(db, utente["id"])
+    return {"token": token, "utente": scheda_utente(utente)}
+
+
 @router.get("/io")
 def io(utente: dict = Depends(utente_corrente)) -> dict:
     return scheda_utente(utente)
@@ -551,7 +662,6 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
         modifiche["giudice"] = 1
     if "soprannome" in modifiche:
         controlla_nome_di(utente, modifiche["soprannome"])
-        modifiche["nome_da_cambiare"] = 0
     if "banner" in modifiche and modifiche["banner"].startswith("data:"):
         controlla_foto(utente["id"], modifiche["banner"], dati.ricorso)
     with Database() as db:
@@ -760,27 +870,6 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
         togli_amicizia(db, utente["id"], id_utente)
         cancella_aule_insieme(db, utente["id"], id_utente)
         db.esegui("INSERT INTO blocchi (da, a) VALUES (?, ?) ON CONFLICT DO NOTHING", (utente["id"], id_utente))
-    return {"ok": True}
-
-
-@router.post("/amici/{id_utente}/segnala")
-def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(utente_corrente)) -> dict:
-    """Se il nome della persona segnalata contiene una parolaccia, alla prossima apertura il sito glielo fa cambiare.
-
-    A chi segnala non si dice com'è andata.
-    """
-    with Database() as db:
-        controlla_persona(db, id_utente)
-        segnalato = blocca_utente(db, id_utente)
-        if segnalato["nome_da_cambiare"] == 0 and nome_sospetto(segnalato["soprannome"]):
-            db.esegui(
-                "UPDATE utenti SET nome_da_cambiare = 1, nomi_vietati = nomi_vietati + 1 WHERE id = ?",
-                (id_utente,),
-            )
-        db.esegui(
-            "INSERT INTO segnalazioni (id, da, a, motivo, creata) VALUES (?, ?, ?, ?, ?)",
-            (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),
-        )
     return {"ok": True}
 
 
