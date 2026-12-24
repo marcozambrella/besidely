@@ -4,7 +4,7 @@
 // cerca questi nodi per nome, e davanti è sempre +z.
 //   posto_1 ... posto_6    il punto della seduta (o del pavimento, con la proprietà in_piedi) dove sta una persona
 //   posto_lavagna          dove sta in piedi chi spiega
-//   lavagna, schermo       due rettangoli piatti, su cui il sito mette la sua immagine
+//   lavagna, schermo       due rettangoli piatti: dicono dove va l'immagine e quanto è grande, ma non si vedono
 //   oggetto_1 ... _12      dove si appoggiano gli oggetti guadagnati studiando, nell'ordine di oggetti.ts
 //   camera, centro         da dove si guarda, e verso dove
 //   sole                   da dove viene la luce, sempre puntata sul centro
@@ -62,6 +62,8 @@ function trova(scena: Object3D, nome: string): Object3D {
 
 function preparaLuogo(scena: Object3D): Object3D {
   scena.updateMatrixWorld(true)
+  trova(scena, 'lavagna').visible = false
+  trova(scena, 'schermo').visible = false
   scena.traverse((nodo) => {
     // niente si muove: three.js non deve ricalcolare le posizioni a ogni fotogramma
     nodo.matrixAutoUpdate = false
