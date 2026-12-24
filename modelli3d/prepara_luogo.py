@@ -328,7 +328,7 @@ def togli_la_grana(luce, normali):
             quanta_vicina = np.roll(quanta, passo, axis=(0, 1))
             diversa = (quanta_vicina - quanta) / (quanta + 0.05)
             stesso_verso = (np.roll(normali, passo, axis=(0, 1)) * normali).sum(axis=2, keepdims=True) > 0.97
-            peso = np.exp(-(diversa / 0.3) ** 2) * stesso_verso
+            peso = np.exp(-(diversa / 0.45) ** 2) * stesso_verso
             somma += np.roll(luce, passo, axis=(0, 1)) * peso
             pesi += peso
     return np.where(pesi > 0, somma / np.maximum(pesi, 0.001), luce).reshape(-1, 3)
@@ -356,6 +356,9 @@ def cuoci_la_luce(luogo_intero, luogo):
     principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
     materia.node_tree.links.new(principale, materia.node_tree.nodes["Material Output"].inputs["Surface"])
     dipinta = togli_la_grana(vera, normali) / luce_del_sito(normali, luogo)
+    # i bordi più sottili di un punto non ricevono niente e resterebbero neri: hanno una luce qualunque, di quelle medie
+    vuoti = vera.max(axis=1) == 0
+    dipinta[vuoti] = np.median(dipinta[~vuoti], axis=0)
     print("luce: media %.2f, punti troppo chiari %.1f%%" % (dipinta.mean(), 100 * (dipinta.max(axis=1) > 1).mean()))
     colori = np.ones((len(dipinta), 4), dtype=np.float32)
     colori[:, :3] = in_srgb(np.clip(dipinta, 0, 1))
@@ -499,7 +502,7 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
         grezzo = os.path.join(lavoro, "grezzo.glb")
         bpy.ops.export_scene.gltf(filepath=os.path.abspath(grezzo), export_format="GLB", export_yup=True,
                                   export_animations=False, export_extras=True, export_image_format="WEBP",
-                                  export_image_quality=88, export_vertex_color="ACTIVE")
+                                  export_image_quality=75, export_vertex_color="ACTIVE")
         comprimi(grezzo, finito, quota)
     if not controlla_limiti(finito):
         sys.exit("Troppo pesante.")

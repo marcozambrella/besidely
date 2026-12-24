@@ -160,14 +160,15 @@ def cielo_intorno():
     righe = 9
     vertici = []
     facce = []
-    for colonna in range(17):
-        giro = math.radians(-100 + 200 * colonna / 16)
-        for riga in range(righe):
-            vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), -6 + 78 * riga / (righe - 1)))
     for colonna in range(16):
         for riga in range(righe - 1):
-            a = colonna * righe + riga
-            facce.append((a, a + 1, a + righe + 1, a + righe))
+            # ogni riquadro ha i suoi quattro angoli: così resta girato verso l'interno (vedi costruisci)
+            inizio = len(vertici)
+            for avanti, su in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                giro = math.radians(-100 + 200 * (colonna + avanti) / 16)
+                alto = -6 + 78 * (riga + su) / (righe - 1)
+                vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), alto))
+            facce.append((inizio, inizio + 1, inizio + 2, inizio + 3))
     colori = ["#F6A97C", "#EE8F80", "#C96A93", "#8E4F9C", "#5B3D93", "#3B2F7E", "#2C2767", "#262259"]
     cielo = costruisci("cielo", [((vertici, facce), tinta_sfumata("cielo", colori))])
     stendi_in_altezza(cielo, 0, 62)
@@ -680,8 +681,8 @@ def aula():
         colora(ellissoide((-12.45, 3.2, 2.6), (0.12, 0.12, 0.08), 12, 8), "#FFE7B8", luce=1.0),
     ]
     costruisci("lume", lume)
-    lampada_vera(-12.4, 3.1, 2.4, 60, raggio=0.15)
-    lampada_vera(-10.8, 1.2, 3.6, 220, "#FFDDB0", 0.5)
+    lampada_vera(-12.4, 3.1, 2.4, 60, raggio=0.4)
+    lampada_vera(-10.8, 1.2, 3.6, 260, "#FFDDB0", 0.9)
     metti(tappeto_tondo(1.9, 1.1, ["#C9573F", "#F0D9B8", "#C9573F"], 0.014), -11.15, 2.3, 0.105)
     costruisci("piante", vaso_con_pianta(-8.95, 3.6, 0.1, 0.28, "#4C7A8C"))
 
@@ -769,7 +770,7 @@ def macchia(x, y, z, raggio_x, raggio_y, spessore, colore, punte, quanto):
 
 def laghetto():
     acqua = [
-        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#7FA86A", 5, 0.05),
+        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#7FB572", 5, 0.05),
         macchia(17.5, 0.9, 0.05, 5.2, 5.0, 0.04, "#C7AE86", 3, 0.07),
         macchia(17.5, 0.9, 0.07, 4.9, 4.7, 0.03, "#5FA3B8", 3, 0.07),
         macchia(17.5, 0.9, 0.08, 3.6, 3.5, 0.03, "#4C8FA8", 3, 0.07),
