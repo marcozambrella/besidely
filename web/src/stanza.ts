@@ -780,6 +780,9 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
     if (idSessione.current === null) {
       setEsito(riepilogo)
     }
+    if (riepilogo.oggetti_stanza.length > 0) {
+      stanza.invia('oggetti', {}) // se la stanza mostra i miei, il nuovo deve comparire subito
+    }
     return riepilogo
   }
 

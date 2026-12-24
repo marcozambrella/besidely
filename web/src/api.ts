@@ -234,13 +234,24 @@ export interface Amico {
   streak: number
   streak_insieme: number
   settimana_insieme: Settimana
+  stanza_mese: StanzaMese
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
+}
+
+/**
+ * Gli oggetti che ogni streak ha guadagnato questo mese: una stanza mia, una per ogni amico, una per ogni gruppo.
+ * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI_STANZA, non l'ordine in questa lista.
+ */
+export interface StanzaMese {
+  mese: string // es. "2027-01"
+  oggetti: string[]
+  oggetti_totali: number
 }
 
 /** I giorni di studio della settimana: la fiamma cresce da `fatti` = 0 a `fatti` = `obiettivo`. */
 export interface Settimana {
   fatti: number // può anche superare l'obiettivo
-  obiettivo: number // giorni a settimana, da 1 a 7
+  obiettivo: number // giorni a settimana, da 2 a 7
   obiettivo_prossimo: number // se è diverso vale da lunedì
   salva_streak: number // quanti ne restano questo mese: si usano da soli
   libera: boolean // cominciata a metà: questa settimana non si conta, niente avvisi
@@ -343,12 +354,13 @@ export interface Gruppo {
   streak: number
   fatta_oggi: boolean
   settimana: Settimana
+  stanza_mese: StanzaMese
 }
 
 export interface NuovoGruppo {
   nome: string // da 2 a 30 caratteri
   mascotte?: string
-  giorni_settimana?: number // da 1 a 7, di base 3
+  giorni_settimana?: number // da 2 a 7, di base 3
   invitati?: string[] // id di amici, al massimo 5
 }
 
@@ -470,7 +482,7 @@ export interface Progressi {
   obiettivo_minuti: number
   calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
   mascotte: Mascotte
-  stanza_mese: { mese: string; oggetti: string[]; oggetti_totali: number }
+  stanza_mese: StanzaMese
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
@@ -846,6 +858,7 @@ export interface StatoStanza {
   foglio: number // la pagina della lavagna aperta per tutti
   fogli: number // quante sono
   gioco: GiocoQuiz | GiocoCarte | GiocoSpiega | Record<string, never> // dipende dalla modalità
+  stanza_mese: StanzaMese | null // gli oggetti nella scena, uguali per tutti. null solo nel primo istante
 }
 
 // Quiz Round e Team Battle
@@ -1037,6 +1050,7 @@ export interface MessaggiSito {
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
   voce_collegata: object
+  oggetti: object // ne ho appena vinto uno: il server riguarda quali mettere nella scena
   ci_sono: object // la risposta a "Still here?"
 }
 

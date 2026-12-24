@@ -75,6 +75,21 @@ const FRASI_MODALITA: Record<Modalita, string> = {
   libera: 'No timer, no game. Talk, draw, study your own way.',
 }
 
+const NOMI_OGGETTI: Record<string, string> = {
+  tappeto: 'rug',
+  lampada: 'lamp',
+  pianta: 'plant',
+  poster: 'poster',
+  libreria: 'bookshelf',
+  pouf: 'pouf',
+  orologio: 'clock',
+  lucine: 'string lights',
+  mappamondo: 'globe',
+  coperta: 'blanket',
+  giradischi: 'record player',
+  acquario: 'fish tank',
+}
+
 // nome della reazione, come viaggia in rete -> cosa si legge e cosa fa l'avatar
 const REAZIONI: Record<string, { testo: string; gesto: Gesto | null }> = {
   capito: { testo: 'Got it!', gesto: 'festeggia' },
@@ -152,6 +167,10 @@ function trovaPersona(stato: StatoStanza, id: string | null): PersonaStanza | nu
 function nomeDi(stato: StatoStanza, id: string | null): string {
   const persona = trovaPersona(stato, id)
   return persona === null ? 'Someone' : persona.soprannome
+}
+
+function nomiOggetti(oggetti: string[]): string {
+  return oggetti.map((id) => NOMI_OGGETTI[id] ?? id).join(', ')
 }
 
 function staFerma(stato: StatoStanza): boolean {
@@ -1318,6 +1337,7 @@ function Studio({
   const { fase } = stato.timer
   const comune = { stanza, stato, io, ioPersona }
   const libera = stato.modalita === 'libera'
+  const inScena = stato.stanza_mese // finché non ci sono i modelli 3D gli oggetti si leggono e basta
 
   return (
     <div className="stanza-studio">
@@ -1341,6 +1361,12 @@ function Studio({
         <p>Stay {MINUTI_OPEN_ROOM} minutes and it counts for your streak and coins.</p>
       )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}
+      {inScena !== null && inScena.oggetti.length > 0 && (
+        <p>
+          In this room this month: {nomiOggetti(inScena.oggetti)} ({inScena.oggetti.length} of{' '}
+          {inScena.oggetti_totali}).
+        </p>
+      )}
       {fase === 'attesa' && sessione.esito !== null && <Guadagno esito={sessione.esito} />}
       {staFerma(stato) && ioPersona.ruolo === 'host' && (
         <CambiaModalita key={stato.modalita} stanza={stanza} stato={stato} prova={prova} />
@@ -1385,12 +1411,14 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
 }
 
 function Guadagno({ esito }: { esito: EsitoSessione }) {
-  if (esito.monete === 0) {
+  // zero monete dopo tanti minuti vuol dire un'altra cosa: per oggi si è già preso il massimo
+  if (esito.monete === 0 && esito.minuti < MINUTI_OPEN_ROOM) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>
   }
   return (
     <p role="status">
       Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
+      {esito.oggetti_stanza.length > 0 && ' New in your own room: ' + nomiOggetti(esito.oggetti_stanza) + '.'}
     </p>
   )
 }
