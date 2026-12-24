@@ -207,8 +207,9 @@ function Consiglio({ detto, scegli }: { detto: Detto; scegli: (modalita: Modalit
     <div className="scambio">
       <p className="domanda">{detto.domanda}</p>
       <div className={pericolo ? 'risposta importante' : 'risposta'}>
-        <p className="a-capo">{risposta}</p>
+        {/* prima del testo: si vedono subito, senza scorrere */}
         {pericolo && <Numeri988 />}
+        <p className="a-capo">{risposta}</p>
         {modalita !== null && (
           <button className="bottone sole" onClick={() => scegli(modalita)}>
             Pick {NOMI_MODALITA[modalita]}

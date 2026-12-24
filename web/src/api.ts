@@ -608,8 +608,11 @@ export interface Documento {
   creato: string
   caricato_da: string // soprannome
   pagine: number
+  materiali: TipoMateriale[] // quelli che ci sono già
   posso_toglierlo: boolean
 }
+
+export type TipoMateriale = 'mappa' | 'schema' | 'flashcard' | 'quiz'
 
 export interface Scambio {
   domanda: string
@@ -624,7 +627,7 @@ export interface RispostaDocumento {
 }
 
 export interface Mappa {
-  nodi: { id: string; testo: string; pagina: number }[]
+  nodi: { id: string; testo: string; pagina: number | null }[] // null nelle idee scritte a mano
   archi: { da: string; a: string; relazione: string }[]
 }
 
@@ -694,7 +697,7 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
  * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
  * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
  */
-export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
+export function generaMateriale(id: string, tipo: TipoMateriale) {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
 
@@ -742,8 +745,9 @@ export function leggiMazzi() {
   return chiama<Mazzo[]>('GET', '/mazzi')
 }
 
-export function creaMazzo(nome: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_corso: idCorso })
+/** Con un gruppo lo vedono e lo ripassano tutti i membri, ognuno con i suoi progressi. */
+export function creaMazzo(nome: string, idGruppo: string | null) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_gruppo: idGruppo })
 }
 
 export function apriMazzo(id: string) {
@@ -771,6 +775,49 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
   return chiama<{ scatola: number; scade: string; giorni: number }>('POST', '/carte/' + id + '/voto', {
     voto,
   })
+}
+
+// ---------- Mappe fatte a mano ----------
+
+export interface MappaMia {
+  id: string
+  id_gruppo: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  creata_da: string // soprannome
+  posso_cambiarla: boolean
+}
+
+export interface MappaAperta {
+  id: string
+  id_gruppo: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  posso_cambiarla: boolean
+  mappa: Mappa
+}
+
+export function leggiMappe() {
+  return chiama<MappaMia[]>('GET', '/mappe')
+}
+
+export function creaMappa(nome: string, idGruppo: string | null, mappa: Mappa) {
+  return chiama<{ id: string }>('POST', '/mappe', { nome, id_gruppo: idGruppo, mappa })
+}
+
+export function apriMappa(id: string) {
+  return chiama<MappaAperta>('GET', '/mappe/' + id)
+}
+
+/** Con `mappa` si manda sempre tutto il disegno. */
+export function cambiaMappa(id: string, modifica: { nome?: string; mappa?: Mappa }) {
+  return chiama('PATCH', '/mappe/' + id, modifica)
+}
+
+export function eliminaMappa(id: string) {
+  return chiama('DELETE', '/mappe/' + id)
 }
 
 // ---------- Consigliere e prova senza account ----------

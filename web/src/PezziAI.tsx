@@ -70,7 +70,7 @@ export function ScriviDomanda(props: ProprietaScrivi) {
   )
 }
 
-/** Sotto la risposta a chi può star pensando di farsi del male: i numeri si toccano, senza doverli copiare. */
+/** Per chi può star pensando di farsi del male: i numeri si toccano, senza doverli copiare. */
 export function Numeri988() {
   return (
     <div className="fila">

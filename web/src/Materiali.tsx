@@ -1,6 +1,7 @@
 // Quello che l'AI ricava da un documento: risposta con le citazioni, mappa, schema, flashcard e quiz.
 // Qui si mostra soltanto. `apri` porta alla pagina del documento da cui viene ogni cosa.
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
 import { Icona } from './Pezzi.tsx'
 import { Numeri988 } from './PezziAI.tsx'
@@ -24,8 +25,8 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
     <div className="scambio">
       <p className="domanda">{props.domanda}</p>
       <div className="risposta">
-        <p>{props.risposta.risposta}</p>
         {props.risposta.pericolo === true && <Numeri988 />}
+        <p>{props.risposta.risposta}</p>
         {props.risposta.citazioni.map((citazione) => (
           <blockquote key={citazione.pagina + citazione.frase}>
             {citazione.frase}{' '}
@@ -39,17 +40,18 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
 
 // ---------- Mappa ----------
 
-interface Ramo {
+export interface Ramo {
   id: string
   testo: string
-  pagina: number
+  pagina: number | null
+  da: string | null // il concetto da cui arriva la freccia, null per chi sta all'inizio
   relazione: string
   ripetuto: boolean // il concetto ha già il suo posto altrove: qui si scrive solo il nome
   figli: Ramo[]
 }
 
 /** Da concetti e frecce a un albero: ogni concetto sta dove lo si incontra prima partendo dall'inizio. */
-function creaAlbero(mappa: Mappa): Ramo[] {
+export function creaAlbero(mappa: Mappa): Ramo[] {
   const conFreccia = new Set<string>()
   for (const arco of mappa.archi) {
     conFreccia.add(arco.a)
@@ -69,7 +71,7 @@ function creaAlbero(mappa: Mappa): Ramo[] {
       continue
     }
     messi.add(partenza.id)
-    const radice: Ramo = { ...partenza, relazione: '', ripetuto: false, figli: [] }
+    const radice: Ramo = { ...partenza, da: null, relazione: '', ripetuto: false, figli: [] }
     radici.push(radice)
     const daVisitare = [radice]
     while (daVisitare.length > 0) {
@@ -79,7 +81,13 @@ function creaAlbero(mappa: Mappa): Ramo[] {
         if (arco.da !== ramo.id || nodo === undefined) {
           continue
         }
-        const figlio: Ramo = { ...nodo, relazione: arco.relazione, ripetuto: messi.has(nodo.id), figli: [] }
+        const figlio: Ramo = {
+          ...nodo,
+          da: arco.da,
+          relazione: arco.relazione,
+          ripetuto: messi.has(nodo.id),
+          figli: [],
+        }
         ramo.figli.push(figlio)
         if (!figlio.ripetuto) {
           messi.add(nodo.id)
@@ -91,17 +99,15 @@ function creaAlbero(mappa: Mappa): Ramo[] {
   return radici
 }
 
-function Rami({ rami, apri }: { rami: Ramo[]; apri: Apri }) {
+/** `disegna` fa il riquadro di un concetto: qui ha la sua pagina, in Mappe.tsx si tocca per cambiarlo. */
+export function Rami({ rami, disegna }: { rami: Ramo[]; disegna: (ramo: Ramo) => ReactNode }) {
   return (
     <ul>
       {rami.map((ramo) => (
         <li key={ramo.relazione + ramo.id}>
           {ramo.relazione !== '' && <span className="relazione">{ramo.relazione}</span>}
-          <span className={ramo.ripetuto ? 'concetto ripetuto' : 'concetto'}>
-            {ramo.testo}
-            {!ramo.ripetuto && <Pagina numero={ramo.pagina} apri={apri} />}
-          </span>
-          {ramo.figli.length > 0 && <Rami rami={ramo.figli} apri={apri} />}
+          {disegna(ramo)}
+          {ramo.figli.length > 0 && <Rami rami={ramo.figli} disegna={disegna} />}
         </li>
       ))}
     </ul>
@@ -111,7 +117,15 @@ function Rami({ rami, apri }: { rami: Ramo[]; apri: Apri }) {
 export function MappaConcettuale({ mappa, apri }: { mappa: Mappa; apri: Apri }) {
   return (
     <div className="mappa" tabIndex={0} role="group" aria-label="Concept map">
-      <Rami rami={creaAlbero(mappa)} apri={apri} />
+      <Rami
+        rami={creaAlbero(mappa)}
+        disegna={(ramo) => (
+          <span className={ramo.ripetuto ? 'concetto ripetuto' : 'concetto'}>
+            {ramo.testo}
+            {!ramo.ripetuto && ramo.pagina !== null && <Pagina numero={ramo.pagina} apri={apri} />}
+          </span>
+        )}
+      />
     </div>
   )
 }
@@ -139,6 +153,20 @@ export function SchemaPunti({ schema, apri }: { schema: Schema; apri: Apri }) {
 
 // ---------- Flashcard ----------
 
+export function Carta(props: { carta: { fronte: string; retro: string }; girata: boolean; gira: () => void }) {
+  return (
+    <button type="button" className={props.girata ? 'carta girata' : 'carta'} onClick={props.gira}>
+      <span className="faccia" aria-hidden={props.girata}>
+        {props.carta.fronte}
+        <small>Tap to see the answer</small>
+      </span>
+      <span className="faccia retro" aria-hidden={!props.girata}>
+        {props.carta.retro}
+      </span>
+    </button>
+  )
+}
+
 export function Mazzetto({ flashcard, apri }: { flashcard: Flashcard; apri: Apri }) {
   const [quale, setQuale] = useState(0)
   const [girata, setGirata] = useState(false)
@@ -153,20 +181,7 @@ export function Mazzetto({ flashcard, apri }: { flashcard: Flashcard; apri: Apri
   return (
     <div className="mazzetto">
       {/* la chiave nuova fa ripartire la carta dal davanti, senza farla girare all'indietro con la risposta in vista */}
-      <button
-        type="button"
-        className={girata ? 'carta girata' : 'carta'}
-        key={carta.id}
-        onClick={() => setGirata(!girata)}
-      >
-        <span className="faccia" aria-hidden={girata}>
-          {carta.fronte}
-          <small>Tap to see the answer</small>
-        </span>
-        <span className="faccia retro" aria-hidden={!girata}>
-          {carta.retro}
-        </span>
-      </button>
+      <Carta key={carta.id} carta={carta} girata={girata} gira={() => setGirata(!girata)} />
       <div className="comandi">
         <button className="bottone chiaro piccolo" disabled={quale === 0} onClick={() => vai(quale - 1)}>
           Back
