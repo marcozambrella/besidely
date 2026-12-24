@@ -2,7 +2,7 @@
 
 .pagina {
   display: inline-block;
-  padding: 0.05rem 0.5rem 0.15rem;
+  padding: 0.12rem 0.55rem 0.22rem; /* 25 pixel: si riesce a toccare */
   border: 0;
   border-radius: 0.5rem;
   font: 900 0.9rem/1.4 var(--testi);
@@ -175,7 +175,7 @@
 .mazzetto {
   display: grid;
   gap: 1.2rem;
-  width: min(100%, 34rem);
+  width: min(100%, 40rem);
 }
 .carta {
   position: relative;

@@ -1,6 +1,6 @@
 // Il punto di partenza del sito: sveglia il server, guarda se la persona è già entrata e sceglie la schermata.
-import { useEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
 import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
@@ -12,7 +12,38 @@ import { Fotografo } from './Ritratto.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { messaggioDi } from './testi.ts'
 
+const Demo = lazy(() => import('./Demo.tsx'))
+
 export default function App() {
+  return (
+    <BrowserRouter>
+      <DaCapo />
+      <Routes>
+        {/* la demo sta fuori da tutto il resto: non deve aspettare il server */}
+        <Route
+          path="/demo"
+          element={
+            <Suspense fallback={null}>
+              <Demo />
+            </Suspense>
+          }
+        />
+        <Route path="*" element={<ConAccesso />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+/** Ogni pagina nuova si guarda dall'inizio: il browser terrebbe l'altezza a cui era quella di prima. */
+function DaCapo() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+  return null
+}
+
+function ConAccesso() {
   const [utente, setUtente] = useState<Utente | null>(null)
   const [aspetta, setAspetta] = useState(haAccesso)
   const [errore, setErrore] = useState('')
@@ -64,13 +95,11 @@ export default function App() {
   }
   if (utente === null) {
     return (
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Entra entra={setUtente} />} />
-          <Route path="/join" element={<Iscriviti entra={setUtente} />} />
-          <Route path="*" element={<Navigate to="/join" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Entra entra={setUtente} />} />
+        <Route path="/join" element={<Iscriviti entra={setUtente} />} />
+        <Route path="*" element={<Navigate to="/join" replace />} />
+      </Routes>
     )
   }
   if (utente.nome_da_cambiare) {
@@ -78,17 +107,15 @@ export default function App() {
   }
   return (
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/friends" element={<Amici />} />
-          <Route path="/groups" element={<Gruppi />} />
-          <Route path="/groups/:id" element={<Gruppo />} />
-          <Route path="/profile" element={<Profilo />} />
-          <Route path="/profile/:id" element={<Profilo />} />
-          {/* la home arriva dopo: per ora si parte dagli amici */}
-          <Route path="*" element={<Navigate to="/friends" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <Routes>
+        <Route path="/friends" element={<Amici />} />
+        <Route path="/groups" element={<Gruppi />} />
+        <Route path="/groups/:id" element={<Gruppo />} />
+        <Route path="/profile" element={<Profilo />} />
+        <Route path="/profile/:id" element={<Profilo />} />
+        {/* la home arriva dopo: per ora si parte dagli amici */}
+        <Route path="*" element={<Navigate to="/friends" replace />} />
+      </Routes>
       <Fotografo />
     </ContestoUtente>
   )

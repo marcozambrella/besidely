@@ -178,7 +178,8 @@ interface Proprieta {
   spiega?: number | null // l'indice di chi è in piedi alla lavagna
   lavagna?: Texture | null
   schermo?: MediaStream | null
-  oggetti?: ReactNode[] // al massimo 12
+  // il posto di un oggetto è il suo numero nell'elenco dei 12, non l'ordine in cui è arrivato: null = manca ancora
+  oggetti?: (ReactNode | null)[]
 }
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
