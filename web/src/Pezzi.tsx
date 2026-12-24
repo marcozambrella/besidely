@@ -35,7 +35,7 @@ function Navigazione() {
   return (
     <nav className="navigazione" aria-label="Main">
       {PAGINE.map((pagina) => (
-        <NavLink key={pagina.indirizzo} to={pagina.indirizzo}>
+        <NavLink key={pagina.indirizzo} to={pagina.indirizzo} end={pagina.indirizzo === '/profile'}>
           <Icona disegno={pagina.disegno} />
           {pagina.nome}
         </NavLink>
@@ -49,16 +49,17 @@ interface ProprietaScena {
   titolo: string
   prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
   accanto?: ReactNode // accanto all'insegna
+  classe?: string
   children: ReactNode
 }
 
 /** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
-export function Scena({ luogo, titolo, prima, accanto, children }: ProprietaScena) {
+export function Scena({ luogo, titolo, prima, accanto, classe, children }: ProprietaScena) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
   return (
-    <div className="scena" data-luogo={luogo}>
+    <div className={'scena ' + (classe ?? '')} data-luogo={luogo}>
       <Panorama luogo={luogo} />
       <header className="testata">
         <div className="fila">

@@ -6,13 +6,10 @@ import { RoundedBox, useGLTF } from '@react-three/drei'
 import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
-import { CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
+import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
 import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
 
 // ---------- Colori ----------
-
-// Gli oggetti del catalogo che hanno già il modello; gli altri per ora non si vedono addosso
-const ACCESSORI_PRONTI = ['berretto', 'cappello_da_laurea', 'cappello_da_mago', 'occhiali_tondi']
 
 const FELPA = '#4F7390' // se il profilo non ha un colore
 const PANTALONI = '#3F5573'
@@ -464,6 +461,15 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
         )}
     </>
   )
+}
+
+/** Carica i modelli di un avatar senza disegnarlo, e avvisa quando ci sono. Va dentro Suspense. */
+export function PreparaAvatar({ avatar, pronto }: { avatar: Avatar; pronto: () => void }) {
+  useGLTF(modelliDi(avatar), false)
+  useEffect(() => {
+    pronto()
+  }, [pronto])
+  return null
 }
 
 function posaPerMostrare(inMano: InMano, da: number): Posa {

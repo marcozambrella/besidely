@@ -7,6 +7,7 @@ import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
 import Amici from './Amici.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
+import Profilo from './Profilo.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { messaggioDi } from './testi.ts'
@@ -82,6 +83,8 @@ export default function App() {
           <Route path="/friends" element={<Amici />} />
           <Route path="/groups" element={<Gruppi />} />
           <Route path="/groups/:id" element={<Gruppo />} />
+          <Route path="/profile" element={<Profilo />} />
+          <Route path="/profile/:id" element={<Profilo />} />
           {/* la home arriva dopo: per ora si parte dagli amici */}
           <Route path="*" element={<Navigate to="/friends" replace />} />
         </Routes>

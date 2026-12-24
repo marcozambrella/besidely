@@ -319,7 +319,7 @@ img {
   min-height: 100dvh;
   color: var(--scritta);
   background: var(--parete);
-  overflow: hidden;
+  overflow: clip; /* con hidden i pezzi "sticky" non resterebbero in vista */
 }
 .scena[data-luogo='lofi'] {
   --parete: #5e2b38;
@@ -587,6 +587,42 @@ img {
 }
 .fiamma svg {
   overflow: visible;
+}
+
+/* ---------- Il palco: i personaggi in 3D su un ripiano a sinistra, un cartellino a destra ---------- */
+
+.palco {
+  --ripiano-a: 34rem; /* dove passa l'asse, dall'alto */
+}
+.palco::before {
+  content: '';
+  position: absolute;
+  inset: var(--ripiano-a) 0 0;
+  z-index: -1;
+  background: linear-gradient(
+    var(--ripiano) 0.7rem,
+    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
+    rgb(0 0 0 / 0.2) 0.9rem,
+    transparent 2.5rem
+  );
+  background-color: var(--fronte);
+}
+.personaggi {
+  position: absolute;
+  left: 0;
+  top: 8rem;
+  width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
+  height: calc(var(--ripiano-a) - 8rem + 0.7rem);
+}
+@media (max-width: 56rem) {
+  .palco {
+    --ripiano-a: 17rem;
+  }
+  .personaggi {
+    top: 4.6rem;
+    width: 100%;
+    height: calc(var(--ripiano-a) - 4.6rem + 0.6rem);
+  }
 }
 
 /* ---------- Quello che accompagna le figure e le loro finestre ---------- */

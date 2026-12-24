@@ -1,0 +1,649 @@
+// Il profilo: la persona in 3D accanto a Sid, quanto ha studiato, e a destra il cartellino.
+// Nel proprio profilo il cartellino serve a cambiare aspetto, dati e impostazioni; in quello di un amico racconta.
+import { lazy, Suspense, useEffect, useState } from 'react'
+import type { ChangeEvent, SubmitEvent } from 'react'
+import { Link, useParams } from 'react-router'
+import {
+  cambiaObiettivoStreak,
+  cambiaUtente,
+  eliminaAccount,
+  esci,
+  leggiNegozio,
+  leggiProfilo,
+  leggiProgressi,
+} from './api.ts'
+import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana } from './api.ts'
+import { SceltaAnno } from './Accesso.tsx'
+import type { Gesto } from './Avatar3D.tsx'
+import { Codice, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, COLORI_VESTITI, PELLI } from './aspetto.ts'
+import { useUtente } from './contesto.ts'
+import { preparaImmagine } from './immagini.ts'
+import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import './Profilo.css'
+
+const ConSid = lazy(async () => {
+  const scene = await import('./Scene3D.tsx')
+  return { default: scene.ConSid }
+})
+
+export default function Profilo() {
+  const { id } = useParams()
+  const { utente } = useUtente()
+  if (id === undefined || id === utente.id) {
+    return <MioProfilo />
+  }
+  return <ProfiloAmico id={id} key={id} />
+}
+
+// ---------- La parte uguale per tutti ----------
+
+/** Il poster sul muro, i due personaggi e sotto i numeri. */
+function Palco(props: { profilo: DatiProfilo; avatar: Avatar; banner: string; gesto: Gesto | null }) {
+  const { profilo, banner } = props
+  let sfondo = {}
+  if (banner === 'caricato' && profilo.immagine_banner !== null) {
+    sfondo = { backgroundImage: 'url(' + profilo.immagine_banner + ')' }
+  } else if (banner.startsWith('data:')) {
+    sfondo = { backgroundImage: 'url(' + banner + ')' }
+  }
+  return (
+    <>
+      <div className="palchetto">
+        {banner !== '' && <div className={'poster ' + banner.split(':')[0]} style={sfondo} />}
+        <div className="personaggi">
+          <Suspense fallback={null}>
+            <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
+          </Suspense>
+        </div>
+      </div>
+      <dl className="numeri">
+        <div>
+          <dt>Day streak</dt>
+          <dd>{profilo.streak}</dd>
+        </div>
+        <div>
+          <dt>Hours studied</dt>
+          <dd>{profilo.ore}</dd>
+        </div>
+        <div>
+          <dt>Sid feels</dt>
+          <dd>{UMORI[profilo.mascotte.umore]}</dd>
+        </div>
+      </dl>
+    </>
+  )
+}
+
+const UMORI = {
+  assonnato: 'Sleepy',
+  sereno: 'Calm',
+  contento: 'Happy',
+  allegro: 'Cheerful',
+  entusiasta: 'Excited',
+  raggiante: 'On fire',
+}
+
+function useProfilo(id: string) {
+  const [profilo, setProfilo] = useState<DatiProfilo | null>(null)
+  const [errore, setErrore] = useState('')
+  useEffect(() => {
+    leggiProfilo(id)
+      .then(setProfilo)
+      .catch((guasto) => setErrore(messaggioDi(guasto)))
+  }, [id])
+  return { profilo, errore }
+}
+
+function ProfiloAmico({ id }: { id: string }) {
+  const { profilo, errore } = useProfilo(id)
+  return (
+    <Scena
+      luogo="lofi"
+      titolo={profilo?.soprannome ?? 'Profile'}
+      classe="palco profilo"
+      prima={
+        <Link className="chiudi" to="/friends" aria-label="Back to friends">
+          <Icona disegno="M15 5l-7 7 7 7" />
+        </Link>
+      }
+    >
+      {errore !== '' && (
+        <p className="errore avviso" role="alert">
+          {errore}
+        </p>
+      )}
+      {profilo !== null && (
+        <>
+          <Palco profilo={profilo} avatar={profilo.avatar} banner={profilo.banner} gesto="saluta" />
+          <main className="cartellino modulo">
+            <h2>Studying</h2>
+            {profilo.materie.length === 0 && <p>{profilo.soprannome} hasn't added any classes yet.</p>}
+            <ul className="materie">
+              {profilo.materie.map((materia) => (
+                <li key={materia}>{materia}</li>
+              ))}
+            </ul>
+          </main>
+        </>
+      )}
+    </Scena>
+  )
+}
+
+// ---------- Il mio ----------
+
+type Parte = 'aspetto' | 'dati' | 'impostazioni'
+
+const PARTI: { id: Parte; nome: string }[] = [
+  { id: 'aspetto', nome: 'Look' },
+  { id: 'dati', nome: 'About you' },
+  { id: 'impostazioni', nome: 'Settings' },
+]
+
+function MioProfilo() {
+  const { utente } = useUtente()
+  const { profilo, errore } = useProfilo(utente.id)
+  const [avatar, setAvatar] = useState(utente.avatar)
+  const [banner, setBanner] = useState(utente.banner)
+  const [gesto, setGesto] = useState<Gesto | null>(null)
+  const [parte, setParte] = useState<Parte>('aspetto')
+
+  function festeggia() {
+    setGesto('festeggia')
+    setTimeout(() => setGesto(null), 1600)
+  }
+
+  return (
+    <Scena luogo="lofi" titolo={utente.soprannome} classe="palco profilo">
+      {errore !== '' && (
+        <p className="errore avviso" role="alert">
+          {errore}
+        </p>
+      )}
+      {profilo !== null && <Palco profilo={profilo} avatar={avatar} banner={banner} gesto={gesto} />}
+      <main className="cartellino modulo">
+        <div className="parti">
+          {PARTI.map((voce) => (
+            <button key={voce.id} aria-pressed={parte === voce.id} onClick={() => setParte(voce.id)}>
+              {voce.nome}
+            </button>
+          ))}
+        </div>
+        {parte === 'aspetto' && (
+          <Aspetto
+            avatar={avatar}
+            banner={banner}
+            prova={setAvatar}
+            provaBanner={setBanner}
+            salvato={festeggia}
+          />
+        )}
+        {parte === 'dati' && <Dati />}
+        {parte === 'impostazioni' && <Impostazioni />}
+      </main>
+    </Scena>
+  )
+}
+
+// ---------- Aspetto ----------
+
+/** Una fila di colori tra cui scegliere. */
+function Tinte(props: {
+  titolo: string
+  nome: string
+  tinte: { valore: string; nome: string; colore: string }[]
+  scelta: string | undefined
+  cambia: (valore: string) => void
+}) {
+  return (
+    <fieldset className="tinte">
+      <legend>{props.titolo}</legend>
+      <div>
+        {props.tinte.map((tinta) => (
+          <label key={tinta.valore} title={tinta.nome} style={{ background: tinta.colore }}>
+            <input
+              type="radio"
+              name={props.nome}
+              value={tinta.valore}
+              checked={props.scelta === tinta.valore}
+              onChange={() => props.cambia(tinta.valore)}
+            />
+            <span className="nascosto">{tinta.nome}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+const TINTE_PELLE: { valore: string; nome: string; colore: string }[] = []
+for (const [valore, voce] of Object.entries(PELLI)) {
+  TINTE_PELLE.push({ valore, nome: voce.nome, colore: voce.colore })
+}
+const TINTE_CAPELLI: { valore: string; nome: string; colore: string }[] = []
+for (const [valore, voce] of Object.entries(COLORI_CAPELLI)) {
+  TINTE_CAPELLI.push({ valore, nome: voce.nome, colore: voce.colore })
+}
+const TINTE_VESTITI: { valore: string; nome: string; colore: string }[] = []
+for (const voce of COLORI_VESTITI) {
+  TINTE_VESTITI.push({ valore: voce.colore, nome: voce.nome, colore: voce.colore })
+}
+const VOCI_CAPELLI: { valore: string; testo: string }[] = []
+for (const [valore, testo] of Object.entries(CAPELLI)) {
+  VOCI_CAPELLI.push({ valore, testo })
+}
+
+const NIENTE = 'niente' // la voce per togliere un accessorio o il poster
+
+function Aspetto(props: {
+  avatar: Avatar
+  banner: string
+  prova: (avatar: Avatar) => void
+  provaBanner: (banner: string) => void
+  salvato: () => void
+}) {
+  const { avatar, banner } = props
+  const { utente, cambia } = useUtente()
+  // 'caricato' è quella che sta già sul server, altrimenti è l'immagine appena scelta
+  const [miaImmagine, setMiaImmagine] = useState(utente.banner === 'caricato' ? 'caricato' : '')
+  const [bannerSalvato, setBannerSalvato] = useState(banner)
+  const [negozio, setNegozio] = useState<Negozio | null>(null)
+  const [errore, setErrore] = useState('')
+  const [invio, setInvio] = useState(false)
+
+  useEffect(() => {
+    leggiNegozio()
+      .then(setNegozio)
+      .catch(() => {}) // senza negozio si cambiano comunque corpo e colori
+  }, [])
+
+  function metti(modifiche: Avatar) {
+    props.prova({ ...avatar, ...modifiche })
+  }
+
+  /** Quello che la persona possiede per una parte del corpo, più la voce per non mettere niente. */
+  function vociPer(posto: string): { valore: string; testo: string }[] {
+    const voci = [{ valore: NIENTE, testo: 'None' }]
+    for (const oggetto of negozio?.oggetti ?? []) {
+      const mio = oggetto.gratis || negozio!.posseduti.includes(oggetto.id)
+      const visibile = posto === 'banner' || ACCESSORI_PRONTI.includes(oggetto.id)
+      if (oggetto.posto === posto && mio && visibile) {
+        voci.push({ valore: oggetto.id, testo: oggetto.nome })
+      }
+    }
+    return voci
+  }
+
+  const cappelli = vociPer('testa')
+  const occhiali = vociPer('viso')
+  const poster = vociPer('banner')
+  if (miaImmagine !== '') {
+    poster.push({ valore: miaImmagine, testo: 'Your picture' })
+  }
+
+  async function caricaPoster(evento: ChangeEvent<HTMLInputElement>) {
+    const file = evento.target.files?.[0]
+    if (file === undefined) {
+      return
+    }
+    try {
+      const immagine = await preparaImmagine(file, 1000, 500)
+      setMiaImmagine(immagine)
+      props.provaBanner(immagine)
+      setErrore('')
+    } catch {
+      setErrore("We couldn't open this picture. Try a JPG or PNG.")
+    }
+  }
+
+  async function salva(evento: SubmitEvent) {
+    evento.preventDefault()
+    setInvio(true)
+    setErrore('')
+    try {
+      const modifiche: Parameters<typeof cambiaUtente>[0] = { avatar }
+      if (banner !== bannerSalvato) {
+        modifiche.banner = banner // un'immagine pesa: si manda solo quando cambia
+      }
+      cambia(await cambiaUtente(modifiche))
+      setBannerSalvato(banner)
+      props.salvato()
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+    }
+    setInvio(false)
+  }
+
+  // le parti si aprono una alla volta: così il personaggio resta in vista mentre si sceglie
+  return (
+    <form onSubmit={salva}>
+      <details name="aspetto" open>
+        <summary>Skin and hair</summary>
+        <Tinte
+          titolo="Skin"
+          nome="pelle"
+          tinte={TINTE_PELLE}
+          scelta={avatar.pelle ?? 'rosata'}
+          cambia={(pelle) => metti({ pelle })}
+        />
+        <Scelta
+          titolo="Hair"
+          nome="capelli"
+          voci={VOCI_CAPELLI}
+          scelto={avatar.capelli ?? 'corti'}
+          cambia={(capelli) => {
+            if (capelli === 'velo') {
+              metti({ capelli, colore_capelli: '#C98BA0' }) // il velo è di stoffa: prende i colori dei vestiti
+            } else if (avatar.capelli === 'velo') {
+              metti({ capelli, colore_capelli: 'castano' })
+            } else {
+              metti({ capelli })
+            }
+          }}
+        />
+        <Tinte
+          titolo={avatar.capelli === 'velo' ? 'Hijab color' : 'Hair color'}
+          nome="colore_capelli"
+          tinte={avatar.capelli === 'velo' ? TINTE_VESTITI : TINTE_CAPELLI}
+          scelta={avatar.colore_capelli ?? 'castano'}
+          cambia={(colore_capelli) => metti({ colore_capelli })}
+        />
+      </details>
+      <details name="aspetto">
+        <summary>Clothes</summary>
+        <Tinte
+          titolo="Hoodie"
+          nome="corpo"
+          tinte={TINTE_VESTITI}
+          scelta={avatar.corpo ?? '#4F7390'}
+          cambia={(corpo) => metti({ corpo })}
+        />
+        <Tinte
+          titolo="Sleeves"
+          nome="maniche"
+          tinte={TINTE_VESTITI}
+          scelta={avatar.maniche ?? avatar.corpo ?? '#4F7390'}
+          cambia={(maniche) => metti({ maniche })}
+        />
+        <Tinte
+          titolo="Pants"
+          nome="pantaloni"
+          tinte={TINTE_VESTITI}
+          scelta={avatar.pantaloni ?? '#3F5573'}
+          cambia={(pantaloni) => metti({ pantaloni })}
+        />
+      </details>
+      <details name="aspetto">
+        <summary>Extras and poster</summary>
+        <Scelta
+          titolo="Hat"
+          nome="testa"
+          voci={cappelli}
+          scelto={avatar.testa ?? NIENTE}
+          cambia={(testa) => metti({ testa: testa === NIENTE ? undefined : testa })}
+        />
+        <Scelta
+          titolo="Glasses"
+          nome="viso"
+          voci={occhiali}
+          scelto={avatar.viso ?? NIENTE}
+          cambia={(viso) => metti({ viso: viso === NIENTE ? undefined : viso })}
+        />
+        <Scelta
+          titolo="Poster behind you"
+          nome="banner"
+          voci={poster}
+          scelto={banner === '' ? NIENTE : banner}
+          cambia={(nuovo) => props.provaBanner(nuovo === NIENTE ? '' : nuovo)}
+        />
+        <label className="bottone chiaro piccolo carica">
+          Use your own picture
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={caricaPoster} />
+        </label>
+      </details>
+      {errore !== '' && (
+        <p className="errore" role="alert">
+          {errore}
+        </p>
+      )}
+      <button className="bottone salva" disabled={invio}>
+        {invio ? 'Saving…' : 'Save look'}
+      </button>
+    </form>
+  )
+}
+
+// ---------- Dati ----------
+
+const MINUTI_AL_GIORNO = [15, 30, 45, 60, 90, 120, 180]
+
+function Dati() {
+  const { utente, cambia } = useUtente()
+  const [soprannome, setSoprannome] = useState(utente.soprannome)
+  const [scuola, setScuola] = useState(utente.livello + ' ' + utente.anno)
+  const [minuti, setMinuti] = useState(utente.obiettivo_minuti)
+  const [settimana, setSettimana] = useState<Settimana | null>(null)
+  const [giorni, setGiorni] = useState('')
+  const [salvato, setSalvato] = useState(false)
+  const [errore, setErrore] = useState('')
+
+  useEffect(() => {
+    leggiProgressi()
+      .then((progressi) => {
+        setSettimana(progressi.settimana)
+        setGiorni(String(progressi.settimana.obiettivo_prossimo))
+      })
+      .catch((guasto) => setErrore(messaggioDi(guasto)))
+  }, [])
+
+  async function salva(evento: SubmitEvent) {
+    evento.preventDefault()
+    setErrore('')
+    setSalvato(false)
+    const [livello, anno] = scuola.split(' ')
+    try {
+      cambia(
+        await cambiaUtente({
+          soprannome: soprannome.trim(),
+          livello: livello as Livello,
+          anno: anno as Anno,
+          obiettivo_minuti: minuti,
+        }),
+      )
+      if (settimana !== null && Number(giorni) !== settimana.obiettivo_prossimo) {
+        const nuovo = await cambiaObiettivoStreak(Number(giorni))
+        setSettimana(nuovo.settimana)
+      }
+      setSalvato(true)
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+    }
+  }
+
+  const tempi = [...MINUTI_AL_GIORNO]
+  if (!tempi.includes(utente.obiettivo_minuti)) {
+    tempi.push(utente.obiettivo_minuti)
+  }
+
+  return (
+    <form onSubmit={salva}>
+      <label className="campo">
+        <span>Nickname</span>
+        <input
+          required
+          minLength={2}
+          maxLength={24}
+          autoComplete="nickname"
+          value={soprannome}
+          onChange={(evento) => setSoprannome(evento.target.value)}
+        />
+      </label>
+      <SceltaAnno scuola={scuola} cambia={setScuola} />
+      {settimana !== null && (
+        <div className="campo">
+          <Scelta
+            titolo="Days a week you want to study"
+            nome="giorni"
+            voci={VOCI_GIORNI}
+            scelto={giorni}
+            cambia={setGiorni}
+          />
+          {settimana.obiettivo_prossimo !== settimana.obiettivo && (
+            <small>
+              From Monday: {giorniScritti(settimana.obiettivo_prossimo)}. This week it's still{' '}
+              {settimana.obiettivo}.
+            </small>
+          )}
+        </div>
+      )}
+      <label className="campo">
+        <span>Study time a day</span>
+        <select value={minuti} onChange={(evento) => setMinuti(Number(evento.target.value))}>
+          {tempi.map((tempo) => (
+            <option key={tempo} value={tempo}>
+              {tempo} minutes
+            </option>
+          ))}
+        </select>
+      </label>
+      {errore !== '' && (
+        <p className="errore" role="alert">
+          {errore}
+        </p>
+      )}
+      <button className="bottone">Save changes</button>
+      <p role="status">{salvato && 'Saved.'}</p>
+      <div className="campo">
+        <span>Your friend code</span>
+        <Codice codice={utente.codice_amico} />
+      </div>
+    </form>
+  )
+}
+
+// ---------- Impostazioni ----------
+
+function Impostazioni() {
+  const { utente, cambia, fuori } = useUtente()
+  const [codiceGiudici, setCodiceGiudici] = useState('')
+  const [elimina, setElimina] = useState(false)
+  const [risposta, setRisposta] = useState('')
+  const [errore, setErrore] = useState('')
+
+  async function prova(azione: () => Promise<void>) {
+    setErrore('')
+    setRisposta('')
+    try {
+      await azione()
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+    }
+  }
+
+  function preferisci(modifica: Record<string, unknown>) {
+    prova(async () => {
+      cambia(await cambiaUtente({ preferenze: { ...utente.preferenze, ...modifica } }))
+    })
+  }
+
+  return (
+    <div className="impostazioni">
+      <label className="spunta">
+        <input
+          type="checkbox"
+          checked={utente.preferenze.carattere === 'dislessia'}
+          onChange={(evento) => preferisci({ carattere: evento.target.checked ? 'dislessia' : 'normale' })}
+        />
+        <span>
+          Dyslexia-friendly font
+          <small>Uses OpenDyslexic everywhere on the site.</small>
+        </span>
+      </label>
+      <label className="spunta">
+        <input
+          type="checkbox"
+          checked={utente.preferenze.calma === true}
+          onChange={(evento) => preferisci({ calma: evento.target.checked })}
+        />
+        <span>
+          Less motion
+          <small>Characters stay still and nothing slides or bounces.</small>
+        </span>
+      </label>
+
+      <form
+        className="campo"
+        onSubmit={(evento) => {
+          evento.preventDefault()
+          prova(async () => {
+            cambia(await cambiaUtente({ codice_giudici: codiceGiudici.trim() }))
+            setCodiceGiudici('')
+            setRisposta('Code sent. If it is right, your AI limits are gone.')
+          })
+        }}
+      >
+        <label htmlFor="codice-giudici">Judge code</label>
+        <div className="riga-codice">
+          <input
+            id="codice-giudici"
+            required
+            maxLength={100}
+            autoComplete="off"
+            value={codiceGiudici}
+            onChange={(evento) => setCodiceGiudici(evento.target.value)}
+          />
+          <button className="bottone">Use code</button>
+        </div>
+      </form>
+
+      {errore !== '' && (
+        <p className="errore" role="alert">
+          {errore}
+        </p>
+      )}
+      <p role="status">{risposta}</p>
+
+      <p className="aiuto">You're logged in as {utente.email}</p>
+      <div className="fila">
+        <button
+          className="bottone chiaro"
+          onClick={() =>
+            prova(async () => {
+              await esci()
+              fuori()
+            })
+          }
+        >
+          Log out
+        </button>
+        {!elimina && (
+          <button className="link" onClick={() => setElimina(true)}>
+            Delete account
+          </button>
+        )}
+      </div>
+      {elimina && (
+        <div className="campo">
+          <p>This deletes your account, notes, coins and streaks right away. You can't undo it.</p>
+          <div className="fila">
+            <button
+              className="bottone rosso"
+              onClick={() =>
+                prova(async () => {
+                  await eliminaAccount()
+                  fuori()
+                })
+              }
+            >
+              Delete everything
+            </button>
+            <button className="bottone chiaro" onClick={() => setElimina(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

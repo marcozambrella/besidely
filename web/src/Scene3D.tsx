@@ -1,11 +1,12 @@
 // Le scene 3D piccole che stanno dentro le pagine: luci, inquadratura e personaggi.
 // Si caricano a parte: three.js pesa, e la pagina deve comparire prima di lui.
-import { Suspense } from 'react'
+import { Suspense, useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { NeutralToneMapping } from 'three'
-import { Avatar3D } from './Avatar3D.tsx'
+import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
+import type { Gesto } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
@@ -89,6 +90,36 @@ export default function Benvenuto({ frase }: { frase: string }) {
       <Avatar3D avatar={MAYA} inMano={{ cosa: 'cartello', testo: frase }} />
       <group position={[1.08, 0, -0.1]} rotation={[0, -0.25, 0]}>
         <Avatar3D avatar={AMIRA} gesto="saluta" />
+      </group>
+    </Vetrina>
+  )
+}
+
+/** Un avatar che si può rivestire: resta com'è finché i pezzi nuovi non sono caricati, così non sparisce mai. */
+function AvatarInProva({ avatar, gesto }: { avatar: Avatar; gesto: Gesto | null }) {
+  const [addosso, setAddosso] = useState(avatar)
+  const pronto = useCallback(() => setAddosso(avatar), [avatar])
+  return (
+    <>
+      <Avatar3D avatar={addosso} gesto={gesto} />
+      {avatar !== addosso && (
+        <Suspense fallback={null}>
+          <PreparaAvatar avatar={avatar} pronto={pronto} />
+        </Suspense>
+      )}
+    </>
+  )
+}
+
+/** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
+export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null }) {
+  return (
+    <Vetrina largo={3} alto={2.2}>
+      <group position={[-0.55, 0, 0]} rotation={[0, 0.12, 0]}>
+        <AvatarInProva avatar={props.avatar} gesto={props.gesto} />
+      </group>
+      <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
+        <Mascotte3D livello={props.livello} />
       </group>
     </Vetrina>
   )

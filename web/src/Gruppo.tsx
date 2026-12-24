@@ -538,7 +538,7 @@ function FinestraLuogo({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
                   checked={scelto === luogo.id}
                   onChange={() => setScelto(luogo.id)}
                 />
-                <img src={'/luoghi/' + luogo.id + '.webp'} alt="" loading="lazy" />
+                <img src={'/luoghi/piccole/' + luogo.id + '.webp'} alt="" loading="lazy" />
                 {luogo.nome}
               </label>
             ))}

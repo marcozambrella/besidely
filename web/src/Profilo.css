@@ -1,0 +1,276 @@
+/* Il profilo: i personaggi e i numeri a sinistra, il cartellino a destra */
+
+.profilo {
+  padding-bottom: 2rem;
+}
+.profilo .testata {
+  position: relative;
+  z-index: 1;
+}
+.profilo .modulo {
+  width: 28rem;
+  margin: 2rem max(1.5rem, calc((100% - 78rem) / 2)) 0 auto;
+}
+.profilo .modulo form,
+.impostazioni {
+  display: grid;
+  gap: 1rem;
+}
+
+/* i numeri stanno sulla fascia, sotto i personaggi */
+.numeri {
+  position: absolute;
+  left: max(1.5rem, calc((100% - 78rem) / 2));
+  top: calc(var(--ripiano-a) + 2.2rem);
+  width: calc(100% - 28rem - 2 * max(1.5rem, (100% - 78rem) / 2) - 2rem);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+.numeri div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.numeri dt {
+  font-size: 1.05rem;
+}
+.numeri dd {
+  font: 400 clamp(1.8rem, 3vw, 2.9rem) / 1.1 var(--titoli);
+}
+
+/* le tre parti del cartellino */
+.parti {
+  display: flex;
+  gap: 0.3rem;
+  margin-bottom: 1.2rem;
+  padding: 0.3rem;
+  border-radius: 0.9rem;
+  background: var(--carta-scura);
+}
+.parti button {
+  flex: 1;
+  min-height: 2.6rem;
+  border: 0;
+  border-radius: 0.65rem;
+  font: 900 1rem/1.2 var(--testi);
+  color: var(--inchiostro);
+  background: none;
+  cursor: pointer;
+}
+.parti button[aria-pressed='true'] {
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+
+/* i colori */
+.tinte legend {
+  margin-bottom: 0.3rem;
+  font: 900 1rem/1.5 var(--testi);
+}
+.tinte > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.tinte label {
+  position: relative;
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.tinte input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* scelto: un anello staccato, che si vede su qualunque colore */
+.tinte label:has(:checked) {
+  box-shadow:
+    0 0 0 3px var(--carta),
+    0 0 0 6px var(--inchiostro);
+}
+.tinte label:has(:focus-visible) {
+  outline: 3px solid var(--sole);
+  outline-offset: 6px;
+}
+
+/* le tre parti dell'aspetto */
+.profilo details {
+  border-bottom: 2px solid var(--carta-scura);
+}
+.profilo details[open] {
+  padding-bottom: 1.1rem;
+}
+.profilo details > * + * {
+  margin-top: 0.8rem;
+}
+.profilo summary {
+  padding: 0.5rem 0;
+  font: 400 1.2rem/1.3 var(--titoli);
+  cursor: pointer;
+}
+
+/* il pulsante per salvare resta in vista mentre si scorrono le scelte */
+.salva {
+  position: sticky;
+  bottom: 1rem;
+  box-shadow:
+    0 0.28rem 0 var(--sotto),
+    0 0 0 0.7rem var(--carta);
+}
+
+.spunta {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  font-weight: 900;
+  cursor: pointer;
+}
+.spunta input {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  accent-color: var(--blu);
+}
+.spunta small {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.materie {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.materie li {
+  padding: 0.3rem 0.9rem 0.4rem;
+  border-radius: 0.7rem;
+  font-weight: 900;
+  background: var(--sole);
+}
+
+/* ---------- Il poster dietro la persona ---------- */
+
+.poster {
+  position: absolute;
+  z-index: -1;
+  top: 9.5rem;
+  left: max(1.5rem, calc((100% - 78rem) / 2));
+  width: calc(100% - 28rem - 2 * max(1.5rem, (100% - 78rem) / 2) - 2rem);
+  height: calc(var(--ripiano-a) - 12.5rem);
+  border: 0.6rem solid var(--carta);
+  border-radius: 0.4rem;
+  background: var(--carta-scura) center / cover;
+  box-shadow: 0 0.4rem 0.9rem rgb(0 0 0 / 0.4);
+}
+.banner_quaderno {
+  background:
+    linear-gradient(90deg, transparent 4.2rem, #c8513f 4.2rem 4.35rem, transparent 4.35rem),
+    repeating-linear-gradient(#fdf8ea 0 1.7rem, #9fb9c9 1.7rem 1.8rem);
+}
+.banner_lavagna {
+  background:
+    radial-gradient(60% 40% at 30% 40%, rgb(255 255 255 / 0.1), transparent),
+    radial-gradient(40% 50% at 75% 65%, rgb(255 255 255 / 0.08), transparent), #2d5145;
+  border-color: #a9663a;
+}
+.banner_biblioteca {
+  background:
+    repeating-linear-gradient(transparent 0 6.4rem, #6a3b1f 6.4rem 7rem),
+    repeating-linear-gradient(
+      90deg,
+      #a3341f 0 1.3rem,
+      #2f6166 1.3rem 2.4rem,
+      #d3a24c 2.4rem 3.8rem,
+      #3f5573 3.8rem 4.7rem,
+      #7a4e57 4.7rem 6.2rem,
+      #f3e7d3 6.2rem 7.1rem,
+      #6c8468 7.1rem 8.4rem
+    );
+}
+.banner_pioggia {
+  background:
+    repeating-linear-gradient(105deg, transparent 0 1.1rem, rgb(222 238 245 / 0.5) 1.1rem 1.2rem),
+    linear-gradient(#5d7889, #93a9ae);
+}
+.banner_tramonto {
+  background:
+    radial-gradient(circle at 70% 78%, #ffe9a8 0 2.6rem, transparent 2.7rem),
+    linear-gradient(#5a4a7c, #d9775f 55%, #ffc27a 80%, #4b5d3f 80%);
+}
+.banner_stelle {
+  background:
+    radial-gradient(circle at 20% 30%, #fff 0 0.14rem, transparent 0.18rem) 0 0 / 7rem 6rem,
+    radial-gradient(circle at 70% 60%, #ffe9a8 0 0.1rem, transparent 0.14rem) 0 0 / 4.5rem 5rem,
+    linear-gradient(#10183a, #2c3468);
+}
+.banner_aurora {
+  background:
+    radial-gradient(70% 45% at 35% 45%, rgb(120 240 180 / 0.75), transparent),
+    radial-gradient(60% 40% at 75% 35%, rgb(150 120 230 / 0.65), transparent),
+    linear-gradient(#0d1b33, #18344a);
+}
+.banner_alloro {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 5rem, #e2b344 5.1rem 6.2rem, transparent 6.3rem), #1f4d3f;
+  border-color: #e2b344;
+}
+
+@media (max-width: 56rem) {
+  .profilo {
+    padding-bottom: 6rem;
+  }
+  .profilo .testata {
+    position: absolute;
+    z-index: 2;
+  }
+  /* i personaggi restano in cima mentre si scorrono le scelte: solo lo spazio dell'insegna scorre via */
+  .palchetto {
+    position: sticky;
+    top: -5.4rem;
+    z-index: 1;
+    height: calc(var(--ripiano-a) + 0.7rem);
+    border-bottom: 0.7rem solid var(--ripiano);
+    background: linear-gradient(transparent 5.1rem, var(--parete) 5.4rem);
+  }
+  .poster {
+    top: 5.4rem;
+    left: 1.2rem;
+    width: calc(100% - 2.4rem);
+    height: calc(var(--ripiano-a) - 7.2rem);
+    border-width: 0.4rem;
+  }
+  .profilo .modulo {
+    width: auto;
+    margin: 1.4rem 1rem 0;
+    padding: 1.1rem;
+  }
+  .numeri {
+    position: static;
+    width: auto;
+    margin: 0.8rem 1rem 0;
+    gap: 0.5rem;
+  }
+  .numeri dt {
+    font-size: 0.95rem;
+  }
+  .numeri dd {
+    font-size: 1.5rem;
+  }
+  .salva {
+    bottom: 5.2rem;
+    box-shadow:
+      0 0.28rem 0 var(--sotto),
+      0 0 0 0.7rem var(--carta),
+      0 1rem 0 0.7rem var(--carta);
+  }
+}
