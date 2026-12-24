@@ -14,10 +14,12 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
+import crea_modelli
 import prepara_luogo
-from crea_modelli import (aggiungi_luce, ciambella, colore_lineare, crea_oggetto, curva_morbida, ellissoide,
-                          materiale, scatola_morbida, svuota_scena, tornio, tubo)
+from crea_modelli import (aggiungi_luce, ciambella, colore_lineare, curva_morbida, ellissoide, materiale,
+                          scatola_morbida, svuota_scena, tornio, tubo)
 from crea_oggetti import colora, disco, gira, materiali, porta
 
 # Le misure del palco, uguali per tutti i luoghi: le ha provate `stanze` con le persone vere
@@ -32,6 +34,34 @@ SOLE = (-1, -6, 6)
 
 
 # ------------------------------------------------------------------ aiuti
+
+def costruisci(nome, pezzi):
+    """Come crea_oggetto, ma le facce piatte e isolate guardano dalla parte giusta.
+
+    crea_oggetto gira tutte le facce verso fuori, e per una faccia da sola "fuori" non vuol dire niente: tira a caso.
+    Quelle forme (lastre, vetri, colline) nascono già girate bene: qui si rimettono come erano.
+    """
+    oggetto = crea_modelli.crea_oggetto(nome, pezzi)
+    facce_finite = oggetto.data.polygons
+    numero = 0
+    for forma, colore in pezzi:
+        vertici = forma[0]
+        facce = forma[1]
+        angoli = 0
+        for faccia in facce:
+            angoli += len(faccia)
+        isolate = angoli == len(vertici)    # ogni vertice è di una faccia sola
+        for faccia in facce:
+            if isolate:
+                a = Vector(vertici[faccia[0]])
+                b = Vector(vertici[faccia[1]])
+                c = Vector(vertici[faccia[2]])
+                if (b - a).cross(c - a).dot(facce_finite[numero].normal) < 0:
+                    facce_finite[numero].flip()
+            numero += 1
+    oggetto.data.update()
+    return oggetto
+
 
 def scatola(centro, misure, colore, tondo=0.12, passi=1):
     """Una scatola con gli spigoli morbidi. "misure" = larga, profonda, alta."""
@@ -64,7 +94,7 @@ def metti(pezzi, x, y, z=0.0, giro=0.0, gruppo=0):
     portati = []
     for forma, colore in pezzi:
         portati.append((porta(gira(forma, z=giro), x, y, z), colore))
-    mobile = crea_oggetto("mobile", portati)
+    mobile = costruisci("mobile", portati)
     mobile["gruppo"] = gruppo
 
 
@@ -127,7 +157,7 @@ def guscio(largo, davanti, colore_pavimento, colore_pareti, colore_soffitto):
     for y in (da_porta, a_porta):
         pezzi.append(lastra((-largo - 0.03, y, ALTA_PORTA / 2), (0.16, 0.1, ALTA_PORTA + 0.1), "#F3DFC6"))
     pezzi.append(lastra((-largo - 0.03, in_mezzo, ALTA_PORTA + 0.05), (0.16, a_porta - da_porta + 0.2, 0.1), "#F3DFC6"))
-    crea_oggetto("guscio", pezzi)
+    costruisci("guscio", pezzi)
 
     dadi = random.Random(7)    # sempre le stesse assi, a ogni giro
     assi = [lastra((0, (FONDO + davanti) / 2, -0.06), (largo * 2, FONDO - davanti, 0.08), "#4A2616")]
@@ -145,7 +175,7 @@ def guscio(largo, davanti, colore_pavimento, colore_pareti, colore_soffitto):
                 misure = (larga - 0.012, fine - inizio - 0.012, 0.04)
                 assi.append(lastra((x, (inizio + fine) / 2, -0.02), misure, tinta))
             y -= lunga
-    crea_oggetto("pavimento", assi)
+    costruisci("pavimento", assi)
 
 
 def quanto_fitto(centro):
@@ -273,7 +303,7 @@ def cielo_dietro(x, y, z, largo, alto, colori):
     """Il cielo di una finestra: un rettangolo sfumato, con il centro in (x, y, z)."""
     vertici = [(x - largo / 2, y, z - alto / 2), (x + largo / 2, y, z - alto / 2), (x + largo / 2, y, z + alto / 2),
                (x - largo / 2, y, z + alto / 2)]
-    cielo = crea_oggetto("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo", colori, 0.95))])
+    cielo = costruisci("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo", colori, 0.95))])
     stendi_in_altezza(cielo, z - alto / 2, z + alto / 2)
 
 
@@ -328,12 +358,12 @@ def lampada_tonda(raggio):
     ]
 
 
-def tappeto_tondo(raggio_x, raggio_y, colori):
+def tappeto_tondo(raggio_x, raggio_y, colori, scalino=0.003):
     """Anelli di colori diversi, dal più grande al più piccolo, uno appena sopra l'altro."""
     pezzi = []
     for numero in range(len(colori)):
         quota = 1 - numero / len(colori)
-        contorno = disco(1, 0.012 + 0.003 * numero)
+        contorno = disco(1, 0.012 + scalino * numero)
         vertici = []
         for x, y, z in contorno[0]:
             vertici.append((x * raggio_x * quota, y * raggio_y * quota, z))
@@ -389,6 +419,12 @@ def sacco(raggio, alto, colore):
     ]
 
 
+def fiamma(larga, alta):
+    """Una lingua di fuoco: una goccia con la punta in alto."""
+    profilo = [(0, alta), (larga * 0.35, alta * 0.68), (larga, alta * 0.26), (larga * 0.6, 0.02), (0, 0)]
+    return tornio(profilo, 14, 3, quadrato=2, profondita=0.45)
+
+
 def camino():
     """Il dietro tocca la parete (y = 0). La mensola, a 1,0, tiene due oggetti guadagnati."""
     pezzi = [
@@ -406,9 +442,7 @@ def camino():
               (-0.04, 0.3, 0.075, "#FFD76A"), (0.09, 0.2, 0.05, "#FFD76A")]
     avanti = 0
     for x, alta, larga, colore in fiamme:
-        profilo = [(0, alta), (larga * 0.35, alta * 0.68), (larga, alta * 0.26), (larga * 0.6, 0.02), (0, 0)]
-        fiamma = tornio(profilo, 14, 3, quadrato=2, profondita=0.45)
-        pezzi.append(colora(porta(fiamma, x, -0.2 - avanti, 0.14), colore, luce=1.0))
+        pezzi.append(colora(porta(fiamma(larga, alta), x, -0.2 - avanti, 0.14), colore, luce=1.0))
         avanti += 0.025
     return pezzi
 
@@ -430,15 +464,13 @@ def finestra_di_giorno(largo, alto, colore_legno):
     colline = [(-0.28, 0.3, 0.36, "#8CC27A"), (0.26, 0.34, 0.4, "#7DB870"), (0.02, 0.26, 0.22, "#A6D48C")]
     avanti = 0.004
     for x, larga, alta, colore in colline:
-        vertici = [(x * largo, -avanti, -alto / 2)]
+        vertici = []
         for passo in range(17):
             giro = math.pi * passo / 16
             di_lato = x * largo + larga * largo * math.cos(giro)
             di_lato = min(max(di_lato, -largo / 2), largo / 2)
             vertici.append((di_lato, -avanti, -alto / 2 + alta * math.sin(giro)))
-        facce = []
-        for passo in range(16):
-            facce.append((0, passo + 1, passo + 2))
+        facce = [tuple(range(17))]
         pezzi.append(colora((vertici, facce), colore, luce=0.9))
         avanti += 0.004
     bordo = 0.08
@@ -592,7 +624,7 @@ def lofi():
         lastra((-LATO + 0.015, 1.65, 0.09), (0.03, 1.1, 0.18), "#F0DCC4"),
         lastra((LATO - 0.015, 0.35, 0.09), (0.03, FONDO * 2 - 0.7, 0.18), "#F0DCC4"),
     ]
-    crea_oggetto("zoccolo", zoccolo)
+    costruisci("zoccolo", zoccolo)
 
     metti(finestra(1.2, 1.4, "#F3DFC6"), -2.55, FONDO, 2.4)
     cielo_dietro(-2.55, FONDO - 0.003, 2.4, 1.2, 1.4, TRAMONTO)
@@ -676,13 +708,13 @@ def salotto():
     legno = "#A9683A"
     crema = "#F6EAD8"
     dadi = random.Random(5)
-    guscio(LATO, -6, ["#C08A55", "#C99560", "#B67F4B", "#C48E58"], "#A9BC9C", "#F1E7D6")
+    guscio(LATO, -6, ["#C08A55", "#C99560", "#B67F4B", "#C48E58"], "#B9C9AE", "#F1E7D6")
     zoccolo = [
         lastra((0, FONDO - 0.015, 0.09), (LATO * 2, 0.03, 0.18), crema),
         lastra((-LATO + 0.015, 1.65, 0.09), (0.03, 1.1, 0.18), crema),
         lastra((LATO - 0.015, 0.35, 0.09), (0.03, FONDO * 2 - 0.7, 0.18), crema),
     ]
-    crea_oggetto("zoccolo", zoccolo)
+    costruisci("zoccolo", zoccolo)
 
     metti(finestra_di_giorno(1.1, 1.3, crema), -2.25, FONDO, 2.25)
     cielo_dietro(-2.25, FONDO - 0.002, 2.25, 1.1, 1.3, ["#DDF1F7", "#A9D9F0", "#7FC0EA"])
@@ -690,7 +722,7 @@ def salotto():
         metti(tenda(0.34, 1.75, "#EDB13F"), -2.25 + lato * 0.72, FONDO - 0.13, 3.06)
     bastone = [colora(tubo([(-1.05, 0, 0), (1.05, 0, 0)], [0.022, 0.022], spicchi=10), legno)]
     metti(bastone, -2.25, FONDO - 0.13, 3.08)
-    metti(lavagna(1.96, 1.4, legno, "#F7F1E4"), 0, FONDO, 2.53)
+    metti(lavagna(1.96, 1.4, legno, "#FFFFFF"), 0, FONDO, 2.53)
 
     metti(camino(), 0, FONDO)
     metti(scaffale(1.3, 0.34, 2.2, [0.08, 0.5, 0.95, 1.72], 2, legno, dadi), 2.75, FONDO - 0.18)
@@ -736,8 +768,8 @@ def salotto():
                      (1.62, -0.28, -24, 0.94, 0.8), (-2.3, -1.62, 0, 0.82, 0.82), (2.15, -1.5, 0, 0.92, 0.92),
                      (0, -0.75, 0, 1.25, 0.55), (0, 1.9, 0, 1.75, 0.6), (2.75, 2.02, 0, 1.34, 0.36)],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
-        "luci": {"sfondo": "#8FA287", "cielo": "#FFF8EC", "terra": "#C39A6E", "forza_cielo": 2.0,
-                 "colore": "#FFF0D8", "forza": 2.1},
+        "luci": {"sfondo": "#8FA287", "cielo": "#FFF8EC", "terra": "#DCC3A0", "forza_cielo": 2.5,
+                 "colore": "#FFF0D8", "forza": 1.9},
         "togli": [],
     }
 
@@ -748,7 +780,7 @@ def gaming():
     azzurro = "#7FE9FF"
     rosa = "#FF9AD8"
     dadi = random.Random(9)
-    guscio(LATO, -6, ["#3A3270", "#40377A", "#352D68", "#3D3474"], "#473A86", "#2B2456")
+    guscio(LATO, -6, ["#3A3270", "#40377A", "#352D68", "#3D3474"], "#5A4A9C", "#2B2456")
 
     # le strisce accese lungo gli spigoli
     strisce = [
@@ -760,7 +792,7 @@ def gaming():
         striscia(-LATO + 0.02, -LATO + 0.02, 1.2, FONDO, 0.06, rosa),
         striscia(-LATO + 0.02, -LATO + 0.02, -5.5, 0, 0.06, rosa),
     ]
-    crea_oggetto("strisce", strisce)
+    costruisci("strisce", strisce)
 
     metti(lavagna(1.96, 1.47, "#241E4A", "#28243F"), 0, FONDO, 2.42)
     # la cornice di luce attorno alla lavagna, con gli angoli tondi
@@ -821,7 +853,7 @@ def gaming():
     ]
     metti(pedana, -3.2, 1.45)
 
-    aggiungi_luce("sala", (-1.2, -4.4, 3.7), 170, 2.8, "#D9C8FF", (0, 0.6, 0.6))
+    aggiungi_luce("sala", (-1.2, -4.4, 3.7), 260, 2.8, "#D9C8FF", (0, 0.6, 0.6))
     aggiungi_luce("rosa", (-3.6, 0.6, 2.9), 48, 1.0, "#FF6FC4", (-1.4, 0.6, 0.6))
     aggiungi_luce("azzurra", (3.6, 0.6, 2.9), 48, 1.0, "#4FC8FF", (1.4, 0.6, 0.6))
     aggiungi_luce("lavagna", (0, 1.7, 2.4), 16, 1.2, "#7FDCFF", (0, 0, 0.6))
@@ -848,7 +880,7 @@ def gaming():
                      (-2.1, -1.5, 0, 0.86, 0.86), (2.1, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.3, 0.62),
                      (2.75, 1.96, 0, 1.55, 0.43), (-1.62, 1.88, 0, 0.72, 0.62)],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
-        "luci": {"sfondo": "#1E1840", "cielo": "#DCCBFF", "terra": "#6A4AA0", "forza_cielo": 1.9,
+        "luci": {"sfondo": "#1E1840", "cielo": "#DCCBFF", "terra": "#8A6CC0", "forza_cielo": 2.1,
                  "colore": "#EBDFFF", "forza": 1.9},
         "togli": [],
     }

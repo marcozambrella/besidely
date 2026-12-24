@@ -46,6 +46,7 @@ QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2} 
 #   ingombri   (x, y, giro, largo, fondo): i mobili, che camminando non si attraversano
 #   camera, centro, sole    (x, y, z)
 #   luci       i colori che legge Luogo3D.tsx
+#   gruppi, senza_ombra    solo nel palazzo: i pezzi che il sito muove, e il numero di quello che non fa ombra
 #   togli      inizio dei nomi dei pezzi che nel sito non servono: le persone, le scritte sulla lavagna
 LUOGHI = {}
 
@@ -278,6 +279,38 @@ def luce_del_sito(normali, luogo):
     return (terra * (1 - in_su) + cielo * in_su + colore * al_sole) / math.pi
 
 
+def togli_ombra(materia, gruppo):
+    """I pezzi del gruppo diventano invisibili per ombre e riflessi: il sito può nasconderli e il muro resta pulito.
+
+    Restituisce i nodi aggiunti, da togliere dopo.
+    """
+    nodi = materia.node_tree.nodes
+    collega = materia.node_tree.links.new
+    numero = nodi.new("ShaderNodeAttribute")
+    numero.attribute_name = "gruppo"
+    e_del_gruppo = nodi.new("ShaderNodeMath")
+    e_del_gruppo.operation = "COMPARE"
+    e_del_gruppo.inputs[1].default_value = gruppo
+    e_del_gruppo.inputs[2].default_value = 0.1
+    raggio = nodi.new("ShaderNodeLightPath")
+    di_passaggio = nodi.new("ShaderNodeMath")
+    di_passaggio.operation = "MAXIMUM"
+    insieme = nodi.new("ShaderNodeMath")
+    insieme.operation = "MULTIPLY"
+    vuoto = nodi.new("ShaderNodeBsdfTransparent")
+    scelta = nodi.new("ShaderNodeMixShader")
+    collega(numero.outputs["Fac"], e_del_gruppo.inputs[0])
+    collega(raggio.outputs["Is Shadow Ray"], di_passaggio.inputs[0])
+    collega(raggio.outputs["Is Diffuse Ray"], di_passaggio.inputs[1])
+    collega(e_del_gruppo.outputs[0], insieme.inputs[0])
+    collega(di_passaggio.outputs[0], insieme.inputs[1])
+    collega(insieme.outputs[0], scelta.inputs[0])
+    collega(nodi["Principled BSDF"].outputs[0], scelta.inputs[1])
+    collega(vuoto.outputs[0], scelta.inputs[2])
+    collega(scelta.outputs[0], nodi["Material Output"].inputs["Surface"])
+    return [numero, e_del_gruppo, raggio, di_passaggio, insieme, vuoto, scelta]
+
+
 def cuoci_la_luce(luogo_intero, luogo):
     """Calcola la luce vera e la dà al materiale come immagine, da moltiplicare per i colori nei vertici."""
     materia = luogo_intero.data.materials[0]
@@ -291,7 +324,14 @@ def cuoci_la_luce(luogo_intero, luogo):
     lunghe = np.linalg.norm(normali, axis=1, keepdims=True)
     normali = normali / np.maximum(lunghe, 0.001)
     scena.cycles.samples = CAMPIONI
+    aggiunti = []
+    if "senza_ombra" in luogo:
+        aggiunti = togli_ombra(materia, luogo["senza_ombra"])
     vera = cuoci(materia, "DIFFUSE")
+    for nodo in aggiunti:
+        materia.node_tree.nodes.remove(nodo)
+    principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
+    materia.node_tree.links.new(principale, materia.node_tree.nodes["Material Output"].inputs["Surface"])
     dipinta = vera / luce_del_sito(normali, luogo)
     print("luce: media %.2f, punti troppo chiari %.1f%%" % (dipinta.mean(), 100 * (dipinta.max(axis=1) > 1).mean()))
     colori = np.ones((len(dipinta), 4), dtype=np.float32)
@@ -367,8 +407,9 @@ def aggiungi_punti(luogo):
 def comprimi(grezzo, finito, quota):
     """Come comprimi.sh. "quota" è la parte dei triangoli da tenere: 1 li tiene tutti."""
     # -vc 12: con i colori scuri 8 cifre non bastano. -vt 14: l'immagine della luce è grande
+    # -vp 16: il palazzo ha un cielo largo 190 metri, e con 14 cifre i vetri finivano dietro ai mattoni
     comando = ["npx", "--yes", "gltfpack@1.3.0", "-i", grezzo, "-o", finito, "-cc", "-kn", "-km", "-ke",
-               "-vc", "12", "-vt", "14"]
+               "-vc", "12", "-vt", "14", "-vp", "16"]
     if quota < 1:
         comando.extend(["-si", str(round(quota, 3))])
     subprocess.run(comando, check=True)
