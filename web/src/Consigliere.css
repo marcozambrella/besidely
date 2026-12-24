@@ -176,6 +176,9 @@
     white-space: nowrap;
     transition: 0.4s;
   }
+  .cerchietto:not(.nuovo) {
+    gap: 0; /* il pulsante è grande quanto la faccina: non prende i tocchi di quello che ha accanto */
+  }
   .cerchietto:not(.nuovo) > span {
     max-width: 0;
     padding-inline: 0;
