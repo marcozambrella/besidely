@@ -465,11 +465,6 @@ export interface NuovaSessione {
   codice_stanza?: string
 }
 
-export interface FineSessione {
-  risposte_giuste?: number
-  ha_spiegato?: boolean
-}
-
 export interface EsitoSessione {
   minuti: number
   monete: number
@@ -519,8 +514,8 @@ export function battitoSessione(id: string) {
   return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
 }
 
-export function finisciSessione(id: string, fine: FineSessione) {
-  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine', fine)
+export function finisciSessione(id: string) {
+  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine')
 }
 
 export function leggiProgressi() {

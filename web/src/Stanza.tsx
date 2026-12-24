@@ -364,7 +364,7 @@ interface ProprietaStanza {
 export default function Stanza(proprieta: ProprietaStanza) {
   const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
-  const sessione = useSessione(stanza, io, idCorso)
+  const sessione = useSessione(stanza, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
   const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
