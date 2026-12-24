@@ -2,7 +2,7 @@
 // Le pagine sono quelle del PDF; dove il PDF non c'è (l'ha aggiunto un compagno, o è un altro computer) c'è il testo.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { leggiAule, leggiDocumenti, leggiPagina } from './api.ts'
 import type { Aula, Documento } from './api.ts'
 import {
@@ -35,7 +35,9 @@ export default function DocumentoAperto() {
   const [documento, setDocumento] = useState<Documento | null>(null)
   const [aule, setAule] = useState<Aula[]>([])
   const [errore, setErrore] = useState('')
-  const [meta, setMeta] = useState<Meta | null>(null)
+  // chi arriva da una citazione, dal pannello di studio della stanza, apre il documento a quella pagina
+  const { state } = useLocation()
+  const [meta, setMeta] = useState<Meta | null>(state?.meta ?? null)
   const [conAI, setConAI] = useState<boolean | null>(null) // null = non ha ancora scelto
   const [accende, setAccende] = useState(false)
 

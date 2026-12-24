@@ -14,6 +14,7 @@
 .vano {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   transition: transform 0.18s;
 }
@@ -97,6 +98,7 @@
 /* il davanzale, con il nome */
 .targa {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-content: start;
   gap: 0.1rem;
