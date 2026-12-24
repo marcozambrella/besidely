@@ -37,6 +37,7 @@ import type {
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { Luogo3D } from './Luogo3D.tsx'
+import { NOMI_MODALITA } from './modalita.ts'
 import {
   leggiFoto,
   rimpicciolisci,
@@ -54,6 +55,7 @@ const POSTI = 6
 const DURATA_AVVISO = 7000 // millisecondi
 const PAUSA_SQUILLO = 3000
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
+const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
 const LATO_SFONDO = 1600 // pixel
 const CARATTERI_SFONDO = 400_000 // il limite del server
@@ -61,16 +63,16 @@ const CARATTERI_SFONDO = 400_000 // il limite del server
 const NOTE_CI_SEI = [659, 880] // hertz
 const NOTE_SQUILLO = [523, 659, 784]
 
-const NOMI_MODALITA: Record<Modalita, { nome: string; frase: string }> = {
-  libera: { nome: 'Just hang out', frase: 'No timer, no game. Talk, draw, study your own way.' },
-  sprint: { nome: 'Sprint', frase: 'One short push, everyone together.' },
-  pomodoro: { nome: 'Pomodoro', frase: 'Focus, break, repeat.' },
-  flow: { nome: 'Flow', frase: 'No countdown. Stop when you are done.' },
-  quiz_round: { nome: 'Quiz Round', frase: 'One question each, the others answer quietly.' },
-  team_battle: { nome: 'Team Battle', frase: 'Two teams, same questions.' },
-  flashcard_review: { nome: 'Flashcard Review', frase: 'Think, flip, rate how well you knew it.' },
-  teach_it: { nome: 'Teach It', frase: 'Take turns explaining a topic to the others.' },
-  exam_sim: { nome: 'Exam Sim', frase: 'Real sections, real timing.' },
+const FRASI_MODALITA: Record<Modalita, string> = {
+  sprint: 'One short push, everyone together.',
+  pomodoro: 'Focus, break, repeat.',
+  flow: 'No countdown. Stop when you are done.',
+  quiz_round: 'One question each, the others answer quietly.',
+  teach_it: 'Take turns explaining a topic to the others.',
+  flashcard_review: 'Think, flip, rate how well you knew it.',
+  team_battle: 'Two teams, same questions.',
+  exam_sim: 'Real sections, real timing.',
+  libera: 'No timer, no game. Talk, draw, study your own way.',
 }
 
 // nome della reazione, come viaggia in rete -> cosa si legge e cosa fa l'avatar
@@ -255,7 +257,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
       <style>{STILE}</style>
       <h1>{riassunto.nome}</h1>
       <p>
-        {NOMI_MODALITA[riassunto.modalita].nome}. {NOMI_MODALITA[riassunto.modalita].frase}
+        {NOMI_MODALITA[riassunto.modalita]}. {FRASI_MODALITA[riassunto.modalita]}
       </p>
       <p>{dentro.length === 0 ? 'Nobody is inside right now.' : 'Inside: ' + dentro.join(', ')}</p>
       {riassunto.posti_liberi === 0 && <p>This room is full.</p>}
@@ -292,7 +294,7 @@ export function ChiamateInArrivo({ suAccetta }: { suAccetta: (codice: string) =>
         <div key={invito.codice} className="stanza-avviso">
           <p>
             <strong>{invito.da.soprannome} is calling you.</strong> {invito.nome},{' '}
-            {NOMI_MODALITA[invito.modalita].nome}
+            {NOMI_MODALITA[invito.modalita]}
           </p>
           <button type="button" onClick={() => suAccetta(invito.codice)}>
             Join
@@ -1315,13 +1317,13 @@ function Studio({
 }: Comune & { sessione: Sessione; prova: Prova }) {
   const { fase } = stato.timer
   const comune = { stanza, stato, io, ioPersona }
-  const { nome, frase } = NOMI_MODALITA[stato.modalita]
+  const libera = stato.modalita === 'libera'
 
   return (
     <div className="stanza-studio">
-      <h2>{nome}</h2>
-      <p>{frase}</p>
-      {stato.modalita !== 'libera' && <ComandiTimer {...comune} />}
+      <h2>{NOMI_MODALITA[stato.modalita]}</h2>
+      <p>{FRASI_MODALITA[stato.modalita]}</p>
+      {!libera && <ComandiTimer {...comune} />}
       {'domanda' in stato.gioco && (
         <PannelloQuiz {...comune} gioco={stato.gioco as GiocoQuiz} prova={prova} />
       )}
@@ -1329,13 +1331,17 @@ function Studio({
         <PannelloCarte {...comune} gioco={stato.gioco as GiocoCarte} prova={prova} />
       )}
       {'argomenti' in stato.gioco && <PannelloSpiega {...comune} gioco={stato.gioco as GiocoSpiega} />}
-      {fase !== 'attesa' && (
+      {(libera || fase !== 'attesa') && (
         <p>
           {sessione.minuti} min in this session
           {sessione.minutiOggi !== null && ', ' + sessione.minutiOggi + ' today'}
         </p>
       )}
+      {libera && sessione.minuti < MINUTI_OPEN_ROOM && (
+        <p>Stay {MINUTI_OPEN_ROOM} minutes and it counts for your streak and coins.</p>
+      )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}
+      {fase === 'attesa' && sessione.esito !== null && <Guadagno esito={sessione.esito} />}
       {staFerma(stato) && ioPersona.ruolo === 'host' && (
         <CambiaModalita key={stato.modalita} stanza={stanza} stato={stato} prova={prova} />
       )}
@@ -1378,17 +1384,24 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
   )
 }
 
+function Guadagno({ esito }: { esito: EsitoSessione }) {
+  if (esito.monete === 0) {
+    return <p role="status">That was too short to count. Next time stay a little longer!</p>
+  }
+  return (
+    <p role="status">
+      Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
+    </p>
+  )
+}
+
 function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
   const [nota, setNota] = useState('')
   const [niente, setNiente] = useState(false)
   const { esito, pronta } = sessione
 
   if (esito !== null) {
-    return (
-      <p role="status">
-        Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
-      </p>
-    )
+    return <Guadagno esito={esito} />
   }
   if (niente) {
     return <p role="status">You joined at the very end: nothing to collect this time.</p>
@@ -1771,7 +1784,7 @@ function CambiaModalita(proprieta: { stanza: StanzaAperta; stato: StatoStanza; p
           <select value={modalita} onChange={(evento) => scegli(evento.target.value as Modalita)}>
             {(Object.keys(NOMI_MODALITA) as Modalita[]).map((chiave) => (
               <option key={chiave} value={chiave}>
-                {NOMI_MODALITA[chiave].nome}
+                {NOMI_MODALITA[chiave]}
               </option>
             ))}
           </select>

@@ -435,12 +435,12 @@ export type Modalita =
   | 'flashcard_review'
   | 'team_battle'
   | 'exam_sim'
-  | 'libera' // si sta insieme e basta: niente timer, niente gioco, e non si apre una sessione di studio
+  | 'libera' // si sta insieme e basta: niente timer, niente gioco. Conta come studio da 5 minuti in su
 
 export interface NuovaSessione {
   modalita: Modalita
   id_corso?: string
-  minuti_previsti: number
+  minuti_previsti?: number // manca in Open Room, che non ha una durata
   codice_stanza?: string
 }
 

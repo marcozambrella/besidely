@@ -689,11 +689,14 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
   const [aspettato, setAspettato] = useState(false)
   const idSessione = useRef<string | null>(null)
   const haSpiegato = useRef(false)
+  const giuste = useRef(0)
 
   const stato = stanza.stato
   const fase = stato === null ? 'attesa' : stato.timer.fase
   const finita = fase === 'fine'
-  const conta = stato !== null && fase !== 'attesa' && !finita && !stato.timer.in_pausa
+  const modalitaAdesso = stato?.modalita
+  const libera = modalitaAdesso === 'libera' // Open Room: niente timer, si conta tutto il tempo passato dentro
+  const conta = libera || (stato !== null && fase !== 'attesa' && !finita && !stato.timer.in_pausa)
 
   useEffect(() => {
     if (!conta) {
@@ -706,7 +709,7 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
           const previsti = (impostazioni.minuti ?? 25) * (impostazioni.giri ?? 1)
           const nuova = await iniziaSessione({
             modalita,
-            minuti_previsti: Math.min(Math.max(previsti, 1), 600),
+            minuti_previsti: libera ? undefined : Math.min(Math.max(previsti, 1), 600),
             codice_stanza: codice,
             id_corso: idCorso,
           })
@@ -746,6 +749,9 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
   if (stato !== null && 'giuste' in stato.gioco) {
     risposteGiuste = stato.gioco.giuste[io] ?? 0
   }
+  useEffect(() => {
+    giuste.current = risposteGiuste
+  }, [risposteGiuste])
   const spiegoIo = stato !== null && 'chi' in stato.gioco && stato.gioco.chi === io
   useEffect(() => {
     if (spiegoIo) {
@@ -755,19 +761,39 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
 
   /** Chiude la sessione e restituisce il riepilogo, anche prima della fine se si esce. Lancia ErroreServer. */
   async function concludi(nota = '') {
-    if (idSessione.current === null) {
+    const id = idSessione.current
+    if (id === null) {
       return null
     }
-    const riepilogo = await finisciSessione(idSessione.current, {
-      nota,
-      risposte_giuste: risposteGiuste,
-      ha_spiegato: haSpiegato.current,
-    })
-    idSessione.current = null
+    idSessione.current = null // subito: se intanto ne comincia un'altra, i battiti non devono finire in questa
+    const fine = { nota, risposte_giuste: giuste.current, ha_spiegato: haSpiegato.current }
+    let riepilogo
+    try {
+      riepilogo = await finisciSessione(id, fine)
+    } catch (guasto) {
+      if (idSessione.current === null) {
+        idSessione.current = id // si può riprovare
+      }
+      throw guasto
+    }
     haSpiegato.current = false
-    setEsito(riepilogo)
+    if (idSessione.current === null) {
+      setEsito(riepilogo)
+    }
     return riepilogo
   }
+
+  // In Open Room la fine è quando l'host cambia modalità. Nelle altre qui si chiude da sola la sessione che nessuno
+  // ha riscosso, quando se ne comincia un'altra.
+  useEffect(() => {
+    if (!libera && !finita) {
+      return
+    }
+    return () => {
+      concludi().catch(() => {}) // senza rete la chiude il server da solo, con i minuti fatti finora
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalitaAdesso, finita])
 
   // prima di riscuotere si aspetta che il server abbia segnato il bonus di gruppo
   const pronta = finita && (stanza.finita || aspettato)
