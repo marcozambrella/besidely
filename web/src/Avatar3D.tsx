@@ -441,6 +441,11 @@ function con(figura: Figura, parti: Partial<Figura>, quanto = 1): Figura {
   return mescola(figura, { ...figura, ...parti }, quanto)
 }
 
+/** Chi mostra qualcosa muove poco il busto: una scritta che dondola non si legge. */
+function tieniFermoIlBusto(figura: Figura): Figura {
+  return con(figura, { busto: [0, 0, 0], schiaccia: 1, corpo: [0, 0, 0] }, 0.75)
+}
+
 /** Le mani con quello che si mostra. `da` sono i secondi da quando l'ha tirato fuori, `su` quanto è alzato. */
 function mostra(figura: Figura, inMano: InMano, da: number, su: number): Figura {
   if (inMano.cosa === 'foto') {
@@ -597,8 +602,8 @@ export function Avatar3D(props: ProprietaAvatar) {
   const perFoto = calma === true
   const fermo = useCalma() || perFoto
   const [anticipo] = useState(() => Math.random() * 10) // così non respirano tutti insieme
-  const [persona] = useState(() => nuovaPersona(seduto === true))
-  const memoria = useRef<Memoria>(nuovaMemoria(seduto === true ? SEDUTO : IN_PIEDI))
+  const [persona] = useState(() => nuovaPersona(seduto === true, props.dorme === true))
+  const memoria = useRef<Memoria>(nuovaMemoria(persona.dorme ? ADDORMENTATO : persona.adesso))
   const radice = useRef<Group>(null)
   const tenuto = useRef<Group>(null)
 
@@ -684,7 +689,7 @@ export function Avatar3D(props: ProprietaAvatar) {
     }
     if (props.posa) figura = con(figura, CON_LA_CANNA[props.posa])
     if (gesto) figura = con(figura, GESTI[gesto])
-    if (inMano) figura = mostra(figura, inMano, da, MathUtils.smoothstep(ricorda.su, 0, 1))
+    if (inMano) figura = mostra(tieniFermoIlBusto(figura), inMano, da, MathUtils.smoothstep(ricorda.su, 0, 1))
     if (maniOccupate || gesto) figura = con(figura, { cose: [] })
     if (!fermo && !props.dorme) {
       if (gesto === 'saluta') figura.mano_dx[0] += Math.sin(tempo * 11) * 0.12
