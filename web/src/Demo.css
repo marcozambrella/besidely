@@ -122,7 +122,6 @@
   margin: calc(var(--ripiano-a) - 5.1rem + 3.9rem) auto 0;
   padding: 0 1.5rem 2.5rem;
   max-width: 50rem;
-  min-height: 15rem;
   align-content: start;
   text-align: center;
   text-wrap: balance;
