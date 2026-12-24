@@ -28,7 +28,7 @@ export default function Casa() {
         {POSTI.map(({ dove, indirizzo, nome, testo }) => {
           const punto = { '--x': `var(--x-${dove})`, '--y': `var(--y-${dove})` } as React.CSSProperties
           return (
-            <li key={dove} style={punto}>
+            <li key={dove} data-posto={dove} style={punto}>
               <Link to={indirizzo}>
                 <strong>{nome}</strong>
                 <span>{testo}</span>

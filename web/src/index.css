@@ -481,6 +481,21 @@ img {
   );
 }
 
+/* Friends, Groups e il gruppo: finita l'ultima fila il ripiano si ferma, e sotto la scena continua: i gradini, il tetto */
+.scena:has(> .mensola) > .velo {
+  bottom: auto;
+  height: calc(var(--foto-fino-a) + 4rem); /* più giù la copre il ripiano */
+}
+.velo ~ .mensola {
+  flex: none;
+  padding-bottom: 1rem;
+  margin-bottom: 2rem;
+}
+.velo ~ .mensola::before {
+  border-bottom: 3px solid rgb(0 0 0 / 0.3);
+  box-shadow: 0 0.6rem 1.2rem rgb(0 0 0 / 0.35);
+}
+
 /* La foto del luogo: nitida in alto, sfocata e poi coperta dalla parete dove stanno le persone */
 .panorama {
   position: absolute;
@@ -987,6 +1002,9 @@ img {
   }
   .mensola::before {
     inset: calc(1.5rem + var(--figura)) 0 0;
+  }
+  .velo ~ .mensola {
+    margin-bottom: 6.5rem; /* lì c'è la navigazione */
   }
   /* Accept e Decline uno sopra l'altro */
   .mensola:has(.bandierina) {
