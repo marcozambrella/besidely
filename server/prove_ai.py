@@ -536,6 +536,22 @@ def test_mappa_generata_una_volta_sola(modello):
     assert materiali == {"mappa": risposta, "schema": None, "flashcard": None, "quiz": None}
 
 
+def test_ogni_documento_dice_cosa_ha_gia(modello):
+    id_gruppo, [ann, ben] = gruppo_di_prova("pronti", 2)
+    di_ben = carica(ben, PAGINE)
+    del_gruppo = carica_nel_gruppo(ben, id_gruppo)
+    modello.risposte = [{"points": [{"text": "x", "page": 1, "details": []}]}]
+    genera(ben, di_ben, "schema")
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    genera(ben, del_gruppo, "flashcard")
+    pronti = {}
+    for documento in client.get("/api/documenti", headers=ben).json():
+        pronti[documento["id"]] = documento["materiali"]
+    assert pronti == {di_ben: ["schema"], del_gruppo: ["flashcard"]}
+    # Ann vede solo quello del gruppo
+    assert client.get("/api/documenti", headers=ann).json()[0]["materiali"] == ["flashcard"]
+
+
 def test_schema(modello):
     io = iscrivi("schema@ai.example.com")
     figli = [{"text": "It needs light.", "page": 1}, {"text": "Wrong page.", "page": 50}]

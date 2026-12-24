@@ -1092,7 +1092,19 @@ def lista_documenti(utente: dict = Depends(utente_corrente)) -> list[dict]:
             + " ORDER BY documenti.creato DESC, documenti.titolo",
             (utente["id"], utente["id"], utente["id"]),
         )
+        # quali materiali ci sono già: così il sito li apre invece di proporre di crearli
+        pronti = db.leggi_tutti(
+            "SELECT id_documento, tipo FROM materiali JOIN documenti ON documenti.id = materiali.id_documento WHERE "
+            + solo_visibili("documenti")
+            + " UNION SELECT id_documento, 'flashcard' AS tipo FROM mazzi WHERE id_documento IS NOT NULL AND "
+            + solo_visibili("mazzi"),
+            (utente["id"], utente["id"], utente["id"], utente["id"]),
+        )
         for documento in documenti:
+            documento["materiali"] = []
+            for materiale in pronti:
+                if materiale["id_documento"] == documento["id"]:
+                    documento["materiali"].append(materiale["tipo"])
             documento["pronto"] = bool(documento["pronto"])
             documento["posso_toglierlo"] = puo_cambiare(db, documento, utente)
             del documento["id_utente"]
