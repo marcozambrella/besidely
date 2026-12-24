@@ -1,4 +1,4 @@
-// Libri dello studente: dove stanno (IndexedDB) e come si aprono (PDF.js).
+// I PDF dello studente: dove stanno (IndexedDB) e come si aprono (PDF.js).
 // I file restano in questo browser: qui non c'è nessuna chiamata al server.
 import {
   getDocument,
@@ -12,6 +12,8 @@ import {
 } from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import indirizzoWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type { RispostaDocumento } from './api.ts'
+import { messaggioDi } from './testi.ts'
 
 // PDF.js lavora in un processo a parte: con ?url Vite pubblica il file e ci dà l'indirizzo giusto
 GlobalWorkerOptions.workerSrc = indirizzoWorker
@@ -23,7 +25,9 @@ export type Libro = {
   pagina: number // ultima pagina letta
   peso: number // in byte
   copertina: string // prima pagina in piccolo
-  aperto: number // ultima apertura, per l'ordine nella libreria
+  aperto: number // ultima apertura, per l'ordine sul ripiano
+  copiaVietata?: boolean // lo ha deciso l'editore: si legge, ma il testo non va all'AI
+  documento?: string // id del suo testo sul server: c'è se l'AI lo può leggere
 }
 
 // Posizioni da 0 a 1 rispetto alla pagina: valgono con qualsiasi zoom
@@ -50,6 +54,21 @@ export type PaginaEstratta = { testo: string } | { immagine: string }
 const LATO_IMMAGINE = 1400 // lato lungo delle pagine scansionate, in punti
 const LATO_COPERTINA = 360
 const POCHE_LETTERE = 40 // sotto questa soglia la pagina è quasi vuota o scansionata
+const MASSIMO_LETTERE = 20_000 // quante ne accetta il server per una pagina
+
+/** Un guaio con un PDF. Il messaggio è già la frase in inglese da mostrare. */
+export class ErroreLibro extends Error {}
+
+/** Come messaggioDi, ma conosce anche i guai dei PDF e dell'archivio. */
+export function messaggioLibro(errore: unknown): string {
+  if (errore instanceof ErroreLibro) {
+    return errore.message
+  }
+  if (errore instanceof DOMException && errore.name === 'QuotaExceededError') {
+    return 'There is not enough space left in this browser. Remove a PDF and try again.'
+  }
+  return messaggioDi(errore)
+}
 
 // ---------- IndexedDB ----------
 
@@ -68,14 +87,17 @@ function concludi(operazione: IDBTransaction): Promise<void> {
 }
 
 function apriArchivio(): Promise<IDBDatabase> {
-  const richiesta = indexedDB.open('besidely-libri', 1)
-  // Gira solo la prima volta. I file stanno a parte: l'elenco si legge senza caricarli
-  richiesta.onupgradeneeded = () => {
+  const richiesta = indexedDB.open('besidely-libri', 2)
+  // Gira solo quando manca qualcosa. I file stanno a parte: l'elenco si legge senza caricarli
+  richiesta.onupgradeneeded = (evento) => {
     const archivio = richiesta.result
-    archivio.createObjectStore('libri', { keyPath: 'id' })
-    archivio.createObjectStore('file')
-    const evidenziazioni = archivio.createObjectStore('evidenziazioni', { keyPath: 'id' })
-    evidenziazioni.createIndex('per_libro', 'id_libro')
+    if (evento.oldVersion < 1) {
+      archivio.createObjectStore('libri', { keyPath: 'id' })
+      archivio.createObjectStore('file')
+      const evidenziazioni = archivio.createObjectStore('evidenziazioni', { keyPath: 'id' })
+      evidenziazioni.createIndex('per_libro', 'id_libro')
+    }
+    archivio.createObjectStore('conversazioni')
   }
   return aspetta(richiesta)
 }
@@ -93,7 +115,7 @@ export async function leggiFile(id: string): Promise<Blob> {
   const file: Blob | undefined = await aspetta(archivio.transaction('file').objectStore('file').get(id))
   archivio.close()
   if (file === undefined) {
-    throw new Error('This book is no longer in this browser. Add the file again.')
+    throw new ErroreLibro('This PDF is no longer in this browser. Add the file again.')
   }
   return file
 }
@@ -146,6 +168,35 @@ export async function eliminaEvidenziazione(id: string) {
   archivio.close()
 }
 
+// Le domande fatte all'AI su un documento. Il server non le ridà, e sono poche a settimana: non si devono perdere
+
+export type Conversazione = { domanda: string; risposta: RispostaDocumento }[]
+
+/** `chiave` tiene insieme la persona e il documento: lo stesso browser può servire a due compagni. */
+export async function leggiConversazione(chiave: string): Promise<Conversazione> {
+  const archivio = await apriArchivio()
+  const negozio = archivio.transaction('conversazioni').objectStore('conversazioni')
+  const conversazione: Conversazione | undefined = await aspetta(negozio.get(chiave))
+  archivio.close()
+  return conversazione ?? []
+}
+
+export async function salvaConversazione(chiave: string, conversazione: Conversazione) {
+  const archivio = await apriArchivio()
+  const operazione = archivio.transaction('conversazioni', 'readwrite')
+  operazione.objectStore('conversazioni').put(conversazione, chiave)
+  await concludi(operazione)
+  archivio.close()
+}
+
+export async function eliminaConversazione(chiave: string) {
+  const archivio = await apriArchivio()
+  const operazione = archivio.transaction('conversazioni', 'readwrite')
+  operazione.objectStore('conversazioni').delete(chiave)
+  await concludi(operazione)
+  archivio.close()
+}
+
 // ---------- Aprire un PDF ----------
 
 // File che PDF.js chiede solo per certi PDF: caratteri mancanti, scansioni compresse, lingue asiatiche.
@@ -188,15 +239,22 @@ class FileAPezzi extends PDFDataRangeTransport {
 }
 
 const BLOCCATO =
-  'This PDF is locked by its publisher or by a password, and we do not unlock files. ' +
+  'This PDF is locked with a password, and we do not unlock files. ' +
   'Look for a version that is free to use, or ask your teacher.'
 const ROVINATO = 'This file is damaged or is not really a PDF. Try downloading it again.'
 
 // Chi la usa chiude il documento con documento.loadingTask.destroy().
-// Gli errori hanno già il messaggio in inglese da mostrare allo studente.
 export async function apriPdf(file: Blob): Promise<PDFDocumentProxy> {
   if (file.size === 0) {
-    throw new Error(ROVINATO)
+    throw new ErroreLibro(ROVINATO)
+  }
+  try {
+    await file.slice(0, 1).arrayBuffer()
+  } catch (errore) {
+    // scelto e poi spostato o cancellato: PDF.js resterebbe ad aspettare per sempre
+    throw new ErroreLibro("We can't read this file. It may have been moved: pick it again.", {
+      cause: errore,
+    })
   }
   const apertura = getDocument({
     range: new FileAPezzi(file),
@@ -205,42 +263,54 @@ export async function apriPdf(file: Blob): Promise<PDFDocumentProxy> {
     BinaryDataFactory: FileDiPdfjs,
   })
   try {
-    const documento = await apertura.promise
-    // Alcuni PDF si aprono ma vietano di copiare il testo: li rispettiamo come quelli con password
-    const permessi = await documento.getPermissions()
-    if (permessi !== null && !permessi.has(PermissionFlag.COPY)) {
-      throw new Error(BLOCCATO)
-    }
-    return documento
+    return await apertura.promise
   } catch (errore) {
     apertura.destroy()
     if (errore instanceof PasswordException) {
-      throw new Error(BLOCCATO, { cause: errore })
+      throw new ErroreLibro(BLOCCATO, { cause: errore })
     }
     if (errore instanceof InvalidPDFException) {
-      throw new Error(ROVINATO, { cause: errore })
+      throw new ErroreLibro(ROVINATO, { cause: errore })
     }
     throw errore
   }
 }
 
-export async function aggiungiLibro(file: File): Promise<Libro> {
-  const documento = await apriPdf(file)
-  try {
-    const libro: Libro = {
-      id: crypto.randomUUID(),
-      titolo: file.name.replace(/\.pdf$/i, ''),
-      pagine: documento.numPages,
-      pagina: 1,
-      peso: file.size,
-      copertina: await fotografaPagina(await documento.getPage(1), LATO_COPERTINA),
-      aperto: Date.now(),
-    }
-    await salvaLibro(libro, file)
-    return libro
-  } finally {
-    documento.loadingTask.destroy()
+/** Alcuni PDF si aprono ma vietano di copiare il testo. */
+export async function vietaCopia(documento: PDFDocumentProxy): Promise<boolean> {
+  const permessi = await documento.getPermissions()
+  return permessi !== null && !permessi.has(PermissionFlag.COPY)
+}
+
+/** Mette un PDF nell'archivio. `idDocumento` c'è se il suo testo è già sul server. */
+export async function aggiungiLibro(
+  file: Blob,
+  documento: PDFDocumentProxy,
+  titolo: string,
+  idDocumento?: string,
+): Promise<Libro> {
+  const libro: Libro = {
+    id: crypto.randomUUID(),
+    titolo,
+    pagine: documento.numPages,
+    pagina: 1,
+    peso: file.size,
+    copertina: await fotografaPagina(await documento.getPage(1), LATO_COPERTINA),
+    aperto: Date.now(),
+    copiaVietata: await vietaCopia(documento),
+    documento: idDocumento,
   }
+  // senza, il browser può cancellare i libri quando lo spazio è poco
+  navigator.storage?.persist?.()
+  await salvaLibro(libro, file)
+  return libro
+}
+
+/** Un PDF nuovo con solo queste pagine: così i numeri nel browser e sul server sono gli stessi. */
+export async function ritaglia(documento: PDFDocumentProxy, da: number, a: number): Promise<Blob> {
+  const pagine: [number, number] = [da - 1, a - 1] // per PDF.js la prima è la numero 0
+  const dati = await documento.extractPages([{ document: null, includePages: [pagine] }])
+  return new Blob([dati as Uint8Array<ArrayBuffer>], { type: 'application/pdf' })
 }
 
 // ---------- Leggere una pagina ----------
@@ -346,13 +416,39 @@ export function trovaRettangoli(pagina: TestoPagina, inizio: number, fine: numbe
   return rettangoli
 }
 
-// Per la schermata Appunti: il testo della pagina, oppure la sua foto se è una scansione
-export async function estraiPagina(documento: PDFDocumentProxy, numero: number): Promise<PaginaEstratta> {
+/** Il testo ridotto a lettere e numeri attaccati, e per ognuno il posto che aveva. */
+function soloLettere(testo: string): { lettere: string; posti: number[] } {
+  let lettere = ''
+  const posti: number[] = []
+  for (let posto = 0; posto < testo.length; posto++) {
+    // NFKC scioglie i segni doppi dei PDF: "ﬁ" è un carattere solo e diventa "fi"
+    for (const lettera of testo[posto].normalize('NFKC').toLowerCase()) {
+      if (/[\p{L}\p{N}]/u.test(lettera)) {
+        lettere += lettera
+        posti.push(posto)
+      }
+    }
+  }
+  return { lettere, posti }
+}
+
+/** Dove sta nella pagina una frase citata dall'AI, senza badare a spazi, virgole e maiuscole. */
+export function trovaFrase(testo: string, frase: string): { inizio: number; fine: number } | null {
+  const cercata = soloLettere(frase).lettere
+  const { lettere, posti } = soloLettere(testo)
+  const primo = lettere.indexOf(cercata)
+  if (cercata === '' || primo === -1) {
+    return null
+  }
+  return { inizio: posti[primo], fine: posti[primo + cercata.length - 1] + 1 }
+}
+
+/** Una pagina con poche lettere che disegna qualcosa è una scansione. Senza disegni è solo (quasi) vuota. */
+export async function eScansione(documento: PDFDocumentProxy, numero: number): Promise<boolean> {
   const { testo } = await leggiTesto(documento, numero)
   if (testo.length >= POCHE_LETTERE) {
-    return { testo }
+    return false
   }
-  // Poco testo: se la pagina disegna qualcosa è una scansione, altrimenti è davvero (quasi) vuota
   const pagina = await documento.getPage(numero)
   const comandi = await pagina.getOperatorList()
   const disegni = [
@@ -363,8 +459,37 @@ export async function estraiPagina(documento: PDFDocumentProxy, numero: number):
   ]
   for (const comando of comandi.fnArray) {
     if (disegni.includes(comando)) {
-      return { immagine: await fotografaPagina(pagina, LATO_IMMAGINE) }
+      return true
     }
   }
-  return { testo }
+  return false
+}
+
+/** Quello che va al server: il testo della pagina, oppure la sua foto se è una scansione. */
+export async function estraiPagina(documento: PDFDocumentProxy, numero: number): Promise<PaginaEstratta> {
+  if (await eScansione(documento, numero)) {
+    return { immagine: await fotografaPagina(await documento.getPage(numero), LATO_IMMAGINE) }
+  }
+  const { testo } = await leggiTesto(documento, numero)
+  return { testo: testo.slice(0, MASSIMO_LETTERE) }
+}
+
+/**
+ * Da quale pagina di un PDF comincia un documento che è già sul server, oppure null se è un altro PDF.
+ * Serve su un altro dispositivo, dove il documento può essere un capitolo e il file il libro intero.
+ */
+export async function trovaInizio(documento: PDFDocumentProxy, pagineSalvate: string[]) {
+  for (let posto = 0; posto < pagineSalvate.length; posto++) {
+    const cercata = soloLettere(pagineSalvate[posto]).lettere
+    if (cercata.length < POCHE_LETTERE) {
+      continue // vuota: somiglia a tutte
+    }
+    for (let numero = posto + 1; numero <= documento.numPages; numero++) {
+      const { testo } = await leggiTesto(documento, numero)
+      if (soloLettere(testo).lettere === cercata) {
+        return numero - posto
+      }
+    }
+  }
+  return null
 }

@@ -93,6 +93,9 @@ services:
       - path: /negozio/*
         name: Cache-Control
         value: public, max-age=86400
+      - path: /musica/*
+        name: Cache-Control
+        value: public, max-age=86400
       - path: /oggetti/*
         name: Cache-Control
         value: public, max-age=86400
