@@ -1,13 +1,37 @@
-// Lo schermo stretto, cioè il telefono tenuto dritto: dove cambia la disposizione, non solo le misure.
+// Com'è lo schermo e cosa ha chiesto la persona: quello che i componenti devono sapere, non solo i fogli di stile.
 import { useSyncExternalStore } from 'react'
 
 const stretto = window.matchMedia('(max-width: 46rem)') // la stessa misura dei fogli di stile
 
-function ascolta(avvisa: () => void) {
+function ascoltaStretto(avvisa: () => void) {
   stretto.addEventListener('change', avvisa)
   return () => stretto.removeEventListener('change', avvisa)
 }
 
+/** Lo schermo stretto, cioè il telefono tenuto dritto: dove cambia la disposizione, non solo le misure. */
 export function useStretto(): boolean {
-  return useSyncExternalStore(ascolta, () => stretto.matches)
+  return useSyncExternalStore(ascoltaStretto, () => stretto.matches)
+}
+
+const fermo = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+function ascoltaCalma(avvisa: () => void) {
+  const guardia = new MutationObserver(avvisa)
+  guardia.observe(document.documentElement, { attributeFilter: ['data-calma'] })
+  fermo.addEventListener('change', avvisa)
+  return () => {
+    guardia.disconnect()
+    fermo.removeEventListener('change', avvisa)
+  }
+}
+
+/**
+ * true se niente deve muoversi: lo chiede il sistema, o la persona nelle nostre impostazioni. Vale subito, anche
+ * per una scena già aperta. Da guardare in ogni animazione fatta dal codice: le altre le ferma index.css.
+ */
+export function useCalma(): boolean {
+  return useSyncExternalStore(
+    ascoltaCalma,
+    () => fermo.matches || document.documentElement.dataset.calma === 'si',
+  )
 }

@@ -16,6 +16,27 @@
   display: grid;
   gap: 1rem;
 }
+.impostazioni h2:not(:first-child) {
+  margin-top: 0.8rem;
+  padding-top: 1.4rem;
+  border-top: 2px solid var(--carta-scura);
+}
+/* il testo di prova resta in vista mentre si spostano i cursori */
+.impostazioni .area-lettura:not(.da-sola) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.8rem 0 1rem;
+  background: var(--carta);
+}
+.impostazioni .area-lettura:not(.da-sola) .lettura {
+  max-height: 40dvh;
+  padding: 0.8rem 1rem;
+  border: 2px solid var(--inchiostro);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+}
 
 /* i numeri stanno sulla fascia, sotto i personaggi */
 .numeri {
@@ -125,26 +146,6 @@
     0 0 0 0.7rem var(--carta);
 }
 
-.spunta {
-  display: flex;
-  gap: 0.8rem;
-  align-items: flex-start;
-  font-weight: 900;
-  cursor: pointer;
-}
-.spunta input {
-  flex: none;
-  width: 1.6rem;
-  height: 1.6rem;
-  margin: 0;
-  accent-color: var(--blu);
-}
-.spunta small {
-  display: block;
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
 .materie {
   display: flex;
   flex-wrap: wrap;
@@ -241,6 +242,11 @@
     height: calc(var(--ripiano-a) + 0.7rem);
     border-bottom: 0.7rem solid var(--ripiano);
     background: linear-gradient(transparent 5.1rem, var(--parete) 5.4rem);
+  }
+  /* nelle impostazioni il posto in cima serve al testo di prova */
+  .profilo:has(.impostazioni) .palchetto {
+    position: relative;
+    top: auto;
   }
   .poster {
     top: 5.4rem;

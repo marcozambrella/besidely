@@ -2,7 +2,7 @@
 // Nel proprio profilo il cartellino serve a cambiare aspetto, dati e impostazioni; in quello di un amico racconta.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ChangeEvent, SubmitEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import {
   cambiaObiettivoStreak,
   cambiaUtente,
@@ -20,6 +20,9 @@ import { Codice, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, COLORI_VESTITI, PELLI } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
+import { AreaLettura, PannelloLettura } from './Lettura.tsx'
+import { usePreferenze } from './preferenze.ts'
+import type { Preferenze } from './preferenze.ts'
 import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
 import './Profilo.css'
 
@@ -148,7 +151,8 @@ function MioProfilo() {
   const [avatar, setAvatar] = useState(utente.avatar)
   const [banner, setBanner] = useState(utente.banner)
   const [gesto, setGesto] = useState<Gesto | null>(null)
-  const [parte, setParte] = useState<Parte>('aspetto')
+  const { hash } = useLocation()
+  const [parte, setParte] = useState<Parte>(hash === '#settings' ? 'impostazioni' : 'aspetto')
 
   function festeggia() {
     setGesto('festeggia')
@@ -564,8 +568,16 @@ function Dati() {
 
 // ---------- Impostazioni ----------
 
+const FILTRI = [
+  { valore: 'no', testo: 'Off' },
+  { valore: 'protan', testo: 'Weak red (protan)' },
+  { valore: 'deutan', testo: 'Weak green (deutan)' },
+  { valore: 'tritan', testo: 'Weak blue (tritan)' },
+]
+
 function Impostazioni() {
   const { utente, cambia, fuori } = useUtente()
+  const { preferenze, preferisci } = usePreferenze()
   const [codiceGiudici, setCodiceGiudici] = useState('')
   const [elimina, setElimina] = useState(false)
   const [risposta, setRisposta] = useState('')
@@ -581,36 +593,52 @@ function Impostazioni() {
     }
   }
 
-  function preferisci(modifica: Record<string, unknown>) {
-    prova(async () => {
-      cambia(await cambiaUtente({ preferenze: { ...utente.preferenze, ...modifica } }))
-    })
-  }
-
   return (
     <div className="impostazioni">
+      <h2>Reading</h2>
+      <p>For answers, outlines, quizzes and anything else you study here. Try your choices on this text.</p>
+      <AreaLettura titolo="Sample text" senzaOpzioni>
+        <p>
+          Photosynthesis turns light, water and carbon dioxide into sugar and oxygen. It happens in the
+          chloroplasts, mostly in the leaves.
+        </p>
+        <p>
+          The light reactions come first and store energy in ATP and NADPH. The Calvin cycle then spends that
+          energy to build sugar.
+        </p>
+      </AreaLettura>
+      <PannelloLettura />
+
+      <h2>Motion and color</h2>
       <label className="spunta">
         <input
           type="checkbox"
-          checked={utente.preferenze.carattere === 'dislessia'}
-          onChange={(evento) => preferisci({ carattere: evento.target.checked ? 'dislessia' : 'normale' })}
-        />
-        <span>
-          Dyslexia-friendly font
-          <small>Uses OpenDyslexic everywhere on the site.</small>
-        </span>
-      </label>
-      <label className="spunta">
-        <input
-          type="checkbox"
-          checked={utente.preferenze.calma === true}
+          checked={preferenze.calma}
           onChange={(evento) => preferisci({ calma: evento.target.checked })}
         />
         <span>
           Less motion
-          <small>Characters stay still and nothing slides or bounces.</small>
+          <small>
+            Characters stay still and nothing slides or bounces. If your device already asks for this, it's on
+            anyway.
+          </small>
         </span>
       </label>
+      <div className="campo">
+        <Scelta
+          titolo="Color filter"
+          nome="filtro"
+          voci={FILTRI}
+          scelto={preferenze.filtro}
+          cambia={(filtro) => preferisci({ filtro: filtro as Preferenze['filtro'] })}
+        />
+        <small>
+          Moves apart colors that look alike to you. You never need it to use the site: colors always come
+          with words or shapes. It pauses while someone shows a video.
+        </small>
+      </div>
+
+      <h2>Account</h2>
 
       <form
         className="campo"

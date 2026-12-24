@@ -17,6 +17,9 @@ import {
   trovaRettangoli,
 } from './archivio.ts'
 import type { Evidenziazione, Libro, Rettangolo, TestoPagina, TipoEvidenziazione } from './archivio.ts'
+import { PannelloLettura, Righello } from './Lettura.tsx'
+import { usePreferenze } from './preferenze.ts'
+import { ciSonoVoci, useParlante } from './voce.ts'
 
 // Ogni tipo ha un nome, un'etichetta corta e un motivo diverso: si distinguono anche senza colore
 const TIPI: { id: TipoEvidenziazione; nome: string; etichetta: string }[] = [
@@ -44,58 +47,6 @@ type Punto = { pagina: number; y: number }
 type Risultato = { pagina: number; prima: string; parola: string; dopo: string; rettangoli: Rettangolo[] }
 
 type NomePannello = 'indice' | 'evidenziazioni' | 'ricerca' | 'lettura'
-
-// ---------- Preferenze di lettura ----------
-
-type Preferenze = {
-  carattere: 'sans' | 'serif' | 'mono' | 'dislessia'
-  dimensione: number // punti
-  lettere: number // spazio in più tra lettere, in parti della dimensione
-  parole: number // spazio in più tra parole
-  interlinea: number
-  larghezza: number // lettere per riga
-  sfondo: 'crema' | 'grigio' | 'azzurro' | 'scuro'
-  righello: boolean
-  velocita: number
-  voce: string // vuota = la sceglie l'app
-}
-
-// Dalla ricerca: righe corte, interlinea almeno 1,5, spazio tra parole 3,5 volte quello tra lettere,
-// niente bianco puro. Il carattere speciale è solo una preferenza: gli studi non trovano vantaggi.
-const PREFERENZE_INIZIALI: Preferenze = {
-  carattere: 'sans',
-  dimensione: 20,
-  lettere: 0.04,
-  parole: 0.14,
-  interlinea: 1.6,
-  larghezza: 55,
-  sfondo: 'crema',
-  righello: false,
-  velocita: 1,
-  voce: '',
-}
-
-const CARATTERI = {
-  sans: { nome: 'Sans serif', famiglia: 'system-ui, sans-serif' },
-  serif: { nome: 'Serif', famiglia: 'Georgia, serif' },
-  mono: { nome: 'Monospace', famiglia: 'ui-monospace, Consolas, monospace' },
-  dislessia: { nome: 'OpenDyslexic', famiglia: 'OpenDyslexic, sans-serif' },
-}
-
-const SFONDI = {
-  crema: { nome: 'Cream', fondo: '#fbf6e9', testo: '#24211c' },
-  grigio: { nome: 'Gray', fondo: '#e9e9e6', testo: '#1f1f1f' },
-  azzurro: { nome: 'Blue', fondo: '#e4eef5', testo: '#17232c' },
-  scuro: { nome: 'Dark', fondo: '#1b1c20', testo: '#e4dfd3' },
-}
-
-function leggiPreferenze(): Preferenze {
-  const salvate = localStorage.getItem('besidely-lettura')
-  if (salvate === null) {
-    return PREFERENZE_INIZIALI
-  }
-  return { ...PREFERENZE_INIZIALI, ...JSON.parse(salvate) }
-}
 
 function messaggioDi(errore: unknown): string {
   if (errore instanceof DOMException && errore.name === 'QuotaExceededError') {
@@ -282,7 +233,6 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
   const [zoom, setZoom] = useState(1)
   const [vistaTesto, setVistaTesto] = useState(false)
   const [pannello, setPannello] = useState<NomePannello | null>(null)
-  const [preferenze, setPreferenze] = useState(leggiPreferenze)
   const [evidenziazioni, setEvidenziazioni] = useState<Evidenziazione[]>([])
   const [bozza, setBozza] = useState<Bozza | null>(null)
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
@@ -319,10 +269,6 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
     const attesa = setTimeout(() => salvaLibro({ ...libro, pagina, aperto: Date.now() }), 400)
     return () => clearTimeout(attesa)
   }, [libro, pagina])
-
-  useEffect(() => {
-    localStorage.setItem('besidely-lettura', JSON.stringify(preferenze))
-  }, [preferenze])
 
   async function chiudi() {
     await salvaLibro({ ...libro, pagina, aperto: Date.now() })
@@ -463,7 +409,12 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
           <button
             id="apri-lettura"
             aria-expanded={pannello === 'lettura'}
-            onClick={() => apriPannello('lettura')}
+            onClick={() => {
+              if (pannello !== 'lettura' && !vistaTesto) {
+                cambiaVista() // le scelte di lettura si vedono solo sul testo
+              }
+              apriPannello('lettura')
+            }}
           >
             Reading
           </button>
@@ -501,7 +452,6 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
             <VistaTesto
               documento={documento}
               pagina={pagina}
-              preferenze={preferenze}
               evidenziazioni={evidenziazioni}
               suPagina={vaiA}
               suBozza={setBozza}
@@ -549,13 +499,10 @@ function Lettore({ libro, suChiudi }: { libro: Libro; suChiudi: () => void }) {
                 />
               )}
               {pannello === 'lettura' && (
-                <PannelloLettura
-                  preferenze={preferenze}
-                  suCambia={(nuove) => {
-                    setPreferenze(nuove)
-                    setVistaTesto(true) // si vede subito l'effetto
-                  }}
-                />
+                <>
+                  <h2>Reading</h2>
+                  <PannelloLettura />
+                </>
               )}
             </aside>
           )}
@@ -1081,37 +1028,21 @@ function evidenziazioneDi(frase: Frase, pagina: number, evidenziazioni: Evidenzi
   return null
 }
 
-// Voce scelta dallo studente, altrimenti una inglese che funziona senza mandare il testo in rete
-function trovaVoce(nome: string): SpeechSynthesisVoice | null {
-  let riserva: SpeechSynthesisVoice | null = null
-  for (const voce of speechSynthesis.getVoices()) {
-    if (voce.voiceURI === nome) {
-      return voce
-    }
-    if (riserva === null && voce.localService && voce.lang.startsWith('en')) {
-      riserva = voce
-    }
-  }
-  return riserva
-}
-
 type DatiVistaTesto = {
   documento: PDFDocumentProxy
   pagina: number
-  preferenze: Preferenze
   evidenziazioni: Evidenziazione[]
   suPagina: (numero: number) => void
   suBozza: (bozza: Bozza | null) => void
 }
 
-function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, suBozza }: DatiVistaTesto) {
+function VistaTesto({ documento, pagina, evidenziazioni, suPagina, suBozza }: DatiVistaTesto) {
+  const { preferenze } = usePreferenze()
   const [contenuto, setContenuto] = useState<(TestoPagina & { pagina: number }) | null>(null)
   const [attuale, setAttuale] = useState(0) // posto della frase da leggere
   const [legge, setLegge] = useState(false)
   const [errore, setErrore] = useState('')
-  const [riga, setRiga] = useState(60) // altezza del righello nella vista
   const area = useRef<HTMLDivElement>(null)
-  const foglio = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let uscito = false
@@ -1137,50 +1068,35 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
   const frasi = paragrafi.flat()
   const frase = frasi[attuale]
 
-  // Legge una frase per volta. La pausa ferma la voce e "play" riparte dall'inizio della frase:
-  // pause() e resume() del browser non funzionano su molti telefoni.
+  function avanti() {
+    if (attuale + 1 < frasi.length) {
+      setAttuale(attuale + 1)
+    } else if (pagina < documento.numPages) {
+      suPagina(pagina + 1)
+    } else {
+      setLegge(false)
+    }
+  }
+
+  function guasto() {
+    setLegge(false)
+    setErrore('Your browser could not read aloud. Try another voice in the Reading panel.')
+  }
+
+  const daDire = legge && caricato && frase !== undefined
+  useParlante(daDire ? frase.testo : null, pagina + ':' + attuale, avanti, guasto)
+
   useEffect(() => {
     if (!legge || !caricato) {
       return
     }
-    function avanti() {
-      if (attuale + 1 < frasi.length) {
-        setAttuale(attuale + 1)
-      } else if (pagina < documento.numPages) {
-        suPagina(pagina + 1)
-      } else {
-        setLegge(false)
-      }
-    }
-    if (frase === undefined) {
-      avanti() // pagina senza testo: si passa alla prossima
-      return
+    if (frasi.length === 0) {
+      const poi = setTimeout(avanti, 500) // pagina senza testo: la si fa vedere e si passa alla prossima
+      return () => clearTimeout(poi)
     }
     document.querySelector('.frase.attuale')?.scrollIntoView({ block: 'nearest' })
-    const detta = new SpeechSynthesisUtterance(frase.testo)
-    const voce = trovaVoce(preferenze.voce)
-    if (voce !== null) {
-      detta.voice = voce
-      detta.lang = voce.lang
-    } else {
-      detta.lang = 'en-US'
-    }
-    detta.rate = preferenze.velocita
-    detta.onend = avanti
-    detta.onerror = () => {
-      setLegge(false)
-      setErrore('Your browser could not read aloud. Try another voice in the Reading panel.')
-    }
-    // Un attimo di attesa: alcuni browser perdono la frase se arriva subito dopo cancel()
-    const attesa = setTimeout(() => speechSynthesis.speak(detta), 60)
-    return () => {
-      clearTimeout(attesa)
-      detta.onend = null
-      detta.onerror = null
-      speechSynthesis.cancel()
-    }
-    // frasi e frase dipendono da contenuto; suPagina fa sempre la stessa cosa
-  }, [legge, attuale, contenuto, pagina, preferenze.voce, preferenze.velocita]) // oxlint-disable-line react/exhaustive-deps
+    // le frasi dipendono da contenuto; suPagina fa sempre la stessa cosa
+  }, [legge, attuale, contenuto, pagina]) // oxlint-disable-line react/exhaustive-deps
 
   // Anche qui si evidenzia selezionando: dalle lettere si risale alla posizione sulla pagina
   useEffect(() => {
@@ -1212,55 +1128,18 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
 
   function leggiOFerma() {
     setErrore('')
-    if (!('speechSynthesis' in window) || speechSynthesis.getVoices().length === 0) {
+    if (!ciSonoVoci()) {
       setErrore('This browser has no voices installed, so it cannot read aloud.')
       return
     }
     setLegge(!legge)
   }
 
-  const altezzaRiga = preferenze.dimensione * preferenze.interlinea
-  const sfondo = SFONDI[preferenze.sfondo]
-
-  function muoviRighello(evento: React.KeyboardEvent) {
-    let passo = 0
-    if (evento.key === 'ArrowDown') {
-      passo = altezzaRiga
-    } else if (evento.key === 'ArrowUp') {
-      passo = -altezzaRiga
-    }
-    if (preferenze.righello && passo !== 0) {
-      evento.preventDefault()
-      const ultimaRiga = foglio.current!.offsetHeight - altezzaRiga
-      setRiga(Math.min(Math.max(riga + passo, altezzaRiga), ultimaRiga))
-      area.current!.scrollTop += passo
-    }
-  }
-
   return (
-    <section className="vista-testo" style={{ background: sfondo.fondo, color: sfondo.testo }}>
-      <div
-        className="scorri"
-        ref={area}
-        tabIndex={0}
-        role="region"
-        aria-label={'Text of page ' + pagina}
-        onKeyDown={muoviRighello}
-      >
-        <div
-          className="testo-pagina"
-          ref={foglio}
-          onPointerMove={(evento) => setRiga(evento.clientY - foglio.current!.getBoundingClientRect().top)}
-          onPointerDown={(evento) => setRiga(evento.clientY - foglio.current!.getBoundingClientRect().top)}
-          style={{
-            fontFamily: CARATTERI[preferenze.carattere].famiglia,
-            fontSize: preferenze.dimensione,
-            letterSpacing: preferenze.lettere + 'em',
-            wordSpacing: preferenze.parole + 'em',
-            lineHeight: preferenze.interlinea,
-          }}
-        >
-          <div style={{ maxWidth: preferenze.larghezza + 'ch' }}>
+    <section className="vista-testo">
+      <div className="scorri" ref={area} tabIndex={0} role="region" aria-label={'Text of page ' + pagina}>
+        <div className="testo-pagina lettura">
+          <div className="lettura-testo">
             {caricato && paragrafi.length === 0 && (
               <p>
                 This page has no text to show: it is empty or a scanned image. Switch off Text view to see it.
@@ -1291,9 +1170,7 @@ function VistaTesto({ documento, pagina, preferenze, evidenziazioni, suPagina, s
               </p>
             ))}
           </div>
-          {preferenze.righello && (
-            <div className="righello" style={{ top: riga - altezzaRiga, height: altezzaRiga * 2 }} />
-          )}
+          {preferenze.righello && <Righello />}
         </div>
       </div>
 
@@ -1538,181 +1415,10 @@ function ElencoEvidenziazioni({ evidenziazioni, scelta, suVai, suModifica, suCan
   )
 }
 
-// Un cursore con il nome e il valore scritti accanto
-type DatiCursore = {
-  nome: string
-  valore: number
-  minimo: number
-  massimo: number
-  passo: number
-  unita: string
-  suCambia: (valore: number) => void
-}
-
-function Cursore({ nome, valore, minimo, massimo, passo, unita, suCambia }: DatiCursore) {
-  return (
-    <label className="cursore">
-      <span>{nome}</span>
-      <output>
-        {valore}
-        {unita}
-      </output>
-      <input
-        type="range"
-        min={minimo}
-        max={massimo}
-        step={passo}
-        value={valore}
-        onChange={(evento) => suCambia(Number(evento.target.value))}
-      />
-    </label>
-  )
-}
-
-type DatiPannelloLettura = { preferenze: Preferenze; suCambia: (nuove: Preferenze) => void }
-
-function PannelloLettura({ preferenze, suCambia }: DatiPannelloLettura) {
-  const [voci, setVoci] = useState<SpeechSynthesisVoice[]>([])
-
-  // Alcuni browser caricano le voci in ritardo e avvisano con voiceschanged
-  useEffect(() => {
-    if (!('speechSynthesis' in window)) {
-      return
-    }
-    function carica() {
-      setVoci(speechSynthesis.getVoices())
-    }
-    carica()
-    speechSynthesis.addEventListener('voiceschanged', carica)
-    return () => speechSynthesis.removeEventListener('voiceschanged', carica)
-  }, [])
-
-  function cambia(nuove: Partial<Preferenze>) {
-    suCambia({ ...preferenze, ...nuove })
-  }
-
-  return (
-    <>
-      <h2>Reading</h2>
-      <p>These settings change the text view.</p>
-      <Cursore
-        nome="Text size"
-        valore={preferenze.dimensione}
-        minimo={14}
-        massimo={40}
-        passo={1}
-        unita="px"
-        suCambia={(dimensione) => cambia({ dimensione })}
-      />
-      <Cursore
-        nome="Letter spacing"
-        valore={preferenze.lettere}
-        minimo={0}
-        massimo={0.3}
-        passo={0.01}
-        unita="em"
-        suCambia={(lettere) => cambia({ lettere })}
-      />
-      <Cursore
-        nome="Word spacing"
-        valore={preferenze.parole}
-        minimo={0}
-        massimo={1}
-        passo={0.02}
-        unita="em"
-        suCambia={(parole) => cambia({ parole })}
-      />
-      <Cursore
-        nome="Line height"
-        valore={preferenze.interlinea}
-        minimo={1.2}
-        massimo={3}
-        passo={0.1}
-        unita=""
-        suCambia={(interlinea) => cambia({ interlinea })}
-      />
-      <Cursore
-        nome="Line length"
-        valore={preferenze.larghezza}
-        minimo={20}
-        massimo={100}
-        passo={5}
-        unita=" characters"
-        suCambia={(larghezza) => cambia({ larghezza })}
-      />
-      <fieldset>
-        <legend>Background</legend>
-        {Object.entries(SFONDI).map(([id, sfondo]) => (
-          <label key={id} className="sfondo" style={{ background: sfondo.fondo, color: sfondo.testo }}>
-            <input
-              type="radio"
-              name="sfondo"
-              checked={preferenze.sfondo === id}
-              onChange={() => cambia({ sfondo: id as Preferenze['sfondo'] })}
-            />
-            {sfondo.nome}
-          </label>
-        ))}
-      </fieldset>
-      <label>
-        Font
-        <select
-          value={preferenze.carattere}
-          onChange={(evento) => cambia({ carattere: evento.target.value as Preferenze['carattere'] })}
-        >
-          {Object.entries(CARATTERI).map(([id, carattere]) => (
-            <option key={id} value={id}>
-              {carattere.nome}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p>Pick the font you like best. Spacing and shorter lines usually matter more than the font.</p>
-      <label className="spunta">
-        <input
-          type="checkbox"
-          checked={preferenze.righello}
-          onChange={(evento) => cambia({ righello: evento.target.checked })}
-        />
-        Reading ruler (follows the mouse, your finger or the up and down arrows)
-      </label>
-
-      <h3>Read aloud</h3>
-      <Cursore
-        nome="Speed"
-        valore={preferenze.velocita}
-        minimo={0.5}
-        massimo={2}
-        passo={0.1}
-        unita="x"
-        suCambia={(velocita) => cambia({ velocita })}
-      />
-      <label>
-        Voice
-        <select value={preferenze.voce} onChange={(evento) => cambia({ voce: evento.target.value })}>
-          <option value="">Automatic, on this device</option>
-          {voci.map((voce) => (
-            <option key={voce.voiceURI} value={voce.voiceURI}>
-              {voce.name} ({voce.lang}){voce.localService ? '' : ', online'}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p>Online voices send the text they read to the company that makes your browser.</p>
-      <button onClick={() => suCambia(PREFERENZE_INIZIALI)}>Reset all</button>
-    </>
-  )
-}
-
 // ---------- Aspetto minimo ----------
 // Solo struttura e colori neutri: lo stile vero arriva dopo. Niente animazioni, quindi nulla da ridurre.
 
 const STILE = `
-@font-face {
-  font-family: OpenDyslexic;
-  src: url('/font/OpenDyslexic-Regular.woff2') format('woff2');
-  font-display: swap;
-}
 .libri {
   --l-testo: var(--testo, #1d1d1f);
   --l-fondo: var(--fondo, #ffffff);
@@ -1772,16 +1478,10 @@ const STILE = `
 .attesa { padding: 24px; }
 .corpo { flex: 1; min-height: 0; display: flex; }
 .pannello { width: 340px; overflow: auto; padding: 16px; border-inline-start: 1px solid var(--l-bordo); display: grid; gap: 12px; align-content: start; }
-.pannello .chiudi { justify-self: end; }
+.pannello .chiudi { justify-self: end; width: auto; height: auto; }
 .pannello label { display: grid; gap: 4px; }
 .pannello form label { flex: 1; }
 .pannello form input { width: 100%; }
-.pannello .cursore { grid-template-columns: 1fr auto; }
-.pannello .cursore input { grid-column: 1 / -1; padding: 0; accent-color: var(--l-accento); }
-.pannello fieldset { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; }
-.pannello .sfondo { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--l-bordo); border-radius: 6px; }
-.pannello .spunta { display: flex; align-items: center; }
-.pannello :is(input[type='checkbox'], input[type='radio']) { width: 20px; min-height: 40px; flex: none; accent-color: var(--l-accento); }
 .pannello .elenco, .pannello .indice { list-style: none; padding: 0; display: grid; gap: 8px; }
 .pannello .indice .indice { padding-inline-start: 16px; margin-top: 8px; }
 .pannello :is(.elenco, .indice) button { text-align: start; }
@@ -1838,12 +1538,11 @@ const STILE = `
 /* Vista testo */
 .vista-testo { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .scorri { flex: 1; min-height: 0; overflow: auto; }
-.testo-pagina { position: relative; min-height: 100%; overflow: clip; padding: 24px 16px 40vh; }
-.testo-pagina > div:first-child { margin: 0 auto; }
+.libri .testo-pagina { min-height: 100%; padding: 24px 16px 40vh; border-radius: 0; }
+.testo-pagina > .lettura-testo { max-width: var(--larghezza); margin: 0 auto; font-size: 1.25rem; }
 .testo-pagina p { margin-bottom: 1em; }
 .frase.segno { color: #1d1d1f; box-decoration-break: clone; }
 .frase.attuale { color: #1d1d1f; background: #ffd08a; outline: 2px solid #8a4b00; }
-.righello { position: absolute; inset-inline: 0; pointer-events: none; box-shadow: 0 0 0 300vmax rgb(0 0 0 / 0.35); border-block: 2px solid currentColor; }
 .barra-voce { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px; background: var(--l-fondo); border-top: 1px solid var(--l-bordo); }
 
 @media (max-width: 760px) {

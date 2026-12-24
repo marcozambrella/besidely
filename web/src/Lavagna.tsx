@@ -32,13 +32,14 @@ const STRUMENTI: { valore: Strumento; nome: string; disegno: string }[] = [
   { valore: 'cerchio', nome: 'Circle', disegno: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17' },
   { valore: 'gomma', nome: 'Eraser', disegno: 'M9 20l-5.5-5.5L14 4l6.5 6.5L11 20zM8.5 9.5L15 16M9 20h11' },
 ]
+// scelti perché restino diversi anche per chi confonde rosso e verde, o blu e verde
 const COLORI = [
   { valore: '#1b1b1f', nome: 'Black' },
-  { valore: '#d32f2f', nome: 'Red' },
-  { valore: '#1565c0', nome: 'Blue' },
-  { valore: '#2e7d32', nome: 'Green' },
-  { valore: '#ef6c00', nome: 'Orange' },
-  { valore: '#7b1fa2', nome: 'Purple' },
+  { valore: '#b83020', nome: 'Red' },
+  { valore: '#1546f4', nome: 'Blue' },
+  { valore: '#1fa679', nome: 'Green' },
+  { valore: '#e26b05', nome: 'Orange' },
+  { valore: '#8141a6', nome: 'Purple' },
 ]
 const SPESSORI = [
   { valore: 0.004, nome: 'Thin' },

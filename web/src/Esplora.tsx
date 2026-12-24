@@ -74,6 +74,13 @@ const PORTE: Porta[] = [
     indirizzo: '/profile',
   },
   {
+    nome: 'Easy reading',
+    testo: 'Bigger text, more space, read aloud, less motion.',
+    colore: '#4B6A8A',
+    disegno: 'M3 6c3-1.5 6-1.5 9 0v14c-3-1.5-6-1.5-9 0zM21 6c-3-1.5-6-1.5-9 0v14c3-1.5 6-1.5 9 0z',
+    indirizzo: '/profile#settings',
+  },
+  {
     nome: 'Demo',
     testo: '15 seconds with pretend classmates.',
     colore: '#33363D',

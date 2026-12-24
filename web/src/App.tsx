@@ -1,5 +1,5 @@
 // Il punto di partenza del sito: sveglia il server, guarda se la persona è già entrata e sceglie la schermata.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
@@ -7,6 +7,7 @@ import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
 import Amici from './Amici.tsx'
 import { ChiamateInArrivo } from './ChiamateInArrivo.tsx'
 import Esplora from './Esplora.tsx'
+import { Filtri } from './Filtri.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Profilo from './Profilo.tsx'
@@ -14,6 +15,8 @@ import Statistiche from './Statistiche.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
+import { applicaPreferenze, ContestoPreferenze, leggiPreferenze, salvaTraPoco } from './preferenze.ts'
+import type { Preferenze } from './preferenze.ts'
 import { useStrada } from './strada.ts'
 import { messaggioDi } from './testi.ts'
 
@@ -24,6 +27,8 @@ const ApriStanza = lazy(async () => {
   const pagina = await import('./PaginaStanza.tsx')
   return { default: pagina.ApriStanza }
 })
+
+const NIENTE = {} // le preferenze di chi non è ancora entrato
 
 const CASA = '/friends' // la home arriva dopo: per ora si parte dagli amici
 
@@ -37,6 +42,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <DaCapo />
+      <Filtri />
       <Routes>
         {/* la demo sta fuori da tutto il resto: non deve aspettare il server */}
         <Route
@@ -68,6 +74,7 @@ function ConAccesso() {
   const [utente, setUtente] = useState<Utente | null>(null)
   const [aspetta, setAspetta] = useState(haAccesso)
   const [errore, setErrore] = useState('')
+  const [erroreScelte, setErroreScelte] = useState('') // le preferenze non salvate
   const [tentativo, setTentativo] = useState(0)
 
   useEffect(() => {
@@ -103,12 +110,16 @@ function ConAccesso() {
     }
   }, [utente, pathname])
 
-  // le impostazioni di lettura valgono per tutta la pagina
-  useEffect(() => {
-    const radice = document.documentElement
-    radice.dataset.carattere = String(utente?.preferenze.carattere ?? 'normale')
-    radice.dataset.calma = utente?.preferenze.calma === true ? 'si' : 'no'
-  }, [utente])
+  const salvate = utente === null ? NIENTE : utente.preferenze
+  useLayoutEffect(() => applicaPreferenze(leggiPreferenze(salvate)), [salvate])
+
+  /** La pagina cambia subito; il server lo sa poco dopo. */
+  function preferisci(modifica: Partial<Preferenze>) {
+    const nuove = { ...salvate, ...modifica }
+    setUtente({ ...utente!, preferenze: nuove })
+    setErroreScelte('')
+    salvaTraPoco(nuove, (guasto) => setErroreScelte(messaggioDi(guasto)))
+  }
 
   if (aspetta) {
     return (
@@ -133,26 +144,29 @@ function ConAccesso() {
   if (utente.nome_da_cambiare) {
     return <NomeNuovo fatto={setUtente} />
   }
+  const scelte = { preferenze: leggiPreferenze(salvate), preferisci, errore: erroreScelte }
   return (
     <ContestoUtente value={{ utente, cambia: setUtente, fuori: () => setUtente(null) }}>
-      <Suspense fallback={<p className="risveglio">Opening the room…</p>}>
-        <Routes>
-          <Route path="/friends" element={<Amici />} />
-          <Route path="/groups" element={<Gruppi />} />
-          <Route path="/groups/:id" element={<Gruppo />} />
-          <Route path="/explore" element={<Esplora />} />
-          <Route path="/stats" element={<Statistiche />} />
-          <Route path="/room" element={<ApriStanza />} />
-          <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
-          <Route path="/profile" element={<Profilo />} />
-          <Route path="/profile/:id" element={<Profilo />} />
-          <Route path="*" element={<Navigate to={partenza} replace />} />
-        </Routes>
-      </Suspense>
-      <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
-      {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
-      {utente.preferenze.tour !== true && !pathname.startsWith('/room') && <Tour />}
-      <Fotografo />
+      <ContestoPreferenze value={scelte}>
+        <Suspense fallback={<p className="risveglio">Opening the room…</p>}>
+          <Routes>
+            <Route path="/friends" element={<Amici />} />
+            <Route path="/groups" element={<Gruppi />} />
+            <Route path="/groups/:id" element={<Gruppo />} />
+            <Route path="/explore" element={<Esplora />} />
+            <Route path="/stats" element={<Statistiche />} />
+            <Route path="/room" element={<ApriStanza />} />
+            <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
+            <Route path="/profile" element={<Profilo />} />
+            <Route path="/profile/:id" element={<Profilo />} />
+            <Route path="*" element={<Navigate to={partenza} replace />} />
+          </Routes>
+        </Suspense>
+        <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
+        {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
+        {utente.preferenze.tour !== true && !pathname.startsWith('/room') && <Tour />}
+        <Fotografo />
+      </ContestoPreferenze>
     </ContestoUtente>
   )
 }

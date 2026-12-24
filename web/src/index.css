@@ -44,10 +44,42 @@
   -webkit-text-size-adjust: 100%;
 }
 
-/* Il carattere per chi è dislessico, scelto nel profilo */
+/* Il carattere scelto nelle impostazioni. Le scelte di lettura le scrive sulla pagina preferenze.ts */
+:root[data-carattere='sans'] {
+  --titoli: system-ui, sans-serif;
+  --testi: system-ui, sans-serif;
+}
+:root[data-carattere='serif'] {
+  --titoli: Georgia, 'Times New Roman', serif;
+  --testi: Georgia, 'Times New Roman', serif;
+}
+:root[data-carattere='mono'] {
+  --titoli: ui-monospace, Consolas, monospace;
+  --testi: ui-monospace, Consolas, monospace;
+}
 :root[data-carattere='dislessia'] {
   --titoli: OpenDyslexic, system-ui, sans-serif;
   --testi: OpenDyslexic, system-ui, sans-serif;
+}
+
+/* I filtri per chi confonde alcuni colori. Le finestre stanno sopra alla pagina e il suo filtro non le tocca: ne
+   serve uno loro. Finché c'è un video si spengono: rifarne i colori a ogni fotogramma è pesante */
+.filtri {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+:root[data-filtro='protan']:not(:has([data-video])),
+:root[data-filtro='protan'] dialog {
+  filter: url('#filtro-protan');
+}
+:root[data-filtro='deutan']:not(:has([data-video])),
+:root[data-filtro='deutan'] dialog {
+  filter: url('#filtro-deutan');
+}
+:root[data-filtro='tritan']:not(:has([data-video])),
+:root[data-filtro='tritan'] dialog {
+  filter: url('#filtro-tritan');
 }
 
 *,
@@ -197,6 +229,26 @@ img {
 }
 .campo ::placeholder {
   color: #66706f;
+}
+
+.spunta {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  font-weight: 900;
+  cursor: pointer;
+}
+.spunta input {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  accent-color: var(--blu);
+}
+.spunta small {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 /* Scelte una accanto all'altra: pulsanti radio veri, vestiti da linguette */
@@ -818,13 +870,22 @@ img {
   }
 }
 
+/* Niente movimento. Le animazioni fatte dal codice, come quelle in 3D, guardano useCalma in schermo.ts */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
     transition: none !important;
+    scroll-behavior: auto !important;
   }
 }
-:root[data-calma='si'] * {
+:root[data-calma='si'] *,
+:root[data-calma='si'] *::before,
+:root[data-calma='si'] *::after {
+  animation: none !important;
   transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 /* ---------- Mentre il server si sveglia ---------- */

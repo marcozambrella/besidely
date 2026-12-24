@@ -1,12 +1,15 @@
 // La pagina da provare senza registrarsi. Gira tutta nel browser: funziona anche mentre il server si sveglia.
 // I compagni sono finti e la pagina lo dice. Gli esempi dell'AI sono veri, preparati prima.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { svegliaServer } from './api.ts'
 import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
 import catalogo from './catalogo.json'
+import { AreaLettura } from './Lettura.tsx'
 import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from './Materiali.tsx'
 import { Fiamma, Panorama, Scelta } from './Pezzi.tsx'
+import { applicaPreferenze, ContestoPreferenze, INIZIALI } from './preferenze.ts'
+import type { Preferenze } from './preferenze.ts'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
 import { useStretto } from './schermo.ts'
@@ -329,6 +332,12 @@ function Esempi() {
   const [esempi, setEsempi] = useState<EsempiPronti | null>(null)
   const [errore, setErrore] = useState(false)
   const [quale, setQuale] = useState('domanda')
+  const [preferenze, setPreferenze] = useState(INIZIALI) // qui non c'è un account dove salvarle
+  useLayoutEffect(() => applicaPreferenze(preferenze), [preferenze])
+
+  function preferisci(modifica: Partial<Preferenze>) {
+    setPreferenze({ ...preferenze, ...modifica })
+  }
 
   useEffect(() => {
     async function carica() {
@@ -355,13 +364,17 @@ function Esempi() {
         <>
           <Scelta titolo="What to look at" nome="esempio" voci={VOCI} scelto={quale} cambia={setQuale} />
           <div className="esempio">
-            {quale === 'domanda' && (
-              <Risposta domanda={esempi.domanda.domanda} risposta={esempi.domanda} apri={apriPagina} />
-            )}
-            {quale === 'mappa' && <MappaConcettuale mappa={esempi.mappa} apri={apriPagina} />}
-            {quale === 'schema' && <SchemaPunti schema={esempi.schema} apri={apriPagina} />}
-            {quale === 'flashcard' && <Mazzetto flashcard={esempi.flashcard} apri={apriPagina} />}
-            {quale === 'quiz' && <QuizDaFare quiz={esempi.quiz} apri={apriPagina} />}
+            <ContestoPreferenze value={{ preferenze, preferisci, errore: '' }}>
+              <AreaLettura titolo={VOCI.find((voce) => voce.valore === quale)!.testo}>
+                {quale === 'domanda' && (
+                  <Risposta domanda={esempi.domanda.domanda} risposta={esempi.domanda} apri={apriPagina} />
+                )}
+                {quale === 'mappa' && <MappaConcettuale mappa={esempi.mappa} apri={apriPagina} />}
+                {quale === 'schema' && <SchemaPunti schema={esempi.schema} apri={apriPagina} />}
+                {quale === 'flashcard' && <Mazzetto flashcard={esempi.flashcard} apri={apriPagina} />}
+                {quale === 'quiz' && <QuizDaFare quiz={esempi.quiz} apri={apriPagina} />}
+              </AreaLettura>
+            </ContestoPreferenze>
           </div>
           <p className="fonte">
             The reading is adapted from Wikipedia and available under{' '}

@@ -8,6 +8,7 @@ import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three
 import type { Avatar } from './api.ts'
 import { ACCESSORI_PRONTI, CAPELLI, COLORI_CAPELLI, PELLI } from './aspetto.ts'
 import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
+import { useCalma } from './schermo.ts'
 
 // ---------- Colori ----------
 
@@ -306,14 +307,6 @@ function Striscione({ testo }: { testo: string }) {
 
 // ---------- Movimento ----------
 
-/** true se la persona ha chiesto meno animazioni, nel sistema o nelle nostre impostazioni. */
-function vuoleCalma(calma: boolean | undefined): boolean {
-  if (calma === true || document.documentElement.dataset.calma === 'si') {
-    return true
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 /** Porta le giunture verso la posa, un po' a ogni fotogramma. */
 function avvicina(pezzi: Pezzi, posa: Posa, secondi: number, calma: boolean) {
   const rapidita = calma ? 1000 : 11
@@ -353,6 +346,11 @@ function vivi(pezzi: Pezzi, tempo: number, respiro: number, voce: number, salta:
   pezzi.corpo.position.y = salta ? Math.abs(Math.sin(tempo * 6)) * 0.09 : 0
 }
 
+/** Chi non deve muoversi resta in piedi con gli occhi aperti, anche se stava saltando un attimo prima. */
+function fermati(pezzi: Pezzi) {
+  vivi(pezzi, 1, 0, 0, false)
+}
+
 function chiudiOcchi(pezzi: Pezzi) {
   pezzi.occhi.scale.y = 0.1
 }
@@ -372,7 +370,7 @@ export interface ProprietaAvatar {
   gesto?: Gesto | null
   inMano?: InMano | null
   volume?: () => number // quanto forte parla adesso, da 0 a 1
-  calma?: boolean // meno animazioni
+  calma?: boolean // fermo anche se la persona non l'ha chiesto: serve per le foto
 }
 
 export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }: ProprietaAvatar) {
@@ -386,7 +384,7 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
     return monta(scene, JSON.parse(descrizione))
   }, [modelli, descrizione])
 
-  const [fermo] = useState(() => vuoleCalma(calma))
+  const fermo = useCalma() || calma === true
   const [anticipo] = useState(() => Math.random() * 10) // così non respirano tutti insieme
   const tenuto = useRef<Group>(null)
   const inizio = useRef<number | null>(null) // quando ha cominciato a tirare fuori quello che ha in mano
@@ -438,7 +436,9 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
     apertura.current = MathUtils.damp(apertura.current, voce, voce > apertura.current ? 30 : 12, secondi)
     muoviBocca(pezzi, apertura.current)
 
-    if (!fermo) {
+    if (fermo) {
+      fermati(pezzi)
+    } else {
       vivi(pezzi, tempo, Math.sin(tempo * 1.9) * 0.008, apertura.current, gesto === 'festeggia')
     }
 
@@ -540,7 +540,7 @@ function usePezzi(indirizzo: string): Pezzi {
 
 export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
   const pezzi = usePezzi(modelloMascotte(livello))
-  const [fermo] = useState(() => vuoleCalma(calma))
+  const fermo = useCalma() || calma === true
   const dorme = livello === 0
 
   useFrame(({ clock }, passati) => {
@@ -566,7 +566,9 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
     }
     avvicina(pezzi, posa, secondi, fermo)
     muoviBocca(pezzi, !dorme && (livello > 3 || gesto) ? 0.7 : 0)
-    if (!fermo) {
+    if (fermo) {
+      fermati(pezzi)
+    } else {
       const respiro = dorme ? Math.sin(tempo * 1.1) * 0.02 : Math.sin(tempo * 1.9) * 0.008
       vivi(pezzi, tempo, respiro, 0, gesto === 'festeggia')
     }
@@ -595,7 +597,7 @@ interface ProprietaMascotteGruppo {
 /** La mascotte scelta da un gruppo: stessi nomi dei pezzi di Sid, quindi stesse pose. */
 export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMascotteGruppo) {
   const pezzi = usePezzi(indirizzoModello('gruppo_' + quale))
-  const [fermo] = useState(() => vuoleCalma(calma))
+  const fermo = useCalma() || calma === true
   const dorme = livello === 0
 
   useFrame(({ clock }, passati) => {
@@ -614,7 +616,9 @@ export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMasc
     }
     avvicina(pezzi, posa, Math.min(passati, 0.1), fermo)
     muoviBocca(pezzi, gesto ? 0.7 : 0)
-    if (!fermo) {
+    if (fermo) {
+      fermati(pezzi)
+    } else {
       vivi(pezzi, tempo, Math.sin(tempo * 1.9) * 0.008, 0, gesto === 'festeggia')
     }
     if (dorme) {

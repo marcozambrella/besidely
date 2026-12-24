@@ -1,4 +1,5 @@
-/* Risposte, mappe, schemi, flashcard e quiz. Sul computer la mappa va da sinistra a destra, sul telefono dall'alto in basso */
+/* Risposte, mappe, schemi, flashcard e quiz: stanno dentro un'AreaLettura, che sceglie colori, spazi e larghezza.
+   Sul computer la mappa va da sinistra a destra, sul telefono dall'alto in basso */
 
 .pagina {
   display: inline-block;
@@ -20,7 +21,7 @@
 .scambio {
   display: grid;
   gap: 1rem;
-  max-width: 46rem;
+  font-size: 1.15rem;
 }
 .domanda {
   justify-self: end;
@@ -36,14 +37,15 @@
   padding: 1.2rem 1.4rem 1.4rem;
   border: 2px solid var(--inchiostro);
   border-radius: 1.2rem 1.2rem 1.2rem 0.3rem;
-  font-size: 1.15rem;
-  background: #fff;
+  background: var(--lettura-foglio);
 }
 .risposta blockquote {
   margin: 0;
   padding: 0.7rem 1rem 0.8rem;
   border-radius: 0.7rem;
+  max-width: var(--larghezza);
   font-size: 1rem;
+  color: #1d2b33;
   background: #ffe9b0;
 }
 
@@ -116,7 +118,7 @@
   background: rgb(255 255 255 / 0.16);
 }
 .concetto .pagina:hover {
-  color: var(--inchiostro);
+  color: #1d2b33;
   background: var(--sole);
 }
 .concetto.ripetuto {
@@ -126,11 +128,11 @@
 }
 .mappa > ul > li > .concetto {
   font: 400 1.25rem/1.2 var(--titoli);
-  color: var(--inchiostro);
+  color: #1d2b33;
   background: var(--sole);
 }
 .mappa > ul > li > .concetto .pagina {
-  color: var(--inchiostro);
+  color: #1d2b33;
   background: rgb(0 0 0 / 0.1);
 }
 /* il pezzetto di linea tra un concetto e i suoi figli */
@@ -166,6 +168,7 @@
 .schema ul {
   display: grid;
   gap: 0.5rem;
+  max-width: var(--larghezza);
   padding-left: 1rem;
   border-left: 0.3rem solid var(--sole);
 }
@@ -202,7 +205,7 @@
   border-radius: 1.2rem;
   font: 400 1.5rem/1.3 var(--titoli);
   text-align: center;
-  background: #fff;
+  background: var(--lettura-foglio);
   box-shadow:
     0 0 0 2px var(--inchiostro),
     0 0.45rem 0 2px var(--inchiostro);
@@ -212,7 +215,8 @@
   font: 700 0.95rem/1.4 var(--testi);
 }
 .faccia.retro {
-  font: 700 1.2rem/1.5 var(--testi);
+  font: 700 1.2rem / var(--interlinea) var(--testi);
+  color: #1d2b33;
   background: var(--sole);
   transform: rotateY(180deg);
 }
@@ -229,7 +233,7 @@
   display: grid;
   gap: 0.9rem;
   justify-items: start;
-  max-width: 46rem;
+  max-width: calc(var(--larghezza) + 4rem);
 }
 .quiz h3 {
   font: 400 1.5rem/1.3 var(--titoli);
@@ -249,13 +253,14 @@
   padding: 0.6rem 1.1rem;
   border: 2px solid var(--inchiostro);
   border-radius: 0.9rem;
-  font: 700 1.05rem/1.35 var(--testi);
+  font: 700 1.05rem / var(--interlinea) var(--testi);
   text-align: left;
   color: var(--inchiostro);
-  background: #fff;
+  background: var(--lettura-foglio);
   cursor: pointer;
 }
 .quiz li button:hover:not(:disabled) {
+  color: #1d2b33;
   background: #ffe9b0;
 }
 .quiz li button:disabled {

@@ -55,6 +55,7 @@ import {
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
 import { useStretto } from './schermo.ts'
+import './Lettura.css'
 import './Stanza.css'
 
 type Sessione = ReturnType<typeof useSessione>
@@ -305,7 +306,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
 
 // ---------- La stanza ----------
 
-type Palco = 'luogo' | 'lavagna' | 'schermo'
+type Palco = 'luogo' | 'lavagna' | 'schermo' | 'scopo'
 type Pannello = 'persone' | 'chat' | 'studio' | 'chiama'
 type Cassetto = 'mostra' | 'reagisci'
 
@@ -335,6 +336,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [palco, setPalco] = useState<Palco>('luogo')
   const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
+  const [scopo, setScopo] = useState('') // la cosa sola da fare, nella vista per concentrarsi
   const [problema, setProblema] = useState('')
   const [chatLetta, setChatLetta] = useState(0)
   const [esco, setEsco] = useState(false)
@@ -348,7 +350,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
     setSchermoVisto(schermoDi)
-    if (schermoDi !== null && schermoDi !== io) {
+    if (schermoDi !== null && schermoDi !== io && palco !== 'scopo') {
       apriVista('schermo')
     }
     if (schermoDi === null && palco === 'schermo') {
@@ -372,10 +374,13 @@ export default function Stanza(proprieta: ProprietaStanza) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [collegamento])
 
-  /** Su uno schermo stretto lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro. */
+  /**
+   * Su uno schermo stretto lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
+   * Chi si vuole concentrare chiude il pannello sempre.
+   */
   function apriVista(nuova: Palco) {
     setPalco(nuova)
-    if (stretto && nuova !== 'luogo') {
+    if (nuova === 'scopo' || (stretto && nuova !== 'luogo')) {
       apriPannello(null)
     }
   }
@@ -435,6 +440,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const viste: Voce<Palco>[] = [
     { valore: 'luogo', nome: 'Room' },
     { valore: 'lavagna', nome: 'Board' },
+    { valore: 'scopo', nome: 'Focus' },
   ]
   if (schermoDi !== null) {
     viste.push({ valore: 'schermo', nome: 'Screen' })
@@ -447,9 +453,15 @@ export default function Stanza(proprieta: ProprietaStanza) {
     { valore: 'chiama', nome: 'Invite' },
   ]
   const comune = { stanza, stato, io, ioPersona }
+  const conVideo = chiamata.schermo !== null || Object.keys(chiamata.video).length > 0 // spegne i filtri di colore
 
   return (
-    <div className="stanza" data-luogo={stato.luogo} data-lato={pannello === null ? 'chiuso' : 'aperto'}>
+    <div
+      className="stanza"
+      data-luogo={stato.luogo}
+      data-lato={pannello === null ? 'chiuso' : 'aperto'}
+      data-video={conVideo ? '' : undefined}
+    >
       <Panorama luogo={stato.luogo} />
 
       <header className="stanza-testata">
@@ -474,7 +486,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
       <main>
         <section className="stanza-palco" aria-label="View">
           {palco === 'luogo' && <Scena {...comune} posti={posti} suInvita={() => apriPannello('chiama')} />}
-          {palco !== 'luogo' && <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />}
+          {palco === 'scopo' && <UnaCosaSola scopo={scopo} suScopo={setScopo} />}
+          {(palco === 'lavagna' || palco === 'schermo') && (
+            <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />
+          )}
         </section>
 
         <section className="stanza-lato" aria-label="Panel">
@@ -904,6 +919,22 @@ function NelLuogo({ stanza, stato, posti }: ProprietaScena) {
         ))}
       </div>
     </>
+  )
+}
+
+/** La vista per concentrarsi: via le persone, le reazioni e il pannello. Il tempo resta in alto. */
+function UnaCosaSola({ scopo, suScopo }: { scopo: string; suScopo: (scopo: string) => void }) {
+  return (
+    <label className="cartellino stanza-scopo">
+      One thing at a time. What are you working on?
+      <textarea
+        rows={2}
+        value={scopo}
+        maxLength={60}
+        placeholder="Read pages 12 to 20"
+        onChange={(evento) => suScopo(evento.target.value)}
+      />
+    </label>
   )
 }
 
@@ -1709,6 +1740,15 @@ function Prepara({ stanza, conQuiz, prova }: { stanza: StanzaAperta; conQuiz: bo
   )
 }
 
+/** Domande e carte: sfondo, spazi e misura sono quelli scelti nelle impostazioni di lettura. */
+function TestoDaStudiare({ children }: { children: ReactNode }) {
+  return (
+    <div className="lettura">
+      <div className="stanza-studio lettura-testo">{children}</div>
+    </div>
+  )
+}
+
 function PannelloQuiz({
   stanza,
   stato,
@@ -1757,7 +1797,7 @@ function PannelloQuiz({
       {ferma && guido && <Prepara stanza={stanza} conQuiz prova={prova} />}
       {ferma && <p>{gioco.totale === 0 ? 'No questions yet.' : gioco.totale + ' questions ready.'}</p>}
       {domanda !== null && (
-        <div className="stanza-studio">
+        <TestoDaStudiare>
           <p>
             Question {numero} of {gioco.totale}
             {diChi}
@@ -1782,7 +1822,7 @@ function PannelloQuiz({
             {esito === null && gioco.hanno_risposto.length + ' of ' + stato.persone.length + ' answered'}
             {esito !== null && esito.spiegazione}
           </p>
-        </div>
+        </TestoDaStudiare>
       )}
       {aSquadre && (
         <p className="stanza-punteggio">
@@ -1849,7 +1889,7 @@ function PannelloCarte({
       {ferma && ioPersona.ruolo !== 'student' && <Prepara stanza={stanza} conQuiz={false} prova={prova} />}
       {ferma && <p>{gioco.totale === 0 ? 'No cards yet.' : gioco.totale + ' cards ready.'}</p>}
       {carta !== null && (
-        <div className="stanza-studio">
+        <TestoDaStudiare>
           <p>
             Card {gioco.numero} of {gioco.totale}
           </p>
@@ -1882,7 +1922,7 @@ function PannelloCarte({
               ))}
             </div>
           )}
-        </div>
+        </TestoDaStudiare>
       )}
     </div>
   )
