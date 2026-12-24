@@ -1,0 +1,95 @@
+// Le scene 3D piccole che stanno dentro le pagine: luci, inquadratura e personaggi.
+// Si caricano a parte: three.js pesa, e la pagina deve comparire prima di lui.
+import { Suspense } from 'react'
+import type { ReactNode } from 'react'
+import { Canvas, useThree } from '@react-three/fiber'
+import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
+import { NeutralToneMapping } from 'three'
+import { Avatar3D } from './Avatar3D.tsx'
+import type { Avatar } from './api.ts'
+
+/** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
+export function Luci() {
+  return (
+    <>
+      <Environment resolution={64} environmentIntensity={0.65}>
+        <color attach="background" args={['#d9d4cc']} />
+        <Lightformer intensity={2} position={[0, 4, 4]} scale={10} />
+      </Environment>
+      <directionalLight
+        position={[-3, 6, 6]}
+        intensity={2.2}
+        color="#fff6ea"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-3}
+        shadow-camera-right={3}
+        shadow-camera-top={3}
+        shadow-camera-bottom={-2}
+        shadow-normalBias={0.03}
+      />
+    </>
+  )
+}
+
+const LONTANANZA = 9
+
+/** Fa entrare nella tela lo spazio chiesto, con i piedi sempre vicino al bordo in basso. */
+function Inquadra({ largo, alto }: { largo: number; alto: number }) {
+  const misure = useThree((stato) => stato.size)
+  const visibile = Math.max(alto, (largo * misure.height) / misure.width)
+  return (
+    <PerspectiveCamera
+      makeDefault
+      fov={(Math.atan(visibile / 2 / LONTANANZA) * 360) / Math.PI}
+      position={[0, visibile / 2 + 0.55, LONTANANZA]}
+      rotation={[-Math.atan(0.67 / LONTANANZA), 0, 0]}
+    />
+  )
+}
+
+/** Una tela trasparente con dentro i personaggi. `largo` e `alto` sono in metri di scena: un avatar è alto 1,6. */
+export function Vetrina({ largo, alto, children }: { largo: number; alto: number; children: ReactNode }) {
+  return (
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ toneMapping: NeutralToneMapping }} aria-hidden="true">
+      <Inquadra largo={largo} alto={alto} />
+      <Luci />
+      <Suspense fallback={null}>{children}</Suspense>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[12, 0.8]} />
+        <shadowMaterial opacity={0.4} />
+      </mesh>
+    </Canvas>
+  )
+}
+
+const MAYA: Avatar = {
+  pelle: 'bruna',
+  capelli: 'codini',
+  colore_capelli: 'nero',
+  corpo: '#D3A24C',
+  maniche: '#F3E7D3',
+}
+const THEO: Avatar = {
+  pelle: 'chiara',
+  capelli: 'ciuffo',
+  colore_capelli: 'rame',
+  corpo: '#6C8468',
+  viso: 'occhiali_tondi',
+}
+const AMIRA: Avatar = { pelle: 'olivastra', capelli: 'velo', colore_capelli: '#C78C84', corpo: '#2F6166' }
+
+/** I tre che accolgono chi arriva: quella in mezzo tiene il cartello. */
+export default function Benvenuto({ frase }: { frase: string }) {
+  return (
+    <Vetrina largo={3.3} alto={2.35}>
+      <group position={[-1.08, 0, -0.1]} rotation={[0, 0.25, 0]}>
+        <Avatar3D avatar={THEO} />
+      </group>
+      <Avatar3D avatar={MAYA} inMano={{ cosa: 'cartello', testo: frase }} />
+      <group position={[1.08, 0, -0.1]} rotation={[0, -0.25, 0]}>
+        <Avatar3D avatar={AMIRA} gesto="saluta" />
+      </group>
+    </Vetrina>
+  )
+}

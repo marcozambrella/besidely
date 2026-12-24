@@ -1,111 +1,666 @@
+/* L'aspetto di tutto il sito: caratteri, colori, pulsanti, campi, insegne e ripiani.
+   Ogni schermata ha poi un suo file con le poche cose che servono solo a lei. */
+
+@font-face {
+  font-family: Caprasimo;
+  src: url('/font/Caprasimo-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Zen Maru';
+  font-weight: 700;
+  src: url('/font/ZenMaruGothic-700.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Zen Maru';
+  font-weight: 900;
+  src: url('/font/ZenMaruGothic-900.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: OpenDyslexic;
+  src: url('/font/OpenDyslexic-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  --inchiostro: #1d2b33;
+  --inchiostro-scuro: #0d161b;
+  --carta: #fff8e7;
+  --carta-scura: #efe2c6;
+  --sole: #ffc94d;
+  --blu: #1e4a7a;
+  --blu-scuro: #123253;
+  --verde: #1f6b52;
+  --rosso: #a3341f;
+  --rosso-scuro: #6f2011;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  --titoli: Caprasimo, Georgia, serif;
+  --testi: 'Zen Maru', system-ui, sans-serif;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  font: 700 1rem/1.5 var(--testi);
+  color: var(--inchiostro);
+  -webkit-text-size-adjust: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+/* Il carattere per chi è dislessico, scelto nel profilo */
+:root[data-carattere='dislessia'] {
+  --titoli: OpenDyslexic, system-ui, sans-serif;
+  --testi: OpenDyslexic, system-ui, sans-serif;
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  background: var(--carta);
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
+:is(h1, h2, h3, p, ul, ol, dl, dd, fieldset, figure) {
   margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+:is(h1, h2, h3, legend) {
+  font: 400 1.5rem/1.15 var(--titoli);
+  text-wrap: balance;
+}
+a {
+  color: inherit;
+}
+img {
+  display: block;
 }
 
-code,
-.counter {
-  font-family: var(--mono);
+/* Un bordo chiaro e uno scuro: si vede su qualunque sfondo */
+:focus-visible {
+  outline: 3px solid var(--sole);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--inchiostro);
+}
+
+.nascosto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Pulsanti ---------- */
+
+.bottone {
+  --fondo: var(--blu);
+  --sotto: var(--blu-scuro);
   display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.9rem;
+  padding: 0.35rem 1.2rem;
+  border: 0;
+  border-radius: 0.75rem;
+  font: 900 1.05rem/1.2 var(--testi);
+  color: #fff;
+  background: var(--fondo);
+  box-shadow: 0 0.28rem 0 var(--sotto);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+.bottone:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.bottone:active:not(:disabled) {
+  transform: translateY(0.2rem);
+  box-shadow: 0 0.08rem 0 var(--sotto);
+}
+.bottone:focus-visible {
+  box-shadow: 0 0 0 7px var(--inchiostro);
+}
+.bottone:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.bottone.chiaro {
+  --fondo: var(--carta);
+  --sotto: #b7a783;
+  color: var(--inchiostro);
+  border: 2px solid var(--inchiostro);
+}
+.bottone.sole {
+  --fondo: var(--sole);
+  --sotto: #b27c10;
+  color: var(--inchiostro);
+}
+.bottone.rosso {
+  --fondo: var(--rosso);
+  --sotto: var(--rosso-scuro);
+}
+.bottone.piccolo {
+  min-height: 2.25rem;
+  padding: 0.2rem 0.8rem;
+  border-radius: 0.6rem;
+  font-size: 0.95rem;
 }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+/* Un pulsante che sembra una frase */
+.link {
+  padding: 0.35rem 0;
+  border: 0;
+  font: 900 1rem/1.4 var(--testi);
+  color: var(--blu);
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* ---------- Campi ---------- */
+
+.campo {
+  display: grid;
+  gap: 0.3rem;
+}
+.campo > :is(span, label) {
+  font-weight: 900;
+}
+.campo small,
+.aiuto {
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+:is(.campo input, .campo select, .campo textarea) {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.4rem 0.8rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 0.7rem;
+  font: 700 1.05rem/1.4 var(--testi);
+  color: var(--inchiostro);
+  background: #fffdf8;
+}
+.campo ::placeholder {
+  color: #66706f;
+}
+
+/* Scelte una accanto all'altra: pulsanti radio veri, vestiti da linguette */
+.scelta {
+  display: grid;
+  gap: 0.3rem;
+}
+.scelta legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+  font: 900 1rem/1.5 var(--testi);
+}
+.scelta > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.scelta label {
+  position: relative;
+  flex: 1 0 auto;
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.75rem;
+  border: 2px solid var(--inchiostro);
+  border-radius: 0.7rem;
+  background: #fffdf8;
+  cursor: pointer;
+}
+.scelta input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.scelta label:has(:checked) {
+  font-weight: 900;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.scelta label:has(:focus-visible) {
+  outline: 3px solid var(--sole);
+  box-shadow: 0 0 0 5px var(--inchiostro);
+}
+
+.errore {
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.7rem;
+  font-weight: 900;
+  color: #fff;
+  background: var(--rosso);
+}
+
+/* ---------- Cartellini e finestre ---------- */
+
+.cartellino {
+  padding: 1.4rem;
+  border-radius: 1.1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.4rem 0 rgb(0 0 0 / 0.28);
+}
+
+.finestra {
+  width: min(29rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  border: 0;
+  overflow: auto;
+}
+.finestra::backdrop {
+  background: rgb(13 22 27 / 0.62);
+}
+.finestra > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.finestra .corpo {
+  display: grid;
+  gap: 1.1rem;
+}
+.chiudi {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 0.7rem;
+  color: var(--inchiostro);
+  background: var(--carta-scura);
+  cursor: pointer;
+}
+.fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* ---------- La scena: il luogo in alto, sotto i ripiani ---------- */
+
+.scena {
+  --parete: #8b9678;
+  --ripiano: #b06f3f;
+  --fronte: #74401f;
+  --scritta: #fff4df;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  color: var(--scritta);
+  background: var(--parete);
+  overflow: hidden;
+}
+.scena[data-luogo='lofi'] {
+  --parete: #5e2b38;
+  --ripiano: #a2562c;
+  --fronte: #6a3018;
+  --scritta: #ffefd6;
+}
+.scena[data-luogo='gaming'] {
+  --parete: #18123e;
+  --ripiano: #8be3ff;
+  --fronte: #211d4e;
+  --scritta: #f6eeff;
+}
+.scena[data-luogo='colosseo'] {
+  --parete: #f0cda0;
+  --ripiano: #f7dcb0;
+  --fronte: #e2ae6c;
+  --scritta: #1d2b33;
+}
+.scena[data-luogo='parigi'] {
+  --parete: #a8ba84;
+  --ripiano: #f0dcb4;
+  --fronte: #d9b984;
+  --scritta: #1d2b33;
+}
+.scena[data-luogo='spagna'] {
+  --parete: #eed6b0;
+  --ripiano: #fbecd0;
+  --fronte: #e3c48f;
+  --scritta: #1d2b33;
+}
+.scena[data-luogo='washington'] {
+  --parete: #bcd4e2;
+  --ripiano: #fdfaf0;
+  --fronte: #ddd6c2;
+  --scritta: #1d2b33;
+}
+
+/* La foto del luogo: nitida in alto, sfocata e poi coperta dalla parete dove stanno le persone */
+.panorama {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -2; /* dietro i ripiani, che stanno a -1 */
+  height: max(62.5vw, 34rem);
+  background: var(--foto) center top / cover;
+}
+.panorama::before {
+  content: '';
+  position: absolute;
+  inset: -1.5rem;
+  background: inherit;
+  filter: blur(14px);
+  -webkit-mask: linear-gradient(transparent 11rem, #000 17rem);
+  mask: linear-gradient(transparent 11rem, #000 17rem);
+}
+.panorama::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 12rem, var(--parete) 21rem);
+}
+
+/* ---------- Insegna e navigazione ---------- */
+
+.testata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1.5rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
+}
+.insegna {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 3.6rem;
+  padding: 0.5rem 1.2rem 0.6rem;
+  border-radius: 1rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+}
+.insegna h1 {
+  font-size: 1.9rem;
+}
+.insegna .chiudi {
+  margin-left: -0.6rem;
+  background: var(--carta);
+}
+.navigazione {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-radius: 1rem;
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+}
+.navigazione a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.9rem;
+  padding: 0 1rem;
+  border-radius: 0.75rem;
+  font-weight: 900;
+  color: var(--carta);
+  text-decoration: none;
+}
+.navigazione a:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.navigazione a[aria-current='page'] {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.navigazione svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* ---------- Ripiani: ogni persona è un pupazzetto, il nome sta sulla fascia sotto ---------- */
+
+.mensola {
+  --figura: 14rem;
+  --asse: 0.9rem;
+  --nomi: 5.6rem;
+  --riga: calc(var(--figura) + var(--asse) + var(--nomi));
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  grid-auto-rows: var(--riga);
+  align-content: start;
+  padding: 2.5rem max(1.5rem, calc((100% - 78rem) / 2)) 1rem;
+}
+/* gli assi vanno da un bordo all'altro dello schermo, anche dove non c'è nessuno */
+.mensola::before {
+  content: '';
+  position: absolute;
+  inset: calc(2.5rem + var(--figura)) 0 0;
+  z-index: -1;
+  background:
+    linear-gradient(
+        var(--ripiano) 0 calc(var(--asse) - 3px),
+        rgb(0 0 0 / 0.28) calc(var(--asse) - 3px) var(--asse),
+        transparent var(--asse) calc(100% - 3rem),
+        rgb(0 0 0 / 0.1)
+      )
+      0 0 / 100% var(--riga),
+    var(--fronte);
+}
+.posto {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--figura) var(--asse) var(--nomi);
+  min-width: 0;
+  text-align: center;
+}
+.posto .figura {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  min-height: 0;
+}
+/* l'ombra che tiene la figura appoggiata */
+.posto .figura::before {
+  content: '';
+  position: absolute;
+  bottom: -0.35rem;
+  width: 7.5rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.3);
+  filter: blur(4px);
+}
+.posto .etichetta {
+  grid-row: 3;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.4rem 0;
+  min-width: 0;
+}
+.posto .nome {
+  max-width: 100%;
+  font-size: 1.15rem;
+  font-weight: 900;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.posto .stato {
+  max-width: 100%;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+/* tutto il posto si può toccare, non solo il nome */
+.posto .apri {
+  position: static;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.posto .apri::after {
+  content: '';
+  position: absolute;
+  inset: 0 0.4rem;
+  border-radius: 1rem;
+}
+.posto .apri:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.posto .apri:focus-visible::after {
+  outline: 3px solid var(--sole);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 7px var(--inchiostro);
+}
+.posto .ritratto {
+  transition: transform 0.18s;
+  transform-origin: bottom;
+}
+.posto:has(.apri:hover) .ritratto {
+  transform: scale(1.05) rotate(-1.5deg);
+}
+
+.ritratto {
+  width: calc(var(--alta, 14rem) * 0.78);
+  height: var(--alta, 14rem);
+  object-fit: contain;
+  object-position: bottom;
+}
+/* finché la foto non è pronta */
+.ritratto.vuoto {
+  display: grid;
+  place-items: center;
+  width: 5rem;
+  height: 5rem;
+  border-radius: 50%;
+  font: 400 2.4rem/1 var(--titoli);
+  color: var(--inchiostro);
+  background: var(--carta-scura);
+}
+
+.fiamma {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.fiamma svg {
+  overflow: visible;
+}
+
+/* ---------- Telefono ---------- */
+
+@media (max-width: 46rem) {
+  .testata {
+    padding: 1rem 1rem 0;
+  }
+  .insegna {
+    min-height: 3.1rem;
+    padding: 0.4rem 1rem 0.5rem;
+  }
+  .insegna h1 {
+    font-size: 1.5rem;
+  }
+  .navigazione {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    justify-content: space-around;
+    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
+    border-radius: 1.1rem 1.1rem 0 0;
+    box-shadow: 0 -0.25rem 0 rgb(0 0 0 / 0.25);
+  }
+  .navigazione a {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    min-height: 3.2rem;
+    padding: 0 0.3rem;
+    font-size: 0.85rem;
+  }
+  .panorama {
+    height: 24rem;
+  }
+  .panorama::before {
+    -webkit-mask: linear-gradient(transparent 7rem, #000 11rem);
+    mask: linear-gradient(transparent 7rem, #000 11rem);
+  }
+  .panorama::after {
+    background: linear-gradient(transparent 8rem, var(--parete) 16rem);
+  }
+  .mensola {
+    --figura: 10.5rem;
+    --nomi: 5.4rem;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    padding: 1.5rem 0.5rem 5.5rem;
+  }
+  .mensola::before {
+    inset: calc(1.5rem + var(--figura)) 0 0;
+  }
+  .posto .ritratto {
+    --alta: 10.5rem;
+  }
+  .posto .nome {
+    font-size: 1.05rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+:root[data-calma='si'] * {
+  transition: none !important;
+}
+
+/* ---------- Mentre il server si sveglia ---------- */
+
+.risveglio {
+  display: grid;
+  gap: 1rem;
+  place-content: center;
+  justify-items: center;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  text-align: center;
+}
+.risveglio h1 {
+  font-size: 2.6rem;
+}
+.risveglio p {
+  max-width: 24rem;
 }

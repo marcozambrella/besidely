@@ -19,6 +19,9 @@ export class ErroreServer extends Error {
 
 const POSTO_TOKEN = 'besidely_token'
 
+/** Evento della finestra: il server non riconosce più l'accesso e il sito torna alla pagina per entrare. */
+export const ACCESSO_SCADUTO = 'accesso-scaduto'
+
 // il token vive in questa variabile: localStorage può essere vietato dal browser e serve solo a ritrovarlo dopo
 let token: string | null = null
 try {
@@ -80,6 +83,7 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
   }
   if (dati.detail.codice === 'accesso_scaduto') {
     salvaToken(null)
+    window.dispatchEvent(new Event(ACCESSO_SCADUTO))
   }
   throw new ErroreServer(dati.detail.codice, dati.detail.messaggio)
 }
