@@ -85,7 +85,8 @@ UMORI_MASCOTTE = ["assonnato", "sereno", "contento", "allegro", "entusiasta", "r
 
 TABELLE = [
     # stato: aperta | finita. "monete" sono quelle dei minuti, "monete_extra" quelle in più del moltiplicatore:
-    # si pagano quando la sessione finisce
+    # si pagano quando la sessione finisce. Le colonne "certi" e "certe" sono il conto all'ultima risposta a
+    # "Still here?": chi non risponde alla prossima torna a quello, vedi `togli_tempo`
     """CREATE TABLE IF NOT EXISTS sessioni (
         id TEXT PRIMARY KEY,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
@@ -98,6 +99,9 @@ TABELLE = [
         secondi INTEGER NOT NULL DEFAULT 0,
         monete INTEGER NOT NULL DEFAULT 0,
         monete_extra INTEGER NOT NULL DEFAULT 0,
+        secondi_certi INTEGER NOT NULL DEFAULT 0,
+        monete_certe INTEGER NOT NULL DEFAULT 0,
+        extra_certe INTEGER NOT NULL DEFAULT 0,
         in_gruppo INTEGER NOT NULL DEFAULT 0,
         stato TEXT NOT NULL DEFAULT 'aperta',
         riepilogo TEXT NOT NULL DEFAULT ''
@@ -359,6 +363,10 @@ def mascotte(streak: int) -> dict:
 
 # --- Tempo e monete di una sessione ---
 
+# (codice della stanza, id utente) di chi non ha risposto a "Still here?": il suo tempo non conta finché non torna.
+# Lo tiene aggiornato stanze.py
+assenti: set[tuple[str, str]] = set()
+
 
 def monete_dei_minuti(minuti: int) -> dict:
     """Quanto valgono in tutto i primi minuti di una giornata: una moneta l'uno, più quelle del moltiplicatore."""
@@ -427,6 +435,8 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
     if passati < 0 or passati > SECONDI_BUCO:
         # computer sospeso o connessione caduta: quel tempo non si conta
         passati = 0
+    if (sessione["codice_stanza"], utente["id"]) in assenti:
+        passati = 0
 
     oggi = oggi_di(utente)
     prima = secondi_del_giorno(db, utente["id"], oggi)
@@ -463,6 +473,52 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
             "UPDATE giorni SET stato = 'studiato' WHERE id_utente = ? AND giorno = ?",
             (utente["id"], oggi.isoformat()),
         )
+
+
+def sessioni_nella_stanza(db: Database, codice_stanza: str, id_utente: str) -> list[dict]:
+    """Quelle ancora aperte: è al massimo una. Va chiamata dopo blocca_utente."""
+    return db.leggi_tutti(
+        "SELECT * FROM sessioni WHERE id_utente = ? AND codice_stanza = ? AND stato = 'aperta'",
+        (id_utente, codice_stanza),
+    )
+
+
+def conferma_tempo(codice_stanza: str, id_utente: str) -> None:
+    """Ha risposto a "Still here?": minuti e monete fino a qui restano suoi, anche se alla prossima non risponde."""
+    with Database() as db:
+        utente = blocca_utente(db, id_utente)
+        for sessione in sessioni_nella_stanza(db, codice_stanza, id_utente):
+            conta_tempo(db, utente, sessione)
+            db.esegui(
+                """UPDATE sessioni SET secondi_certi = secondi, monete_certe = monete, extra_certe = monete_extra
+                   WHERE id = ?""",
+                (sessione["id"],),
+            )
+
+
+def togli_tempo(codice_stanza: str, id_utente: str) -> None:
+    """Non ha risposto a "Still here?": via minuti e monete dall'ultima risposta.
+
+    Il giorno resta studiato, e con lui le streak. Le sessioni già finite e pagate non si toccano.
+    """
+    with Database() as db:
+        utente = blocca_utente(db, id_utente)
+        for sessione in sessioni_nella_stanza(db, codice_stanza, id_utente):
+            da_togliere = sessione["secondi"] - sessione["secondi_certi"]
+            db.esegui(
+                """UPDATE sessioni SET secondi = secondi_certi, monete = monete_certe, monete_extra = extra_certe
+                   WHERE id = ?""",
+                (sessione["id"],),
+            )
+            # a cavallo della mezzanotte una parte era stata contata ieri
+            oggi = oggi_di(utente)
+            for giorno in [oggi, oggi - timedelta(days=1)]:
+                tolti = min(da_togliere, secondi_del_giorno(db, id_utente, giorno))
+                db.esegui(
+                    "UPDATE giorni SET secondi = secondi - ? WHERE id_utente = ? AND giorno = ?",
+                    (tolti, id_utente, giorno.isoformat()),
+                )
+                da_togliere = da_togliere - tolti
 
 
 def studiato_oggi(db: Database, utente: dict) -> bool:
