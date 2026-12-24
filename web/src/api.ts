@@ -862,7 +862,8 @@ export interface PersonaStanza {
   mostra: CosaMostrata | null
   collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
   in_chiamata: boolean
-  rispondi_entro: string | null // ora entro cui rispondere a "Still here?", poi si esce dalla chiamata
+  rispondi_entro: string | null // ora entro cui rispondere a "Still here?"
+  assente: boolean // non ha risposto: è fuori dalla chiamata e il suo tempo non conta, finché non manda `ci_sono`
 }
 
 export interface StatoStanza {

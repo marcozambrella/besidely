@@ -580,9 +580,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
         )}
       </footer>
 
-      {ioPersona.rispondi_entro !== null && chiamata.stato === 'accesa' && (
+      {(ioPersona.rispondi_entro !== null || ioPersona.assente) && (
         <AncoraQui
           entro={ioPersona.rispondi_entro}
+          inChiamata={chiamata.stato === 'accesa'}
           scarto={stanza.scarto}
           suRisposta={() => stanza.invia('ci_sono', {})}
         />
@@ -712,23 +713,34 @@ function secondiFinoA(ora: string, scarto: number): number {
   return Math.max(0, (Date.parse(ora) - Date.now() - scarto) / 1000)
 }
 
-/** Ogni 45 minuti di chiamata il server chiede se c'è ancora qualcuno: i minuti di voce gratis sono contati. */
-function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () => void }) {
+interface ProprietaAncoraQui {
+  entro: string | null // null = non ha risposto in tempo
+  inChiamata: boolean
+  scarto: number
+  suRisposta: () => void
+}
+
+/** Ogni 45 minuti il server chiede a tutti se ci sono ancora. Senza risposta il tempo smette di contare. */
+function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui) {
   const finestra = useRef<HTMLDialogElement>(null)
   useSecondi()
 
   useEffect(() => {
     const aperta = finestra.current!
     aperta.showModal()
-    suona(NOTE_CI_SEI)
-    const richiamo = setInterval(() => suona(NOTE_CI_SEI), PAUSA_CI_SEI)
-    return () => {
-      clearInterval(richiamo)
-      aperta.close()
-    }
+    return () => aperta.close()
   }, [])
 
-  const mancano = secondiFinoA(proprieta.entro, proprieta.scarto)
+  const chiede = entro !== null
+  useEffect(() => {
+    if (!chiede) {
+      return
+    }
+    suona(NOTE_CI_SEI)
+    const richiamo = setInterval(() => suona(NOTE_CI_SEI), PAUSA_CI_SEI)
+    return () => clearInterval(richiamo)
+  }, [chiede])
+
   return (
     <dialog
       ref={finestra}
@@ -736,16 +748,26 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
       aria-labelledby="ancora-qui"
       onCancel={(evento) => {
         evento.preventDefault() // anche chi preme Esc è qui
-        proprieta.suRisposta()
+        suRisposta()
       }}
     >
-      <h2 id="ancora-qui">Still here?</h2>
-      <p>Free call minutes are limited, so we check now and then.</p>
-      <p>
-        The call closes for you in <strong>{orologio(mancano)}</strong>. You stay in the room.
-      </p>
-      <button type="button" className="bottone sole" autoFocus onClick={proprieta.suRisposta}>
-        I'm here
+      {entro !== null ? (
+        <>
+          <h2 id="ancora-qui">Still here?</h2>
+          <p>
+            Answer in <strong>{orologio(secondiFinoA(entro, scarto))}</strong> to keep the coins since the
+            last check. Your streak is safe either way.
+          </p>
+          {inChiamata && <p>Without an answer the call closes for you too.</p>}
+        </>
+      ) : (
+        <>
+          <h2 id="ancora-qui">Your coins are paused</h2>
+          <p>We asked and got no answer, so time stopped counting. Your day and your streak are safe.</p>
+        </>
+      )}
+      <button type="button" className="bottone sole" autoFocus onClick={suRisposta}>
+        {chiede ? "I'm here" : "I'm back"}
       </button>
     </dialog>
   )
@@ -863,6 +885,9 @@ function comeSta(stato: StatoStanza, persona: PersonaStanza): string {
   if (!persona.collegato) {
     return 'Reconnecting…'
   }
+  if (persona.assente) {
+    return 'Away'
+  }
   if (persona.mano_alzata) {
     return 'Hand up, ' + ORDINE[stato.coda_mani.indexOf(persona.id)]
   }
@@ -887,7 +912,7 @@ function chiSpiegaAdesso(stato: StatoStanza): string | null {
 function comeAvatar(stanza: StanzaAperta, persona: PersonaStanza): ProprietaAvatar {
   return {
     avatar: persona.avatar,
-    dorme: !persona.collegato, // gli si tiene il posto: si addormenta lì
+    dorme: !persona.collegato || persona.assente, // gli si tiene il posto: si addormenta lì
     mano: persona.mano_alzata,
     gesto: gestoDi(stanza.reazioni, persona.id),
     inMano: cosaHaInMano(stanza, persona),
