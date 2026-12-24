@@ -22,7 +22,10 @@
 .linguetta-studio:hover {
   padding-right: 1.8rem;
 }
-:is(.linguetta-studio, .pannello-studio)[hidden] {
+.linguetta-studio[hidden] {
+  visibility: hidden; /* tiene il suo posto: aprendo il pannello i PDF non saltano */
+}
+.pannello-studio[hidden] {
   display: none;
 }
 .pannello-studio {
@@ -230,7 +233,7 @@ button.concetto:hover {
 }
 button.concetto[aria-pressed='true'] {
   outline: 3px solid var(--blu);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 /* quello che si può fare con l'idea toccata resta in vista mentre la mappa scorre */
 .attorno {
@@ -246,7 +249,7 @@ button.concetto[aria-pressed='true'] {
 .attorno .idea {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.attorno .fila {
+.attorno :is(.fila, .campo:nth-child(3)) {
   grid-column: 1 / -1;
 }
 /* l'idea toccata si sposta dove quel riquadro non la copre */

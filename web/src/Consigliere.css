@@ -163,11 +163,32 @@
     width: 3.6rem;
     height: 3.6rem;
   }
+  /* qui la scritta copre la pagina: si legge appena si arriva, poi resta la faccina */
+  .cerchietto > span {
+    max-width: 14rem;
+    white-space: nowrap;
+    animation: scritta-va-via 0.4s 5s forwards;
+  }
   .chat-consigliere {
     inset: 0;
     width: auto;
     height: auto;
     border-radius: 0;
     padding-bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  }
+}
+@keyframes scritta-va-via {
+  to {
+    max-width: 0;
+    padding-inline: 0;
+    opacity: 0;
+  }
+}
+/* senza movimento non sparirebbe mai: sul telefono non c'è dall'inizio */
+@media (max-width: 46rem) and (prefers-reduced-motion: reduce) {
+  .cerchietto > span {
+    max-width: 0;
+    padding-inline: 0;
+    opacity: 0;
   }
 }
