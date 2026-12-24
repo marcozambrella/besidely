@@ -2403,12 +2403,18 @@ def test_probabilita_dei_pacchetti(con_segreti, pacchetto):
         assert monete_tornate / quanti < pacchetto["prezzo"] * 0.7
 
 
-def test_una_rarita_senza_oggetti_non_si_promette():
-    # oggi nel catalogo non c'è nessun segreto: vale zero e gli altri si rifanno su cento
-    quanti_segreti = len(negozio.oggetti_da_pescare("segreto"))
+def test_una_rarita_senza_oggetti_non_si_promette(monkeypatch):
+    for pacchetto in negozio.schede_pacchetti():
+        assert pacchetto["probabilita"]["segreto"] > 0
+    # senza segreti nel catalogo valgono zero, e gli altri si rifanno su cento
+    senza_segreti = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] != "segreto":
+            senza_segreti.append(oggetto)
+    monkeypatch.setattr(negozio, "CATALOGO", senza_segreti)
     for pacchetto in negozio.schede_pacchetti():
         assert abs(sum(pacchetto["probabilita"].values()) - 100) < 0.05
-        assert (pacchetto["probabilita"]["segreto"] > 0) == (quanti_segreti > 0)
+        assert pacchetto["probabilita"]["segreto"] == 0
     garantita = negozio.pesi_possibili(negozio.PROBABILITA, "raro")
     assert [garantita["monete"], garantita["comune"], garantita["non_comune"]] == [0, 0, 0]
     assert abs(sum(garantita.values()) - 100) < 0.05
