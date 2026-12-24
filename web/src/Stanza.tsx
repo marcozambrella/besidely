@@ -741,6 +741,15 @@ function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui
     return () => clearInterval(richiamo)
   }, [chiede])
 
+  useEffect(() => {
+    // chi studia spesso ha davanti un'altra scheda: la domanda si legge anche da lì
+    const titolo = document.title
+    document.title = chiede ? 'Still here? · Besidely' : 'Time paused · Besidely'
+    return () => {
+      document.title = titolo
+    }
+  }, [chiede])
+
   return (
     <dialog
       ref={finestra}
@@ -755,15 +764,15 @@ function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui
         <>
           <h2 id="ancora-qui">Still here?</h2>
           <p>
-            Answer in <strong>{orologio(secondiFinoA(entro, scarto))}</strong> to keep the coins since the
-            last check. Your streak is safe either way.
+            Tap in the next <strong>{orologio(secondiFinoA(entro, scarto))}</strong>, or the time since your
+            last tap won't count. Your streak is safe.
           </p>
           {inChiamata && <p>Without an answer the call closes for you too.</p>}
         </>
       ) : (
         <>
-          <h2 id="ancora-qui">Your coins are paused</h2>
-          <p>We asked and got no answer, so time stopped counting. Your day and your streak are safe.</p>
+          <h2 id="ancora-qui">Your time is paused</h2>
+          <p>We got no answer, so the time since your last tap doesn't count. Your streak is safe.</p>
         </>
       )}
       <button type="button" className="bottone sole" autoFocus onClick={suRisposta}>
