@@ -448,6 +448,47 @@ def test_pochi_minuti_non_fanno_streak(orologio):
     assert riepilogo["pescata_gratis"] is False
 
 
+def sessione_libera(orologio: Orologio, intestazione: dict, minuti: int) -> dict:
+    # la stanza vuota non ha una durata: il sito può non mandarla
+    dati = {"modalita": "libera"}
+    id_sessione = client.post("/api/sessioni", json=dati, headers=intestazione).json()["id_sessione"]
+    batti(orologio, intestazione, id_sessione, minuti)
+    return client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
+
+
+def test_stanza_vuota_vale_dopo_cinque_minuti(orologio):
+    _, intestazione = nuovo_utente("vuota")
+    poco = sessione_libera(orologio, intestazione, 4)
+    assert [poco["minuti"], poco["monete"], poco["streak"]] == [4, 0, 0]
+    assert poco["oggetti_stanza"] == []
+    assert poco["pescata_gratis"] is False
+    assert leggi_progressi(intestazione)["studiato_oggi"] is False
+
+    abbastanza = sessione_libera(orologio, intestazione, 5)
+    assert [abbastanza["minuti"], abbastanza["monete"], abbastanza["streak"]] == [5, 5, 1]
+    assert len(abbastanza["oggetti_stanza"]) == 1
+    assert abbastanza["pescata_gratis"] is True
+    # le altre modalità chiedono sempre 15 minuti
+    _, altro_h = nuovo_utente("nonvuota")
+    assert studia(orologio, altro_h, 5)["streak"] == 0
+
+
+def test_stanza_vuota_insieme(orologio):
+    mia, mia_h = nuovo_utente("vuotamia")
+    teo, teo_h = nuovo_utente("vuotateo")
+    diventa_amici(mia, teo)
+    sessioni = [(inizia(mia_h, "VUOTA", "libera"), mia_h), (inizia(teo_h, "VUOTA", "libera"), teo_h)]
+    for minuti, streak in [(4, 0), (1, 1)]:
+        for _ in range(minuti):
+            orologio.avanti(minuti=1)
+            for id_sessione, intestazione in sessioni:
+                client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
+        # senza timer si può contare più volte: il giorno resta uno
+        progressi.sessione_condivisa_finita("VUOTA", [mia["id"], teo["id"]])
+        progressi.sessione_condivisa_finita("VUOTA", [mia["id"], teo["id"]])
+        assert client.get("/api/amici", headers=mia_h).json()[0]["streak_insieme"] == streak
+
+
 def test_i_buchi_nel_battito_non_contano(orologio):
     _, intestazione = nuovo_utente("buco")
     id_sessione = inizia(intestazione)
