@@ -1,11 +1,12 @@
 // Il negozio: da una parte la propria persona che si prova le cose, dall'altra gli scaffali divisi per rarità.
 // Si paga solo con le monete guadagnate studiando.
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { cambiaUtente, compraOggetto, ErroreServer, leggiNegozio } from './api.ts'
 import type { Negozio as Dati, Oggetto, Rarita, Utente } from './api.ts'
 import type { Gesto } from './Avatar3D.tsx'
 import { CartellinoRarita, Icona, Monete, Scena } from './Pezzi.tsx'
-import { indossa } from './aspetto.ts'
+import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { messaggioDi, RARITA } from './testi.ts'
 import './Poster.css'
@@ -59,12 +60,7 @@ export default function Negozio() {
     setInvio(true)
     setErrore('')
     try {
-      const id = addosso ? oggetto.id : undefined
-      if (oggetto.posto === 'banner') {
-        cambia(await cambiaUtente({ banner: id ?? '' }))
-      } else {
-        cambia(await cambiaUtente({ avatar: indossa(utente.avatar, oggetto.posto, id) }))
-      }
+      cambia(await cambiaUtente(modifichePer(utente, oggetto, addosso)))
       if (!addosso) {
         prova(null)
       }
@@ -83,7 +79,16 @@ export default function Negozio() {
   }
 
   return (
-    <Scena luogo="spagna" titolo="Shop" classe="negozio">
+    <Scena
+      luogo="spagna"
+      titolo="Shop"
+      classe="negozio"
+      accanto={
+        <Link className="bottone" to="/fish">
+          Go fishing
+        </Link>
+      }
+    >
       <div className="bottega">
         <main>
           {negozio === null && errore === '' && <p role="status">Opening the shop…</p>}
@@ -142,13 +147,6 @@ export default function Negozio() {
 
 function eMio(negozio: Dati, oggetto: Oggetto): boolean {
   return oggetto.gratis || negozio.posseduti.includes(oggetto.id)
-}
-
-function haAddosso(utente: Utente, oggetto: Oggetto): boolean {
-  if (oggetto.posto === 'banner') {
-    return utente.banner === oggetto.id
-  }
-  return utente.avatar[oggetto.posto] === oggetto.id
 }
 
 // ---------- Gli scaffali ----------

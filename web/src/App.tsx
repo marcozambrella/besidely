@@ -11,6 +11,7 @@ import { Filtri } from './Filtri.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Negozio from './Negozio.tsx'
+import Pesca from './Pesca.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
 import { Fotografo } from './Ritratto.tsx'
@@ -157,6 +158,7 @@ function ConAccesso() {
             <Route path="/explore" element={<Esplora />} />
             <Route path="/stats" element={<Statistiche />} />
             <Route path="/shop" element={<Negozio />} />
+            <Route path="/fish" element={<Pesca />} />
             <Route path="/room" element={<ApriStanza />} />
             <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
             <Route path="/profile" element={<Profilo />} />

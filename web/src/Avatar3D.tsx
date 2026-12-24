@@ -7,7 +7,7 @@ import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import type { Group, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
 import { CAPELLI, coloreFelpa, COLORI_CAPELLI, indossati, PELLI } from './aspetto.ts'
-import { indirizzoModello, useImmagine, useVideo } from './modelli.ts'
+import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
 import { useCalma } from './schermo.ts'
 
 // ---------- Colori ----------
@@ -173,6 +173,12 @@ const POSE = {
   beve: { braccio_sx: { x: -64, z: -8 } }, // la tazza davanti a sé
   tiene: { braccio_dx: { x: -82, z: 24 }, braccio_sx: { x: -82, z: -24 } }, // con due mani, davanti a sé
   cerca: { braccio_dx: { x: 48, y: 14 }, testa: { x: 6, z: 16 }, busto: { z: 8 } }, // una mano dietro la schiena
+  tira: { braccio_dx: { x: -90, z: 24 }, braccio_sx: { x: -90, z: -24 }, busto: { x: 10 }, testa: { x: -5 } },
+  ammira: {
+    braccio_dx: { x: -34, y: 52, allunga: 1.1 },
+    braccio_sx: { x: -34, y: -52, allunga: 1.1 },
+    testa: { x: -20 },
+  },
   si_china: { braccio_dx: { x: -40, z: 10 }, braccio_sx: { x: -40, z: -10 }, busto: { x: -13 } },
   scuote: { braccio_dx: { x: -98, z: 4, allunga: 1.1 }, testa: { x: 4, z: 8 } },
 } satisfies Record<string, Posa>
@@ -189,12 +195,6 @@ export type InMano =
 // Secondi dall'inizio
 const COMPARE = 0.4 // prima la mano va a prenderla
 const FINE_SCOSSA = 1.5 // una foto appena scattata si scuote per asciugarla
-
-/** Da 0 a 1 passando un po' oltre: le cose sembrano saltare fuori. */
-function salta(quota: number): number {
-  const t = Math.min(Math.max(quota, 0), 1) - 1
-  return 1 + 2.7 * t * t * t + 1.7 * t * t
-}
 
 /** Le misure per far stare un'immagine intera dentro uno spazio, senza deformarla. */
 function adatta(immagine: Texture | null, larghezza: number, altezza: number): [number, number] {
@@ -401,11 +401,13 @@ export interface ProprietaAvatar {
   mano?: boolean // mano alzata
   gesto?: Gesto | null
   inMano?: InMano | null
+  posa?: 'tiene' | 'tira' | 'ammira' // con la canna da pesca, che la disegna Lago3D.tsx
   volume?: () => number // quanto forte parla adesso, da 0 a 1
   calma?: boolean // fermo anche se la persona non l'ha chiesto: serve per le foto
 }
 
-export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }: ProprietaAvatar) {
+export function Avatar3D(props: ProprietaAvatar) {
+  const { avatar, seduto, mano, gesto, inMano, volume, calma } = props
   const modelli = useGLTF(modelliDi(avatar), false)
   const descrizione = JSON.stringify(avatar)
   const pezzi = useMemo(() => {
@@ -453,6 +455,7 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
     let posa: Posa = POSE.in_piedi
     if (seduto) posa = { ...posa, ...POSE.seduto }
     if (pezzi.tazza !== undefined) posa = { ...posa, ...POSE.beve }
+    if (props.posa) posa = { ...posa, ...POSE[props.posa] }
     if (gesto) posa = { ...posa, ...POSE[gesto] }
     if (inMano) posa = { ...posa, ...posaPerMostrare(inMano, da) }
     if (mano) posa = { ...posa, ...POSE.mano_alzata }
@@ -464,7 +467,7 @@ export function Avatar3D({ avatar, seduto, mano, gesto, inMano, volume, calma }:
     }
     avvicina(pezzi, posa, secondi, fermo)
     if (pezzi.tazza !== undefined) {
-      raddrizzaTazza(pezzi, !inMano) // per tenere un cartello servono due mani
+      raddrizzaTazza(pezzi, !inMano && !props.posa) // per tenere un cartello servono due mani
     }
 
     // la bocca si apre in fretta e si chiude piano: segue la voce senza tremare

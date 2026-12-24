@@ -1,6 +1,6 @@
 // Come può essere fatto un avatar: pelle, capelli e colori tra cui scegliere nel profilo.
 // I colori sono gli stessi di modelli3d/crea_modelli.py
-import type { Avatar, Oggetto } from './api.ts'
+import type { Avatar, Oggetto, Utente } from './api.ts'
 import catalogo from './catalogo.json'
 
 // Le chiavi finiscono nel profilo salvato sul server: si possono aggiungere, non cambiare
@@ -91,4 +91,19 @@ export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): A
     return { ...avatar, corpo: id ?? colore, maniche: colore }
   }
   return { ...avatar, [posto]: id }
+}
+
+export function haAddosso(utente: Utente, oggetto: Oggetto): boolean {
+  if (oggetto.posto === 'banner') {
+    return utente.banner === oggetto.id
+  }
+  return utente.avatar[oggetto.posto] === oggetto.id
+}
+
+/** Cosa mandare al server per mettersi un oggetto, o per toglierselo. */
+export function modifichePer(utente: Utente, oggetto: Oggetto, addosso: boolean) {
+  if (oggetto.posto === 'banner') {
+    return { banner: addosso ? oggetto.id : '' }
+  }
+  return { avatar: indossa(utente.avatar, oggetto.posto, addosso ? oggetto.id : undefined) }
 }

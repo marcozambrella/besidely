@@ -7,6 +7,12 @@ export function indirizzoModello(nome: string): string {
   return '/modelli/' + nome + '.glb'
 }
 
+/** Da 0 a 1 passando un po' oltre: le cose sembrano saltare fuori. */
+export function salta(quota: number): number {
+  const t = Math.min(Math.max(quota, 0), 1) - 1
+  return 1 + 2.7 * t * t * t + 1.7 * t * t
+}
+
 export function useImmagine(indirizzo: string): Texture | null {
   const [immagine, setImmagine] = useState<Texture | null>(null)
   useEffect(() => {

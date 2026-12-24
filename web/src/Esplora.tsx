@@ -61,6 +61,13 @@ const PORTE: Porta[] = [
     indirizzo: '/shop',
   },
   {
+    nome: 'Fishing',
+    testo: 'One free cast on every day you study.',
+    colore: '#2B5F98',
+    disegno: 'M4 12c3-5 9-6 13-1l4-3v8l-4-3c-4 5-10 4-13-1zM8.5 11h.1',
+    indirizzo: '/fish',
+  },
+  {
     nome: 'Stats',
     testo: 'Your hours, day by day.',
     colore: '#3F5573',

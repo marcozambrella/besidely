@@ -98,7 +98,7 @@ export default function Benvenuto({ frase }: { frase: string }) {
 }
 
 /** Un avatar che si può rivestire: resta com'è finché i pezzi nuovi non sono caricati, così non sparisce mai. */
-function AvatarInProva(props: ProprietaAvatar) {
+export function AvatarInProva(props: ProprietaAvatar) {
   const { avatar } = props
   const [addosso, setAddosso] = useState(avatar)
   const pronto = useCallback(() => setAddosso(avatar), [avatar])

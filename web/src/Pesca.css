@@ -1,0 +1,169 @@
+/* La pesca: il laghetto riempie lo schermo, il cartellino sta di fianco o, se lo schermo è stretto, in basso.
+   Lo stesso confine (1.15) sta in Lago3D.tsx, che sposta la scena nello spazio che resta. */
+
+@property --tinta {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e08f8f;
+}
+
+.pesca .panorama {
+  display: none;
+}
+.cielo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    color-mix(in oklab, #2b3f70, var(--tinta) 14%) 0%,
+    color-mix(in oklab, #b9788c, var(--tinta) 60%) 38%,
+    color-mix(in oklab, #ffd9a6, var(--tinta) 55%) 62%
+  );
+  transition: --tinta 0.9s;
+}
+/* gli stessi colori di TINTE in Lago3D.tsx */
+.cielo[data-esce='comune'] {
+  --tinta: #c9a878;
+}
+.cielo[data-esce='non_comune'] {
+  --tinta: #46c08a;
+}
+.cielo[data-esce='raro'] {
+  --tinta: #4c9bff;
+}
+.cielo[data-esce='epico'] {
+  --tinta: #b56be8;
+}
+.cielo[data-esce='leggendario'] {
+  --tinta: #ffc23d;
+}
+.cielo[data-esce='monete'] {
+  --tinta: #c9dce6;
+}
+
+.pesca .borsellino {
+  position: static;
+}
+
+.sponda {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 1.5rem max(1.5rem, calc((100% - 78rem) / 2)) 2rem;
+}
+.sponda .cartellino {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  width: min(24rem, 44vw);
+  padding: 1.4rem 1.5rem 1.6rem;
+}
+.sponda h2 {
+  font-size: 1.55rem;
+}
+.sponda h2:focus-visible {
+  outline: 0;
+  box-shadow: none; /* ci arriva il fuoco da solo: non è un pulsante */
+}
+.probabilita {
+  display: grid;
+  gap: 0.4rem;
+}
+.probabilita li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.probabilita strong {
+  font: 400 1.25rem/1.2 var(--titoli);
+}
+.sacchetto {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+.salta {
+  align-self: center;
+  margin-top: auto;
+}
+
+.uscita > img,
+.uscita > .quadro {
+  justify-self: center;
+}
+.uscita > img {
+  width: 9rem;
+  height: 9rem;
+}
+.uscita > div:not(.seguito) {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+}
+.seguito {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+@media (max-aspect-ratio: 23/20) {
+  .sponda {
+    justify-content: flex-end;
+    align-items: stretch;
+    padding: 0 0.8rem 2rem;
+  }
+  .sponda .cartellino {
+    width: min(100%, 34rem);
+    margin: 0 auto;
+    gap: 0.6rem;
+    padding: 1rem 1.1rem 1.2rem;
+  }
+  .sponda .uscita {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .uscita > img {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+  .uscita > :is(.seguito, .errore) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Telefono, dritto o girato: le probabilità in due colonne. I rombi non ci stanno, resta il nome */
+@media (max-aspect-ratio: 23/20), (max-height: 34rem) {
+  .probabilita {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem 1rem;
+  }
+  .probabilita .rarita {
+    padding-inline: 0.45rem;
+    font-size: 0.85rem;
+  }
+  .probabilita .rarita span {
+    display: none;
+  }
+}
+@media (max-height: 34rem) {
+  .sponda {
+    padding-block: 0.8rem 1.2rem;
+  }
+  .sponda .cartellino {
+    gap: 0.5rem;
+    width: min(24rem, 50vw);
+    padding: 0.9rem 1.1rem 1.1rem;
+  }
+  .uscita > img {
+    width: 5rem;
+    height: 5rem;
+  }
+}
+@media (max-width: 46rem) {
+  .sponda {
+    padding-bottom: 5.6rem; /* la navigazione sta in basso */
+  }
+}
