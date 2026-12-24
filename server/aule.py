@@ -97,7 +97,8 @@ def aula_di(db: Database, persone: list[str]) -> dict:
     return aula
 
 
-def aula_del_gruppo(db: Database, id_gruppo: str) -> dict:
+def aula_del_gruppo(db: Database, id_gruppo: str) -> dict | None:
+    """None se il gruppo non c'è più."""
     aula = db.leggi_uno("SELECT * FROM aule WHERE id_gruppo = ?", (id_gruppo,))
     if aula is not None:
         return aula
