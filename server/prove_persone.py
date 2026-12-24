@@ -308,6 +308,29 @@ def test_chi_mette_parolacce_viene_ricordato():
     assert client.patch("/api/io", json={"soprannome": "Nina"}, headers=recidivo_h).status_code == 200
 
 
+def test_colore_della_felpa_sotto_la_sciarpa():
+    utente, intestazione = nuovo_utente("sciarpa")
+    amico, amico_h = nuovo_utente("sciarpaamico")
+    diventa_amici(utente, amico)
+
+    # un avatar salvato prima che ci fosse "maglia": si legge uguale, e si può rimandare com'è
+    di_prima = {"pelle": "bruna", "corpo": "#6C8468", "maniche": "#F3E7D3"}
+    with Database() as db:
+        db.esegui("UPDATE utenti SET avatar = ? WHERE id = ?", (json.dumps(di_prima), utente["id"]))
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == di_prima
+    risposta = client.patch("/api/io", json={"avatar": di_prima}, headers=intestazione)
+    assert risposta.json()["avatar"] == di_prima
+
+    # con la sciarpa addosso restano tutti e due i colori, anche per gli amici
+    vestito = {"pelle": "bruna", "corpo": "sciarpa", "maglia": "#6C8468", "maniche": "#F3E7D3"}
+    risposta = client.patch("/api/io", json={"avatar": vestito}, headers=intestazione)
+    assert risposta.json()["avatar"] == vestito
+    assert client.get("/api/amici", headers=amico_h).json()[0]["avatar"] == vestito
+
+    strano = client.patch("/api/io", json={"avatar": {"maglia": "red; x"}}, headers=intestazione)
+    assert strano.status_code == 422
+
+
 def test_non_si_indossa_quello_che_non_si_ha():
     _, intestazione = nuovo_utente("vanitoso")
     # la corona non è gratis, il berretto non va in mano, l'ultimo non esiste
