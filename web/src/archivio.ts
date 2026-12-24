@@ -13,6 +13,8 @@ import {
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import indirizzoWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { RispostaDocumento } from './api.ts'
+import { separaColonne } from './colonne.ts'
+import type { Parte } from './colonne.ts'
 import { messaggioDi } from './testi.ts'
 
 // PDF.js lavora in un processo a parte: con ?url Vite pubblica il file e ci dà l'indirizzo giusto
@@ -353,20 +355,30 @@ export async function leggiTesto(documento: PDFDocumentProxy, numero: number): P
   const vista = pagina.getViewport({ scale: 1 })
   const contenuto = await pagina.getTextContent()
 
-  let testo = ''
-  const pezzi: Pezzo[] = []
-  let aCapo = false
-  let riga = { x: 0, y: 0, altezza: 0 } // inizio dell'ultima riga letta
-
+  const parti: Parte[] = []
   for (const parte of contenuto.items) {
     if (!('str' in parte)) {
       continue // segni di struttura, senza testo
     }
     const posizione = Util.transform(vista.transform, parte.transform)
-    const x = posizione[4]
-    const y = posizione[5]
-    const altezza = Math.hypot(posizione[2], posizione[3])
+    parti.push({
+      str: parte.str,
+      x: posizione[4],
+      y: posizione[5],
+      larghezza: parte.width,
+      altezza: Math.hypot(posizione[2], posizione[3]),
+      carattere: contenuto.styles[parte.fontName].fontFamily,
+      hasEOL: parte.hasEOL,
+    })
+  }
 
+  let testo = ''
+  const pezzi: Pezzo[] = []
+  let aCapo = false
+  let riga = { x: 0, y: 0, altezza: 0 } // inizio dell'ultima riga letta
+
+  for (const parte of separaColonne(parti)) {
+    const { x, y, altezza } = parte
     if (parte.str.trim() !== '') {
       if (testo === '') {
         riga = { x, y, altezza }
@@ -392,9 +404,9 @@ export async function leggiTesto(documento: PDFDocumentProxy, numero: number): P
         fine: testo.length + parte.str.length,
         x: x / vista.width,
         y: (y - altezza * 0.9) / vista.height,
-        larghezza: parte.width / vista.width,
+        larghezza: parte.larghezza / vista.width,
         altezza: (altezza * 1.15) / vista.height,
-        carattere: contenuto.styles[parte.fontName].fontFamily,
+        carattere: parte.carattere,
       })
       testo += parte.str
     } else if (parte.str !== '' && testo !== '' && !testo.endsWith(' ')) {
