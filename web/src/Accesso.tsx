@@ -353,7 +353,7 @@ export function NuovaPassword({ entra }: { entra: (utente: Utente) => void }) {
   }
 
   return (
-    <Ingresso titolo="Choose a new password" frase="Almost there!">
+    <Ingresso titolo="Choose a new password" frase={scaduto ? "Let's try again!" : 'Almost there!'}>
       {errore !== '' && (
         <p className="errore" role="alert">
           {errore}
