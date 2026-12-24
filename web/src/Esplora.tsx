@@ -64,6 +64,7 @@ const PORTE: Porta[] = [
     testo: 'Your hours, day by day.',
     colore: '#3F5573',
     disegno: 'M5 21v-8M12 21V4M19 21v-11',
+    indirizzo: '/stats',
   },
   {
     nome: 'Your look',

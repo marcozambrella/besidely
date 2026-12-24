@@ -10,6 +10,7 @@ import Esplora from './Esplora.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Profilo from './Profilo.tsx'
+import Statistiche from './Statistiche.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
@@ -140,6 +141,7 @@ function ConAccesso() {
           <Route path="/groups" element={<Gruppi />} />
           <Route path="/groups/:id" element={<Gruppo />} />
           <Route path="/explore" element={<Esplora />} />
+          <Route path="/stats" element={<Statistiche />} />
           <Route path="/room" element={<ApriStanza />} />
           <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
           <Route path="/profile" element={<Profilo />} />

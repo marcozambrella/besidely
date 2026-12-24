@@ -1,0 +1,255 @@
+/* Le statistiche: sette pile di libri sull'asse, sotto le schede */
+
+.statistiche {
+  --figura: clamp(12rem, 42dvh, 25rem); /* quanto può salire la pila più alta */
+  --libri: #1e4a7a;
+  padding-bottom: 3rem;
+}
+
+.sceglie-settimana {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.6rem;
+  padding: 0.35rem;
+  border-radius: 1rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+}
+.sceglie-settimana h2 {
+  min-width: 9.5rem;
+  text-align: center;
+}
+.sceglie-settimana small {
+  display: block;
+  font: 700 0.95rem/1.2 var(--testi);
+}
+.sceglie-settimana button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 0.75rem;
+  color: var(--inchiostro);
+  background: var(--sole);
+  cursor: pointer;
+}
+.sceglie-settimana button:disabled {
+  color: var(--carta);
+  background: rgb(255 255 255 / 0.14);
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---------- I giorni ---------- */
+
+.giorni {
+  --asse: 0.9rem;
+  /* quanto è alto un minuto: la pila più alta arriva in cima, ma un libro non diventa mai un mattone */
+  --minuto: min(var(--figura) / var(--massimo), 0.15rem);
+  position: relative;
+  padding: 3rem max(1.5rem, calc((100% - 70rem) / 2)) 1.4rem;
+}
+/* l'asse va da un bordo all'altro, come nelle altre schermate */
+.giorni::before {
+  content: '';
+  position: absolute;
+  inset: calc(3rem + var(--figura)) 0 -300vh; /* fino in fondo alla pagina, quanto è lunga */
+  z-index: -1;
+  background: linear-gradient(
+    var(--ripiano) 0 calc(var(--asse) - 3px),
+    rgb(0 0 0 / 0.3) calc(var(--asse) - 3px) var(--asse),
+    rgb(0 0 0 / 0.2) var(--asse),
+    transparent calc(var(--asse) + 1.6rem)
+  );
+  background-color: var(--fronte);
+}
+.giorni ol {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+/* l'obiettivo del giorno: una riga tratteggiata su tutta la settimana, sopra alle pile */
+.giorni ol::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--figura) - var(--obiettivo) * var(--minuto)) 0 auto;
+  height: 3px;
+}
+/* tratti scuri e chiari: si vede sia sul muro sia sopra ai libri */
+.giorni ol::after,
+.traguardo {
+  background: repeating-linear-gradient(90deg, var(--inchiostro) 0 9px, var(--carta) 9px 15px);
+}
+
+.pila {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  height: var(--figura);
+}
+.libro {
+  /* il dorso, con due righe chiare; il filo chiaro sopra stacca un libro dall'altro */
+  width: min(78%, 6.4rem);
+  height: calc(var(--minuti, 15) * var(--minuto, 0.1rem));
+  border-top: 2px solid var(--parete);
+  border-radius: 0.3rem;
+  background: linear-gradient(
+    90deg,
+    transparent 14%,
+    #ffe9b0 14% 17%,
+    transparent 17% 83%,
+    #ffe9b0 83% 86%,
+    transparent 86%
+  );
+  background-color: var(--libri);
+}
+/* una pila vera non è mai dritta */
+.libro:nth-child(3n + 2) {
+  transform: translateX(5%);
+}
+.libro:nth-child(4n + 3) {
+  transform: translateX(-4%);
+}
+/* un giorno troppo corto per la streak: solo il contorno, così si distingue anche senza i colori */
+.corta .libro {
+  border: 2px solid var(--libri);
+  background: none;
+  background-color: var(--carta);
+}
+
+.giorni .etichetta {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.1rem;
+  padding: calc(var(--asse) + 0.5rem) 0.1rem 1rem;
+  line-height: 1.3;
+  text-align: center;
+}
+.giorni .etichetta strong {
+  padding: 0 0.6rem 0.1rem;
+  border-radius: 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+.giorni .oggi strong {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
+/* chi non ha ancora studiato: l'invito sta al posto delle pile */
+.primo {
+  position: absolute;
+  top: calc(3rem + var(--figura) / 2);
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  width: min(24rem, calc(100% - 2rem));
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2rem 1.8rem;
+}
+.legenda li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.legenda span {
+  flex: none;
+  width: 2.4rem;
+}
+.legenda .libro {
+  height: 0.9rem;
+  border-top-width: 0;
+}
+.legenda .corta .libro {
+  border-top-width: 2px;
+}
+.traguardo {
+  height: 3px;
+}
+
+/* ---------- Le schede ---------- */
+
+.schede {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  align-items: start;
+  gap: 1.2rem;
+  padding: 0.6rem max(1.5rem, calc((100% - 78rem) / 2)) 0;
+}
+.schede h3 {
+  font-size: 1.35rem;
+}
+.cinque,
+.streak {
+  display: grid;
+  gap: 0.8rem;
+}
+.cinque ul {
+  display: grid;
+  gap: 0.7rem;
+}
+.cinque li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.cinque .barra {
+  grid-column: 1 / -1;
+  height: 0.8rem;
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: var(--libri);
+}
+.streak .insieme {
+  --alta: 7.5rem;
+}
+
+@media (max-width: 46rem) {
+  .statistiche {
+    --figura: clamp(10rem, 32dvh, 17rem);
+    padding-bottom: 7rem;
+  }
+  .statistiche .testata .fila {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .sceglie-settimana {
+    flex: 1;
+  }
+  .sceglie-settimana h2 {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.25rem;
+  }
+  .giorni {
+    padding: 1.6rem 0.6rem 1.2rem;
+  }
+  .giorni::before {
+    top: calc(1.6rem + var(--figura));
+  }
+  .legenda {
+    display: grid;
+    justify-content: start;
+    padding-left: 0.6rem;
+  }
+  .giorni .etichetta {
+    font-size: 0.85rem;
+  }
+  .giorni .etichetta strong {
+    padding: 0 0.2rem 0.1rem;
+    font-size: 0.95rem;
+  }
+  .schede {
+    padding: 0.4rem 1rem 0;
+  }
+}
