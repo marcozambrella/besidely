@@ -258,6 +258,7 @@ button.timbro:hover {
 /* come i valori nutrizionali: bordo nero, righe fini e tre sbarre grosse */
 .valori {
   padding: 0.35rem 0.6rem 0.6rem;
+  --inchiostro: #1d2b33; /* è stampata: resta bianca e nera anche con il tema notte */
   border: 3px solid var(--inchiostro);
   color: var(--inchiostro);
   background: #fffdf8;
