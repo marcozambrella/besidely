@@ -529,11 +529,11 @@ img {
 }
 .posto .stato {
   max-width: 100%;
+  max-height: 2.7rem; /* due righe: i nomi dei corsi possono essere lunghi */
   font-size: 0.95rem;
-  line-height: 1.6;
+  line-height: 1.4;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .posto .link {
   color: inherit;
@@ -651,7 +651,7 @@ img {
   filter: grayscale(0.55) brightness(0.86);
 }
 .posto.studying .stato {
-  padding: 0 0.6rem;
+  padding: 0 0.6rem 0.1rem;
   border-radius: 0.5rem;
   font-weight: 900;
   color: var(--inchiostro);
