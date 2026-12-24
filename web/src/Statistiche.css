@@ -1,8 +1,7 @@
-/* Le statistiche: sette pile di libri sull'asse, sotto le schede */
+/* Le statistiche: sette pile di libri e casse sull'asse, sotto le schede */
 
 .statistiche {
   --figura: clamp(12rem, 42dvh, 25rem); /* quanto può salire la pila più alta */
-  --libri: #1e4a7a;
   padding-bottom: 3rem;
 }
 
@@ -76,7 +75,7 @@
   content: '';
   position: absolute;
   inset: calc(var(--figura) - var(--obiettivo) * var(--minuto)) 0 auto;
-  height: 3px;
+  height: 4px;
 }
 /* tratti scuri e chiari: si vede sia sul muro sia sopra ai libri */
 .giorni ol::after,
@@ -91,20 +90,116 @@
   height: var(--figura);
 }
 .libro {
-  /* il dorso, con due righe chiare; il filo chiaro sopra stacca un libro dall'altro */
-  width: min(78%, 6.4rem);
+  position: relative;
+  width: min(74%, 6.2rem);
   height: calc(var(--minuti, 15) * var(--minuto, 0.1rem));
-  border-top: 2px solid var(--parete);
   border-radius: 0.3rem;
-  background: linear-gradient(
+  background: var(--segni) var(--tinta);
+  box-shadow: 0 0 0 1.5px var(--inchiostro); /* il filo non cambia l'altezza, che dice i minuti */
+}
+/* quattro libri della stessa materia: più larga, con le assi e il buco per la mano */
+.baule {
+  width: min(92%, 7.8rem);
+  border-radius: 0.2rem;
+  background:
+    linear-gradient(transparent 48.5%, var(--inchiostro) 48.5% 51.5%, transparent 51.5%),
+    var(--segni) var(--tinta);
+}
+.baule::after {
+  content: '';
+  position: absolute;
+  inset: 17% 36% auto;
+  height: 16%;
+  border-radius: 1rem;
+  background: var(--inchiostro);
+}
+
+/* ---------- Un colore per materia ---------- */
+
+/* Scelti con la simulazione dei tre daltonismi: tra due qualsiasi la distanza minima è 11,8. Non cambiarli a occhio.
+   Ogni materia ha anche i suoi segni sul dorso, per chi i colori non li vede. */
+.statistiche {
+  --segno: #ffe9b0;
+  --tinta: #1e4a7a; /* finché non c'è nessuna materia */
+  --segni: linear-gradient(
     90deg,
     transparent 14%,
-    #ffe9b0 14% 17%,
+    var(--segno) 14% 17%,
     transparent 17% 83%,
-    #ffe9b0 83% 86%,
+    var(--segno) 83% 86%,
     transparent 86%
   );
-  background-color: var(--libri);
+}
+.materia-0 {
+  --tinta: #b267e4;
+  --segno: var(--inchiostro);
+  --segni: linear-gradient(90deg, transparent 43%, var(--segno) 43% 57%, transparent 57%);
+}
+.materia-1 {
+  --tinta: #fa9deb;
+  --segno: var(--inchiostro);
+  --segni: linear-gradient(90deg, transparent 18%, var(--segno) 18% 22%, transparent 22%);
+}
+.materia-2 {
+  --tinta: #0d6c9c;
+  --segno: #ffe9b0;
+  --segni: linear-gradient(
+    90deg,
+    transparent 14%,
+    var(--segno) 14% 17%,
+    transparent 17% 83%,
+    var(--segno) 83% 86%,
+    transparent 86%
+  );
+}
+.materia-3 {
+  --tinta: #f5642b;
+  --segno: var(--inchiostro);
+  --segni: linear-gradient(
+    90deg,
+    transparent 38%,
+    var(--segno) 38% 42%,
+    transparent 42% 58%,
+    var(--segno) 58% 62%,
+    transparent 62%
+  );
+}
+.materia-4 {
+  --tinta: #640023;
+  --segno: #ffe9b0;
+  --segni: linear-gradient(
+    90deg,
+    transparent 8%,
+    var(--segno) 8% 18%,
+    transparent 18% 82%,
+    var(--segno) 82% 92%,
+    transparent 92%
+  );
+}
+.materia-5 {
+  --tinta: #4c5918;
+  --segno: #ffe9b0;
+  --segni: repeating-linear-gradient(90deg, transparent 0 22%, var(--segno) 22% 25%);
+}
+.materia-6 {
+  --tinta: #a0dc50;
+  --segno: var(--inchiostro);
+  --segni: repeating-linear-gradient(-45deg, transparent 0 0.7rem, var(--segno) 0.7rem 0.85rem);
+}
+.materia-7 {
+  --tinta: #19237d;
+  --segno: #ffe9b0;
+  --segni: linear-gradient(90deg, transparent 78%, var(--segno) 78% 92%, transparent 92%);
+}
+.materia-altre {
+  --tinta: #8c8272;
+  --segno: var(--inchiostro);
+  --segni: repeating-linear-gradient(90deg, transparent 0 0.4rem, var(--segno) 0.4rem 0.5rem);
+}
+.con-materie .materia-nessuna,
+.barra.materia-nessuna {
+  --tinta: #fff4df;
+  --segni: linear-gradient(transparent, transparent);
 }
 /* una pila vera non è mai dritta */
 .libro:nth-child(3n + 2) {
@@ -113,11 +208,11 @@
 .libro:nth-child(4n + 3) {
   transform: translateX(-4%);
 }
-/* un giorno troppo corto per la streak: solo il contorno, così si distingue anche senza i colori */
+/* un giorno troppo corto per la streak: pallido e tratteggiato, così si distingue anche senza i colori */
 .corta .libro {
-  border: 2px solid var(--libri);
-  background: none;
-  background-color: var(--carta);
+  border: 1.5px dashed var(--inchiostro);
+  background: color-mix(in srgb, var(--tinta) 25%, var(--carta));
+  box-shadow: none;
 }
 
 .giorni .etichetta {
@@ -156,7 +251,10 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.2rem 1.8rem;
+  gap: 0.35rem 1.8rem;
+}
+.legenda + .legenda {
+  margin-top: 0.7rem;
 }
 .legenda li {
   display: flex;
@@ -168,14 +266,17 @@
   width: 2.4rem;
 }
 .legenda .libro {
-  height: 0.9rem;
-  border-top-width: 0;
+  height: 1rem;
 }
-.legenda .corta .libro {
-  border-top-width: 2px;
+.legenda .baule {
+  height: 1.7rem;
+}
+/* libro e cassa della spiegazione non sono di nessuna materia */
+.con-materie .misure {
+  --tinta: var(--inchiostro);
 }
 .traguardo {
-  height: 3px;
+  height: 4px;
 }
 
 /* ---------- Le schede ---------- */
@@ -208,7 +309,11 @@
   grid-column: 1 / -1;
   height: 0.8rem;
   border-radius: 0 0.25rem 0.25rem 0;
-  background: var(--libri);
+  background: var(--inchiostro);
+}
+.tempi [class*='materia-'] {
+  background: var(--tinta);
+  box-shadow: inset 0 0 0 1.5px var(--inchiostro);
 }
 .streak .insieme {
   --alta: 7.5rem;
@@ -238,8 +343,8 @@
     top: calc(1.6rem + var(--figura));
   }
   .legenda {
-    display: grid;
     justify-content: start;
+    gap: 0.35rem 1.2rem;
     padding-left: 0.6rem;
   }
   .giorni .etichetta {
