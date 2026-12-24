@@ -878,6 +878,16 @@
 }
 /* le persone sono vicine: dell'invito resta il disegno, altrimenti copre le facce */
 @media (max-width: 60rem) {
+  .stanza-nome > div {
+    padding: 0.05rem 0.55rem 0.2rem;
+    line-height: 1.15;
+  }
+  .stanza-nome strong {
+    font-size: 0.95rem;
+  }
+  .stanza-nome small {
+    font-size: 0.8rem;
+  }
   .stanza-invita {
     justify-content: center;
     width: 2.9rem;

@@ -6,6 +6,7 @@ import { eliminaDocumento, leggiDocumenti } from './api.ts'
 import type { Aula, Documento } from './api.ts'
 import { elencaLibri, eliminaConversazione, eliminaLibro, messaggioLibro } from './archivio.ts'
 import type { Libro } from './archivio.ts'
+import { PannelloStudio } from './Attrezzi.tsx'
 import { useUtente } from './contesto.ts'
 import { abbina } from './documenti.ts'
 import type { Appunto } from './documenti.ts'
@@ -95,10 +96,16 @@ export default function Appunti({ aula }: { aula: Aula }) {
     await carica()
   }
 
+  /** Da una citazione degli attrezzi di studio: il documento si apre a quella pagina. */
+  function apriPagina(idDocumento: string, pagina: number) {
+    vai('/notes/' + idDocumento, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
+  }
+
   const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
 
   return (
     <section className="appunti" style={{ '--posti': qui.length + 1 } as React.CSSProperties}>
+      <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />
       <h2>{aula.tipo === 'solo' ? 'Your PDFs' : 'PDFs in this room'}</h2>
       {[errore, erroreLibri].map(
         (frase) =>
