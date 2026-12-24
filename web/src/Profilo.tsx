@@ -599,6 +599,12 @@ function Dati() {
 
 // ---------- Impostazioni ----------
 
+const TEMI = [
+  { valore: 'chiaro', testo: 'Day' },
+  { valore: 'scuro', testo: 'Night' },
+  { valore: 'dispositivo', testo: 'Same as my device' },
+]
+
 const FILTRI = [
   { valore: 'no', testo: 'Off' },
   { valore: 'protan', testo: 'Weak red (protan)' },
@@ -641,6 +647,13 @@ function Impostazioni() {
       <PannelloLettura />
 
       <h2>Motion and color</h2>
+      <Scelta
+        titolo="Theme"
+        nome="tema"
+        voci={TEMI}
+        scelto={preferenze.tema}
+        cambia={(tema) => preferisci({ tema: tema as Preferenze['tema'] })}
+      />
       <label className="spunta">
         <input
           type="checkbox"
