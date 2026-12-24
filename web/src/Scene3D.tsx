@@ -155,7 +155,7 @@ export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | 
 // i cuscini su cui ci si siede: per ora il luogo è una foto e i posti veri non ci sono
 const CUSCINI = ['#C9573F', '#D9A441', '#2F6166', '#7A4E57', '#4B6A8A']
 
-export interface InClasse extends Omit<ProprietaAvatar, 'avatar'> {
+export interface InClasse extends Omit<ProprietaAvatar, 'avatar' | 'dietro'> {
   nome: string // non cambia mai per la stessa persona
   avatar: Avatar | null // null = un cuscino libero
   x: number
@@ -182,7 +182,7 @@ export function Classe(props: { persone: InClasse[]; largo: number; alto: number
               <meshStandardMaterial color={CUSCINI[numero % CUSCINI.length]} roughness={0.8} />
             </mesh>
           )}
-          {persona.avatar !== null && <AvatarInProva {...persona} avatar={persona.avatar} />}
+          {persona.avatar !== null && <AvatarInProva {...persona} avatar={persona.avatar} dietro={0} />}
         </group>
       ))}
       {gradino > 0 && (

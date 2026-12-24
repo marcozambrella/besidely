@@ -4,6 +4,8 @@
 //   vista_<nome>, guarda_<nome>   da dove si guarda in quella pagina, e verso dove
 //   etichetta_<nome>              dove sta il cartello di quel posto nella home
 //   finestre                      le finestre della facciata: in Study Rooms spariscono e ci sono quelle vere
+//   sole                          da dove viene la luce. Sul nodo i colori: cielo, terra, forza_cielo, colore, forza.
+//                                 Le ombre sono dipinte nel modello per questa luce: cambiarla qui le farebbe sbagliare
 // Su vista_<nome>: `larga`, i metri che si devono vedere anche sul telefono; `scende`, di quanti metri la telecamera
 // può scendere scorrendo la pagina.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -29,8 +31,6 @@ export default function Palazzo3D({ vista, suLento }: { vista: string; suLento: 
   return (
     <div className={pronto ? 'vivo pronto' : 'vivo'}>
       <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
-        <hemisphereLight args={['#c9b6ff', '#7a5a4a', 2]} />
-        <directionalLight position={[-14, 18, 24]} intensity={2.4} color="#ffd9b0" />
         <Suspense fallback={null}>
           <Edificio vista={vista} suPronto={() => setPronto(true)} suLento={suLento} />
         </Suspense>
@@ -58,8 +58,12 @@ function Edificio(props: { vista: string; suPronto: () => void; suLento: () => v
     invalida()
   }, [scene, vista, invalida])
 
+  const sole = scene.getObjectByName('sole')!
+  const { cielo, terra, forza_cielo, colore, forza } = sole.userData
   return (
     <>
+      <hemisphereLight args={[cielo, terra, forza_cielo]} />
+      <directionalLight position={sole.position} color={colore} intensity={forza} />
       <primitive object={scene} />
       <Telecamera scena={scene} vista={vista} suLento={props.suLento} />
     </>

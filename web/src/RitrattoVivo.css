@@ -1,0 +1,8 @@
+/* foto e tela stanno una sull'altra, così lo scambio non sposta niente */
+.ritratto-vivo {
+  display: grid;
+  place-items: end center;
+}
+.ritratto-vivo > * {
+  grid-area: 1 / 1;
+}

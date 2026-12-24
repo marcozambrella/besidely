@@ -8,14 +8,18 @@ import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
 import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import luoghi from './luoghi.json'
+import { LUOGHI_PRONTI } from './luoghiPronti.ts'
 import { FRASI_MODALITA, MODALITA, NOMI_MODALITA } from './modalita.ts'
 import { Fiammella, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Riparo } from './Palazzo.tsx'
+import { useCalma, useTranquillo } from './schermo.ts'
 import { useStrada } from './strada.ts'
 import { messaggioDi } from './testi.ts'
 import './Aule.css'
 
 // porta con sé il lettore di PDF: si comincia a studiare senza aspettarlo
 const Appunti = lazy(() => import('./Appunti.tsx'))
+const Anteprima3D = lazy(() => import('./Anteprima3D.tsx'))
 
 const OGNI_MEZZO_MINUTO = 30_000
 const LUOGO_INIZIALE = 'lofi'
@@ -160,7 +164,7 @@ function Avvio({ aula }: { aula: Aula }) {
   return (
     <section className="avvio" aria-label="Start a session">
       <div className="veduta" data-luogo={luogo}>
-        <Luoghi luogo={luogo} fisso={aula.tipo === 'gruppo' || dentro !== ''} cambia={setLuogo} />
+        <Luoghi aula={aula} luogo={luogo} fisso={aula.tipo === 'gruppo' || dentro !== ''} cambia={setLuogo} />
         {dentro === '' && <Arnesi luogo={luogo} modalita={modalita} cambia={setModalita} />}
       </div>
       <form
@@ -226,9 +230,42 @@ function Oggetti({ aula }: { aula: Aula }) {
 
 // ---------- Il luogo ----------
 
+/** L'immagine del luogo e, appena si può, la stanza vera: io, chi è già dentro e gli oggetti di questo mese. */
+function Veduta({ luogo, aula }: { luogo: string; aula: Aula }) {
+  const { utente } = useUtente()
+  const calma = useCalma()
+  const tranquillo = useTranquillo()
+  const [pronta, setPronta] = useState(false)
+
+  const persone = []
+  for (const persona of aula.persone) {
+    const qui = persona.id === utente.id || aula.dentro.includes(persona.id)
+    persone.push(qui ? { chi: persona.id, avatar: persona.avatar } : null)
+  }
+  return (
+    <>
+      <img src={'/luoghi/' + luogo + '.webp'} alt="" loading="lazy" />
+      {LUOGHI_PRONTI.includes(luogo) && tranquillo && !calma && (
+        <div className={pronta ? 'dal-vivo pronta' : 'dal-vivo'} aria-hidden="true">
+          <Riparo>
+            <Suspense fallback={null}>
+              <Anteprima3D
+                luogo={luogo}
+                persone={persone}
+                oggetti={aula.stanza_mese.oggetti}
+                suPronta={() => setPronta(true)}
+              />
+            </Suspense>
+          </Riparo>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** I sette luoghi in fila: si scorrono con il dito o con le frecce. Un gruppo ne ha uno solo, scelto insieme. */
-function Luoghi(props: { luogo: string; fisso: boolean; cambia: (luogo: string) => void }) {
-  const { luogo, fisso, cambia } = props
+function Luoghi(props: { aula: Aula; luogo: string; fisso: boolean; cambia: (luogo: string) => void }) {
+  const { aula, luogo, fisso, cambia } = props
   const nastro = useRef<HTMLUListElement>(null)
   const quale = luoghi.findIndex((altro) => altro.id === luogo)
   const [primo] = useState(quale)
@@ -252,7 +289,7 @@ function Luoghi(props: { luogo: string; fisso: boolean; cambia: (luogo: string) 
   if (fisso) {
     return (
       <div className="luoghi">
-        <img src={'/luoghi/' + luogo + '.webp'} alt="" />
+        <Veduta luogo={luogo} aula={aula} />
         <p className="nome-luogo">{luoghi[quale].nome}</p>
       </div>
     )
@@ -262,7 +299,8 @@ function Luoghi(props: { luogo: string; fisso: boolean; cambia: (luogo: string) 
       <ul ref={nastro} onScroll={scorso} aria-hidden="true">
         {luoghi.map((altro) => (
           <li key={altro.id}>
-            <img src={'/luoghi/' + altro.id + '.webp'} alt="" loading="lazy" />
+            {altro.id === luogo && <Veduta luogo={luogo} aula={aula} />}
+            {altro.id !== luogo && <img src={'/luoghi/' + altro.id + '.webp'} alt="" loading="lazy" />}
           </li>
         ))}
       </ul>

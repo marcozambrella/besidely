@@ -90,7 +90,8 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
 
 /** Da chiamare appena si apre il sito: il server gratuito si addormenta e ci mette circa un minuto a svegliarsi. */
 export function svegliaServer() {
-  return chiama<{ ok: boolean }>('GET', '/salute')
+  // posta = può mandare email, per esempio a chi ha dimenticato la password
+  return chiama<{ ok: boolean; posta?: boolean }>('GET', '/salute')
 }
 
 // ---------- Account ----------
@@ -169,6 +170,18 @@ export async function accedi(email: string, password: string): Promise<Utente> {
   return accesso.utente
 }
 
+/** Risponde sempre bene, anche se quell'email non ha un account. Errori: troppi_tentativi, email_spenta. */
+export function chiediCollegamento(email: string) {
+  return chiama<{ ok: boolean }>('POST', '/password/dimenticata', { email })
+}
+
+/** Dal collegamento nell'email: si entra subito, e gli altri dispositivi escono. Errori: collegamento_scaduto. */
+export async function cambiaPassword(gettone: string, password: string): Promise<Utente> {
+  const accesso = await chiama<Accesso>('POST', '/password/nuova', { gettone, password })
+  salvaToken(accesso.token)
+  return accesso.utente
+}
+
 export async function esci() {
   try {
     await chiama('POST', '/esci')
@@ -240,6 +253,7 @@ export interface Amico {
   settimana_insieme: Settimana
   stanza_mese: StanzaMese
   id_aula: string // la stanza di noi due
+  compleanno_oggi: boolean
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
 }
 
@@ -491,7 +505,6 @@ export interface NuovaSessione {
 }
 
 export interface FineSessione {
-  nota?: string
   risposte_giuste?: number
   ha_spiegato?: boolean
 }
@@ -499,7 +512,7 @@ export interface FineSessione {
 export interface EsitoSessione {
   minuti: number
   monete: number
-  dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
+  dettaglio_monete: { tempo: number; moltiplicatore: number; gruppo: number }
   streak: number
   settimana: Settimana
   pescata_gratis: boolean
@@ -512,7 +525,13 @@ export interface MinutiMateria {
   minuti: number
 }
 
-export interface Progressi {
+/** Le monete valgono di più ogni mezz'ora studiata nella giornata. */
+export interface Moltiplicatore {
+  moltiplicatore: number // quello di adesso, es. 1.25. Zero quando per oggi le monete sono finite
+  minuti_al_prossimo: number | null // null = è già al massimo
+}
+
+export interface Progressi extends Moltiplicatore {
   streak: number
   studiato_oggi: boolean
   settimana: Settimana
@@ -526,6 +545,7 @@ export interface Progressi {
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
+  regalo_compleanno: boolean // c'è un regalo da aprire nel negozio
 }
 
 export interface SessioneAmico {
@@ -547,7 +567,10 @@ export function iniziaSessione(sessione: NuovaSessione) {
 
 /** Va chiamata ogni 30 secondi: i minuti li conta il server. */
 export function battitoSessione(id: string) {
-  return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
+  return chiama<{ minuti: number; minuti_oggi: number } & Moltiplicatore>(
+    'POST',
+    '/sessioni/' + id + '/battito',
+  )
 }
 
 export function finisciSessione(id: string, fine: FineSessione) {

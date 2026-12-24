@@ -100,7 +100,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  align-content: start;
+  align-content: center;
   gap: 0.1rem;
   min-height: 5.2rem;
   margin: 0 -0.5rem;
@@ -232,6 +232,7 @@
   scrollbar-width: none;
 }
 .luoghi li {
+  position: relative;
   flex: 0 0 100%;
   scroll-snap-align: start;
 }
@@ -244,6 +245,17 @@
 .luoghi > img {
   position: absolute;
   inset: 0;
+}
+/* la stanza 3D sta sopra alla sua immagine. Non si tocca: il dito deve poter scorrere i luoghi */
+.dal-vivo {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.dal-vivo.pronta {
+  opacity: 1;
 }
 .nome-luogo {
   position: absolute;
@@ -285,6 +297,7 @@ p.nome-luogo {
 
 /* gli oggetti stanno in piedi sul bordo del ripiano, davanti al luogo */
 .arnesi {
+  scroll-margin-top: 1rem; /* nel tour il bordo giallo non tocca lo schermo */
   --sale: 3.2rem;
   position: relative;
   display: grid;
@@ -398,7 +411,7 @@ p.nome-luogo {
     padding: 1rem 0.75rem 1rem;
   }
   .luoghi {
-    min-height: 11.5rem;
+    min-height: 13.5rem; /* sotto la targa col nome ci stanno anche le teste */
   }
   .nome-luogo {
     top: 0.6rem;

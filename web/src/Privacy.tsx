@@ -24,6 +24,10 @@ const SERVIZI = [
       "runs the AI. It gets the text of your study material, pictures of scanned pages and your questions. Cloudflare says it doesn't train AI on them or keep them after answering. If you try the AI without an account, it also checks that you're not a robot, using your IP address.",
   },
   {
+    nome: 'Brevo',
+    testo: 'sends our emails. It gets your email address, only when someone asks to reset your password.',
+  },
+  {
     nome: 'proxycheck.io',
     testo: 'spots VPNs. It gets your IP address when you sign up, ask the study coach or try the AI demo.',
   },
@@ -128,6 +132,10 @@ export default function Privacy() {
             <strong>{servizio.nome}</strong> {servizio.testo}
           </li>
         ))}
+        <li>
+          <strong>The company that makes your browser</strong> gets the text you ask it to read aloud, only if
+          you pick an online voice.
+        </li>
       </ul>
 
       <h2>Deleting everything</h2>

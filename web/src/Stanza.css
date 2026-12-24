@@ -1,13 +1,11 @@
-/* La stanza riempie lo schermo: il luogo con le persone sul ripiano, e sotto l'asse i nomi e i comandi.
+/* La stanza riempie lo schermo: il luogo con le persone, e sopra i nomi, la testata e i comandi.
    Chat e pannelli stanno di lato, sul telefono sotto: aprendoli la scena si stringe, non viene coperta. */
 
 .stanza {
   --testa: 6.2rem; /* insegna, tempo, uscita */
-  --nomi: 4.4rem; /* la fascia dei nomi, sotto l'asse */
   --comandi: 5.2rem;
   --lato: 26rem; /* il pannello con i suoi margini */
-  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sotto i nomi */
-  --foto-fino-a: calc(var(--palco) - var(--nomi));
+  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sopra i comandi */
   position: fixed;
   inset: 0;
   isolation: isolate;
@@ -18,32 +16,6 @@
 .stanza[data-lato='chiuso'] {
   --lato: 0rem;
 }
-.stanza::before {
-  content: '';
-  position: absolute;
-  inset: var(--foto-fino-a) 0 0;
-  z-index: -1;
-  background: linear-gradient(
-    var(--ripiano) 0.7rem,
-    rgb(0 0 0 / 0.3) 0.7rem 0.9rem,
-    rgb(0 0 0 / 0.2) 0.9rem,
-    transparent 2.5rem
-  );
-  background-color: var(--fronte);
-}
-/* la foto resta nitida in alto e si sfoca dietro le persone */
-.stanza .panorama {
-  height: var(--foto-fino-a);
-  background-position: center 25%;
-}
-.stanza .panorama::before {
-  -webkit-mask: linear-gradient(transparent 35%, #000 65%);
-  mask: linear-gradient(transparent 35%, #000 65%);
-}
-.stanza .panorama::after {
-  background: linear-gradient(transparent 50%, var(--parete) 120%);
-}
-
 /* ---------- In alto ---------- */
 
 .stanza-testata {
@@ -170,8 +142,7 @@
 }
 .stanza-luogo {
   position: fixed;
-  inset: 0 0 auto;
-  height: var(--luogo-fino-a, 100dvh);
+  inset: 0;
   overflow: hidden;
 }
 .stanza-luogo[role='img'] {
@@ -576,14 +547,19 @@
   bottom: calc(100% + 0.4rem);
 }
 
-/* la porta: la foto riempie lo schermo, e chi c'è già dentro si vede */
-.stanza-porta {
-  --foto-fino-a: 105dvh;
+/* la porta: di fianco la stanza con chi c'è già dentro, sul telefono sopra */
+.stanza-porta > .cartellino {
+  position: absolute;
+  inset: 50% auto auto 3rem;
+  display: grid;
+  gap: 1rem;
+  width: 26rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  transform: translateY(-50%);
 }
-.stanza-dentro {
-  --alta: 7rem;
-  display: flex;
-  flex-wrap: wrap;
+.stanza-porta .stanza-tela {
+  left: 29rem;
 }
 
 /* ---------- Una cosa sola ---------- */
@@ -660,7 +636,6 @@
   .stanza,
   .stanza[data-lato='chiuso'] {
     --testa: 8.2rem;
-    --nomi: 4.5rem;
     --comandi: calc(4.6rem + env(safe-area-inset-bottom));
     --schede: 4rem;
     --lato: 0rem;
@@ -668,19 +643,6 @@
   }
   .stanza[data-lato='chiuso'] {
     --palco: calc(100dvh - var(--comandi) - var(--schede));
-  }
-  .stanza .panorama {
-    background-position: center top;
-  }
-  /* sopra le teste c'è aria: la scena sale fin dietro la seconda riga dell'insegna */
-  .stanza-palco {
-    top: calc(var(--testa) - 1.6rem);
-    height: calc(var(--palco) - var(--testa) + 1.6rem);
-  }
-  /* ma non con due file: là in alto ci sono i nomi di chi sta dietro */
-  .stanza-palco:has(.dietro) {
-    top: var(--testa);
-    height: calc(var(--palco) - var(--testa));
   }
   .stanza-testata {
     flex-wrap: wrap;
@@ -782,14 +744,10 @@
 @media (max-height: 34rem) {
   .stanza {
     --testa: 4.4rem;
-    --nomi: 3rem;
     --comandi: 4rem;
   }
   .stanza-testata {
     padding-top: 0.5rem;
-  }
-  .stanza .aula-nome small {
-    display: none;
   }
   .stanza-scopo {
     top: 0;
@@ -867,17 +825,16 @@
 
 /* ---------- Il luogo in 3D ---------- */
 
-.stanza:has(.stanza-tela) {
-  --nomi: 0rem;
-}
-/* sul telefono il pannello sta sotto: il luogo si ferma dove comincia lui */
-@media (max-width: 60rem) and (min-height: 34.01rem) {
-  .stanza:has(.stanza-tela) {
-    --luogo-fino-a: var(--palco);
-  }
-}
 /* le persone sono vicine: dell'invito resta il disegno, altrimenti copre le facce */
 @media (max-width: 60rem) {
+  .stanza-porta > .cartellino {
+    inset: auto 0.8rem 0.8rem;
+    width: auto;
+    transform: none;
+  }
+  .stanza-porta .stanza-tela {
+    inset: 0 0 17rem;
+  }
   .stanza-nome > div {
     padding: 0.05rem 0.55rem 0.2rem;
     line-height: 1.15;
@@ -900,5 +857,16 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+/* telefono girato: l'altezza è poca, il cartellino torna di lato */
+@media (max-height: 34rem) {
+  .stanza-porta > .cartellino {
+    inset: 50% auto auto 0.8rem;
+    width: 19rem;
+    transform: translateY(-50%);
+  }
+  .stanza-porta .stanza-tela {
+    inset: 0 0 0 20rem;
   }
 }

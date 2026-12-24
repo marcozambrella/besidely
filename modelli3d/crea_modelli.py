@@ -949,23 +949,31 @@ def crea_testa(genitore, materiali, colori):
         pezzi.append((sposta(forma, dal_busto), pelle))
     testa = crea_oggetto("testa", pezzi, (0, 0, ALTEZZA_COLLO), genitore)
 
+    # girando questo attorno al centro della testa, gli occhi scivolano sulla faccia: è lo sguardo
+    sguardo = aggiungi_alla_scena("sguardo", None, (0, 0, CENTRO_TESTA), testa)
     # occhi: due ovali lucidi con un punto di luce, dalla stessa parte in entrambi
     pezzi = []
     for lato in (1, -1):
         occhio = appoggia(albero, ellissoide((0, 0, 0), (0.041, 0.017, 0.058), 14, 9), lato * 0.137, ALTEZZA_OCCHI)
         luce = appoggia(albero, ellissoide((0.013, -0.014, 0.022), (0.013, 0.005, 0.016), 8, 5), lato * 0.137, ALTEZZA_OCCHI)
-        pezzi.append((sposta(occhio, su), materiali["occhi"]))
-        pezzi.append((sposta(luce, su), materiali["luce_occhi"]))
-    occhi = crea_oggetto("occhi", pezzi, (0, -0.3, CENTRO_TESTA + ALTEZZA_OCCHI), testa)
+        pezzi.append((occhio, materiali["occhi"]))
+        pezzi.append((luce, materiali["luce_occhi"]))
+    occhi = crea_oggetto("occhi", pezzi, (0, -0.3, ALTEZZA_OCCHI), sguardo)
+    # gli stessi occhi chiusi: un arco in giù quando dorme, in su quando ride
+    dorme = crea_oggetto("occhi_chiusi", archi_occhi(albero, -0.022, materiali), (0, -0.3, ALTEZZA_OCCHI), sguardo)
+    ride = crea_oggetto("occhi_felici", archi_occhi(albero, 0.034, materiali), (0, -0.3, ALTEZZA_OCCHI), sguardo)
+    dorme.hide_render = True
+    ride.hide_render = True
 
-    pezzi = []
-    for lato in (1, -1):
+    # una per parte, col perno in mezzo: così si alzano e si inclinano da sole
+    sopracciglia = {}
+    for nome, lato in (("sopracciglio_sx", 1), ("sopracciglio_dx", -1)):
         punti = [(lato * 0.096, 0.077), (lato * 0.14, 0.088), (lato * 0.186, 0.07)]
         riga = tubo(linea_sulla_faccia(albero, punti, 0.004), [0.0095, 0.012, 0.0085], 8, 3)
-        pezzi.append((sposta(riga, su), materiali["sopracciglia"]))
-    sopracciglia = crea_oggetto("sopracciglia", pezzi, (0, -0.3, CENTRO_TESTA + 0.06), testa)
+        perno = Vector((lato * 0.14, -0.3, CENTRO_TESTA + 0.08))
+        sopracciglia[nome] = crea_oggetto(nome, [(sposta(riga, su), materiali["sopracciglia"])], perno, testa)
 
-    # bocca: un sorriso chiuso e una bocca aperta; il sito mostra l'una o l'altra e allunga quella aperta
+    # tante bocche una sull'altra: il sito ne mostra una sola, e allunga quella aperta con la voce
     centro_bocca = (0, -0.3, CENTRO_TESTA - 0.165)
     bocca = aggiungi_alla_scena("bocca", None, centro_bocca, testa)
     al_centro = Matrix.Translation((0, 0.3, 0.165))
@@ -974,11 +982,55 @@ def crea_testa(genitore, materiali, colori):
     chiusa = crea_oggetto("bocca_chiusa", [(sposta(sorriso, al_centro), materiali["bocca"])], genitore=bocca)
     aperta = crea_oggetto("bocca_aperta", forma_bocca_aperta(albero, al_centro, materiali, -0.15), genitore=bocca)
     aperta.hide_render = True
+    altre = altre_bocche(albero, al_centro, materiali)
+    altre["bocca_lingua"].insert(0, (sposta(sorriso, al_centro), materiali["bocca"]))
+    for nome in altre:
+        crea_oggetto(nome, altre[nome], genitore=bocca).hide_render = True
 
     aggancio = aggiungi_alla_scena("aggancio_testa", None, (0, 0, CENTRO_TESTA), testa)
     capelli = crea_capelli(colori["capelli"], materiali["capelli"], aggancio)
-    return {"testa": testa, "occhi": occhi, "sopracciglia": sopracciglia, "bocca": bocca, "bocca_chiusa": chiusa,
-            "bocca_aperta": aperta, "aggancio_testa": aggancio, "capelli": capelli}
+    nuovi = {"testa": testa, "occhi": occhi, "bocca": bocca, "bocca_chiusa": chiusa, "bocca_aperta": aperta,
+             "aggancio_testa": aggancio, "capelli": capelli}
+    nuovi.update(sopracciglia)
+    return nuovi
+
+
+def archi_occhi(albero, freccia, materiali):
+    """Gli occhi chiusi, due archi: con la freccia in giù dorme, in su ride."""
+    pezzi = []
+    for lato in (1, -1):
+        centro = lato * 0.137
+        # i due capi dell'arco stanno alla stessa altezza, il mezzo sale o scende
+        capi = ALTEZZA_OCCHI - freccia / 2
+        punti = [(centro - 0.05, capi), (centro - 0.027, capi + freccia * 0.75), (centro, capi + freccia),
+                 (centro + 0.027, capi + freccia * 0.75), (centro + 0.05, capi)]
+        riga = tubo(linea_sulla_faccia(albero, punti, 0.004), [0.009, 0.0115, 0.0125, 0.0115, 0.009], 8, 2)
+        pezzi.append((riga, materiali["occhi"]))
+    return pezzi
+
+
+def altre_bocche(albero, al_centro, materiali):
+    """Le bocche delle espressioni: tonda, dritta, triste, incerta, e la lingua fuori di chi si concentra."""
+    scura = materiali["bocca"]
+    rosa = materiali["lingua"]
+    bocche = {}
+    tonda = appoggia(albero, ellissoide((0, 0, 0), (0.043, 0.012, 0.05), 16, 8), 0, -0.172, 0.001)
+    sotto = appoggia(albero, ellissoide((0, 0, -0.024), (0.028, 0.012, 0.02), 12, 6), 0, -0.172, 0.0035)
+    bocche["bocca_tonda"] = [(sposta(tonda, al_centro), scura), (sposta(sotto, al_centro), rosa)]
+
+    righe = {
+        "bocca_dritta": [(-0.045, -0.168), (0, -0.168), (0.045, -0.168)],
+        "bocca_triste": [(-0.05, -0.188), (-0.027, -0.171), (0, -0.166), (0.027, -0.171), (0.05, -0.188)],
+        "bocca_incerta": [(-0.056, -0.176), (-0.034, -0.162), (-0.011, -0.176), (0.011, -0.162), (0.034, -0.176),
+                          (0.056, -0.162)],
+    }
+    for nome in righe:
+        riga = tubo(linea_sulla_faccia(albero, righe[nome], 0.001), [0.0095] * len(righe[nome]), 8, 3)
+        bocche[nome] = [(sposta(riga, al_centro), scura)]
+
+    lingua = appoggia(albero, ellissoide((0, 0, 0), (0.021, 0.02, 0.026), 12, 8), 0.034, -0.192, 0.004)
+    bocche["bocca_lingua"] = [(sposta(lingua, al_centro), rosa)]
+    return bocche
 
 
 def forma_bocca_aperta(albero, al_centro, materiali, altezza_bocca):
@@ -1022,23 +1074,32 @@ def crea_busto(genitore, materiali):
 
 
 def crea_braccio(lato, busto, materiali):
-    """Braccio leggermente piegato, così ruotando la spalla la mano arriva davanti al petto."""
+    """Braccio in due pezzi che si piega al gomito. Le punte tonde stanno una dentro l'altra: non si vede lo stacco."""
     nome = "sx"
     if lato < 0:
         nome = "dx"
     spalla = Vector((lato * 0.175, 0, 0.395))
-    linea = [spalla, spalla + Vector((lato * 0.075, 0, -0.115)), spalla + Vector((lato * 0.105, -0.025, -0.205))]
-    manica = tubo(linea, [0.076, 0.08, 0.074], 14, 2)
+    gomito = Vector((lato * 0.075, 0, -0.115))    # dal perno della spalla
+    sopra = tubo([spalla, spalla + gomito], [0.076, 0.079], 14, 2)
+    sotto = tubo([spalla + gomito, spalla + Vector((lato * 0.105, -0.025, -0.205))], [0.079, 0.074], 14, 2)
     polso = Vector((lato * 0.114, -0.038, -0.262))
     polsino = ciambella((0, 0, 0), 0.046, 0.046, 0.026, 14, 6)
     polsino = sposta(polsino, Matrix.Translation(spalla + polso) @ Matrix.Rotation(math.radians(-14), 4, "X"))
-    braccio = crea_oggetto("braccio_" + nome, [(manica, materiali["maniche"]), (polsino, materiali["bordi"])], spalla, busto)
+    braccio = crea_oggetto("braccio_" + nome, [(sopra, materiali["maniche"])], spalla, busto)
+    # da qui in poi le misure partono dalla spalla, che è il perno del pezzo sopra
+    giu = Matrix.Translation(-spalla)
+    parti = [(sposta(sotto, giu), materiali["maniche"]), (sposta(polsino, giu), materiali["bordi"])]
+    avambraccio = crea_oggetto("avambraccio_" + nome, parti, gomito, braccio)
 
     # mano a manopola: palmo e pollice fusi insieme; il pollice guarda in avanti
     palmo = ellissoide(polso + Vector((0, -0.012, -0.06)), (0.056, 0.066, 0.072), 18, 12)
     pollice = tubo([polso + Vector((-lato * 0.012, -0.05, -0.03)), polso + Vector((-lato * 0.026, -0.092, -0.052))],
                    [0.027, 0.024], 12, 3)
-    mano = crea_oggetto("mano_" + nome, [(fondi([palmo, pollice], 240, 0.008, 5), materiali["pelle"])], polso, braccio)
+    dal_gomito = Matrix.Translation(-gomito)
+    palmo = sposta(palmo, dal_gomito)
+    pollice = sposta(pollice, dal_gomito)
+    mano = crea_oggetto("mano_" + nome, [(fondi([palmo, pollice], 240, 0.008, 5), materiali["pelle"])], polso - gomito,
+                        avambraccio)
     return braccio, mano
 
 
@@ -1254,6 +1315,121 @@ def tazza():
     return pezzi
 
 
+# ------------------------------------------------------------------ le cose delle animazioni
+# Non si comprano: compaiono in mano, o sopra la testa, mentre una persona scrive, legge, beve o ha un'idea.
+# Quelle in mano hanno l'origine nel palmo. Tutte guardano verso -y.
+
+def matita():
+    """La punta è in basso, un po' in avanti: come la tiene chi scrive."""
+    giallo = materiale("matita", "#E9B24A")
+    legno = materiale("legno_matita", "#EBCFA4")
+    punta = materiale("punta_matita", "#33302E")
+    gomma = materiale("gomma_matita", "#D9786C")
+    inclina = Matrix.Rotation(math.radians(-24), 4, "X")
+    pezzi = [(tubo([(0, 0, 0.15), (0, 0, -0.07)], [0.017, 0.017], 8, 1), giallo),
+             (tornio([(0, -0.068), (0.0175, -0.07), (0.007, -0.108), (0, -0.109)], 8, 1, 2.0), legno),
+             (tornio([(0, -0.1), (0.0085, -0.104), (0.002, -0.124), (0, -0.125)], 8, 1, 2.0), punta),
+             (tubo([(0, 0, 0.16), (0, 0, 0.178)], [0.019, 0.018], 8, 1), gomma)]
+    girati = []
+    for forma, colore in pezzi:
+        girati.append((sposta(forma, inclina), colore))
+    return girati
+
+
+def pagine_aperte(largo, alto, colore_copertina):
+    """Un libro aperto, sdraiato: la rilegatura va da davanti a dietro, le pagine sono un po' bombate."""
+    copertina = materiale(colore_copertina[0], colore_copertina[1])
+    carta = materiale("carta", "#FBF6EA")
+    scritte = materiale("righe_carta", "#A9B4B8")
+    righe_carta = []
+    righe_copertina = []
+    for y in (-alto / 2, 0, alto / 2):
+        riga = []
+        sotto = []
+        for passo in range(-6, 7):
+            x = largo / 2 * passo / 6
+            gobba = 0.03 * math.sin(math.pi * min(1, abs(passo) / 6 * 1.15)) + 0.012 * abs(passo) / 6
+            riga.append((x * 0.95, y * 0.94, gobba + 0.012))
+            sotto.append((x, y, 0.014 * abs(passo) / 6 - 0.006))
+        righe_carta.append(riga)
+        righe_copertina.append(sotto)
+    pezzi = [(foglio(righe_copertina, 0.012), copertina), (foglio(righe_carta, 0.02), carta)]
+    for lato in (1, -1):
+        for numero in range(4):
+            y = alto * (0.3 - 0.2 * numero)
+            lungo = 0.36
+            if numero == 3:
+                lungo = 0.24
+            linea = []
+            for quota in (0.1, 0.1 + lungo / 2, 0.1 + lungo):
+                gobba = 0.03 * math.sin(math.pi * min(1, quota * 2 * 1.15)) + 0.012 * quota * 2
+                linea.append((lato * largo * quota * 0.95, y, gobba + 0.0235))
+            pezzi.append((tubo(linea, [0.0035, 0.0035, 0.0035], 4, 1), scritte))
+    return pezzi
+
+
+def quaderno():
+    return pagine_aperte(0.4, 0.27, ("copertina_quaderno", "#2F6166"))
+
+
+def libro():
+    return pagine_aperte(0.42, 0.29, ("copertina_libro", "#BC6350"))
+
+
+def borraccia():
+    corpo = materiale("borraccia", "#6FA39A")
+    tappo = materiale("tappo_borraccia", "#F3E7D3")
+    return [(tornio([(0, 0.11), (0.035, 0.108), (0.052, 0.085), (0.055, 0.04), (0.055, -0.07), (0.048, -0.09), (0, -0.092)],
+                    18, 1, 2.0), corpo),
+            (tornio([(0, 0.152), (0.024, 0.15), (0.028, 0.135), (0.028, 0.108), (0, 0.106)], 14, 1, 2.0), tappo)]
+
+
+def lampadina():
+    """L'idea, sopra la testa. L'origine è in basso."""
+    vetro = materiale("lampadina", "#FFD35C", 1.2)
+    metallo = materiale("attacco_lampadina", "#8C8F94")
+    return [(tornio([(0, 0.27), (0.05, 0.262), (0.088, 0.225), (0.097, 0.18), (0.08, 0.13), (0.045, 0.09), (0.04, 0.065),
+                     (0, 0.06)], 20, 2, 2.0), vetro),
+            (tornio([(0, 0.072), (0.042, 0.07), (0.042, 0.02), (0.022, 0.0), (0, -0.002)], 16, 1, 2.0), metallo)]
+
+
+def zeta():
+    """La Z di chi dorme, in piedi."""
+    blu = materiale("zeta", "#5B7FA6")
+    linea = [(-0.05, 0, 0.06), (0.05, 0, 0.06), (-0.05, 0, -0.06), (0.05, 0, -0.06)]
+    pezzi = []
+    for numero in range(3):
+        pezzi.append((tubo([linea[numero], linea[numero + 1]], [0.016, 0.016], 8, 1), blu))
+    return pezzi
+
+
+def nota_musicale():
+    viola = materiale("nota_musicale", "#7A4E57")
+    return [(sposta(ellissoide((0, 0, 0), (0.042, 0.022, 0.031), 14, 8), Matrix.Rotation(math.radians(-20), 4, "Y")), viola),
+            (tubo([(0.036, 0, 0.01), (0.036, 0, 0.15)], [0.009, 0.009], 8, 1), viola),
+            (tubo([(0.036, 0, 0.15), (0.07, 0, 0.12), (0.082, 0, 0.075)], [0.013, 0.011, 0.007], 8, 2), viola)]
+
+
+def domanda():
+    """Il punto interrogativo di chi non ha capito."""
+    rosso = materiale("domanda", "#C9573F")
+    linea = [(-0.052, 0, 0.11), (-0.035, 0, 0.155), (0.012, 0, 0.17), (0.05, 0, 0.135), (0.035, 0, 0.085), (0, 0, 0.055),
+             (0, 0, 0.012)]
+    return [(tubo(linea, [0.018] * len(linea), 10, 3), rosso), (ellissoide((0, 0, -0.045), (0.022, 0.022, 0.022), 12, 8), rosso)]
+
+
+COSE = {
+    "matita": matita,
+    "quaderno": quaderno,
+    "libro": libro,
+    "borraccia": borraccia,
+    "lampadina": lampadina,
+    "zeta": zeta,
+    "nota_musicale": nota_musicale,
+    "domanda": domanda,
+}
+
+
 # gli id del catalogo che non vanno sulla testa
 ACCESSORI = {
     "occhiali_da_sole": occhiali_da_sole,
@@ -1321,17 +1497,47 @@ def crea_avatar(nome, cappello=None):
 # Un omino tutto di un colore, con la testa a goccia: la punta è il termometro della streak.
 # A zero pende di lato come un berretto da notte, poi si raddrizza, poi diventa alta e chiara come una fiamma.
 
+# "fiamma": "no" = la goccia di quando è spenta; "testa" = la testa stessa sale in una fiamma; "sopra" = la fiamma è un
+# pezzo a sé, un po' staccato dalla fascetta, e nel sito ondeggia.
 STATI_MASCOTTE = {
-    "assonnato": {"corpo": "#93A9AE", "punta": "#C9D6D5", "luce": 0.0, "lunghezza": 0.3, "curva": 7.2, "spalle": 0.125,
-                  "torace": 0.165, "vita": 0.2, "bicipite": 0.052, "gamba": 0.2, "occhi": "chiusi", "bocca": "piccola",
-                  "fascia": False},
-    "allegro": {"corpo": "#E3A644", "punta": "#FBE0A0", "luce": 0.0, "lunghezza": 0.27, "curva": 2.6, "spalle": 0.15,
-                "torace": 0.19, "vita": 0.182, "bicipite": 0.056, "gamba": 0.25, "occhi": "aperti", "bocca": "sorriso",
-                "fascia": False},
-    "sgargiante": {"corpo": "#E8703F", "punta": "#FFD75E", "luce": 0.3, "lunghezza": 0.4, "curva": 2.0, "spalle": 0.215,
-                   "torace": 0.245, "vita": 0.165, "bicipite": 0.074, "gamba": 0.31, "occhi": "aperti", "bocca": "aperta",
-                   "fascia": True},
+    "assonnato": {"corpo": "#93A9AE", "punta": "#C9D6D5", "basso": "#93A9AE", "luce": 0.0, "fiamma": "no",
+                  "spalle": 0.125, "torace": 0.165, "vita": 0.2, "bicipite": 0.052, "gamba": 0.2, "occhi": "chiusi",
+                  "bocca": "piccola", "fascia": False},
+    "allegro": {"corpo": "#F0812F", "punta": "#FFDD6B", "basso": "#DE5426", "luce": 0.12, "fiamma": "testa",
+                "spalle": 0.15, "torace": 0.19, "vita": 0.182, "bicipite": 0.056, "gamba": 0.25, "occhi": "aperti",
+                "bocca": "sorriso", "fascia": False},
+    "sgargiante": {"corpo": "#F0592B", "punta": "#FFE071", "basso": "#B8321F", "luce": 0.3, "fiamma": "sopra",
+                   "spalle": 0.215, "torace": 0.245, "vita": 0.165, "bicipite": 0.074, "gamba": 0.31, "occhi": "aperti",
+                   "bocca": "aperta", "fascia": True},
 }
+
+LUNGHEZZA_GOCCIA = 0.3
+CURVA_GOCCIA = 7.2    # la punta ricade di lato, come un berretto da notte
+
+# I profili delle fiamme: (raggio, altezza) dalla punta in giù, dal centro della testa e dalla fascetta.
+TESTA_FIAMMA = [(0, 0.76), (0.018, 0.72), (0.05, 0.62), (0.105, 0.48), (0.185, 0.33), (0.252, 0.19), (0.284, 0.06),
+                (0.285, -0.05), (0.255, -0.155), (0.16, -0.235), (0, -0.265)]
+TESTA_TONDA = [(0, 0.17), (0.15, 0.155), (0.235, 0.115), (0.279, 0.05), (0.285, -0.05), (0.255, -0.155),
+               (0.16, -0.235), (0, -0.265)]
+FIAMMA_SOPRA = [(0, 0.74), (0.02, 0.695), (0.055, 0.6), (0.115, 0.485), (0.205, 0.36), (0.295, 0.24), (0.332, 0.14),
+                (0.3, 0.045), (0.215, -0.01), (0, -0.025)]
+
+
+def fiamma(profilo, comincia, onda, rilievo):
+    """Una fiamma sola, che sale a S. Sotto "comincia" resta liscia e dritta: lì c'è la faccia.
+
+    Tre lingue appena in rilievo le girano intorno salendo: danno il movimento senza rompere la sagoma.
+    """
+    cima = profilo[0][1]
+    vertici, facce = tornio(profilo, 40, 4, 2.0, 0.94)
+    mossi = []
+    for x, y, z in vertici:
+        quota = min(1, max(0, (z - comincia) / (cima - comincia)))
+        giro = math.atan2(y, x)
+        lingue = 1 + rilievo * math.sin(math.pi * quota) * math.cos(3 * giro + 6 * quota)
+        di_lato = -onda * math.sin(1.5 * math.pi * quota) * (0.35 + 0.65 * quota)
+        mossi.append((x * lingue + di_lato, y * lingue, z))
+    return mossi, facce
 
 
 def testa_a_goccia(lunghezza, curva):
@@ -1374,6 +1580,7 @@ def crea_mascotte(stato):
     """Sid nello stato scelto. Stessi nomi dei pezzi degli avatar, così si anima allo stesso modo."""
     misure = STATI_MASCOTTE[stato]
     corpo = materiale("corpo", misure["corpo"])
+    corpo_gambe = materiale("corpo_gambe", misure["basso"])
     chiaro = materiale("dettagli", "#F6ECD9")
     sportivo = materiale("sportivo", "#1F5B63")
     scuro = materiale("occhi", COLORI_BASE["occhi"])
@@ -1398,29 +1605,44 @@ def crea_mascotte(stato):
             forme.append(ellissoide((lato * 0.095, -0.132, altezza - 0.12), (0.098, 0.068, 0.072), 18, 12))
             forme.append(ellissoide((lato * 0.215, 0, altezza - 0.055), (0.085, 0.08, 0.085), 18, 12))
     tronco = sposta(fondi(forme, 1000, 0.011, 4), Matrix.Translation((0, 0, anche)))
-    parti = [(tronco, corpo)]
     if atletico:
         pantaloncini = tornio([(0, 0.105), (0.13, 0.105), (0.178, 0.098), (0.186, 0.085), (0.188, 0.02), (0.15, -0.055), (0, -0.07)], 32, 2, 2.3, 0.84)
-        parti.append((sposta(pantaloncini, Matrix.Translation((0, 0, anche))), sportivo))
-    pezzi["busto"] = crea_oggetto("busto", parti, (0, 0, anche), radice)
+    corpo_busto = materiale("corpo_busto", misure["corpo"])
+    pezzi["busto"] = crea_oggetto("busto", [(tronco, corpo_busto)], (0, 0, anche), radice)
+    sfuma_colore(pezzi["busto"], misure["basso"], misure["corpo"], 0, altezza, 0)
+
+    if atletico:
+        crea_oggetto("pantaloncini", [(pantaloncini, sportivo)], genitore=pezzi["busto"])
 
     # testa
     collo = altezza + 0.02
     centro = 0.225
-    goccia = testa_a_goccia(misure["lunghezza"], misure["curva"])
-    albero = BVHTree.FromPolygons(goccia[0], goccia[1])
+    if misure["fiamma"] == "no":
+        forma = testa_a_goccia(LUNGHEZZA_GOCCIA, CURVA_GOCCIA)
+    elif misure["fiamma"] == "testa":
+        forma = fiamma(TESTA_FIAMMA, 0.1, 0.075, 0.07)
+    else:
+        forma = tornio(TESTA_TONDA, 32, 3, 2.1, 0.95)
+    albero = BVHTree.FromPolygons(forma[0], forma[1])
     corpo_testa = materiale("corpo_testa", misure["corpo"])
-    testa = crea_oggetto("testa", [(sposta(goccia, Matrix.Translation((0, 0, collo + centro))), corpo_testa)], (0, 0, collo), pezzi["busto"])
-    if misure["curva"] > 5:
+    testa_messa = sposta(forma, Matrix.Translation((0, 0, collo + centro)))
+    testa = crea_oggetto("testa", [(testa_messa, corpo_testa)], (0, 0, collo), pezzi["busto"])
+    if misure["fiamma"] == "no":
         # la punta che pende: il colore cambia di lato, quindi si misura prima di piegare
-        dritta = testa_a_goccia(misure["lunghezza"], 0)
+        dritta = testa_a_goccia(LUNGHEZZA_GOCCIA, 0)
         for indice in range(len(testa.data.vertices)):
             testa.data.vertices[indice].co.z = dritta[0][indice][2] + centro
-        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.14, centro + 0.2 + misure["lunghezza"], misure["luce"])
+        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.14, centro + 0.2 + LUNGHEZZA_GOCCIA, 0)
         for indice in range(len(testa.data.vertices)):
-            testa.data.vertices[indice].co.z = goccia[0][indice][2] + centro
+            testa.data.vertices[indice].co.z = forma[0][indice][2] + centro
+    elif misure["fiamma"] == "testa":
+        sfuma_colore(testa, misure["corpo"], misure["punta"], centro - 0.05, centro + 0.62, misure["luce"])
     else:
-        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.1, centro + 0.17 + misure["lunghezza"], misure["luce"])
+        sopra = fiamma(FIAMMA_SOPRA, 0.06, 0.12, 0.13)
+        posto = centro + 0.12
+        messa = sposta(sopra, Matrix.Translation((0, 0, posto)))
+        pezzi["fiamma"] = crea_oggetto("fiamma", [(messa, materiale("fiamma", misure["punta"]))], (0, 0, posto), testa)
+        sfuma_colore(pezzi["fiamma"], "#F2672A", misure["punta"], 0, 0.6, misure["luce"])
     pezzi["testa"] = testa
     su = Matrix.Translation((0, 0, centro))
     pezzi["occhi"] = crea_oggetto("occhi", occhi_mascotte(misure["occhi"], albero, su, scuro, materiali["denti"]), (0, -0.27, centro), testa)
@@ -1437,7 +1659,7 @@ def crea_mascotte(stato):
         braccio, mano = braccio_mascotte(lato, nome, misure, altezza, pezzi["busto"], corpo, sportivo)
         pezzi["braccio_" + nome] = braccio
         pezzi["mano_" + nome] = mano
-        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo, chiaro, sportivo)
+        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo_gambe, chiaro, sportivo)
     return pezzi
 
 
@@ -2359,6 +2581,10 @@ def esporta_tutto(cartella):
     svuota_scena()
     crea_oggetto("occhiali", occhiali_tondi())
     esporta(os.path.join(cartella, "occhiali_tondi.glb"))
+    svuota_scena()
+    for nome in COSE:
+        crea_oggetto(nome, COSE[nome]())
+    esporta(os.path.join(cartella, "cose.glb"))
     for stato in STATI_MASCOTTE:
         svuota_scena()
         crea_mascotte(stato)

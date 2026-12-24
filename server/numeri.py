@@ -22,7 +22,7 @@ PREZZO_LUOGO = 500  # per cambiare il luogo del gruppo. La prima scelta è grati
 # dalla meno alla più rara. "compleanno" non c'è: quegli oggetti non si pescano mai, vedi negozio.py
 RARITA = ["comune", "non_comune", "raro", "epico", "leggendario", "segreto"]
 
-PREZZO_PESCATA = 150
+PREZZO_PESCATA = 300
 
 # quante volte su 100 esce ogni cosa: sono i numeri che il sito mostra a tutti
 PROBABILITA = {
