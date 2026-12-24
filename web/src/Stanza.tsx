@@ -1782,7 +1782,8 @@ export function Guadagno({ esito }: { esito: EsitoSessione }) {
   }
   return (
     <p role="status">
-      Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
+      Done! {esito.minuti} min, +{esito.monete} {esito.monete === 1 ? 'coin' : 'coins'}. Your streak:{' '}
+      {esito.streak}.
     </p>
   )
 }
