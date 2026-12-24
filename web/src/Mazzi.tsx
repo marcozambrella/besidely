@@ -9,14 +9,6 @@ import { Carta } from './Materiali.tsx'
 import { Icona } from './Pezzi.tsx'
 import { messaggioDi } from './testi.ts'
 
-/** Le carte da rivedere oggi, scritte sempre uguali: "1 card to review today". */
-export function daRivedere(quante: number): string {
-  if (quante === 0) {
-    return 'nothing to review today'
-  }
-  return quante + (quante === 1 ? ' card' : ' cards') + ' to review today'
-}
-
 export function Mazzo({ id, tolto }: { id: string; tolto: () => void }) {
   const [mazzo, setMazzo] = useState<MazzoAperto | null>(null)
   const [oggi, setOggi] = useState<CartaDaRipassare[]>([])

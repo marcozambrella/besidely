@@ -1,29 +1,57 @@
-// L'AI accanto a un documento: le domande, con la pagina da cui viene ogni risposta.
+// L'AI accanto a un documento: le domande, con la pagina da cui viene ogni risposta, e gli attrezzi di studio.
 // Quando l'AI è spenta o ha finito la quota tutto il resto funziona lo stesso: qui si dice e basta.
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { chiediAlDocumento } from './api.ts'
 import type { Scambio } from './api.ts'
 import { leggiConversazione, messaggioLibro, salvaConversazione } from './archivio.ts'
 import type { Conversazione } from './archivio.ts'
 import { useUtente } from './contesto.ts'
 import { LIMITI } from './documenti.ts'
+import { Attrezzi } from './Attrezzi.tsx'
 import { AreaLettura } from './Lettura.tsx'
 import { Risposta } from './Materiali.tsx'
 import type { Apri } from './Materiali.tsx'
 import { AIaRiposo, ScriviDomanda } from './PezziAI.tsx'
+import { Scelta } from './Pezzi.tsx'
 import { useStatoAI } from './statoAI.ts'
 import './AiutoAI.css'
 
+const LATI = [
+  { valore: 'domande', testo: 'Ask' },
+  { valore: 'attrezzi', testo: 'Study tools' },
+]
+
 export function AiutoAI(props: { idDocumento: string; aperto: boolean; apri: Apri }) {
-  const stato = useStatoAI(props.aperto)
+  const { idDocumento, aperto, apri } = props
+  const vai = useNavigate()
+  const [lato, setLato] = useState('domande')
+  const stato = useStatoAI(aperto)
   return (
     <>
-      <h2>Ask the AI</h2>
-      <AIaRiposo
-        stato={stato}
-        intanto="Your PDF, your highlights and the answers you already have still work."
-      />
-      <Domande idDocumento={props.idDocumento} spenta={stato !== null && !stato.accesa} apri={props.apri} />
+      <Scelta titolo="What do you need?" nome="lato-ai" voci={LATI} scelto={lato} cambia={setLato} />
+      {lato === 'domande' && (
+        <>
+          <AIaRiposo
+            stato={stato}
+            intanto="Your PDF, your highlights and the answers you already have still work."
+          />
+          <Domande idDocumento={idDocumento} spenta={stato !== null && !stato.accesa} apri={apri} />
+        </>
+      )}
+      {lato === 'attrezzi' && (
+        <Attrezzi
+          idDocumento={idDocumento}
+          aperto={aperto}
+          apriPagina={(altro, pagina) => {
+            if (altro === idDocumento) {
+              apri(pagina)
+            } else {
+              vai('/notes/' + altro, { state: { pagina } })
+            }
+          }}
+        />
+      )}
     </>
   )
 }

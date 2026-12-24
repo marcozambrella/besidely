@@ -1,5 +1,5 @@
 // Gli attrezzi di studio di una stanza: mappe, schemi, flashcard e quiz, fatti dall'AI da un PDF oppure a mano.
-// Sta di lato, si apre e si chiude: nella stanza con PannelloStudio, accanto a un PDF aperto dentro AiutoAI.tsx.
+// Sta di lato, si apre e si chiude: sotto ai PDF dell'aula con PannelloStudio, accanto a un PDF aperto in AiutoAI.tsx.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -15,9 +15,10 @@ import {
 import type { Documento, Mappa, MappaMia, Materiali, Mazzo as MazzoMio, TipoMateriale } from './api.ts'
 import { LIMITI } from './documenti.ts'
 import { AreaLettura } from './Lettura.tsx'
-import { MappaAMano, mappaNuova } from './Mappe.tsx'
+import { mappaNuova } from './mappe.ts'
+import { MappaAMano } from './Mappe.tsx'
 import { MappaConcettuale, Mazzetto, QuizDaFare, SchemaPunti } from './Materiali.tsx'
-import { daRivedere, Mazzo } from './Mazzi.tsx'
+import { Mazzo } from './Mazzi.tsx'
 import { AIaRiposo } from './PezziAI.tsx'
 import { Icona } from './Pezzi.tsx'
 import { useStatoAI } from './statoAI.ts'
@@ -93,13 +94,15 @@ export function PannelloStudio({ idAula, apriPagina }: ProprietaPannello) {
 // ---------- Gli attrezzi ----------
 
 interface ProprietaAttrezzi {
-  idAula: string | null
+  idAula?: string | null // con un PDF aperto accanto non serve: è quella del PDF
   idDocumento?: string // il PDF aperto accanto: si parte da quello
   aperto: boolean
   apriPagina: ApriPagina
 }
 
-export function Attrezzi({ idAula, idDocumento, aperto, apriPagina }: ProprietaAttrezzi) {
+export function Attrezzi(props: ProprietaAttrezzi) {
+  const { idDocumento, aperto, apriPagina } = props
+  const [idAula, setIdAula] = useState(props.idAula ?? null)
   const [vista, setVista] = useState<Vista>({ cosa: 'elenco' })
   const [largo, setLargo] = useState(false)
   const [documenti, setDocumenti] = useState<Documento[]>([])
@@ -110,16 +113,26 @@ export function Attrezzi({ idAula, idDocumento, aperto, apriPagina }: ProprietaA
 
   const carica = useCallback(async () => {
     try {
-      const [tutti, nuoveMappe, nuoviMazzi] = await Promise.all([leggiDocumenti(), leggiMappe(), leggiMazzi()])
-      setDocumenti(tutti.filter((documento) => documento.id_aula === idAula && documento.pronto))
-      setMappe(nuoveMappe.filter((mappa) => mappa.id_aula === idAula))
-      setMazzi(nuoviMazzi.filter((mazzo) => mazzo.id_aula === idAula))
+      const [tutti, nuoveMappe, nuoviMazzi] = await Promise.all([
+        leggiDocumenti(),
+        leggiMappe(),
+        leggiMazzi(),
+      ])
+      let aula = props.idAula ?? null
+      const accanto = tutti.find((documento) => documento.id === idDocumento)
+      if (accanto !== undefined) {
+        aula = accanto.id_aula
+      }
+      setIdAula(aula)
+      setDocumenti(tutti.filter((documento) => documento.id_aula === aula && documento.pronto))
+      setMappe(nuoveMappe.filter((mappa) => mappa.id_aula === aula))
+      setMazzi(nuoviMazzi.filter((mazzo) => mazzo.id_aula === aula))
       setErrore('')
       setPronto(true)
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
     }
-  }, [idAula])
+  }, [props.idAula, idDocumento])
 
   // ogni volta che si apre: intanto un compagno può aver aggiunto qualcosa
   useEffect(() => {
@@ -253,6 +266,14 @@ function Scaffale({ nuovo }: { nuovo: (tipo: TipoMateriale) => void }) {
       ))}
     </ul>
   )
+}
+
+/** Le carte da rivedere oggi, scritte sempre uguali: "1 card to review today". */
+function daRivedere(quante: number): string {
+  if (quante === 0) {
+    return 'nothing to review today'
+  }
+  return quante + (quante === 1 ? ' card' : ' cards') + ' to review today'
 }
 
 interface Voce {
@@ -426,8 +447,8 @@ function ConAI({ tipo, documenti, idDocumento, fatto }: ProprietaConAI) {
           </button>
           {attesa && <p role="status">It can take a minute.</p>}
           <small>
-            {LIMITI.materiali} a week, counting maps, outlines, flashcards and quizzes together: this demo runs
-            on free AI, so limits are tight.
+            {LIMITI.materiali} a week, counting maps, outlines, flashcards and quizzes together: this demo
+            runs on free AI, so limits are tight.
           </small>
         </>
       )}

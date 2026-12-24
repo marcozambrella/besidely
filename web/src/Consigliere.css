@@ -1,14 +1,10 @@
-/* Il cerchietto e la sua chat, nell'angolo in basso a destra. Chi li mette in una pagina con qualcosa in fondo
-   allo schermo li alza con --alza-consigliere */
-
-.consigliere {
-  position: fixed;
-  right: 1.5rem;
-  bottom: var(--alza-consigliere, 1.5rem);
-  z-index: 4; /* sotto la navigazione del telefono, che è a 5 */
-}
+/* Il cerchietto in basso a destra e la sua chat */
 
 .cerchietto {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 4; /* sotto la navigazione del telefono, che è a 5 */
   display: flex;
   align-items: center;
   gap: 0.7rem;
@@ -18,6 +14,12 @@
   color: var(--inchiostro);
   background: none;
   cursor: pointer;
+}
+/* Nell'aula sta con la scelta della modalità e scorre via con lei: più giù ci sono i PDF, che hanno il loro pannello */
+.avvio > .cerchietto {
+  position: sticky;
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 /* la scritta è un cartellino con la punta verso la faccina */
 .cerchietto > span {
@@ -75,11 +77,15 @@
 /* ---------- La chat ---------- */
 
 .chat-consigliere {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 6; /* sopra alla navigazione del telefono, sotto alle chiamate in arrivo */
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
   width: 26rem;
-  height: min(42rem, 100dvh - var(--alza-consigliere, 1.5rem) - 1.5rem);
+  height: min(42rem, 100dvh - 3rem);
   padding: 1.2rem 1.3rem 0.8rem;
   animation: chat-arriva 0.18s ease-out;
 }
@@ -155,19 +161,15 @@
 
 /* Sul telefono la chat prende tutto lo schermo, sopra alla navigazione */
 @media (max-width: 46rem), (max-height: 34rem) {
-  .consigliere {
+  .cerchietto {
     right: 1rem;
-    bottom: var(--alza-consigliere, 5.6rem);
-  }
-  .consigliere:has(.chat-consigliere:not([hidden])) {
-    z-index: 6;
+    bottom: 5.6rem;
   }
   .cerchietto svg {
     width: 3.6rem;
     height: 3.6rem;
   }
   .chat-consigliere {
-    position: fixed;
     inset: 0;
     width: auto;
     height: auto;

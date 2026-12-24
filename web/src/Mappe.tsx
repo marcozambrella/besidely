@@ -3,17 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apriMappa, cambiaMappa, creaMappa, eliminaMappa } from './api.ts'
 import type { Mappa, MappaAperta } from './api.ts'
-import { creaAlbero, Rami } from './Materiali.tsx'
-import type { Ramo } from './Materiali.tsx'
+import { creaAlbero, senza } from './mappe.ts'
+import type { Ramo } from './mappe.ts'
+import { Rami } from './Materiali.tsx'
 import { messaggioDi } from './testi.ts'
 
 const MASSIMO_IDEE = 100 // come nel server
 const ATTESA = 700 // millisecondi dopo l'ultimo cambiamento, prima di salvare
-
-/** Una mappa nuova ha già l'idea da cui si parte: il suo nome. */
-export function mappaNuova(nome: string): Mappa {
-  return { nodi: [{ id: 'inizio', testo: nome, pagina: null }], archi: [] }
-}
 
 interface ProprietaMappa {
   id: string
@@ -31,7 +27,7 @@ export function MappaAMano({ id, apriCopia, tolta }: ProprietaMappa) {
 
   async function copia() {
     try {
-      const nuova = await creaMappa(aperta!.nome, aperta!.id_gruppo, aperta!.mappa)
+      const nuova = await creaMappa(aperta!.nome, aperta!.id_aula, aperta!.mappa)
       apriCopia(nuova.id)
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
@@ -139,29 +135,6 @@ function useSalvaDaSola(id: string) {
   }
 
   return { stato, cambiata }
-}
-
-/** Quello che resta togliendo un'idea: se ne vanno anche i rami che si raggiungevano solo passando da lei. */
-function senza(mappa: Mappa, id: string): Mappa {
-  const archi = mappa.archi.filter((arco) => arco.da !== id && arco.a !== id)
-  const restano: string[] = []
-  for (const radice of creaAlbero(mappa)) {
-    if (radice.id !== id) {
-      restano.push(radice.id)
-    }
-  }
-  // l'elenco si allunga mentre lo si percorre: da ogni idea che resta si seguono le frecce
-  for (const da of restano) {
-    for (const arco of archi) {
-      if (arco.da === da && !restano.includes(arco.a)) {
-        restano.push(arco.a)
-      }
-    }
-  }
-  return {
-    nodi: mappa.nodi.filter((nodo) => restano.includes(nodo.id)),
-    archi: archi.filter((arco) => restano.includes(arco.da)),
-  }
 }
 
 function Editore({ aperta, tolta }: { aperta: MappaAperta; tolta: () => void }) {

@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
+import { creaAlbero } from './mappe.ts'
+import type { Ramo } from './mappe.ts'
 import { Icona } from './Pezzi.tsx'
 import { Numeri988 } from './PezziAI.tsx'
 import './Materiali.css'
@@ -39,65 +41,6 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
 }
 
 // ---------- Mappa ----------
-
-export interface Ramo {
-  id: string
-  testo: string
-  pagina: number | null
-  da: string | null // il concetto da cui arriva la freccia, null per chi sta all'inizio
-  relazione: string
-  ripetuto: boolean // il concetto ha già il suo posto altrove: qui si scrive solo il nome
-  figli: Ramo[]
-}
-
-/** Da concetti e frecce a un albero: ogni concetto sta dove lo si incontra prima partendo dall'inizio. */
-export function creaAlbero(mappa: Mappa): Ramo[] {
-  const conFreccia = new Set<string>()
-  for (const arco of mappa.archi) {
-    conFreccia.add(arco.a)
-  }
-  // prima chi non ha frecce in arrivo; gli altri servono solo se le frecce girano in tondo
-  const partenze = mappa.nodi.filter((nodo) => !conFreccia.has(nodo.id))
-  for (const nodo of mappa.nodi) {
-    if (conFreccia.has(nodo.id)) {
-      partenze.push(nodo)
-    }
-  }
-
-  const radici: Ramo[] = []
-  const messi = new Set<string>()
-  for (const partenza of partenze) {
-    if (messi.has(partenza.id)) {
-      continue
-    }
-    messi.add(partenza.id)
-    const radice: Ramo = { ...partenza, da: null, relazione: '', ripetuto: false, figli: [] }
-    radici.push(radice)
-    const daVisitare = [radice]
-    while (daVisitare.length > 0) {
-      const ramo = daVisitare.shift()!
-      for (const arco of mappa.archi) {
-        const nodo = mappa.nodi.find((altro) => altro.id === arco.a)
-        if (arco.da !== ramo.id || nodo === undefined) {
-          continue
-        }
-        const figlio: Ramo = {
-          ...nodo,
-          da: arco.da,
-          relazione: arco.relazione,
-          ripetuto: messi.has(nodo.id),
-          figli: [],
-        }
-        ramo.figli.push(figlio)
-        if (!figlio.ripetuto) {
-          messi.add(nodo.id)
-          daVisitare.push(figlio)
-        }
-      }
-    }
-  }
-  return radici
-}
 
 /** `disegna` fa il riquadro di un concetto: qui ha la sua pagina, in Mappe.tsx si tocca per cambiarlo. */
 export function Rami({ rami, disegna }: { rami: Ramo[]; disegna: (ramo: Ramo) => ReactNode }) {
@@ -153,7 +96,11 @@ export function SchemaPunti({ schema, apri }: { schema: Schema; apri: Apri }) {
 
 // ---------- Flashcard ----------
 
-export function Carta(props: { carta: { fronte: string; retro: string }; girata: boolean; gira: () => void }) {
+export function Carta(props: {
+  carta: { fronte: string; retro: string }
+  girata: boolean
+  gira: () => void
+}) {
   return (
     <button type="button" className={props.girata ? 'carta girata' : 'carta'} onClick={props.gira}>
       <span className="faccia" aria-hidden={props.girata}>

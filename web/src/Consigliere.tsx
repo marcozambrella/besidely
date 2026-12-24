@@ -28,8 +28,8 @@ interface Detto {
   risposta: RispostaConsigliere
 }
 
-/** `scegli` riceve la modalità consigliata, quando la persona preme il pulsante. */
-export function Consigliere({ scegli }: { scegli: (modalita: Modalita) => void }) {
+/** `scegli` riceve la modalità consigliata, quando la persona preme il pulsante. Manca dove non si può ancora scegliere. */
+export function Consigliere({ scegli }: { scegli?: (modalita: Modalita) => void }) {
   const [aperto, setAperto] = useState(false)
   const cerchietto = useRef<HTMLButtonElement>(null)
 
@@ -39,23 +39,21 @@ export function Consigliere({ scegli }: { scegli: (modalita: Modalita) => void }
     setTimeout(() => cerchietto.current?.focus(), 0)
   }
 
+  function accetta(modalita: Modalita) {
+    chiudi()
+    scegli!(modalita)
+  }
+
   return (
-    <div className="consigliere">
+    <>
       {!aperto && (
         <button className="cerchietto" ref={cerchietto} onClick={() => setAperto(true)}>
           <span>Ask the AI for a hand</span>
           <Faccina />
         </button>
       )}
-      <Chat
-        aperto={aperto}
-        chiudi={chiudi}
-        scegli={(modalita) => {
-          chiudi()
-          scegli(modalita)
-        }}
-      />
-    </div>
+      <Chat aperto={aperto} chiudi={chiudi} scegli={scegli === undefined ? undefined : accetta} />
+    </>
   )
 }
 
@@ -74,7 +72,7 @@ function Faccina() {
 interface ProprietaChat {
   aperto: boolean // da chiusa resta in pagina, nascosta: riaprendola la conversazione c'è ancora
   chiudi: () => void
-  scegli: (modalita: Modalita) => void
+  scegli?: (modalita: Modalita) => void
 }
 
 function Chat({ aperto, chiudi, scegli }: ProprietaChat) {
@@ -201,7 +199,7 @@ function Chat({ aperto, chiudi, scegli }: ProprietaChat) {
   )
 }
 
-function Consiglio({ detto, scegli }: { detto: Detto; scegli: (modalita: Modalita) => void }) {
+function Consiglio({ detto, scegli }: { detto: Detto; scegli?: (modalita: Modalita) => void }) {
   const { risposta, fonti, modalita, pericolo } = detto.risposta
   return (
     <div className="scambio">
@@ -210,7 +208,7 @@ function Consiglio({ detto, scegli }: { detto: Detto; scegli: (modalita: Modalit
         {/* prima del testo: si vedono subito, senza scorrere */}
         {pericolo && <Numeri988 />}
         <p className="a-capo">{risposta}</p>
-        {modalita !== null && (
+        {modalita !== null && scegli !== undefined && (
           <button className="bottone sole" onClick={() => scegli(modalita)}>
             Pick {NOMI_MODALITA[modalita]}
           </button>

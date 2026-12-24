@@ -739,12 +739,12 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  da_ripassare: number // sempre le mie: in un'aula le carte sono uguali per tutti, i progressi no
   posso_cambiarlo: boolean
 }
 
@@ -758,7 +758,7 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
@@ -775,9 +775,9 @@ export function leggiMazzi() {
   return chiama<Mazzo[]>('GET', '/mazzi')
 }
 
-/** Con un gruppo lo vedono e lo ripassano tutti i membri, ognuno con i suoi progressi. */
-export function creaMazzo(nome: string, idGruppo: string | null) {
-  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_gruppo: idGruppo })
+/** Lo vede e lo ripassa chi è di quell'aula, ognuno con i suoi progressi. */
+export function creaMazzo(nome: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_aula: idAula })
 }
 
 export function apriMazzo(id: string) {
@@ -811,7 +811,7 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
 
 export interface MappaMia {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   id_corso: string | null
   nome: string
   modificata: string
@@ -821,7 +821,7 @@ export interface MappaMia {
 
 export interface MappaAperta {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   id_corso: string | null
   nome: string
   modificata: string
@@ -833,8 +833,8 @@ export function leggiMappe() {
   return chiama<MappaMia[]>('GET', '/mappe')
 }
 
-export function creaMappa(nome: string, idGruppo: string | null, mappa: Mappa) {
-  return chiama<{ id: string }>('POST', '/mappe', { nome, id_gruppo: idGruppo, mappa })
+export function creaMappa(nome: string, idAula: string | null, mappa: Mappa) {
+  return chiama<{ id: string }>('POST', '/mappe', { nome, id_aula: idAula, mappa })
 }
 
 export function apriMappa(id: string) {
