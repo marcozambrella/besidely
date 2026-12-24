@@ -6,7 +6,7 @@ import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena } from './Luogo3D.tsx'
 
 const PROPORZIONI = 1.6 // larghezza diviso altezza: per queste sono composti i luoghi
-const PIU_IN_BASSO = 0.62 // di quello che avanza in altezza, quanto si taglia sopra: le persone stanno in basso
+const PIU_IN_BASSO = 0.5 // di quello che avanza in altezza, quanto si taglia sopra: le persone stanno in basso
 
 interface Proprieta {
   luogo: string

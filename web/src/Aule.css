@@ -411,7 +411,7 @@ p.nome-luogo {
     padding: 1rem 0.75rem 1rem;
   }
   .luoghi {
-    min-height: 11.5rem;
+    min-height: 13.5rem; /* sotto la targa col nome ci stanno anche le teste */
   }
   .nome-luogo {
     top: 0.6rem;
