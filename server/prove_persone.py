@@ -682,6 +682,37 @@ def test_minuti_divisi_al_confine_dei_35_giorni(orologio):
         assert somma_minuti(progresso["per_modalita"]) == somma_minuti(progresso["calendario"])
 
 
+def test_materie_di_ogni_giorno(orologio):
+    _, intestazione = nuovo_utente("materiegiorno")
+    matematica = nuovo_corso(intestazione, "Math")
+    scienze = nuovo_corso(intestazione, "Science")
+    # 19 minuti prima di mezzanotte e 21 dopo
+    punta(orologio, "2026-04-14 23:40", NEW_YORK)
+    studia_corso(orologio, intestazione, 40, "flow", matematica)
+    studia_corso(orologio, intestazione, 10, "sprint", scienze)
+    studia_corso(orologio, intestazione, 30, "flow", None)
+    # meno di un minuto: il giorno c'è, ma non ha niente da dividere
+    punta(orologio, "2026-04-16 12:00", NEW_YORK)
+    id_sessione = inizia(intestazione, corso=scienze)
+    orologio.avanti(secondi=40)
+    client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
+
+    progresso = leggi_progressi(intestazione)
+    primo, secondo, terzo = progresso["calendario"]
+    assert primo["materie"] == [{"materia": "Math", "minuti": 19}]
+    assert secondo["materie"] == [
+        {"materia": None, "minuti": 30},
+        {"materia": "Math", "minuti": 21},
+        {"materia": "Science", "minuti": 10},
+    ]
+    assert [terzo["minuti"], terzo["materie"]] == [0, []]
+    assert progresso["per_materia"] == [
+        {"materia": "Math", "minuti": 40},
+        {"materia": None, "minuti": 30},
+        {"materia": "Science", "minuti": 10},
+    ]
+
+
 def test_minuti_divisi_uguali_a_un_conto_fatto_a_parte(orologio):
     """Storie a caso: ogni battito si segna anche qui, con il suo giorno, e alla fine si confrontano i due conti."""
     caso = random.Random(35)
@@ -694,37 +725,57 @@ def test_minuti_divisi_uguali_a_un_conto_fatto_a_parte(orologio):
         punta(orologio, "2026-02-01 12:00", NEW_YORK)
         for _ in range(40):
             orologio.avanti(minuti=caso.randint(5, 3500))
+            locale = orologio.adesso.astimezone(ZoneInfo(NEW_YORK))
+            if caso.random() < 0.5 and locale.hour < 23:
+                # tante sessioni devono passare la mezzanotte
+                punta(orologio, f"{locale.date()} 23:52", NEW_YORK)
             materia = caso.choice(list(corsi))
             modalita = caso.choice(["flow", "sprint", "libera"])
             id_sessione = inizia(intestazione, modalita=modalita, corso=corsi[materia])
-            for _ in range(caso.randint(0, 12)):
+            for _ in range(caso.randint(0, 15)):
                 secondi = caso.randint(20, 120)
                 orologio.avanti(secondi=secondi)
                 client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
                 giorno = orologio.adesso.astimezone(ZoneInfo(NEW_YORK)).date()
-                segnati.append((giorno, materia, modalita, secondi))
-
-        oggi = orologio.adesso.astimezone(ZoneInfo(NEW_YORK)).date()
-        materie = Counter()
-        modi = Counter()
-        for giorno, materia, modalita, secondi in segnati:
-            if giorno > oggi - timedelta(days=35):
-                materie[materia] += secondi
-                modi[modalita] += secondi
-        assert materie.total() < sum(segnato[3] for segnato in segnati)  # una parte è più vecchia di 35 giorni
+                segnati.append((giorno.isoformat(), materia, modalita, secondi))
 
         progresso = leggi_progressi(intestazione)
+        oggi = orologio.adesso.astimezone(ZoneInfo(NEW_YORK)).date()
+        confine = (oggi - timedelta(days=35)).isoformat()
+        assert segnati[0][0] <= confine  # una parte della storia è più vecchia di 35 giorni
+
+        modi = Counter()
+        giorni = {}
+        for giorno, materia, modalita, secondi in segnati:
+            if giorno > confine:
+                modi[modalita] += secondi
+                if giorno not in giorni:
+                    giorni[giorno] = Counter()
+                giorni[giorno][materia] += secondi
+
+        # ogni giorno: somma esatta, e ogni materia sbaglia al massimo di un minuto per ogni materia di quel giorno
+        assert len(progresso["calendario"]) == len(giorni)
+        dai_giorni = Counter()
+        for giorno in progresso["calendario"]:
+            veri = giorni[giorno["giorno"]]
+            assert somma_minuti(giorno["materie"]) == giorno["minuti"] == veri.total() // 60
+            mostrati = Counter()
+            for voce in giorno["materie"]:
+                mostrati[voce["materia"]] += voce["minuti"]
+                dai_giorni[voce["materia"]] += voce["minuti"]
+            for materia in veri:
+                assert abs(mostrati[materia] - veri[materia] / 60) <= len(veri)
+
+        # i due elenchi tornano con i giorni
         totale = somma_minuti(progresso["calendario"])
+        assert len(progresso["per_materia"]) == len(dai_giorni)
+        for voce in progresso["per_materia"]:
+            assert voce["minuti"] == dai_giorni[voce["materia"]]
+        assert somma_minuti(progresso["per_modalita"]) == totale
         # i secondi che avanzano ogni giorno il calendario non li mostra: qui si perdono in proporzione
-        persi = materie.total() / 60 - totale
-        for campo, voci, conto in [
-            ("materia", progresso["per_materia"], materie),
-            ("modalita", progresso["per_modalita"], modi),
-        ]:
-            assert somma_minuti(voci) == totale
-            assert len(voci) == len(conto)
-            for voce in voci:
-                assert abs(voce["minuti"] - conto[voce[campo]] / 60) <= persi + len(voci)
+        persi = modi.total() / 60 - totale
+        for voce in progresso["per_modalita"]:
+            assert abs(voce["minuti"] - modi[voce["modalita"]] / 60) <= persi + len(modi)
 
 
 # --- Streak ---
@@ -2892,8 +2943,8 @@ def test_sessione_a_cavallo_della_mezzanotte(orologio):
 
     # ogni battito va nel giorno in cui arriva, e il blocco conta per il giorno in cui finisce
     assert leggi_progressi(intestazione)["calendario"] == [
-        {"giorno": "2026-04-14", "minuti": 9, "stato": "iniziato"},
-        {"giorno": "2026-04-15", "minuti": 21, "stato": "studiato"},
+        {"giorno": "2026-04-14", "minuti": 9, "stato": "iniziato", "materie": [{"materia": None, "minuti": 9}]},
+        {"giorno": "2026-04-15", "minuti": 21, "stato": "studiato", "materie": [{"materia": None, "minuti": 21}]},
     ]
 
 
