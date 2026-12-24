@@ -190,7 +190,7 @@ function Prima(props: {
         ))}
       </ul>
       {!garantita && <p>Rare or better within {dati.mancano_alla_garanzia} casts, guaranteed.</p>}
-      <p>It's all in the shop too. Catch something twice and you get coins back.</p>
+      <p>Catch something twice and you get coins back.</p>
       {dati.gratis_disponibile && (
         <button className="bottone sole" onClick={() => props.lancia(true)}>
           Cast for free

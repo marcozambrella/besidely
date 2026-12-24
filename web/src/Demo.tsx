@@ -275,8 +275,8 @@ function Negozietto(props: { monete: number; compra: (id: string, prezzo: number
     <>
       <h1>Day 1 of your streak</h1>
       <p>
-        You earned {MONETE.toLocaleString('en-US')} coins, enough for your first hat. In the app you earn 1
-        coin for every minute you study.
+        You earned {MONETE.toLocaleString('en-US')} coins, enough for your first hat. In the app you earn some
+        for every minute you study.
       </p>
       <ul className="vetrina">
         {catalogo

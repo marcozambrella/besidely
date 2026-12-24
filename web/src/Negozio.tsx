@@ -119,7 +119,7 @@ export default function Negozio() {
             {scelto === null && (
               <p>
                 Pick anything to try it on.
-                <span className="lungo"> You earn 1 coin for every minute you study.</span>
+                <span className="lungo"> You earn coins for every minute you study.</span>
               </p>
             )}
             {scelto !== null && (
