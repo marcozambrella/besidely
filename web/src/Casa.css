@@ -39,7 +39,7 @@
 [data-palazzo='vivo'] .posti li {
   position: absolute;
   left: clamp(6rem, var(--x), 100% - 6rem);
-  top: var(--y);
+  top: max(var(--y), 11rem); /* mai sotto la barra in alto */
   width: max-content;
   max-width: 11.5rem;
   transform: translate(-50%, calc(-100% - 0.9rem));
