@@ -46,6 +46,7 @@ TOLLERANZA_BLOCCO = 30
 # una scheda in secondo piano manda un battito al minuto: i buchi più lunghi di così non si contano
 SECONDI_BUCO = 120
 MINUTI_ABBANDONO = 10
+MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
 SECONDI_ONLINE = 180
 
 # monete
@@ -931,13 +932,16 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
     """Il gruppo come lo vede una persona. "gruppo" è quello di leggi_gruppo, con il fuso."""
     mio_ruolo = ruolo_nel_gruppo(gruppo, mio_posto)
     codice = ""
+    codice_stanza = None
     if mio_posto["stato"] == "membro":
         codice = gruppo["codice"]
+        codice_stanza = stanza_aperta(db, gruppo["id"])
     streak = streak_gruppo(db, gruppo)
     return {
         "id": gruppo["id"],
         "nome": gruppo["nome"],
         "codice": codice,
+        "codice_stanza": codice_stanza,
         "mascotte": gruppo["mascotte"],
         "luogo": gruppo["luogo"],
         "prezzo_luogo": prezzo_del_luogo(gruppo),
@@ -954,6 +958,24 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
         "umore_mascotte": mascotte(streak["streak"]),
         "stanza_mese": stanza_gruppo(db, gruppo),
     }
+
+
+def limite_abbandono() -> str:
+    """Anche per stanze.py: le stanze non più aggiornate da prima di quest'ora si considerano chiuse."""
+    limite = ora() - timedelta(minutes=MINUTI_STANZA_ABBANDONATA)
+    return limite.isoformat(timespec="seconds")
+
+
+def stanza_aperta(db: Database, id_gruppo: str) -> str | None:
+    """Il codice della stanza dove il gruppo può studiare adesso. Le due tabelle le riempie stanze.py."""
+    riga = db.leggi_uno(
+        """SELECT stanze.codice FROM stanze_gruppi JOIN stanze ON stanze.codice = stanze_gruppi.codice
+           WHERE stanze_gruppi.id_gruppo = ? AND stanze.aggiornata > ?""",
+        (id_gruppo, limite_abbandono()),
+    )
+    if riga is None:
+        return None
+    return riga["codice"]
 
 
 def rileggi_gruppo(db: Database, id_gruppo: str, id_utente: str) -> dict:

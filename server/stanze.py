@@ -32,7 +32,7 @@ import modalita
 import progressi
 from database import Database, adesso
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
+from utenti import blocca_gruppo, controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -52,7 +52,6 @@ SECONDI_PER_RISPONDERE = 5 * 60  # poi si viene tolti dalla chiamata: i minuti g
 SECONDI_TRA_CONTE = 30  # in Open Room: ogni quanto si guarda chi ha studiato insieme abbastanza
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
-MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
 
 MASSIMO_CARATTERI = 40_000  # per un messaggio normale
 MASSIMO_CARATTERI_PESANTI = 500_000  # per i messaggi che possono contenere un'immagine o un mazzo
@@ -104,10 +103,18 @@ TABELLE = [
         tratti TEXT NOT NULL,
         PRIMARY KEY (codice, foglio)
     )""",
+    # ogni gruppo ha al massimo una stanza aperta. La riga sparisce da sola quando la stanza si chiude
+    """CREATE TABLE IF NOT EXISTS stanze_gruppi (
+        id_gruppo TEXT PRIMARY KEY REFERENCES gruppi(id) ON DELETE CASCADE,
+        codice TEXT NOT NULL REFERENCES stanze(codice) ON DELETE CASCADE
+    )""",
 ]
 
 # codice -> stanza. Vedi in cima al file perché può stare in memoria
 stanze_aperte: dict[str, dict] = {}
+# Aprire, riprendere dal database e chiudere una stanza: una cosa alla volta. Senza, chi arriva mentre una stanza
+# vuota si sta cancellando riceverebbe il codice di una stanza che non c'è più.
+apertura = asyncio.Lock()
 
 # compiti partiti in sottofondo e non ancora finiti
 compiti_in_corso: set[asyncio.Task] = set()
@@ -853,11 +860,15 @@ def su_modalita(stanza: dict, persona: dict, messaggio: MessaggioModalita) -> No
     pretendi_host(stanza, persona)
     if stanza["timer"]["fase"] not in ["attesa", "fine"]:
         raise Rifiuto("mossa_non_valida", "Finish this session before switching study mode.")
-    stanza["modalita"] = messaggio.modalita
-    stanza["impostazioni"] = messaggio.impostazioni.model_dump()
-    stanza["timer"] = modalita.nuovo_timer()
-    stanza["gioco"] = modalita.nuovo_gioco(messaggio.modalita)
+    cambia_modalita(stanza, messaggio.modalita, messaggio.impostazioni)
     cambia(stanza)
+
+
+def cambia_modalita(stanza: dict, scelta: str, impostazioni: Impostazioni) -> None:
+    stanza["modalita"] = scelta
+    stanza["impostazioni"] = impostazioni.model_dump()
+    stanza["timer"] = modalita.nuovo_timer()
+    stanza["gioco"] = modalita.nuovo_gioco(scelta)
 
 
 class MessaggioGioco(BaseModel, extra="allow"):
@@ -1308,22 +1319,26 @@ def pulisci_codice(codice: str) -> str:
 def scrivi_stanza(codice: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
     """Stanza e fogli cambiati insieme: o si salva tutto o niente."""
     with Database() as db:
+        scrivi_righe(db, codice, id_creatore, stato, fogli)
+
+
+def scrivi_righe(db: Database, codice: str, id_creatore: str, stato: str, fogli: list[dict]) -> None:
+    db.esegui(
+        """INSERT INTO stanze (codice, id_creatore, stato, aggiornata) VALUES (?, ?, ?, ?)
+           ON CONFLICT (codice) DO UPDATE SET stato = excluded.stato, aggiornata = excluded.aggiornata""",
+        (codice, id_creatore, stato, adesso()),
+    )
+    for foglio in fogli:
         db.esegui(
-            """INSERT INTO stanze (codice, id_creatore, stato, aggiornata) VALUES (?, ?, ?, ?)
-               ON CONFLICT (codice) DO UPDATE SET stato = excluded.stato, aggiornata = excluded.aggiornata""",
-            (codice, id_creatore, stato, adesso()),
+            """INSERT INTO stanze_fogli (codice, foglio, tratti) VALUES (?, ?, ?)
+               ON CONFLICT (codice, foglio) DO UPDATE SET tratti = excluded.tratti""",
+            (codice, foglio["numero"], foglio["tratti"]),
         )
-        for foglio in fogli:
+        if foglio["sfondo_cambiato"]:
             db.esegui(
-                """INSERT INTO stanze_fogli (codice, foglio, tratti) VALUES (?, ?, ?)
-                   ON CONFLICT (codice, foglio) DO UPDATE SET tratti = excluded.tratti""",
-                (codice, foglio["numero"], foglio["tratti"]),
+                "UPDATE stanze_fogli SET sfondo = ? WHERE codice = ? AND foglio = ?",
+                (foglio["sfondo"], codice, foglio["numero"]),
             )
-            if foglio["sfondo_cambiato"]:
-                db.esegui(
-                    "UPDATE stanze_fogli SET sfondo = ? WHERE codice = ? AND foglio = ?",
-                    (foglio["sfondo"], codice, foglio["numero"]),
-                )
 
 
 def cancella_stanza(codice: str) -> None:
@@ -1331,16 +1346,11 @@ def cancella_stanza(codice: str) -> None:
         db.esegui("DELETE FROM stanze WHERE codice = ?", (codice,))
 
 
-def limite_abbandono() -> str:
-    limite = datetime.now(timezone.utc) - timedelta(minutes=MINUTI_STANZA_ABBANDONATA)
-    return limite.isoformat(timespec="seconds")
-
-
 def leggi_stanza(codice: str) -> dict | None:
     """Ricostruisce una stanza dal database: appena creata, oppure rimasta lì dopo un riavvio del server."""
     with Database() as db:
         riga = db.leggi_uno(
-            "SELECT stato FROM stanze WHERE codice = ? AND aggiornata > ?", (codice, limite_abbandono())
+            "SELECT stato FROM stanze WHERE codice = ? AND aggiornata > ?", (codice, progressi.limite_abbandono())
         )
         righe_fogli = db.leggi_tutti(
             "SELECT sfondo, tratti FROM stanze_fogli WHERE codice = ? ORDER BY foglio", (codice,)
@@ -1409,15 +1419,16 @@ async def prendi_stanza(codice: str, id_utente: str) -> dict:
         return stanze_aperte[codice]
     if troppi_codici_sbagliati(id_utente):
         raise Rifiuto("troppi_tentativi", "Too many wrong codes. Try again in a few minutes.")
-    stanza = await asyncio.to_thread(leggi_stanza, codice)
-    if codice in stanze_aperte:
-        # mentre aspettavamo il database l'ha già aperta un altro: deve essercene una sola
-        return stanze_aperte[codice]
-    if stanza is None:
-        segna_codice_sbagliato(id_utente)
-        raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
-    stanze_aperte[codice] = stanza
-    return stanza
+    async with apertura:
+        if codice in stanze_aperte:
+            # mentre aspettavamo l'ha già aperta un altro: deve essercene una sola
+            return stanze_aperte[codice]
+        stanza = await asyncio.to_thread(leggi_stanza, codice)
+        if stanza is None:
+            segna_codice_sbagliato(id_utente)
+            raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+        stanze_aperte[codice] = stanza
+        return stanza
 
 
 def troppi_codici_sbagliati(id_utente: str) -> bool:
@@ -1517,16 +1528,26 @@ async def orologio() -> None:
 async def sistema_archivio() -> None:
     """Chiude le stanze rimaste vuote e salva quelle cambiate."""
     for stanza in list(stanze_aperte.values()):
-        vuota_da = stanza["vuota_da"]
         try:
-            if vuota_da is not None and ora_adesso() - vuota_da >= SECONDI_STANZA_VUOTA:
-                del stanze_aperte[stanza["codice"]]
-                avvisa_livekit(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
-                await asyncio.to_thread(cancella_stanza, stanza["codice"])
+            if da_chiudere(stanza):
+                await chiudi_stanza(stanza)
             elif stanza["da_salvare"] or ora_adesso() - stanza["salvata_alle"] >= SECONDI_TRA_BATTITI:
                 await salva(stanza)
         except Exception:
             registro.exception("archivio, stanza %s", stanza["codice"])
+
+
+def da_chiudere(stanza: dict) -> bool:
+    return stanza["vuota_da"] is not None and ora_adesso() - stanza["vuota_da"] >= SECONDI_STANZA_VUOTA
+
+
+async def chiudi_stanza(stanza: dict) -> None:
+    async with apertura:
+        if not da_chiudere(stanza):
+            return  # mentre aspettavamo qualcuno è rientrato, o sta per farlo: vedi `crea_stanza`
+        del stanze_aperte[stanza["codice"]]
+        avvisa_livekit(stanza["codice"])  # non trovandola più aperta, chiude anche la chiamata
+        await asyncio.to_thread(cancella_stanza, stanza["codice"])
 
 
 async def archivista() -> None:
@@ -1565,13 +1586,33 @@ class DatiStanza(BaseModel):
 
 
 @router.post("/stanze")
-def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
+async def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> dict:
+    """Una stanza nuova. Se il gruppo ne ha già una aperta, quella: devono trovarsi tutti nella stessa."""
+    async with apertura:
+        codice = await asyncio.to_thread(trova_o_apri, dati, utente)
+        stanza = stanze_aperte.get(codice)
+        if stanza is not None and stanza["vuota_da"] is not None:
+            stanza["vuota_da"] = ora_adesso()  # chi l'ha chiesta deve avere il tempo di entrarci
+            if stanza["host"] is None:
+                # se n'erano andati tutti: la lavagna resta, ma la sessione di prima non interessa più
+                cambia_modalita(stanza, dati.modalita, dati.impostazioni)
+                cambia(stanza)
+    return {"codice": codice}
+
+
+def trova_o_apri(dati: DatiStanza, utente: dict) -> str:
     controlla_nome_di(utente, dati.nome)  # lo vede chi riceve una chiamata, prima ancora di entrare
     if dati.id_gruppo is not None and not progressi.fa_parte_del_gruppo(dati.id_gruppo, utente["id"]):
         raise errore(404, "gruppo_sconosciuto", "We can't find this group.")
     progressi.controlla_luogo(dati.luogo)
     with Database() as db:
-        db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (limite_abbandono(),))
+        db.esegui("DELETE FROM stanze WHERE aggiornata < ?", (progressi.limite_abbandono(),))
+        if dati.id_gruppo is not None:
+            if blocca_gruppo(db, dati.id_gruppo) is None:
+                raise errore(404, "gruppo_sconosciuto", "We can't find this group.")  # cancellato proprio adesso
+            gia_aperta = progressi.stanza_aperta(db, dati.id_gruppo)
+            if gia_aperta is not None:
+                return gia_aperta
         aperte = db.leggi_uno("SELECT COUNT(*) AS quante FROM stanze WHERE id_creatore = ?", (utente["id"],))
         if aperte["quante"] >= MASSIMO_STANZE_A_TESTA:
             raise errore(429, "troppe_stanze", "You have too many rooms open. Try again in a few minutes.")
@@ -1583,9 +1624,16 @@ def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente)) -> di
             if luogo_del_gruppo != "":  # finché il gruppo non ha scelto, decide chi apre la stanza
                 dati.luogo = luogo_del_gruppo
 
-    stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
-    scrivi_stanza(codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
-    return {"codice": codice}
+        stanza = nuova_stanza(codice, utente["id"], dati.model_dump())
+        scrivi_righe(db, codice, utente["id"], testo_da_salvare(stanza), prendi_fogli_cambiati(stanza))
+        if dati.id_gruppo is not None:
+            # se c'è ancora la riga di una stanza abbandonata, la nuova prende il suo posto
+            db.esegui(
+                """INSERT INTO stanze_gruppi (id_gruppo, codice) VALUES (?, ?)
+                   ON CONFLICT (id_gruppo) DO UPDATE SET codice = excluded.codice""",
+                (dati.id_gruppo, codice),
+            )
+    return codice
 
 
 def nuovo_codice() -> str:

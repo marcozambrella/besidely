@@ -7,6 +7,8 @@ import asyncio
 import json
 import os
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero, e senza voce.
 # DATABASE_PROVE serve a ripeterle su un PostgreSQL usa e getta
@@ -53,6 +55,7 @@ class OrologioFinto:
 def server_acceso():
     """Accende il server prima di ogni prova e lo spegne dopo."""
     modalita.time = OrologioFinto()
+    stanze.apertura = asyncio.Lock()  # quella di prima appartiene al server della prova precedente
     with client:
         yield
         # il server finto si spegne solo quando tutti i canali sono chiusi
@@ -148,6 +151,13 @@ class Amico:
             if messaggio["tipo"] == tipo:
                 trovato = messaggio
         return trovato
+
+
+def se_ne_vanno(*amici: Amico) -> None:
+    """Escono tutti e passa il tempo dopo cui una stanza vuota si chiude."""
+    for amico in amici:
+        amico.cade()
+    passano(stanze.SECONDI_STANZA_VUOTA + 1)
 
 
 def stato_di(codice: str) -> dict:
@@ -247,8 +257,125 @@ def test_nella_stanza_di_un_gruppo_vale_il_luogo_del_gruppo():
     risposta = client.post(f"/api/gruppi/{gruppo['id']}/luogo", json=scelta, headers=ana.intestazione)
     assert risposta.status_code == 200, risposta.text
     assert stato_di(codice)["luogo"] == "parigi"  # la scena non cambia sotto gli occhi di chi sta studiando
+    se_ne_vanno(ana)
     codice = client.post("/api/stanze", json=dati, headers=ana.intestazione).json()["codice"]
     assert ana.entra(codice)["stato"]["luogo"] == "lofi"
+
+
+def studia_insieme(amico: Amico, id_gruppo: str, modalita_scelta: str = "libera") -> str:
+    """Il pulsante del gruppo."""
+    return amico.crea(modalita_scelta, id_gruppo=id_gruppo)
+
+
+def stanza_del_gruppo(amico: Amico) -> str | None:
+    """Quella che si legge nella pagina dei gruppi."""
+    return client.get("/api/gruppi", headers=amico.intestazione).json()[0]["codice_stanza"]
+
+
+def test_un_gruppo_ha_una_sola_stanza_aperta():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    assert stanza_del_gruppo(ana) is None
+    codice = studia_insieme(ana, id_gruppo)
+    assert [stanza_del_gruppo(ana), stanza_del_gruppo(ben), stanza_del_gruppo(cleo)] == [codice] * 3
+    assert studia_insieme(ben, id_gruppo, "sprint") == codice
+    assert ben.crea("sprint") != codice  # una chiamata senza gruppo resta una stanza a parte
+
+    # chi è solo invitato, o ha solo chiesto di entrare, non deve sapere che stanno studiando
+    dario = Amico("Dario")
+    emma = Amico("Emma")
+    diventano_amici(ana, dario)
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": dario.id}, headers=ana.intestazione)
+    codice_gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]["codice"]
+    client.post("/api/gruppi/entra", json={"codice": codice_gruppo}, headers=emma.intestazione)
+    assert [stanza_del_gruppo(dario), stanza_del_gruppo(emma)] == [None, None]
+
+    # la modalità resta quella di chi l'ha aperta, e quando si chiude il gruppo ne può aprire un'altra
+    ana.entra(codice)
+    assert studia_insieme(ben, id_gruppo, "sprint") == codice
+    assert stato_di(codice)["modalita"] == "libera"
+    se_ne_vanno(ana)
+    assert stanza_del_gruppo(ben) is None
+    nuova = studia_insieme(ben, id_gruppo)
+    assert nuova != codice
+    assert stanza_del_gruppo(cleo) == nuova
+
+
+def test_due_premono_studia_insieme_nello_stesso_istante():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    for _ in range(10):
+        with ThreadPoolExecutor() as fili:
+            codici = list(fili.map(studia_insieme, [ana, ben, cleo], [id_gruppo] * 3))
+        assert codici[0] == codici[1] == codici[2] == stanza_del_gruppo(ana)
+        ana.entra(codici[0])
+        se_ne_vanno(ana)
+        assert stanza_del_gruppo(ana) is None
+
+
+def test_i_minuti_della_stanza_vuota_ripartono_per_chi_la_chiede():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    codice = studia_insieme(ana, id_gruppo, "exam_sim")
+    ana.entra(codice)
+    ana.fa("tratto", **tratto("a1", [[0.1, 0.1]]))
+    ana.fa("timer", azione="avvia")
+    ana.cade()
+    passano(stanze.SECONDI_STANZA_VUOTA - 5)  # intanto Ana ha perso anche il posto: non c'è più nessuno
+
+    assert studia_insieme(ben, id_gruppo, "sprint") == codice
+    passano(60)
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    # non si ritrova a metà dell'esame di Ana, ma la lavagna è rimasta
+    assert stato_di(codice)["modalita"] == "sprint"
+    assert fase_di(codice) == "attesa"
+    assert scheda(codice, ben)["ruolo"] == "host"
+    assert list(disegno_di(codice)) == ["a1"]
+
+
+def test_chi_arriva_mentre_la_stanza_si_cancella(monkeypatch):
+    """La cancellazione si ferma a metà: chi preme il pulsante e chi entra col codice devono aspettare la fine."""
+    cancella_davvero = stanze.cancella_stanza
+    a_meta = threading.Event()
+    continua = threading.Event()
+
+    def lenta(codice: str) -> None:
+        a_meta.set()
+        assert continua.wait(10)
+        cancella_davvero(codice)
+
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    vecchia = studia_insieme(ana, id_gruppo)
+    ana.entra(vecchia)
+    ana.cade()
+    monkeypatch.setattr(stanze, "cancella_stanza", lenta)
+    modalita.time.avanti = modalita.time.avanti + stanze.SECONDI_STANZA_VUOTA + 1
+    chiusura = client.portal.start_task_soon(stanze.sistema_archivio)
+    assert a_meta.wait(10)
+
+    with ThreadPoolExecutor() as fili:
+        nuova = fili.submit(studia_insieme, ben, id_gruppo)
+        entrata = fili.submit(cleo.entra, vecchia)
+        time.sleep(0.3)  # il tempo di arrivare davanti alla porta
+        assert not nuova.done()
+        assert not entrata.done()
+        continua.set()
+        assert entrata.result(10)["codice"] == "stanza_non_trovata"
+        codice = nuova.result(10)
+    chiusura.result(10)
+
+    assert codice != vecchia
+    assert stanza_del_gruppo(ana) == codice
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+
+
+def test_una_stanza_abbandonata_non_blocca_il_gruppo():
+    """Il server si è riavviato e per un'ora non è tornato nessuno."""
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    vecchia = studia_insieme(ana, id_gruppo)
+    with Database() as db:
+        db.esegui("UPDATE stanze SET aggiornata = ? WHERE codice = ?", ("2026-01-01T00:00:00+00:00", vecchia))
+    assert stanza_del_gruppo(ana) is None
+    nuova = studia_insieme(ben, id_gruppo)
+    assert nuova != vecchia
+    assert stanza_del_gruppo(ana) == nuova
 
 
 def test_senza_token_valido_non_si_entra():
@@ -479,6 +606,7 @@ def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
     assert stato_di(codice)["inviti"] == []
 
     # la stanza di un'altra persona non cambia niente: conta chi sta chiamando
+    se_ne_vanno(ben)
     codice = ana.crea("flow", id_gruppo=id_gruppo)
     ana.entra(codice)
     ben.entra(codice)
@@ -489,6 +617,7 @@ def test_nel_gruppo_un_blocco_ferma_la_chiamata_in_silenzio():
     assert len(squilla(cleo)) == 1
 
     # vale anche al contrario: chi ha bloccato non può chiamare la persona bloccata
+    se_ne_vanno(ana, ben)
     codice = cleo.crea("flow", id_gruppo=id_gruppo)
     cleo.entra(codice)
     assert chiama(codice, cleo, ben) == "ok"
