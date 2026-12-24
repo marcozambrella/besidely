@@ -103,6 +103,15 @@ export default function Appunti({ aula }: { aula: Aula }) {
 
   const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
 
+  // il server può rispondere con la finestra già aperta: vale l'appunto di adesso, non quello di quando si è toccato
+  let aperto = scelto
+  for (const appunto of qui) {
+    const stessoLibro = appunto.libro !== null && appunto.libro.id === scelto?.libro?.id
+    if (appunto.id === scelto?.id || stessoLibro) {
+      aperto = appunto
+    }
+  }
+
   return (
     <section className="appunti" style={{ '--posti': qui.length + 1 } as React.CSSProperties}>
       <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />
@@ -189,15 +198,15 @@ export default function Appunti({ aula }: { aula: Aula }) {
           }}
         />
       )}
-      {scelto !== null && (
+      {aperto !== null && (
         <Opzioni
-          appunto={scelto}
+          appunto={aperto}
           insieme={aula.tipo !== 'solo'}
           chiudi={() => setScelto(null)}
-          togli={() => togli(scelto)}
+          togli={() => togli(aperto)}
           accendi={() => {
             setScelto(null)
-            setNuovo({ libro: scelto.libro! })
+            setNuovo({ libro: aperto.libro! })
           }}
         />
       )}
