@@ -5,7 +5,8 @@
 //   posto_1 ... posto_6    il punto della seduta (o del pavimento, con la proprietà in_piedi) dove sta una persona
 //   posto_lavagna          dove sta in piedi chi spiega
 //   lavagna, schermo       due rettangoli piatti: dicono dove va l'immagine e quanto è grande, ma non si vedono
-//   oggetto_1 ... _12      dove si appoggiano gli oggetti guadagnati studiando, nell'ordine di oggetti.ts
+//   tappeto_1, terra_1 ... _6, piano_1 ... _6, parete_1 ... _5, appeso_1, _2
+//                          dove vanno gli oggetti guadagnati studiando: ognuno in un punto del suo tipo
 //   camera, centro         da dove si guarda, e verso dove
 //   sole                   da dove viene la luce, sempre puntata sul centro
 // Sul nodo `sole` ci sono i colori: sfondo, cielo, terra, forza_cielo, colore, forza.
@@ -19,7 +20,7 @@ import type { Camera, DirectionalLight, Group, Mesh, Object3D, PerspectiveCamera
 import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
-import { OGGETTI } from './oggetti.ts'
+import { mettiAPosto } from './oggetti.ts'
 import { useCalma } from './schermo.ts'
 
 const ALTEZZA_SEDUTA = 0.26 // da terra a sotto le cosce: chi si siede scende di tanto
@@ -365,11 +366,11 @@ export function Luogo3D(props: Proprieta) {
   }
 
   const appoggiati = []
-  for (const nome of oggetti) {
+  for (const { oggetto, punto } of mettiAPosto(oggetti)) {
     appoggiati.push(
-      <Presso nodo={trova(scena, 'oggetto_' + (OGGETTI.indexOf(nome) + 1))} key={nome}>
+      <Presso nodo={trova(scena, punto)} key={oggetto}>
         <Suspense fallback={null}>
-          <Oggetto nome={nome} nuovo={!giaQui.includes(nome)} />
+          <Oggetto nome={oggetto} nuovo={!giaQui.includes(oggetto)} />
         </Suspense>
       </Presso>,
     )
