@@ -66,7 +66,7 @@ export default function DocumentoAperto() {
     return () => clearTimeout(primo)
   }, [carica])
 
-  const titolo = documento?.titolo ?? libro?.titolo ?? 'Notes'
+  const titolo = documento?.titolo ?? libro?.titolo ?? 'PDF'
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
