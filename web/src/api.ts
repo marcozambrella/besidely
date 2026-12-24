@@ -511,7 +511,7 @@ export interface FineSessione {
 export interface EsitoSessione {
   minuti: number
   monete: number
-  dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
+  dettaglio_monete: { tempo: number; moltiplicatore: number; gruppo: number }
   streak: number
   settimana: Settimana
   pescata_gratis: boolean
@@ -524,7 +524,13 @@ export interface MinutiMateria {
   minuti: number
 }
 
-export interface Progressi {
+/** Le monete valgono di più ogni mezz'ora studiata nella giornata. */
+export interface Moltiplicatore {
+  moltiplicatore: number // quello di adesso, es. 1.25. Zero quando per oggi le monete sono finite
+  minuti_al_prossimo: number | null // null = è già al massimo
+}
+
+export interface Progressi extends Moltiplicatore {
   streak: number
   studiato_oggi: boolean
   settimana: Settimana
@@ -559,7 +565,10 @@ export function iniziaSessione(sessione: NuovaSessione) {
 
 /** Va chiamata ogni 30 secondi: i minuti li conta il server. */
 export function battitoSessione(id: string) {
-  return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
+  return chiama<{ minuti: number; minuti_oggi: number } & Moltiplicatore>(
+    'POST',
+    '/sessioni/' + id + '/battito',
+  )
 }
 
 export function finisciSessione(id: string, fine: FineSessione) {

@@ -108,7 +108,9 @@ export default function Tour() {
         return
       }
       if (!trovato) {
-        elemento.scrollIntoView({ block: 'center' })
+        // una cosa alta va in fondo allo schermo: sopra resta lo spazio per il cartellino
+        const alta = elemento.clientHeight > window.innerHeight / 3
+        elemento.scrollIntoView({ block: alta ? 'end' : 'center' })
         trovato = true
       }
       setLuce((prima) => guarda(elemento, prima))

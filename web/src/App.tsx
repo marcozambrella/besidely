@@ -19,6 +19,7 @@ import Privacy from './Privacy.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
 import { Fotografo } from './Ritratto.tsx'
+import { PalcoDeiVivi } from './RitrattoVivo.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { applicaPreferenze, ContestoPreferenze, leggiPreferenze, salvaTraPoco } from './preferenze.ts'
@@ -185,6 +186,7 @@ function ConAccesso() {
         {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
         {utente.preferenze.tour !== true && !pathname.startsWith('/room/') && <Tour />}
         <Fotografo />
+        <PalcoDeiVivi />
       </ContestoPreferenze>
     </ContestoUtente>
   )

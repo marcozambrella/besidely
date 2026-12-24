@@ -102,7 +102,7 @@ export default function Statistiche() {
               <StanzaMese
                 titolo="Your own room"
                 stanza={dati.progressi.stanza_mese}
-                come="A new thing shows up after each session that counts."
+                come="A new thing shows up each day you study in it."
               />
             </div>
           </main>
@@ -339,7 +339,7 @@ function Streak({ progressi, gruppi }: Dati) {
         ))}
       </ul>
       {accesi.length === 0 && progressi.streak_amici.length === 0 && (
-        <p>Study with a friend for 15 minutes and you two start a streak.</p>
+        <p>Study with a friend for 10 minutes and you two start a streak.</p>
       )}
     </section>
   )

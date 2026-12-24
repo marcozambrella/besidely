@@ -692,6 +692,12 @@ img {
   transition: transform 0.18s;
   transform-origin: bottom;
 }
+.posto.seduto .ritratto {
+  margin-bottom: calc(var(--asse) * -1); /* seduto sul bordo, con i piedi davanti all'asse */
+}
+.posto.seduto .bandierina {
+  bottom: calc(var(--alta) * 0.8);
+}
 .posto:has(.apri:hover) .ritratto {
   transform: scale(1.05) rotate(-1.5deg);
 }
