@@ -865,6 +865,7 @@ function chiSpiegaAdesso(stato: StatoStanza): string | null {
 function comeAvatar(stanza: StanzaAperta, persona: PersonaStanza): ProprietaAvatar {
   return {
     avatar: persona.avatar,
+    dorme: !persona.collegato, // gli si tiene il posto: si addormenta lì
     mano: persona.mano_alzata,
     gesto: gestoDi(stanza.reazioni, persona.id),
     inMano: cosaHaInMano(stanza, persona),
