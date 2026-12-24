@@ -419,6 +419,12 @@ def sacco(raggio, alto, colore):
     ]
 
 
+def fiamma(larga, alta):
+    """Una lingua di fuoco: una goccia con la punta in alto."""
+    profilo = [(0, alta), (larga * 0.35, alta * 0.68), (larga, alta * 0.26), (larga * 0.6, 0.02), (0, 0)]
+    return tornio(profilo, 14, 3, quadrato=2, profondita=0.45)
+
+
 def camino():
     """Il dietro tocca la parete (y = 0). La mensola, a 1,0, tiene due oggetti guadagnati."""
     pezzi = [
@@ -436,9 +442,7 @@ def camino():
               (-0.04, 0.3, 0.075, "#FFD76A"), (0.09, 0.2, 0.05, "#FFD76A")]
     avanti = 0
     for x, alta, larga, colore in fiamme:
-        profilo = [(0, alta), (larga * 0.35, alta * 0.68), (larga, alta * 0.26), (larga * 0.6, 0.02), (0, 0)]
-        fiamma = tornio(profilo, 14, 3, quadrato=2, profondita=0.45)
-        pezzi.append(colora(porta(fiamma, x, -0.2 - avanti, 0.14), colore, luce=1.0))
+        pezzi.append(colora(porta(fiamma(larga, alta), x, -0.2 - avanti, 0.14), colore, luce=1.0))
         avanti += 0.025
     return pezzi
 
