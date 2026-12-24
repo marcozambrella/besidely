@@ -63,6 +63,9 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
       <Panorama luogo="salotto" />
       <header className="testata">
         <p className="insegna marchio">Besidely</p>
+        <Link className="bottone sole" to="/demo">
+          Try the demo
+        </Link>
       </header>
       <div className="accoglienza">
         <div className="personaggi">

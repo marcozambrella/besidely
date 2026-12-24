@@ -91,8 +91,11 @@ export default function Amici() {
 
   const scelto = amici?.find((amico) => amico.id === aperto)
 
+  // tutti quelli sul ripiano, più il posto per aggiungerne uno
+  const posti = ricevute.length + (amici ?? []).length + inviate.length + 1
+
   return (
-    <Scena luogo="salotto" titolo="Friends">
+    <Scena luogo="salotto" titolo="Friends" posti={posti}>
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}
@@ -127,7 +130,7 @@ export default function Amici() {
                 <span className="bandierina">Set your days</span>
               )}
               <Ritratto soggetto={{ avatar: amico.avatar }} nome={amico.soprannome} />
-              <Fiamma streak={amico.streak_insieme} settimana={amico.settimana_insieme} alta={58} />
+              <Fiamma streak={amico.streak_insieme} settimana={amico.settimana_insieme} />
             </div>
             <div className="etichetta">
               <button className="apri nome" onClick={() => setAperto(amico.id)}>

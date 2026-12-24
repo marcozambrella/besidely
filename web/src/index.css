@@ -312,6 +312,17 @@ img {
   --ripiano: #b06f3f;
   --fronte: #74401f;
   --scritta: #fff4df;
+  /* Le misure del ripiano. Con poche persone, tutte in una fila, l'asse scende e loro crescono: la scena riempie lo
+     schermo. Il "se stanno in una fila" è lo spazio che avanza per 999: tantissimo se avanza, sotto zero se manca. */
+  --posti: 99; /* lo scrive Pezzi.tsx */
+  --comoda: 15rem; /* quanto è alto un personaggio quando le file sono tante */
+  --stretto: 10.8rem; /* il meno che serve a un posto */
+  --sopra: 7.6rem; /* insegna e margine prima del ripiano */
+  --larga: min(100vw - 4rem, 78rem);
+  --avanza: calc((var(--larga) - var(--posti) * var(--stretto)) * 999);
+  --figura: clamp(var(--comoda), var(--avanza), 70dvh - var(--sopra));
+  --alta: clamp(var(--comoda), min(var(--larga) / var(--posti), 20rem) * 1.35, var(--figura));
+  --foto-fino-a: calc(var(--sopra) + var(--figura));
   position: relative;
   isolation: isolate;
   display: flex;
@@ -363,7 +374,7 @@ img {
   position: absolute;
   inset: 0 0 auto;
   z-index: -2; /* dietro i ripiani, che stanno a -1 */
-  height: max(62.5vw, 34rem);
+  height: max(62.5vw, 34rem, var(--foto-fino-a));
   background: var(--foto) center top / cover;
 }
 .panorama::before {
@@ -372,14 +383,20 @@ img {
   inset: -1.5rem;
   background: inherit;
   filter: blur(14px);
-  -webkit-mask: linear-gradient(transparent 11rem, #000 17rem);
-  mask: linear-gradient(transparent 11rem, #000 17rem);
+  -webkit-mask: linear-gradient(
+    transparent calc(var(--foto-fino-a) * 0.5),
+    #000 calc(var(--foto-fino-a) * 0.75)
+  );
+  mask: linear-gradient(transparent calc(var(--foto-fino-a) * 0.5), #000 calc(var(--foto-fino-a) * 0.75));
 }
 .panorama::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 12rem, var(--parete) 21rem);
+  background: linear-gradient(
+    transparent calc(var(--foto-fino-a) * 0.53),
+    var(--parete) calc(var(--foto-fino-a) * 0.93)
+  );
 }
 
 /* ---------- Insegna e navigazione ---------- */
@@ -444,17 +461,16 @@ img {
 /* ---------- Ripiani: ogni persona è un pupazzetto, il nome sta sulla fascia sotto ---------- */
 
 .mensola {
-  --figura: 15rem;
   --asse: 0.9rem;
   --nomi: 5.6rem;
   --riga: calc(var(--figura) + var(--asse) + var(--nomi));
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10.9rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--stretto), 1fr));
   grid-auto-rows: var(--riga);
   align-content: start;
-  padding: 2.5rem max(1.5rem, calc((100% - 78rem) / 2)) 1rem;
+  padding: 2.5rem max(1.5rem, calc((100% - min(78rem, var(--posti) * 20rem)) / 2)) 1rem;
 }
 /* gli assi vanno da un bordo all'altro dello schermo, anche dove non c'è nessuno */
 .mensola::before {
@@ -492,7 +508,7 @@ img {
   content: '';
   position: absolute;
   bottom: -0.35rem;
-  width: 7.5rem;
+  width: calc(var(--alta) * 0.5);
   height: 0.9rem;
   border-radius: 50%;
   background: rgb(0 0 0 / 0.3);
@@ -635,7 +651,7 @@ img {
 /* la linguetta gialla di chi aspetta una risposta */
 .bandierina {
   position: absolute;
-  top: -1.2rem;
+  bottom: calc(var(--alta) - 0.75rem); /* appena sopra la testa */
   z-index: 1;
   padding: 0.15rem 0.7rem 0.25rem;
   border-radius: 0.6rem;
@@ -661,10 +677,14 @@ img {
 /* la fiamma sta in piedi sul ripiano accanto alla persona, con il numero sull'asse */
 .posto .figura .fiamma {
   position: absolute;
-  left: calc(50% + 3.4rem);
+  left: calc(50% + var(--alta) * 0.23);
   bottom: -0.55rem;
   flex-direction: column;
   gap: 0;
+}
+.posto .figura .fiamma svg {
+  width: calc(var(--alta) * 0.25);
+  height: calc(var(--alta) * 0.32);
 }
 .posto .figura .fiamma > span:last-child {
   min-width: 1.7rem;
@@ -680,11 +700,11 @@ img {
 .posto-libero {
   display: grid;
   place-items: center;
-  width: 6.2rem;
-  height: 9rem;
+  width: min(var(--alta) * 0.41, 8.6rem);
+  height: min(var(--alta) * 0.6, 12.6rem);
   border: 3px dashed var(--scritta);
   border-bottom: 0;
-  border-radius: 3.1rem 3.1rem 0 0;
+  border-radius: 5rem 5rem 0 0;
   background: rgb(0 0 0 / 0.12);
 }
 .posto-libero svg {
@@ -736,6 +756,12 @@ img {
 /* ---------- Telefono ---------- */
 
 @media (max-width: 46rem) {
+  .scena {
+    --comoda: 10.5rem;
+    --stretto: 9rem;
+    --sopra: 5.6rem;
+    --larga: calc(100vw - 1.5rem);
+  }
   .testata {
     padding: 1rem 1rem 0;
   }
@@ -765,36 +791,17 @@ img {
     font-size: 0.85rem;
   }
   .panorama {
-    height: 24rem;
-  }
-  .panorama::before {
-    -webkit-mask: linear-gradient(transparent 7rem, #000 11rem);
-    mask: linear-gradient(transparent 7rem, #000 11rem);
-  }
-  .panorama::after {
-    background: linear-gradient(transparent 8rem, var(--parete) 16rem);
+    height: max(24rem, var(--foto-fino-a));
   }
   .mensola {
-    --figura: 10.5rem;
     --nomi: 5.4rem;
-    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
     padding: 1.5rem 0.5rem 5.5rem;
   }
   .mensola::before {
     inset: calc(1.5rem + var(--figura)) 0 0;
   }
-  .posto .ritratto {
-    --alta: 10.5rem;
-  }
   .posto .nome {
     font-size: 1.05rem;
-  }
-  .posto .figura .fiamma {
-    left: calc(50% + 2.5rem);
-  }
-  .posto-libero {
-    width: 5rem;
-    height: 7rem;
   }
   .insieme {
     --alta: 9rem;
@@ -850,7 +857,7 @@ img {
   position: fixed;
   left: -1000px;
   top: 0;
-  width: 360px;
-  height: 476px;
+  width: 450px;
+  height: 595px;
   pointer-events: none;
 }

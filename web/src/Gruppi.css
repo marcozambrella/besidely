@@ -2,7 +2,7 @@
 
 .polaroid {
   position: absolute;
-  left: calc(50% - 7rem);
+  left: calc(50% - var(--alta) * 0.47);
   bottom: -0.2rem;
   width: 4.4rem;
   height: 5.2rem;
@@ -82,7 +82,6 @@
 
 @media (max-width: 46rem) {
   .polaroid {
-    left: calc(50% - 5.4rem);
     width: 3.4rem;
     height: 4.1rem;
     padding: 0.25rem 0.25rem 0.8rem;

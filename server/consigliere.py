@@ -22,7 +22,10 @@ TABELLE = []
 SCHEDE = json.loads(Path(__file__).with_name("studi.json").read_text())
 SCHEDE_PER_DOMANDA = 8
 
-# ---------- Pericolo immediato: qui l'AI non c'entra, risponde sempre il server ----------
+# ---------- Pericolo immediato: la risposta la dà sempre il server ----------
+
+# Ci sono due reti e basta che scatti una. Questo elenco funziona anche con l'AI spenta, ma è solo in inglese.
+# Il resto, e le altre lingue, lo riconosce il modello ("danger" nella sua risposta).
 
 SEGNALI_DI_PERICOLO = [
     "kill myself",
@@ -62,6 +65,7 @@ RISPOSTA_PERICOLO = (
     "and open 24/7. If you or someone else is in danger right now, call 911. Outside the US, call your local "
     "emergency number. If you can, stay near someone and tell an adult you trust how you feel."
 )
+PERICOLO = {"risposta": RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
 
 
 def e_in_pericolo(domanda: str) -> bool:
@@ -81,6 +85,7 @@ class RispostaConsigliere(BaseModel):
     Il modello vede i nomi inglesi: con quelli italiani rispondeva in italiano.
     """
 
+    in_pericolo: bool = Field(alias="danger")
     racconta_come_sta: bool = Field(alias="feeling")
     schede: list[str] = Field(alias="cards")
     risposta: str = Field(alias="answer")
@@ -96,6 +101,12 @@ ISTRUZIONI = """You are the study coach of an app for high school and college st
 using only the study cards below. Each card sums up one scientific article.
 
 Reply in JSON with these fields:
+- danger: true if the student hurts their own body on purpose, for example by cutting, burning or hitting \
+themselves, or may be thinking about doing it, about suicide, or about not being alive anymore. It counts in any \
+language, and also when they only hint at it, say it in passing or sound calm. If you are not sure, it is true. It is \
+false for the usual exaggerations about school, tiredness or angry parents, and for a student who is only sad or \
+discouraged. Judge the student's last message: use the earlier ones only to understand it. When it is true leave \
+"cards" and "answer" empty.
 - feeling: true if the student is telling you how they feel, for example discouraged, alone, ashamed or \
 overwhelmed, even without asking anything. Otherwise false.
 - cards: the ids of the cards you use, 1 to 4, the most useful first. Leave it empty if no card helps.
@@ -165,6 +176,9 @@ def consiglia(domanda: str, precedenti: list[dict]) -> dict:
     richiesta += "\nStudent: " + domanda
     messaggi = [{"role": "system", "content": ISTRUZIONI}, {"role": "user", "content": richiesta}]
     risposta = appunti.chiedi_json("consigliere", messaggi, 600, RispostaConsigliere)
+    if risposta.in_pericolo:
+        # il modello lo segnala soltanto: le parole da dire in un momento così non le sceglie lui
+        return PERICOLO
 
     fonti = []
     for scheda in schede:
@@ -187,7 +201,7 @@ def consiglia(domanda: str, precedenti: list[dict]) -> dict:
 def chiedi_consiglio(dati: Domanda, richiesta: Request, utente: dict = Depends(utente_corrente)) -> dict:
     if e_in_pericolo(dati.domanda):
         # prima di limiti e quota: questa risposta deve arrivare sempre
-        return {"risposta": RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
+        return PERICOLO
     precedenti = []
     for scambio in dati.precedenti:
         precedenti.append(scambio.model_dump())
@@ -221,7 +235,7 @@ def prova(funzione: str, dati: Prova, richiesta: Request) -> dict:
     if funzione in ["domanda", "consigliere"] and len(dati.domanda) < 3:
         raise errore(400, "domanda_vuota", "Type a question first.")
     if funzione == "consigliere" and e_in_pericolo(dati.domanda):
-        return {"risposta": RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
+        return PERICOLO
 
     pagine = []
     for numero, testo in enumerate(dati.pagine, start=1):

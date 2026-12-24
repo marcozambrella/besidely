@@ -50,16 +50,18 @@ interface ProprietaScena {
   prima?: ReactNode // quello che nell'insegna sta prima del titolo, es. la freccia per tornare
   accanto?: ReactNode // accanto all'insegna
   classe?: string
+  posti?: number // quanti posti ha il ripiano: se stanno in una fila sola il CSS li ingrandisce
   children: ReactNode
 }
 
 /** Una schermata di chi è dentro: il luogo dietro, l'insegna, la navigazione e poi il contenuto. */
-export function Scena({ luogo, titolo, prima, accanto, classe, children }: ProprietaScena) {
+export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }: ProprietaScena) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
+  const misure = { '--posti': posti } as React.CSSProperties
   return (
-    <div className={'scena ' + (classe ?? '')} data-luogo={luogo}>
+    <div className={'scena ' + (classe ?? '')} data-luogo={luogo} style={misure}>
       <Panorama luogo={luogo} />
       <header className="testata">
         <div className="fila">

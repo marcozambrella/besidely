@@ -1,0 +1,256 @@
+/* La pagina demo: l'aula a tutto schermo, sotto i comandi sul legno, poi gli esempi dell'AI sulla carta */
+
+.palco.demo {
+  --ripiano-a: max(27rem, 62dvh);
+  --alto-tela: calc(var(--ripiano-a) - 6rem);
+  /* quanti pixel vale un metro della scena 3D: gli stessi numeri di `largo` e `alto` in Demo.tsx */
+  --metro: min(var(--alto-tela) / 2.2, 100vw / 6.6);
+  --foto-fino-a: var(--ripiano-a);
+}
+.demo .testata .bandierina {
+  position: static;
+  margin-left: 0.6rem;
+  font-family: var(--testi);
+}
+.demo .testata {
+  position: relative;
+  z-index: 2;
+}
+.aula {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--ripiano-a);
+}
+.demo .personaggi {
+  top: auto;
+  bottom: -0.7rem;
+  width: 100%;
+  height: calc(var(--alto-tela) + 0.7rem);
+}
+
+/* i nomi: davanti sulla fascia di legno, dietro sopra la testa */
+.targhetta {
+  position: absolute;
+  left: calc(50% + var(--x) * var(--metro));
+  top: calc(100% + 1.1rem);
+  transform: translateX(-50%);
+  font-size: 1.1rem;
+  font-weight: 900;
+}
+.targhetta.dietro {
+  top: auto;
+  bottom: calc(var(--metro) * 2.5);
+  padding: 0 0.6rem 0.1rem;
+  border-radius: 0.5rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+
+/* il tempo che manca, poi la streak e le monete */
+.tabellone {
+  position: absolute;
+  top: 1.4rem; /* tra l'insegna e il pulsante: più in basso coprirebbe il cappello */
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  min-width: 11rem;
+  padding: 0.5rem 1.4rem 0.7rem;
+  border-radius: 1.2rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
+  transform: translateX(-50%);
+}
+.tabellone[role='timer'] {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+}
+.cifre {
+  font: 400 3.4rem/1 var(--titoli);
+}
+.tabellone .fiamma,
+.tabellone .monete {
+  font: 400 2.2rem/1 var(--titoli);
+}
+.tabellone progress {
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  appearance: none;
+  background: rgb(255 255 255 / 0.22);
+}
+.tabellone progress::-webkit-progress-bar {
+  background: none;
+}
+.tabellone progress::-webkit-progress-value {
+  border-radius: 0.25rem;
+  background: var(--sole);
+}
+.tabellone progress::-moz-progress-bar {
+  border-radius: 0.25rem;
+  background: var(--sole);
+}
+.monete {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.monete::before {
+  content: '';
+  width: 0.85em;
+  height: 0.85em;
+  border: 0.16em solid #b27c10;
+  border-radius: 50%;
+  background: var(--sole);
+}
+.bottone .monete::before {
+  background: #fff3cf;
+}
+
+/* ---------- I comandi ---------- */
+
+.passo {
+  display: grid;
+  justify-items: center;
+  gap: 0.7rem;
+  /* la testata occupa già il suo posto: qui si scende fin sotto i nomi */
+  margin: calc(var(--ripiano-a) - 5.1rem + 3.9rem) auto 0;
+  padding: 0 1.5rem 2.5rem;
+  max-width: 50rem;
+  min-height: 15rem;
+  align-content: start;
+  text-align: center;
+  text-wrap: balance;
+}
+.passo h1 {
+  font: 400 clamp(1.6rem, 2.6vw, 2.3rem) / 1.15 var(--titoli);
+}
+.passo .fila {
+  justify-content: center;
+  gap: 1rem 1.6rem;
+  margin-top: 0.5rem;
+}
+.passo .link {
+  color: inherit;
+}
+.vetrina {
+  --alta: 6.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 3rem;
+}
+.vetrina li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.vetrina li > div {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.vetrina strong {
+  font-size: 1.1rem;
+}
+
+/* ---------- Gli esempi ---------- */
+
+.banco {
+  display: grid;
+  gap: 1.2rem;
+  padding: 3.5rem max(1.5rem, calc((100% - 78rem) / 2)) 4rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+.banco h2 {
+  font: 400 clamp(1.8rem, 3.2vw, 2.7rem) / 1.12 var(--titoli);
+  text-wrap: balance;
+}
+.banco > p {
+  max-width: 46rem;
+  font-size: 1.1rem;
+}
+.banco a {
+  font-weight: 900;
+  color: var(--blu);
+}
+.banco > .scelta legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.esempio {
+  min-height: 24rem;
+  padding-top: 0.8rem;
+}
+.banco > .fonte {
+  font-size: 0.95rem;
+}
+
+/* con abbastanza spazio le scelte stanno di lato, una sotto l'altra */
+@media (min-width: 64rem) {
+  .banco {
+    grid-template-columns: 14rem minmax(0, 1fr);
+    column-gap: 3rem;
+  }
+  .banco > :is(h2, p) {
+    grid-column: 1 / 3;
+  }
+  .banco > .scelta > div {
+    flex-direction: column;
+    justify-content: start;
+  }
+  .banco > .scelta label {
+    flex: none;
+  }
+  .esempio {
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 46rem) {
+  .demo .testata {
+    flex-wrap: nowrap;
+    padding: 0.8rem 0.8rem 0;
+  }
+  /* non c'è posto per tutti e due: che è una prova lo dice già la frase sotto i personaggi */
+  .demo .testata .bandierina {
+    display: none;
+  }
+  .demo .testata .bottone {
+    padding: 0.35rem 0.9rem;
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+  .palco.demo {
+    --foto-fino-a: 20rem; /* più in basso nella foto ci sono altre persone, qui coprirebbero i compagni */
+    --ripiano-a: max(25rem, 58dvh);
+    --alto-tela: calc(var(--ripiano-a) - 4.4rem);
+    --metro: min(var(--alto-tela) / 2.75, 100vw / 3.5);
+  }
+  .tabellone {
+    top: 4.7rem;
+    padding: 0.3rem 1.2rem 0.6rem;
+  }
+  .cifre {
+    font-size: 2.6rem;
+  }
+  .passo {
+    margin-top: calc(var(--ripiano-a) - 3.9rem + 3.6rem);
+    padding: 0 1rem 2rem;
+  }
+  .vetrina li {
+    flex-direction: column;
+  }
+  .vetrina li > div {
+    justify-items: center;
+  }
+  .banco {
+    padding: 2.5rem 1rem 3rem;
+  }
+}
