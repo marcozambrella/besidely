@@ -1,7 +1,7 @@
 // Come si arriva a una stanza da qualunque pagina: aprendola, entrando in una già aperta, rispondendo a una chiamata.
 import { useLocation, useNavigate } from 'react-router'
-import { creaStanza, leggiStanza } from './api.ts'
-import type { Amico, Gruppo, NuovaStanza } from './api.ts'
+import { creaStanza } from './api.ts'
+import type { NuovaStanza } from './api.ts'
 
 /** Viaggia nello stato della pagina, non nell'indirizzo: ricaricando si torna dentro. */
 export interface Arrivo {
@@ -30,24 +30,4 @@ export function useStrada() {
   }
 
   return { entra, apri }
-}
-
-/** La stanza dove il gruppo sta già studiando. Il server non la dice: si guarda dove sono gli amici che ne fanno parte. */
-export async function trovaStanzaDelGruppo(gruppo: Gruppo, amici: Amico[]): Promise<string | null> {
-  for (const amico of amici) {
-    const codice = amico.presenza.codice_stanza
-    const compagno = gruppo.persone.some((persona) => persona.id === amico.id)
-    if (!compagno || !codice) {
-      continue
-    }
-    try {
-      const riassunto = await leggiStanza(codice)
-      if (riassunto.id_gruppo === gruppo.id) {
-        return codice
-      }
-    } catch {
-      // intanto si è chiusa
-    }
-  }
-  return null
 }

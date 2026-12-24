@@ -7,12 +7,14 @@ import {
   accettaNelGruppo,
   cambiaGruppo,
   cambiaLuogo,
+  creaStanza,
   eliminaGruppo,
   ErroreServer,
   esciDalGruppo,
   invitaNelGruppo,
   leggiAmici,
   leggiGruppi,
+  leggiStanza,
   nominaAmministratore,
   togliDalGruppo,
 } from './api.ts'
@@ -23,7 +25,7 @@ import { Ritratto } from './Ritratto.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import luoghi from './luoghi.json'
-import { trovaStanzaDelGruppo, useStrada } from './strada.ts'
+import { useStrada } from './strada.ts'
 import { messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
 
 const LUOGO_INIZIALE = 'gaming' // finché nessuno sceglie: è lo stesso che usa il server per la stanza
@@ -51,7 +53,7 @@ export default function Gruppo() {
   const { id } = useParams()
   const vai = useNavigate()
   const { utente } = useUtente()
-  const { entra, apri } = useStrada()
+  const { entra } = useStrada()
   const [gruppo, setGruppo] = useState<DatiGruppo | null>(null)
   const [apro, setApro] = useState(false) // sta aprendo la stanza
   const [amici, setAmici] = useState<Amico[]>([])
@@ -93,23 +95,21 @@ export default function Gruppo() {
     }
   }
 
-  /** Entra dove il gruppo sta già studiando, altrimenti apre la stanza e chiama tutti gli altri. */
+  /** Entra nella stanza del gruppo. Se dentro non c'è ancora nessuno, chiama tutti gli altri. */
   async function studiaInsieme(insieme: DatiGruppo) {
     setApro(true)
     setErrore('')
     try {
-      const aperta = await trovaStanzaDelGruppo(insieme, await leggiAmici())
-      if (aperta !== null) {
-        entra(aperta, { inVoce: true })
-        return
-      }
-      const altri = []
+      // un gruppo ha una stanza sola: se è già aperta, il server dà il codice di quella
+      const { codice } = await creaStanza({ nome: insieme.nome, modalita: 'libera', id_gruppo: insieme.id })
+      const { persone } = await leggiStanza(codice)
+      const chiama = []
       for (const altra of insieme.persone) {
-        if (altra.stato === 'membro' && altra.id !== utente.id) {
-          altri.push(altra.id)
+        if (persone.length === 0 && altra.stato === 'membro' && altra.id !== utente.id) {
+          chiama.push(altra.id)
         }
       }
-      await apri({ nome: insieme.nome, modalita: 'libera', id_gruppo: insieme.id }, altri)
+      entra(codice, { inVoce: true, chiama })
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
       setApro(false)

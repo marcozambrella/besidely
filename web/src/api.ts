@@ -359,6 +359,7 @@ export interface Gruppo {
   fatta_oggi: boolean
   settimana: Settimana
   stanza_mese: StanzaMese
+  codice_stanza: string | null // la stanza del gruppo già aperta. Può essere vuota: chi c'è lo dice leggiStanza
 }
 
 export interface NuovoGruppo {
