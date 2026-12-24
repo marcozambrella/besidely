@@ -70,6 +70,12 @@ interface ProprietaPannello {
 export function PannelloStudio({ idAula, apriPagina }: ProprietaPannello) {
   const [aperto, setAperto] = useState(false)
   const linguetta = useRef<HTMLButtonElement>(null)
+  const pannello = useRef<HTMLElement>(null)
+
+  function apri() {
+    setAperto(true)
+    setTimeout(() => pannello.current?.focus(), 0) // chi usa la tastiera continua da dentro
+  }
 
   function chiudi() {
     setAperto(false)
@@ -78,10 +84,16 @@ export function PannelloStudio({ idAula, apriPagina }: ProprietaPannello) {
 
   return (
     <>
-      <button className="linguetta-studio" ref={linguetta} hidden={aperto} onClick={() => setAperto(true)}>
+      <button className="linguetta-studio" ref={linguetta} hidden={aperto} onClick={apri}>
         Study tools
       </button>
-      <aside className="pannello-studio" aria-label="Study tools" hidden={!aperto}>
+      <aside
+        className="pannello-studio"
+        ref={pannello}
+        tabIndex={-1}
+        aria-label="Study tools"
+        hidden={!aperto}
+      >
         <button className="chiudi" aria-label="Close the study tools" onClick={chiudi}>
           <Icona disegno="M6 6l12 12M18 6L6 18" />
         </button>

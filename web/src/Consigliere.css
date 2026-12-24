@@ -15,11 +15,9 @@
   background: none;
   cursor: pointer;
 }
-/* Nell'aula sta con la scelta della modalità e scorre via con lei: più giù ci sono i PDF, che hanno il loro pannello */
-.avvio > .cerchietto {
-  position: sticky;
-  grid-column: 1 / -1;
-  justify-self: end;
+/* in fondo alla pagina resta il posto per il cerchietto: gli ultimi PDF e le ultime finestre non gli finiscono sotto */
+.scena:has(.cerchietto) :is(.mensola, .muro) {
+  padding-bottom: 7rem;
 }
 /* la scritta è un cartellino con la punta verso la faccina */
 .cerchietto > span {
@@ -162,12 +160,26 @@
 /* Sul telefono la chat prende tutto lo schermo, sopra alla navigazione */
 @media (max-width: 46rem), (max-height: 34rem) {
   .cerchietto {
-    right: 1rem;
-    bottom: 5.6rem;
+    right: 0.4rem; /* sul bordo: passa accanto a "Start studying", non sopra */
+    bottom: 5.4rem; /* sopra alla navigazione */
+  }
+  .scena:has(.cerchietto) :is(.mensola, .muro) {
+    padding-bottom: 9.4rem;
   }
   .cerchietto svg {
-    width: 3.6rem;
-    height: 3.6rem;
+    width: 3.2rem;
+    height: 3.2rem;
+  }
+  /* qui la scritta copre la pagina: si legge la prima volta, poi resta la faccina */
+  .cerchietto > span {
+    max-width: 14rem;
+    white-space: nowrap;
+    transition: 0.4s;
+  }
+  .cerchietto:not(.nuovo) > span {
+    max-width: 0;
+    padding-inline: 0;
+    opacity: 0;
   }
   .chat-consigliere {
     inset: 0;

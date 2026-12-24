@@ -67,6 +67,14 @@ interface Scelto {
 
 function Disegno(props: { mappa: Mappa; scelto: Scelto | null; scegli?: (ramo: Ramo) => void }) {
   const { mappa, scelto, scegli } = props
+  const disegno = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // l'idea toccata, o appena aggiunta, deve restare in vista
+    if (scelto !== null) {
+      disegno.current!.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [scelto])
 
   function riquadro(ramo: Ramo) {
     const classe = ramo.ripetuto ? 'concetto ripetuto' : 'concetto'
@@ -82,7 +90,7 @@ function Disegno(props: { mappa: Mappa; scelto: Scelto | null; scegli?: (ramo: R
   }
 
   return (
-    <div className="mappa" tabIndex={0} role="group" aria-label="Concept map">
+    <div className="mappa" ref={disegno} tabIndex={0} role="group" aria-label="Concept map">
       <Rami rami={creaAlbero(mappa)} disegna={riquadro} />
     </div>
   )

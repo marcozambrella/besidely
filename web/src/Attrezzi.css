@@ -2,13 +2,14 @@
 
 /* ---------- Il pannello accanto ai PDF dell'aula ---------- */
 
-/* una linguetta attaccata al bordo dello schermo, all'altezza dei PDF: niente a che vedere con il cerchietto */
+/* una linguetta attaccata al bordo dello schermo, sulla riga del titolo dei PDF: niente a che vedere con il cerchietto */
 .linguetta-studio {
-  align-self: end;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: max-content;
   min-height: 3.2rem;
+  margin: 1rem 0 -3.2rem auto;
   padding: 0.4rem 1.2rem 0.5rem;
   border: 0;
   border-radius: 0.9rem 0 0 0.9rem;
@@ -21,7 +22,10 @@
 .linguetta-studio:hover {
   padding-right: 1.8rem;
 }
-:is(.linguetta-studio, .pannello-studio)[hidden] {
+.linguetta-studio[hidden] {
+  visibility: hidden; /* tiene il suo posto: aprendo il pannello i PDF non saltano */
+}
+.pannello-studio[hidden] {
   display: none;
 }
 .pannello-studio {
@@ -32,6 +36,7 @@
   display: flex;
   width: var(--largo);
   padding: 1.1rem 1.2rem 0.9rem;
+  outline: 0; /* prende il fuoco quando si apre, ma non è un pulsante */
   color: var(--inchiostro);
   background: var(--carta);
   box-shadow: -0.3rem 0 0 rgb(0 0 0 / 0.28);
@@ -52,7 +57,7 @@
   padding-right: 3.2rem;
 }
 /* i PDF si stringono: nessuno resta nascosto sotto al pannello */
-.appunti:has(.pannello-studio:not([hidden])) .mensola {
+.scena:has(.pannello-studio:not([hidden])) .mensola {
   padding-right: 28.5rem;
 }
 .pannello-studio:has(.largo) {
@@ -63,12 +68,16 @@
     width: 100%;
     box-shadow: none;
   }
-  .appunti:has(.pannello-studio:not([hidden])) .mensola {
+  .scena:has(.pannello-studio:not([hidden])) .mensola {
     padding-right: 1.5rem;
   }
 }
 
-/* accanto a un PDF aperto, "Bigger" copre le pagine */
+/* accanto a un PDF aperto il nome "Study tools" c'è già sulla scheda */
+.aiuto-ai .attrezzi-studio > header:not(:has(.chiudi)) {
+  display: none;
+}
+/* e "Bigger" copre le pagine */
 .aiuto-ai:has(.largo) {
   position: absolute;
   inset: 0;
@@ -224,7 +233,7 @@ button.concetto:hover {
 }
 button.concetto[aria-pressed='true'] {
   outline: 3px solid var(--blu);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 /* quello che si può fare con l'idea toccata resta in vista mentre la mappa scorre */
 .attorno {
@@ -236,6 +245,33 @@ button.concetto[aria-pressed='true'] {
   padding: 0.9rem 1rem 1rem;
   border-radius: 0.9rem;
   background: var(--carta-scura);
+}
+.attorno .idea {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.attorno :is(.fila, .campo:nth-child(3)) {
+  grid-column: 1 / -1;
+}
+/* l'idea toccata si sposta dove quel riquadro non la copre */
+.editore .concetto {
+  scroll-margin: 4rem 1rem 22rem;
+}
+/* con tanto spazio il riquadro sta di fianco alla mappa */
+@media (min-width: 60rem) {
+  .largo .editore {
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    align-items: start;
+  }
+  .largo .attorno {
+    top: 0;
+    bottom: auto;
+  }
+  .largo .attorno .idea {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .largo .editore .concetto {
+    scroll-margin: 4rem 1rem;
+  }
 }
 .della-mappa summary {
   font-weight: 900;
