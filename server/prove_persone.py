@@ -3,6 +3,7 @@
 Per lanciarle: uv run pytest prove_persone.py
 """
 
+import base64
 import json
 import os
 import random
@@ -13,6 +14,7 @@ import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 from zoneinfo import ZoneInfo
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
@@ -24,7 +26,9 @@ import httpx2  # noqa: E402
 import pytest  # noqa: E402
 from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
 
+import foto  # noqa: E402
 import limiti  # noqa: E402
 import negozio  # noqa: E402
 import progressi  # noqa: E402
@@ -319,19 +323,127 @@ def test_non_si_indossa_quello_che_non_si_ha():
     assert strano.status_code == 422
 
 
+def una_foto(colore: str, lato: int = 64, formato: str = "JPEG") -> str:
+    """Una foto di un colore solo, scritta come la manda il sito."""
+    file = BytesIO()
+    Image.new("RGB", (lato, lato), colore).save(file, formato)
+    return "data:image/jpeg;base64," + base64.b64encode(file.getvalue()).decode()
+
+
 def test_banner_caricato():
     utente, intestazione = nuovo_utente("banner")
-    foto = "data:image/png;base64,iVBORw0KGgo="
-    risposta = client.patch("/api/io", json={"banner": foto}, headers=intestazione).json()
+    immagine = una_foto("blue")
+    risposta = client.patch("/api/io", json={"banner": immagine}, headers=intestazione).json()
     assert risposta["banner"] == "caricato"
     profilo = client.get(f"/api/profilo/{utente['id']}", headers=intestazione).json()
-    assert profilo["immagine_banner"] == foto
+    assert profilo["immagine_banner"] == immagine
 
     svg = client.patch("/api/io", json={"banner": "data:image/svg+xml;base64,PHN2Zz4="}, headers=intestazione)
     assert svg.status_code == 400
     client.patch("/api/io", json={"banner": ""}, headers=intestazione)
     profilo = client.get(f"/api/profilo/{utente['id']}", headers=intestazione).json()
     assert profilo["immagine_banner"] is None
+
+
+def test_foto_che_non_si_aprono():
+    _, intestazione = nuovo_utente("fotorotte")
+    intera = una_foto("blue")
+    sbagliate = [
+        "data:image/png;base64," + intera.split(",")[1],  # il sito manda solo JPEG
+        una_foto("blue", formato="PNG"),  # dice di essere un JPEG e non lo è
+        una_foto("blue", formato="GIF"),
+        una_foto("blue", lato=foto.LATO_MASSIMO + 1),
+        intera[: len(intera) // 8 * 4],  # arrivata a metà
+        "data:image/jpeg;base64,non-è-base64",
+        "data:image/jpeg;base64,",
+        "data:",
+    ]
+    for immagine in sbagliate:
+        risposta = client.patch("/api/io", json={"banner": immagine}, headers=intestazione)
+        assert codice_di(risposta) == "immagine_non_valida", immagine[:60]
+    assert client.get("/api/io", headers=intestazione).json()["banner"] == ""
+
+
+def test_foto_fermata_e_ricorso(monkeypatch):
+    controlli = []
+
+    def piccolo(immagine) -> float:
+        # ferma tutto quello che è rosso
+        controlli.append("piccolo")
+        rosso, verde, _ = immagine.getpixel((0, 0))
+        return float(rosso > 200)
+
+    def grande(immagine) -> float:
+        # lascia passare l'arancione
+        controlli.append("grande")
+        rosso, verde, _ = immagine.getpixel((0, 0))
+        return float(verde < 100)
+
+    monkeypatch.setattr(foto, "voto_piccolo", piccolo)
+    monkeypatch.setattr(foto, "voto_grande", grande)
+    utente, intestazione = nuovo_utente("ricorso")
+
+    def carica(colore: str, ricorso: bool):
+        dati = {"banner": una_foto(colore), "ricorso": ricorso}
+        return client.patch("/api/io", json=dati, headers=intestazione)
+
+    def salvata() -> str | None:
+        return client.get(f"/api/profilo/{utente['id']}", headers=intestazione).json()["immagine_banner"]
+
+    # una foto normale non usa mai il modello pesante, nemmeno se si chiede il ricorso
+    assert carica("blue", True).status_code == 200
+    assert controlli == ["piccolo"]
+
+    # fermata: resta quella di prima. Il ricorso la fa passare
+    assert codice_di(carica("orange", False)) == "foto_fermata"
+    assert salvata() == una_foto("blue")
+    assert carica("orange", True).status_code == 200
+    assert salvata() == una_foto("orange")
+
+    # respinta anche dal secondo controllo: da lì in poi la stessa foto non si controlla più
+    assert codice_di(carica("red", True)) == "foto_rifiutata"
+    controlli.clear()
+    assert codice_di(carica("red", True)) == "foto_rifiutata"
+    assert codice_di(carica("red", False)) == "foto_rifiutata"
+    assert controlli == []
+    assert salvata() == una_foto("orange")
+
+    # vale anche per la foto del gruppo, e il ricorso è di ogni persona
+    id_gruppo, persone = nuovo_gruppo("ricorsogruppo", 2)
+    indirizzo = f"/api/gruppi/{id_gruppo}"
+    dati = {"foto": una_foto("red"), "ricorso": False}
+    assert codice_di(client.patch(indirizzo, json=dati, headers=persone[0][1])) == "foto_fermata"
+    dati["ricorso"] = True
+    assert codice_di(client.patch(indirizzo, json=dati, headers=persone[0][1])) == "foto_rifiutata"
+    assert leggi_gruppi(persone[0][1])[0]["foto"] == ""
+    dati["foto"] = una_foto("orange")
+    assert client.patch(indirizzo, json=dati, headers=persone[0][1]).json()["foto"] != ""
+
+
+def test_un_controllo_alla_volta(monkeypatch):
+    dentro = []
+    quanti = []
+
+    def lento_da_controllare(immagine) -> float:
+        dentro.append(1)
+        quanti.append(len(dentro))
+        time.sleep(0.05)
+        dentro.pop()
+        return 0.0
+
+    monkeypatch.setattr(foto, "voto_piccolo", lento_da_controllare)
+    _, intestazione = nuovo_utente("fotoinsieme")
+    chiamate = []
+    for _ in range(6):
+        chiamate.append((manda, ("PATCH", "/api/io", intestazione, {"banner": una_foto("blue")})))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 6}
+    assert quanti == [1] * 6
+
+
+def test_i_due_modelli_si_aprono():
+    immagine = foto.apri_foto(una_foto("blue"))
+    assert foto.voto_piccolo(immagine) < foto.SOGLIA_PICCOLO
+    assert foto.voto_grande(immagine) < foto.SOGLIA_GRANDE
 
 
 def test_corsi():
@@ -1349,7 +1461,7 @@ def test_foto_del_gruppo():
     indirizzo = f"/api/gruppi/{id_gruppo}"
     assert client.get(indirizzo + "/foto", headers=capo_h).status_code == 404
 
-    immagine = "data:image/png;base64,iVBORw0KGgo="
+    immagine = una_foto("blue")
     prima = client.patch(indirizzo, json={"foto": immagine}, headers=capo_h).json()["foto"]
     assert client.get(indirizzo + "/foto", headers=persone[1][1]).json() == {"immagine": immagine}
     assert client.get(indirizzo + "/foto", headers=estraneo_h).status_code == 404

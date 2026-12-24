@@ -1,7 +1,5 @@
 """Account e amici: iscrizione, accesso, profilo, cosmetici posseduti, corsi, richieste di amicizia e blocchi."""
 
-import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -15,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from database import Database, adesso, nuovo_id
+from foto import controlla_foto
 from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
 
@@ -211,6 +210,7 @@ class ModificaProfilo(BaseModel):
     obiettivo_minuti: int | None = Field(default=None, ge=15, le=600)
     avatar: Avatar | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
+    ricorso: bool = False  # chiede il secondo controllo per un banner fermato: vedi foto.py
     preferenze: dict | None = None
     # per il giudice che si era iscritto senza il codice. Uno sbagliato si ignora
     codice_giudici: str = Field(default="", max_length=100)
@@ -518,21 +518,9 @@ def controlla_avatar(db: Database, id_utente: str, avatar: dict) -> None:
             raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
 
 
-def controlla_immagine(immagine: str) -> None:
-    """Solo foto vere: niente SVG, che può contenere codice."""
-    tipo, _, contenuto = immagine.partition(",")
-    if tipo not in ("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64"):
-        raise errore(400, "immagine_non_valida", "Use a JPG, PNG or WebP picture.")
-    try:
-        base64.b64decode(contenuto, validate=True)
-    except binascii.Error:
-        raise errore(400, "immagine_non_valida", "This picture looks broken. Try another one.")
-
-
 def salva_banner(db: Database, id_utente: str, banner: str) -> str:
     """Restituisce cosa scrivere nella colonna banner: vuoto, un id del catalogo oppure "caricato"."""
     if banner.startswith("data:"):
-        controlla_immagine(banner)
         db.esegui(
             """INSERT INTO banner_caricati (id_utente, immagine) VALUES (?, ?)
                ON CONFLICT (id_utente) DO UPDATE SET immagine = excluded.immagine""",
@@ -562,12 +550,14 @@ def immagine_banner(db: Database, utente: dict) -> str | None:
 def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corrente)) -> dict:
     """Cambia solo i campi mandati dal sito."""
     # i nomi dei campi di ModificaProfilo sono gli stessi delle colonne
-    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici"})
+    modifiche = dati.model_dump(exclude_none=True, exclude={"codice_giudici", "ricorso"})
     if codice_giudici_giusto(dati.codice_giudici):
         modifiche["giudice"] = 1
     if "soprannome" in modifiche:
         controlla_nome_di(utente, modifiche["soprannome"])
         modifiche["nome_da_cambiare"] = 0
+    if "banner" in modifiche and modifiche["banner"].startswith("data:"):
+        controlla_foto(utente["id"], modifiche["banner"], dati.ricorso)
     with Database() as db:
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
