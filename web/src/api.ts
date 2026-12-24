@@ -620,6 +620,7 @@ export interface RispostaDocumento {
   risposta: string
   citazioni: { pagina: number; frase: string }[]
   trovata: boolean
+  pericolo?: boolean // come in RispostaConsigliere. Manca nelle risposte salvate prima del 24/12
 }
 
 export interface Mappa {
@@ -777,6 +778,7 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
 export interface RispostaConsigliere {
   risposta: string
   fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  modalita: Modalita | null // quella che consiglia
   pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
 }
 

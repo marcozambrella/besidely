@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
 import { Icona } from './Pezzi.tsx'
+import { Numeri988 } from './PezziAI.tsx'
 import './Materiali.css'
 
 /** La frase c'è solo nelle citazioni: chi apre la pagina può segnarla. */
@@ -24,6 +25,7 @@ export function Risposta(props: { domanda: string; risposta: RispostaDocumento; 
       <p className="domanda">{props.domanda}</p>
       <div className="risposta">
         <p>{props.risposta.risposta}</p>
+        {props.risposta.pericolo === true && <Numeri988 />}
         {props.risposta.citazioni.map((citazione) => (
           <blockquote key={citazione.pagina + citazione.frase}>
             {citazione.frase}{' '}

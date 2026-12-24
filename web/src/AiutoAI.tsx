@@ -1,7 +1,7 @@
 // L'AI accanto a un documento: le domande, con la pagina da cui viene ogni risposta.
 // Quando l'AI è spenta o ha finito la quota tutto il resto funziona lo stesso: qui si dice e basta.
 import { useEffect, useRef, useState } from 'react'
-import { chiediAlDocumento, leggiStatoAI } from './api.ts'
+import { chiediAlDocumento } from './api.ts'
 import type { Scambio } from './api.ts'
 import { leggiConversazione, messaggioLibro, salvaConversazione } from './archivio.ts'
 import type { Conversazione } from './archivio.ts'
@@ -10,40 +10,19 @@ import { LIMITI } from './documenti.ts'
 import { AreaLettura } from './Lettura.tsx'
 import { Risposta } from './Materiali.tsx'
 import type { Apri } from './Materiali.tsx'
+import { AIaRiposo, ScriviDomanda } from './PezziAI.tsx'
+import { useStatoAI } from './statoAI.ts'
 import './AiutoAI.css'
-
-interface StatoAI {
-  accesa: boolean
-  quota_finita: boolean
-}
-
-/** Come sta l'AI adesso. Si richiede ogni volta che il pannello si apre: può cambiare dopo pochi minuti. */
-function useStatoAI(aperto: boolean): StatoAI | null {
-  const [stato, setStato] = useState<StatoAI | null>(null)
-  useEffect(() => {
-    if (aperto) {
-      leggiStatoAI().then(setStato, () => setStato(null)) // se il server non risponde lo dirà la domanda
-    }
-  }, [aperto])
-  return stato
-}
 
 export function AiutoAI(props: { idDocumento: string; aperto: boolean; apri: Apri }) {
   const stato = useStatoAI(props.aperto)
   return (
     <>
       <h2>Ask the AI</h2>
-      {stato !== null && !stato.accesa && (
-        <p className="riposo">
-          The AI is switched off right now. Your PDF, your highlights and the answers you already have still
-          work.
-        </p>
-      )}
-      {stato !== null && stato.accesa && stato.quota_finita && (
-        <p className="riposo">
-          The AI may be out of free requests. You can try: if it says no, you don't lose anything.
-        </p>
-      )}
+      <AIaRiposo
+        stato={stato}
+        intanto="Your PDF, your highlights and the answers you already have still work."
+      />
       <Domande idDocumento={props.idDocumento} spenta={stato !== null && !stato.accesa} apri={props.apri} />
     </>
   )
@@ -118,7 +97,9 @@ function Domande({ idDocumento, spenta, apri }: { idDocumento: string; spenta: b
       const risposta = await chiediAlDocumento(idDocumento, chiesta, precedenti)
       const nuova = [...conversazione, { domanda: chiesta, risposta }]
       setConversazione(nuova)
-      await salvaConversazione(chiave, nuova).catch(() => {}) // vale finché la pagina è aperta
+      // chi ha scritto di stare male non deve ritrovarlo su un computer che usano anche altri
+      const daSalvare = nuova.filter((uno) => uno.risposta.pericolo !== true)
+      await salvaConversazione(chiave, daSalvare).catch(() => {}) // vale finché la pagina è aperta
     } catch (guasto) {
       setErrore(messaggioLibro(guasto))
       setDomanda(chiesta) // la domanda torna nel campo: non si riscrive
@@ -155,37 +136,15 @@ function Domande({ idDocumento, spenta, apri }: { idDocumento: string; spenta: b
         )}
         <div ref={fondo} />
       </div>
-      <form
-        className="scrivi-domanda"
-        onSubmit={(evento) => {
-          evento.preventDefault()
-          chiedi()
-        }}
+      <ScriviDomanda
+        testo={domanda}
+        cambia={setDomanda}
+        manda={chiedi}
+        ferma={spenta || attesa !== ''}
+        esempio="Why does the author say that…?"
       >
-        <label className="campo">
-          <span className="nascosto">Your question</span>
-          <textarea
-            required
-            minLength={3}
-            maxLength={500}
-            rows={2}
-            placeholder="Why does the author say that…?"
-            value={domanda}
-            onChange={(evento) => setDomanda(evento.target.value)}
-            onKeyDown={(evento) => {
-              // Invio manda, Maiusc e Invio va a capo. Mentre si compone un carattere cinese o giapponese no
-              if (evento.key === 'Enter' && !evento.shiftKey && !evento.nativeEvent.isComposing) {
-                evento.preventDefault()
-                evento.currentTarget.form!.requestSubmit()
-              }
-            }}
-          />
-        </label>
-        <button className="bottone" disabled={spenta || attesa !== ''}>
-          Ask
-        </button>
-        <small>{LIMITI.domande} new questions a week: this demo runs on free AI, so limits are tight.</small>
-      </form>
+        {LIMITI.domande} new questions a week: this demo runs on free AI, so limits are tight.
+      </ScriviDomanda>
     </div>
   )
 }
