@@ -42,14 +42,12 @@ import type {
   RiassuntoStanza,
   StatoStanza,
 } from './api.ts'
-import { Aula } from './Aula.tsx'
-import type { Presente } from './Aula.tsx'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero } from './Luogo3D.tsx'
-import { Icona, Panorama } from './Pezzi.tsx'
+import { Icona } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
@@ -73,7 +71,8 @@ type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
 
 const POSTI = 6
-const LUOGHI_PRONTI: string[] = [] // gli id dei luoghi con il modello in public/modelli/luogo_<id>.glb
+// i luoghi con il loro modello in public/modelli/luogo_<id>.glb. Gli altri usano la camera lofi finché non arriva
+const LUOGHI_PRONTI: string[] = ['lofi']
 const DURATA_AVVISO = 7000 // millisecondi
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
 const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
@@ -237,12 +236,39 @@ function SceltaFile(proprieta: { nome: string; tipi: string; suFile: (file: File
 
 // ---------- Prima di entrare ----------
 
-/** Quello che si vede da fuori: un cartellino davanti alla foto del luogo. */
-function Porta({ luogo, children }: { luogo: string; children: ReactNode }) {
+/** Quello che si vede da fuori: la stanza con chi c'è già dentro, e un cartellino di fianco. */
+function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; children: ReactNode }) {
+  const riquadro = useRef<HTMLDivElement>(null)
+  const niente = useRef(null)
+  const libero = useLibero(riquadro)
+  const persone: InScena[] = []
+  for (const avatar of dentro) {
+    persone.push({ chi: String(persone.length), avatar })
+  }
   return (
-    <div className="scena stanza-porta" data-luogo={luogo}>
-      <Panorama luogo={luogo} />
-      <main className="cartellino porta-stanza">{children}</main>
+    <div className="stanza stanza-porta" data-luogo={luogo}>
+      <div className="stanza-luogo" aria-hidden="true">
+        <Tela libero={libero}>
+          {(libero) => (
+            <Luogo3D
+              quale={modelloDi(luogo)}
+              stanza="porta"
+              io=""
+              scarto={0}
+              persone={persone}
+              segnati={[]}
+              scritte={niente}
+              libero={libero}
+              spiega={null}
+              lavagna={null}
+              schermo={null}
+              oggetti={[]}
+            />
+          )}
+        </Tela>
+      </div>
+      <div className="stanza-tela" ref={riquadro} />
+      <main className="cartellino">{children}</main>
     </div>
   )
 }
@@ -269,7 +295,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
   // chiesto e non quello della stanza: chi scrive "otter 4821" trova OTTER-4821
   if (letta === null || letta.chiesto !== codice) {
     return (
-      <Porta luogo={LUOGO_ATTESA}>
+      <Porta luogo={LUOGO_ATTESA} dentro={[]}>
         <p role="status">{errore === '' ? 'Looking for the room…' : errore}</p>
         <button type="button" className="bottone chiaro" onClick={suAnnulla}>
           Back
@@ -279,26 +305,19 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
   }
 
   const { riassunto } = letta
-  const dentro = []
+  const nomi = []
+  const avatar = []
   for (const persona of riassunto.persone) {
-    dentro.push(persona.soprannome)
+    nomi.push(persona.soprannome)
+    avatar.push(persona.avatar)
   }
   return (
-    <Porta luogo={riassunto.luogo}>
+    <Porta luogo={riassunto.luogo} dentro={avatar}>
       <h1>{riassunto.nome}</h1>
       <p>
         {NOMI_MODALITA[riassunto.modalita]}. {FRASI_MODALITA[riassunto.modalita]}
       </p>
-      <div className="stanza-dentro">
-        {riassunto.persone.map((persona) => (
-          <Ritratto
-            key={persona.soprannome}
-            soggetto={{ avatar: persona.avatar }}
-            nome={persona.soprannome}
-          />
-        ))}
-      </div>
-      <p>{dentro.length === 0 ? 'Nobody is inside right now.' : 'Inside: ' + dentro.join(', ')}</p>
+      <p>{nomi.length === 0 ? 'Nobody is inside right now.' : 'Inside: ' + nomi.join(', ')}</p>
       {riassunto.posti_liberi === 0 && <p>This room is full.</p>}
       <div className="fila">
         <button
@@ -465,7 +484,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
     const fuori = collegamento === 'rifiutato'
     const motivo = stanza.avviso === null ? "You can't enter this room." : stanza.avviso.messaggio
     return (
-      <Porta luogo={LUOGO_ATTESA}>
+      <Porta luogo={LUOGO_ATTESA} dentro={[]}>
         <p role="status">{fuori ? motivo : 'Joining the room… The first time it can take a minute.'}</p>
         <button type="button" className="bottone chiaro" onClick={esci}>
           Back
@@ -504,8 +523,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
       data-lato={pannello === null ? 'chiuso' : 'aperto'}
       data-video={conVideo ? '' : undefined}
     >
-      <Panorama luogo={stato.luogo} />
-
       <header className="stanza-testata">
         <div className="insegna">
           <h1>{stato.nome}</h1>
@@ -737,8 +754,26 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
 
 // ---------- Il luogo in 3D ----------
 
+function modelloDi(luogo: string): string {
+  return LUOGHI_PRONTI.includes(luogo) ? luogo : LUOGO_ATTESA
+}
+
+/** La tela su cui si disegna. Aspetta di sapere quanto spazio c'è. */
+function Tela({ libero, children }: { libero: Libero | null; children: (libero: Libero) => ReactNode }) {
+  if (libero === null) {
+    return null
+  }
+  return (
+    <SenzaScena>
+      <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
+        <Suspense fallback={null}>{children(libero)}</Suspense>
+      </Canvas>
+    </SenzaScena>
+  )
+}
+
 /** Se il luogo non si carica, o il computer non sa disegnare in 3D, il resto della stanza continua. */
-class SenzaScena extends Component<{ children: ReactNode; altrimenti: ReactNode }> {
+class SenzaScena extends Component<{ children: ReactNode }> {
   state = { rotta: false }
 
   static getDerivedStateFromError() {
@@ -747,7 +782,7 @@ class SenzaScena extends Component<{ children: ReactNode; altrimenti: ReactNode 
 
   render() {
     if (this.state.rotta) {
-      return this.props.altrimenti
+      return <p className="stanza-vuoto">The 3D room can't be shown here. Everything else works.</p>
     }
     return this.props.children
   }
@@ -842,19 +877,6 @@ interface ProprietaScena extends Comune {
   suInvita: () => void
 }
 
-/** Il luogo in 3D se il suo modello c'è già e si carica, altrimenti la foto con le persone sui cuscini. */
-function Scena(proprieta: ProprietaScena) {
-  const { luogo } = proprieta.stato
-  if (LUOGHI_PRONTI.includes(luogo)) {
-    return (
-      <SenzaScena key={luogo} altrimenti={<SuiCuscini {...proprieta} />}>
-        <NelLuogo {...proprieta} />
-      </SenzaScena>
-    )
-  }
-  return <SuiCuscini {...proprieta} />
-}
-
 function chiSpiegaAdesso(stato: StatoStanza): string | null {
   if ('chi' in stato.gioco) {
     return stato.gioco.chi
@@ -873,60 +895,19 @@ function comeAvatar(stanza: StanzaAperta, persona: PersonaStanza): ProprietaAvat
   }
 }
 
-/** Una persona nella scena, con quello che si legge vicino a lei. */
-function comePresente({ stanza, stato, io }: Comune, persona: PersonaStanza): Presente {
+/** Quello che si legge sopra la testa di una persona. */
+function targhettaDi({ stanza, stato, io }: Comune, persona: PersonaStanza): ReactNode {
   let dice
   for (const reazione of stanza.reazioni) {
     if (reazione.da === persona.id) {
       dice = REAZIONI[reazione.nome]?.testo ?? reazione.nome
     }
   }
-  return {
-    ...comeAvatar(stanza, persona),
-    id: persona.id,
-    nome: persona.id === io ? 'You' : persona.soprannome,
-    seduto: persona.id !== chiSpiegaAdesso(stato),
-    dice,
-    accanto: (
-      <>
-        <small>{comeSta(stato, persona)}</small>
-        {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
-      </>
-    ),
-  }
-}
-
-function SuiCuscini(proprieta: ProprietaScena) {
-  const { stato, posti, suInvita } = proprieta
-  const persone: Presente[] = []
-  for (const id of posti) {
-    const persona = trovaPersona(stato, id)
-    if (persona !== null) {
-      persone.push(comePresente(proprieta, persona))
-    }
-  }
-  // a chi sta squillando si tiene pronto il cuscino
-  for (const invito of stato.inviti) {
-    if (persone.length < POSTI) {
-      persone.push({ avatar: null, id: invito.id, nome: invito.soprannome, accanto: <small>ringing…</small> })
-    }
-  }
-  let libero
-  if (persone.length < POSTI) {
-    libero = (
-      <button type="button" className="aula-invita" onClick={suInvita}>
-        <span className="posto-libero">
-          <Icona disegno={ICONE.piu} />
-        </span>
-        Call a friend
-      </button>
-    )
-  }
-  const spento = <p className="stanza-vuoto">The 3D room can't be shown here. Everything else works.</p>
   return (
-    <SenzaScena altrimenti={spento}>
-      <Aula persone={persone} libero={libero} />
-    </SenzaScena>
+    <Targhetta nome={persona.id === io ? 'You' : persona.soprannome} dice={dice}>
+      <small>{comeSta(stato, persona)}</small>
+      {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
+    </Targhetta>
   )
 }
 
@@ -947,7 +928,8 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
   return libero
 }
 
-function NelLuogo(proprieta: ProprietaScena) {
+/** Le persone nel luogo, con i nomi sopra le teste e un posto per invitare. */
+function Scena(proprieta: ProprietaScena) {
   const { stanza, stato, io, posti, suInvita } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   const riquadro = useRef<HTMLDivElement>(null)
@@ -956,7 +938,7 @@ function NelLuogo(proprieta: ProprietaScena) {
 
   const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
-  const segnati = []
+  const segnati: number[] = []
   const nomi = []
   let spiega = null
   let squillano = 0
@@ -964,13 +946,12 @@ function NelLuogo(proprieta: ProprietaScena) {
   for (let posto = 0; posto < POSTI; posto++) {
     const persona = trovaPersona(stato, posti[posto])
     if (persona !== null) {
-      const presente = comePresente(proprieta, persona)
-      if (!presente.seduto) {
+      if (persona.id === chiSpiegaAdesso(stato)) {
         spiega = posto
       }
-      nomi.push(presente.nome)
+      nomi.push(persona.id === io ? 'you' : persona.soprannome)
       persone.push({ ...comeAvatar(stanza, persona), chi: persona.id })
-      sopra.push(<Targhetta {...presente} />)
+      sopra.push(targhettaDi(proprieta, persona))
       continue
     }
     persone.push(null)
@@ -978,7 +959,11 @@ function NelLuogo(proprieta: ProprietaScena) {
       segnati.push(posto)
     }
     if (squillano < stato.inviti.length) {
-      sopra.push(<Targhetta nome={stato.inviti[squillano].soprannome} accanto={<small>ringing…</small>} />)
+      sopra.push(
+        <Targhetta nome={stato.inviti[squillano].soprannome}>
+          <small>ringing…</small>
+        </Targhetta>,
+      )
       squillano++
     } else if (!invitato) {
       sopra.push(
@@ -996,26 +981,24 @@ function NelLuogo(proprieta: ProprietaScena) {
   return (
     <div className="stanza-tela" ref={riquadro}>
       <div className="stanza-luogo" role="img" aria-label={'3D room with ' + nomi.join(', ')}>
-        {libero !== null && (
-          <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
-            <Suspense fallback={null}>
-              <Luogo3D
-                quale={stato.luogo}
-                stanza={stato.codice}
-                io={io}
-                scarto={stanza.scarto}
-                persone={persone}
-                segnati={segnati}
-                scritte={scritte}
-                libero={libero}
-                spiega={spiega}
-                lavagna={lavagna}
-                schermo={stanza.chiamata!.schermo}
-                oggetti={stato.stanza_mese === null ? [] : stato.stanza_mese.oggetti}
-              />
-            </Suspense>
-          </Canvas>
-        )}
+        <Tela libero={libero}>
+          {(libero) => (
+            <Luogo3D
+              quale={modelloDi(stato.luogo)}
+              stanza={stato.codice}
+              io={io}
+              scarto={stanza.scarto}
+              persone={persone}
+              segnati={segnati}
+              scritte={scritte}
+              libero={libero}
+              spiega={spiega}
+              lavagna={lavagna}
+              schermo={stanza.chiamata!.schermo}
+              oggetti={stato.stanza_mese === null ? [] : stato.stanza_mese.oggetti}
+            />
+          )}
+        </Tela>
       </div>
       <div className="stanza-luogo stanza-scritte" ref={scritte}>
         {sopra.map((scritta, posto) => (
@@ -1034,7 +1017,7 @@ function NelLuogo(proprieta: ProprietaScena) {
 }
 
 /** Il nome sopra la testa di una persona, con la reazione ancora più su. */
-function Targhetta({ nome, accanto, dice }: Pick<Presente, 'nome' | 'accanto' | 'dice'>) {
+function Targhetta({ nome, dice, children }: { nome: string; dice?: string; children: ReactNode }) {
   return (
     <div className="stanza-nome">
       {dice !== undefined && (
@@ -1044,7 +1027,7 @@ function Targhetta({ nome, accanto, dice }: Pick<Presente, 'nome' | 'accanto' | 
       )}
       <div>
         <strong>{nome}</strong>
-        {accanto}
+        {children}
       </div>
     </div>
   )

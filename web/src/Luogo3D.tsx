@@ -609,6 +609,9 @@ interface Sopra {
 
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
 function altezzaScritta(persona: ProprietaAvatar): number {
+  if (persona.mano) {
+    return 1.85 // e il cartello, se c'è, è abbassato
+  }
   if (persona.inMano?.cosa === 'cartello') {
     return 2.45
   }
