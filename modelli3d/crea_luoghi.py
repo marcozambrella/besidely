@@ -252,7 +252,7 @@ def mobile_basso(largo, fondo, alto, colore, colori_libri, dadi):
     return pezzi
 
 
-def lavagna(largo, alto, colore_legno, colore_quadro="#2F4F43"):
+def lavagna(largo, alto, colore_legno, colore_quadro="#4A7364"):
     """Il centro del quadro sta nell'origine e il dietro tocca la parete."""
     bordo = 0.075
     pezzi = [lastra((0, -0.02, 0), (largo + 0.02, 0.03, alto + 0.02), colore_quadro)]
@@ -586,7 +586,7 @@ def lofi():
     """La camera da letto: tramonto alla finestra, due letti ad angolo, lucine che calano dal soffitto."""
     legno = "#B0652F"
     dadi = random.Random(3)
-    guscio(LATO, -6, ["#9C5A2C", "#A86231", "#91522A", "#A35E30"], "#A5809F", "#7A5270")
+    guscio(LATO, -6, ["#9A6440", "#A56C46", "#8F5C3A", "#A06842"], "#A5809F", "#7A5270")
     zoccolo = [
         lastra((0, FONDO - 0.015, 0.09), (LATO * 2, 0.03, 0.18), "#F0DCC4"),
         lastra((-LATO + 0.015, 1.65, 0.09), (0.03, 1.1, 0.18), "#F0DCC4"),
@@ -665,8 +665,8 @@ def lofi():
                      (-2.1, -1.5, 0, 0.86, 0.86), (2.15, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.25, 0.55),
                      (2.45, 1.96, 0, 1.65, 0.43)],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
-        "luci": {"sfondo": "#3A2238", "cielo": "#FFE6CC", "terra": "#A8606A", "forza_cielo": 1.9,
-                 "colore": "#FFDDB0", "forza": 2.1},
+        "luci": {"sfondo": "#3A2238", "cielo": "#FFE6CC", "terra": "#D2A0A8", "forza_cielo": 2.3,
+                 "colore": "#FFDDB0", "forza": 1.9},
         "togli": [],
     }
 
