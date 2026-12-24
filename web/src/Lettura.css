@@ -5,6 +5,9 @@
   --inchiostro: var(--lettura-testo);
   --carta: var(--lettura-fondo);
   position: relative;
+  /* un po' d'aria: "clip" taglierebbe l'ombra e il segno del fuoco di chi sta sul bordo */
+  margin: -0.6rem;
+  padding: 0.6rem;
   overflow: clip;
   border-radius: 1.1rem;
   scrollbar-color: #a8987a transparent;
@@ -13,6 +16,7 @@
 }
 :root:not([data-sfondo='crema']) .lettura,
 .da-sola .lettura {
+  margin: 0;
   padding: 1.2rem;
 }
 .lettura-testo {

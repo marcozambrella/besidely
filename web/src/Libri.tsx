@@ -1538,7 +1538,7 @@ const STILE = `
 /* Vista testo */
 .vista-testo { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .scorri { flex: 1; min-height: 0; overflow: auto; }
-.libri .testo-pagina { min-height: 100%; padding: 24px 16px 40vh; border-radius: 0; }
+.libri .testo-pagina { min-height: 100%; margin: 0; padding: 24px 16px 40vh; border-radius: 0; }
 .testo-pagina > .lettura-testo { max-width: var(--larghezza); margin: 0 auto; font-size: 1.25rem; }
 .testo-pagina p { margin-bottom: 1em; }
 .frase.segno { color: #1d1d1f; box-decoration-break: clone; }

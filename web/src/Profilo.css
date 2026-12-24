@@ -31,6 +31,7 @@
 }
 .impostazioni .area-lettura:not(.da-sola) .lettura {
   max-height: 40dvh;
+  margin: 0;
   padding: 0.8rem 1rem;
   border: 2px solid var(--inchiostro);
   overflow: auto;
