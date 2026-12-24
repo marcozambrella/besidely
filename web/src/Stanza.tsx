@@ -45,6 +45,7 @@ import type {
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
+import { LUOGHI_PRONTI } from './luoghiPronti.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona } from './Pezzi.tsx'
@@ -71,11 +72,9 @@ type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
 
 const POSTI = 6
-// i luoghi con il loro modello in public/modelli/luogo_<id>.glb. Gli altri usano la camera lofi finché non arriva
-const LUOGHI_PRONTI: string[] = ['lofi']
 const DURATA_AVVISO = 7000 // millisecondi
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
-const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
+const MINUTI_GIORNATA = 10 // in tutto, in una giornata: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
 const LATO_SFONDO = 1600 // pixel
 const VOLUME_VOCE = 0.02 // da qui in su qualcuno sta parlando, e non è solo il rumore della stanza
@@ -754,6 +753,7 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
 
 // ---------- Il luogo in 3D ----------
 
+/** Gli altri luoghi usano la camera lofi finché non arriva il loro modello. */
 function modelloDi(luogo: string): string {
   return LUOGHI_PRONTI.includes(luogo) ? luogo : LUOGO_ATTESA
 }
@@ -932,6 +932,8 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 function Scena(proprieta: ProprietaScena) {
   const { stanza, stato, io, posti, suInvita } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
+  // un foglio bianco acceso darebbe fastidio: finché è vuoto si vede la lavagna del luogo
+  const pulita = stanza.sfondo === null && !stanza.tratti.some((tratto) => tratto.foglio === stato.foglio)
   const riquadro = useRef<HTMLDivElement>(null)
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
@@ -993,7 +995,7 @@ function Scena(proprieta: ProprietaScena) {
               scritte={scritte}
               libero={libero}
               spiega={spiega}
-              lavagna={lavagna}
+              lavagna={pulita ? null : lavagna}
               schermo={stanza.chiamata!.schermo}
               oggetti={stato.stanza_mese === null ? [] : stato.stanza_mese.oggetti}
             />
@@ -1719,8 +1721,8 @@ function Studio({
           {sessione.minutiOggi !== null && ', ' + sessione.minutiOggi + ' today'}
         </p>
       )}
-      {libera && sessione.minuti < MINUTI_OPEN_ROOM && (
-        <p>Stay {MINUTI_OPEN_ROOM} minutes and it counts for your streak and coins.</p>
+      {sessione.minutiOggi !== null && sessione.minutiOggi < MINUTI_GIORNATA && (
+        <p>Study {MINUTI_GIORNATA - sessione.minutiOggi} more min today and it counts for your streak.</p>
       )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}
       {inScena !== null && inScena.oggetti.length > 0 && (
@@ -1775,8 +1777,7 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
 }
 
 export function Guadagno({ esito }: { esito: EsitoSessione }) {
-  // zero monete dopo tanti minuti vuol dire un'altra cosa: per oggi si è già preso il massimo
-  if (esito.monete === 0 && esito.minuti < MINUTI_OPEN_ROOM) {
+  if (esito.minuti === 0) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>
   }
   return (
