@@ -85,7 +85,8 @@ GIORNI_CALENDARIO = 35
 SOGLIE_MASCOTTE = [0, 1, 3, 7, 14, 30]
 UMORI_MASCOTTE = ["assonnato", "sereno", "contento", "allegro", "entusiasta", "raggiante"]
 
-# stanza del mese: gli oggetti nell'ordine in cui arrivano. Il primo del mese si riparte da zero, il luogo invece resta
+# stanza del mese: arrivano a caso, il primo del mese si riparte da zero e il luogo invece resta.
+# Il numero nell'elenco dice dove va l'oggetto nella scena 3D: aggiungerne solo in fondo
 OGGETTI_STANZA = [
     "tappeto",
     "lampada",
@@ -146,11 +147,26 @@ TABELLE = [
         giorno TEXT NOT NULL,
         PRIMARY KEY (id_gruppo, giorno)
     )""",
+    # ogni streak ha la sua stanza: quella personale, quella di ogni coppia di amici, quella di ogni gruppo
     """CREATE TABLE IF NOT EXISTS oggetti_stanza (
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         mese TEXT NOT NULL,
         oggetto TEXT NOT NULL,
         PRIMARY KEY (id_utente, mese, oggetto)
+    )""",
+    """CREATE TABLE IF NOT EXISTS oggetti_amici (
+        primo TEXT NOT NULL,
+        secondo TEXT NOT NULL,
+        mese TEXT NOT NULL,
+        oggetto TEXT NOT NULL,
+        PRIMARY KEY (primo, secondo, mese, oggetto),
+        FOREIGN KEY (primo, secondo) REFERENCES amicizie(primo, secondo) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS oggetti_gruppo (
+        id_gruppo TEXT NOT NULL REFERENCES gruppi(id) ON DELETE CASCADE,
+        mese TEXT NOT NULL,
+        oggetto TEXT NOT NULL,
+        PRIMARY KEY (id_gruppo, mese, oggetto)
     )""",
     """CREATE TABLE IF NOT EXISTS kudos (
         id_sessione TEXT NOT NULL REFERENCES sessioni(id) ON DELETE CASCADE,
@@ -391,43 +407,107 @@ def mascotte(streak: int) -> dict:
 
 
 # --- Stanza del mese ---
+# Il mese fa parte della chiave delle tabelle: il primo del mese ogni stanza riparte vuota da sola.
 
 
-def oggetti_del_mese(db: Database, id_utente: str, mese: str) -> list[str]:
-    """Gli oggetti già avuti, nell'ordine in cui arrivano."""
+def scheda_stanza(mese: str, righe: list[dict]) -> dict:
     avuti = []
-    righe = db.leggi_tutti(
-        "SELECT oggetto FROM oggetti_stanza WHERE id_utente = ? AND mese = ?",
-        (id_utente, mese),
-    )
     for riga in righe:
         avuti.append(riga["oggetto"])
     avuti.sort(key=OGGETTI_STANZA.index)
-    return avuti
+    return {"mese": mese, "oggetti": avuti, "oggetti_totali": len(OGGETTI_STANZA)}
 
 
-def dai_oggetto_stanza(db: Database, utente: dict) -> list[str]:
-    """Dà il primo oggetto che manca nella stanza di questo mese. Lista vuota se la stanza è già completa."""
+def stanza_personale(db: Database, utente: dict) -> dict:
     mese = mese_di(oggi_di(utente))
-    gia_avuti = oggetti_del_mese(db, utente["id"], mese)
+    righe = db.leggi_tutti(
+        "SELECT oggetto FROM oggetti_stanza WHERE id_utente = ? AND mese = ?",
+        (utente["id"], mese),
+    )
+    return scheda_stanza(mese, righe)
+
+
+def stanza_amici(db: Database, amicizia: dict) -> dict:
+    mese = mese_di(oggi_in(amicizia["fuso"]))
+    righe = db.leggi_tutti(
+        "SELECT oggetto FROM oggetti_amici WHERE primo = ? AND secondo = ? AND mese = ?",
+        (amicizia["primo"], amicizia["secondo"], mese),
+    )
+    return scheda_stanza(mese, righe)
+
+
+def stanza_gruppo(db: Database, gruppo: dict) -> dict:
+    mese = mese_di(oggi_in(gruppo["fuso"]))
+    righe = db.leggi_tutti(
+        "SELECT oggetto FROM oggetti_gruppo WHERE id_gruppo = ? AND mese = ?",
+        (gruppo["id"], mese),
+    )
+    return scheda_stanza(mese, righe)
+
+
+def oggetti_nuovi(stanza: dict) -> list[str]:
+    """Un oggetto a caso tra quelli che mancano. Lista vuota se la stanza di questo mese è già completa."""
+    mancano = []
     for oggetto in OGGETTI_STANZA:
-        if oggetto not in gia_avuti:
-            db.esegui(
-                "INSERT INTO oggetti_stanza (id_utente, mese, oggetto) VALUES (?, ?, ?)",
-                (utente["id"], mese, oggetto),
-            )
-            return [oggetto]
-    return []
+        if oggetto not in stanza["oggetti"]:
+            mancano.append(oggetto)
+    if len(mancano) == 0:
+        return []
+    return [secrets.choice(mancano)]
 
 
-def stanza_del_mese(db: Database, utente: dict) -> dict:
-    """Il mese fa parte della chiave della tabella: il primo del mese la stanza riparte vuota da sola."""
-    mese = mese_di(oggi_di(utente))
-    return {
-        "mese": mese,
-        "oggetti": oggetti_del_mese(db, utente["id"], mese),
-        "oggetti_totali": len(OGGETTI_STANZA),
-    }
+# Le tre funzioni qui sotto vanno chiamate dopo blocca_utente, blocca_amicizia e blocca_gruppo.
+
+
+def dai_oggetto_personale(db: Database, utente: dict) -> list[str]:
+    stanza = stanza_personale(db, utente)
+    nuovi = oggetti_nuovi(stanza)
+    for oggetto in nuovi:
+        db.esegui(
+            "INSERT INTO oggetti_stanza (id_utente, mese, oggetto) VALUES (?, ?, ?)",
+            (utente["id"], stanza["mese"], oggetto),
+        )
+    return nuovi
+
+
+def dai_oggetto_amici(db: Database, amicizia: dict) -> None:
+    stanza = stanza_amici(db, amicizia)
+    for oggetto in oggetti_nuovi(stanza):
+        db.esegui(
+            "INSERT INTO oggetti_amici (primo, secondo, mese, oggetto) VALUES (?, ?, ?, ?)",
+            (amicizia["primo"], amicizia["secondo"], stanza["mese"], oggetto),
+        )
+
+
+def dai_oggetto_gruppo(db: Database, gruppo: dict) -> None:
+    stanza = stanza_gruppo(db, gruppo)
+    for oggetto in oggetti_nuovi(stanza):
+        db.esegui(
+            "INSERT INTO oggetti_gruppo (id_gruppo, mese, oggetto) VALUES (?, ?, ?)",
+            (gruppo["id"], stanza["mese"], oggetto),
+        )
+
+
+def stanza_da_mostrare(id_gruppo: str | None, id_presenti: list[str], id_host: str | None) -> dict:
+    """Per stanze.py: di quale streak sono gli oggetti nella scena, che è la stessa per tutti quelli in chiamata.
+
+    Del gruppo se la stanza è di un gruppo, della coppia se ci sono due amici con la streak accesa,
+    altrimenti di chi comanda la stanza.
+    """
+    with Database() as db:
+        if id_gruppo is not None:
+            gruppo = leggi_gruppo(db, id_gruppo)
+            if gruppo is not None:
+                return stanza_gruppo(db, gruppo)
+        if len(id_presenti) == 2:
+            amicizia = cerca_amicizia(db, id_presenti[0], id_presenti[1])
+            if amicizia is not None and streak_insieme(db, amicizia)["streak"] > 0:
+                return stanza_amici(db, amicizia)
+        host = leggi_utente(db, id_host)
+        if host is None:
+            # se n'è andato e nessuno ha ancora preso il suo posto
+            return scheda_stanza("", [])
+        return stanza_personale(db, host)
 
 
 # --- Tempo e monete di una sessione ---
@@ -532,7 +612,7 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
             dettaglio["spiegazione"] = BONUS_SPIEGAZIONE
         if sessione["in_gruppo"]:
             dettaglio["gruppo"] = sessione["monete"] * PERCENTO_GRUPPO // 100
-        oggetti = dai_oggetto_stanza(db, utente)
+        oggetti = dai_oggetto_personale(db, utente)
     elif sessione["modalita"] == "libera":
         # le altre modalità pagano ogni minuto, questa no: si potrebbe entrare e uscire solo per le monete
         dettaglio["tempo"] = 0
@@ -661,14 +741,19 @@ def altro_amico(amicizia: dict, id_utente: str) -> str:
     return amicizia["primo"]
 
 
-def blocca_amicizia(db: Database, uno: str, altro: str) -> dict | None:
-    """Come blocca_utente: mette in fila le modifiche alla stessa amicizia. None se non sono amici."""
+def cerca_amicizia(db: Database, uno: str, altro: str) -> dict | None:
     primo, secondo = coppia(uno, altro)
-    db.esegui("UPDATE amicizie SET stato = stato WHERE primo = ? AND secondo = ?", (primo, secondo))
     for amicizia in leggi_amicizie(db, primo):
         if amicizia["secondo"] == secondo:
             return amicizia
     return None
+
+
+def blocca_amicizia(db: Database, uno: str, altro: str) -> dict | None:
+    """Come blocca_utente: mette in fila le modifiche alla stessa amicizia. None se non sono amici."""
+    primo, secondo = coppia(uno, altro)
+    db.esegui("UPDATE amicizie SET stato = stato WHERE primo = ? AND secondo = ?", (primo, secondo))
+    return cerca_amicizia(db, primo, secondo)
 
 
 def puo_iniziare_streak(db: Database, id_utente: str) -> bool:
@@ -688,10 +773,13 @@ def segna_giorno_amici(db: Database, primo: str, secondo: str) -> None:
     if streak_insieme(db, amicizia)["streak"] == 0:
         if not puo_iniziare_streak(db, primo) or not puo_iniziare_streak(db, secondo):
             return
-    db.esegui(
+    comando = db.esegui(
         "INSERT INTO giorni_amici (primo, secondo, giorno) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
         (primo, secondo, oggi_in(amicizia["fuso"]).isoformat()),
     )
+    if comando.rowcount == 1:
+        # un oggetto al giorno, la prima volta che il giorno conta
+        dai_oggetto_amici(db, amicizia)
 
 
 def leggi_gruppo(db: Database, id_gruppo: str) -> dict | None:
@@ -730,11 +818,13 @@ def segna_giorno_gruppo(db: Database, id_gruppo: str, hanno_studiato: list[str])
         return
     if presenti * 100 < len(membri) * PERCENTO_PRESENTI_GRUPPO:
         return
-    oggi = oggi_in(leggi_gruppo(db, id_gruppo)["fuso"])
-    db.esegui(
+    gruppo = leggi_gruppo(db, id_gruppo)
+    comando = db.esegui(
         "INSERT INTO giorni_gruppo (id_gruppo, giorno) VALUES (?, ?) ON CONFLICT DO NOTHING",
-        (id_gruppo, oggi.isoformat()),
+        (id_gruppo, oggi_in(gruppo["fuso"]).isoformat()),
     )
+    if comando.rowcount == 1:
+        dai_oggetto_gruppo(db, gruppo)
 
 
 def sessione_condivisa_finita(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None = None) -> None:
@@ -862,6 +952,7 @@ def scheda_gruppo(db: Database, gruppo: dict, mio_posto: dict) -> dict:
         "fatta_oggi": streak["fatta_oggi"],
         "settimana": streak["settimana"],
         "umore_mascotte": mascotte(streak["streak"]),
+        "stanza_mese": stanza_gruppo(db, gruppo),
     }
 
 
@@ -1219,6 +1310,7 @@ def scheda_amico(db: Database, amicizia: dict, mio_id: str) -> dict:
         "streak": streak_di(db, amico)["streak"],
         "streak_insieme": insieme["streak"],
         "settimana_insieme": insieme["settimana"],
+        "stanza_mese": stanza_amici(db, amicizia),
         "proposta": proposta,
     }
 
@@ -1441,7 +1533,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "obiettivo_minuti": utente["obiettivo_minuti"],
             "calendario": calendario(db, utente),
             "mascotte": mascotte(streak["streak"]),
-            "stanza_mese": stanza_del_mese(db, utente),
+            "stanza_mese": stanza_personale(db, utente),
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),
             "pescata_gratis": pescata_gratis(db, utente),
