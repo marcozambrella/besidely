@@ -1450,20 +1450,26 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
 
   return (
     <div className="stanza-studio">
-      <div className="codice">
-        <p>
-          Room code: <strong>{stato.codice}</strong>
-        </p>
-        <button
-          type="button"
-          className="bottone chiaro piccolo"
-          onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
-        >
-          Copy code
-        </button>
-      </div>
+      {stato.id_gruppo === null ? (
+        <div className="codice">
+          <p>
+            Room code: <strong>{stato.codice}</strong>
+          </p>
+          <button
+            type="button"
+            className="bottone chiaro piccolo"
+            onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
+          >
+            Copy code
+          </button>
+        </div>
+      ) : (
+        <p>Only group members can join this room. An admin can add people from the group page.</p>
+      )}
       {amici === null && <p>Loading…</p>}
-      {amici !== null && amici.length === 0 && <p>Add some friends first, or share the code.</p>}
+      {amici !== null && amici.length === 0 && stato.id_gruppo === null && (
+        <p>Add some friends first, or share the code.</p>
+      )}
       <ul className="stanza-persone">
         {amici !== null &&
           amici.map((amico) => (
@@ -1792,7 +1798,6 @@ export function Guadagno({ esito }: { esito: EsitoSessione }) {
   return (
     <p role="status">
       Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
-      {esito.oggetti_stanza.length > 0 && ' New in your own room: ' + nomiOggetti(esito.oggetti_stanza) + '.'}
     </p>
   )
 }
