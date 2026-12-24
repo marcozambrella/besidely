@@ -244,13 +244,14 @@ export interface Amico {
 }
 
 /**
- * Gli oggetti che ogni streak ha guadagnato questo mese: una stanza mia, una per ogni amico, una per ogni gruppo.
- * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI (oggetti.ts), non l'ordine in questa lista.
+ * Gli oggetti guadagnati questo mese in un'aula, cioè da un insieme di persone. Escono a caso, uno al giorno, e sono
+ * in ordine di arrivo: il primo di ogni tipo sta sul primo punto di quel tipo (oggetti.ts).
  */
 export interface StanzaMese {
   mese: string // es. "2027-01"
   oggetti: string[]
   oggetti_totali: number
+  oggetto_di_oggi: string | null // null se deve ancora arrivare
 }
 
 /** I giorni di studio della settimana: la fiamma cresce da `fatti` = 0 a `fatti` = `obiettivo`. */
@@ -501,7 +502,6 @@ export interface EsitoSessione {
   dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
   streak: number
   settimana: Settimana
-  oggetti_stanza: string[] // quelli appena arrivati nella stanza del mese
   pescata_gratis: boolean
 }
 
@@ -902,6 +902,7 @@ export interface StatoStanza {
   modalita: Modalita
   luogo: string
   id_corso: string | null
+  id_aula: string | null // null = sono da solo. Cambia quando si aggiunge qualcuno
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   ora: string // ora del server, per far andare i timer uguali su tutti gli schermi
@@ -959,6 +960,7 @@ export interface RiassuntoStanza {
   modalita: Modalita
   luogo: string
   id_corso: string | null
+  id_aula: string | null // null = sono da solo. Cambia quando si aggiunge qualcuno
   id_gruppo: string | null
   impostazioni: ImpostazioniStanza
   persone: { soprannome: string; avatar: Avatar; ruolo: Ruolo }[]
@@ -1106,7 +1108,6 @@ export interface MessaggiSito {
   gioco: { azione: string; [campo: string]: unknown }
   voce: object // chiede un token fresco per la chiamata: dura 2 minuti
   voce_collegata: object
-  oggetti: object // ne ho appena vinto uno: il server riguarda quali mettere nella scena
   ci_sono: object // la risposta a "Still here?"
 }
 
