@@ -6,6 +6,8 @@ Per lanciarle: uv run pytest prove_persone.py
 import json
 import os
 import random
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -28,7 +30,8 @@ import negozio  # noqa: E402
 import progressi  # noqa: E402
 import utenti  # noqa: E402
 from app import app  # noqa: E402
-from database import Database  # noqa: E402
+from database import INDIRIZZO, Database, connessioni_libere  # noqa: E402
+from database import prendi_connessione, restituisci_connessione  # noqa: E402
 from nomi import nome_adatto  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
 
@@ -2719,3 +2722,80 @@ def test_dati_sbagliati_nella_forma_comune():
     assert risposta.status_code == 422
     assert risposta.json()["detail"]["codice"] == "dati_sbagliati"
     assert "email" in risposta.json()["detail"]["campi"]
+
+
+# --- Messa online ---
+
+
+def accendi_come_su_render(variabili: dict) -> str:
+    """Carica il server in un programma a parte, con solo queste variabili, e restituisce quello che scrive."""
+    ambiente = {"PATH": os.environ["PATH"], "RENDER": "true"}
+    ambiente.update(variabili)
+    # si parte da una cartella vuota: un eventuale file .env con le chiavi vere non deve entrare nella prova
+    comando = [sys.executable, "-c", "import app; print('acceso')"]
+    ambiente["PYTHONPATH"] = os.path.dirname(os.path.abspath(__file__))
+    ambiente["PYTHON_DOTENV_DISABLED"] = "1"
+    esito = subprocess.run(comando, env=ambiente, cwd=tempfile.mkdtemp(), capture_output=True, text=True, timeout=60)
+    return esito.stdout + esito.stderr
+
+
+def test_su_render_dice_quale_variabile_manca():
+    variabili = {}
+    assert "Manca DATABASE_URL" in accendi_come_su_render(variabili)
+    # un indirizzo dove non risponde nessuno: qui si guarda solo quale controllo si ferma prima
+    variabili["DATABASE_URL"] = "postgresql://nessuno@127.0.0.1:1/niente"
+    assert "Manca SEGRETO_INDIRIZZI" in accendi_come_su_render(variabili)
+    variabili["SEGRETO_INDIRIZZI"] = "segreto-di-prova"
+    assert "Manca INDIRIZZO_SITO" in accendi_come_su_render(variabili)
+
+
+@pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")
+def test_connessioni_riusate():
+    with Database() as db:
+        prima = db.leggi_uno("SELECT pg_backend_pid() AS numero")
+    with Database() as db:
+        assert db.leggi_uno("SELECT pg_backend_pid() AS numero") == prima
+    # un'operazione sbagliata viene annullata e la connessione si può riusare
+    with pytest.raises(ZeroDivisionError):
+        with Database() as db:
+            db.esegui("INSERT INTO reti_controllate (rete, proxy, quando) VALUES ('rete-annullata', 1, '')")
+            raise ZeroDivisionError
+    with Database() as db:
+        assert db.leggi_uno("SELECT pg_backend_pid() AS numero") == prima
+        assert db.leggi_uno("SELECT rete FROM reti_controllate WHERE rete = 'rete-annullata'") is None
+
+
+@pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")
+def test_neon_si_addormenta_e_chiude_le_connessioni():
+    # dodici aperte insieme, come in un momento con tante richieste: se ne tengono solo dieci
+    aperte = []
+    for _ in range(12):
+        aperte.append(prendi_connessione())
+    for connessione in aperte:
+        connessione.commit()
+        restituisci_connessione(connessione)
+    assert connessioni_libere.qsize() == 10
+
+    # quando si addormenta, Neon le chiude tutte: qui lo fa una connessione che chiude le altre
+    with Database() as db:
+        db.esegui(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+            " WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
+        # la prossima richiesta deve trovare solo connessioni morte
+        db.esegui("SELECT pg_sleep(0.2)")
+        aperta = db.connessione
+    aperta.close()
+    inizio = time.monotonic()
+    with Database() as db:
+        assert db.leggi_uno("SELECT 1 AS uno") == {"uno": 1}
+    assert time.monotonic() - inizio < 1
+
+
+@pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")
+def test_connessione_caduta_a_meta():
+    with pytest.raises(Exception):
+        with Database() as db:
+            db.esegui("SELECT pg_terminate_backend(pg_backend_pid())")
+    with Database() as db:
+        assert db.leggi_uno("SELECT 1 AS uno") == {"uno": 1}

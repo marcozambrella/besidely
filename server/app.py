@@ -25,7 +25,12 @@ MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
 app = FastAPI(title="Besidely")
 
 # il sito sta su un altro indirizzo: qui si dice al browser che può parlare col server
-INDIRIZZO_SITO = os.environ.get("INDIRIZZO_SITO", "http://localhost:5173")
+INDIRIZZO_SITO = os.environ.get("INDIRIZZO_SITO", "")
+if INDIRIZZO_SITO == "":
+    if limiti.SU_RENDER:
+        # senza, il browser rifiuterebbe ogni risposta e dal sito non si capirebbe perché
+        raise RuntimeError("Manca INDIRIZZO_SITO: aggiungila alle variabili d'ambiente su Render e riavvia.")
+    INDIRIZZO_SITO = "http://localhost:5173"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[INDIRIZZO_SITO],
