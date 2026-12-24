@@ -1519,7 +1519,7 @@ TESTA_FIAMMA = [(0, 0.76), (0.018, 0.72), (0.05, 0.62), (0.105, 0.48), (0.185, 0
                 (0.285, -0.05), (0.255, -0.155), (0.16, -0.235), (0, -0.265)]
 TESTA_TONDA = [(0, 0.17), (0.15, 0.155), (0.235, 0.115), (0.279, 0.05), (0.285, -0.05), (0.255, -0.155),
                (0.16, -0.235), (0, -0.265)]
-FIAMMA_SOPRA = [(0, 0.84), (0.02, 0.79), (0.055, 0.68), (0.115, 0.54), (0.205, 0.39), (0.3, 0.25), (0.335, 0.14),
+FIAMMA_SOPRA = [(0, 0.74), (0.02, 0.695), (0.055, 0.6), (0.115, 0.485), (0.205, 0.36), (0.295, 0.24), (0.332, 0.14),
                 (0.3, 0.045), (0.215, -0.01), (0, -0.025)]
 
 
@@ -1642,7 +1642,7 @@ def crea_mascotte(stato):
         posto = centro + 0.12
         messa = sposta(sopra, Matrix.Translation((0, 0, posto)))
         pezzi["fiamma"] = crea_oggetto("fiamma", [(messa, materiale("fiamma", misure["punta"]))], (0, 0, posto), testa)
-        sfuma_colore(pezzi["fiamma"], "#F2672A", misure["punta"], 0, 0.66, misure["luce"])
+        sfuma_colore(pezzi["fiamma"], "#F2672A", misure["punta"], 0, 0.6, misure["luce"])
     pezzi["testa"] = testa
     su = Matrix.Translation((0, 0, centro))
     pezzi["occhi"] = crea_oggetto("occhi", occhi_mascotte(misure["occhi"], albero, su, scuro, materiali["denti"]), (0, -0.27, centro), testa)
