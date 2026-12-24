@@ -482,14 +482,19 @@ export interface EsitoSessione {
 
 export type StatoGiorno = 'iniziato' | 'studiato'
 
+export interface MinutiMateria {
+  materia: string | null // null = senza un corso
+  minuti: number
+}
+
 export interface Progressi {
   streak: number
   studiato_oggi: boolean
   settimana: Settimana
   minuti_oggi: number
   obiettivo_minuti: number
-  calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
-  per_materia: { materia: string | null; minuti: number }[] // null = senza un corso
+  calendario: { giorno: string; minuti: number; stato: StatoGiorno; materie: MinutiMateria[] }[] // i giorni senza niente non ci sono
+  per_materia: MinutiMateria[]
   per_modalita: { modalita: Modalita; minuti: number }[]
   mascotte: Mascotte
   stanza_mese: StanzaMese
