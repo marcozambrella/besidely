@@ -25,9 +25,11 @@ from utenti import (
     blocca_utente,
     controlla_nome_di,
     coppia,
+    e_compleanno,
     errore,
     immagine_banner,
     lascia_gruppo,
+    regali_possibili,
     sono_amici,
     togli_monete,
     utente_corrente,
@@ -1229,6 +1231,8 @@ def scheda_amico(db: Database, amicizia: dict, mio_id: str) -> dict:
         "soprannome": amico["soprannome"],
         "avatar": json.loads(amico["avatar"]),
         "presenza": presenza(db, amico, mio_id),
+        # solo quel giorno, e senza dire quanti anni compie
+        "compleanno_oggi": e_compleanno(amico, oggi_di(amico)),
         "streak": streak_di(db, amico)["streak"],
         "streak_insieme": insieme["streak"],
         "settimana_insieme": insieme["settimana"],
@@ -1604,4 +1608,5 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),
             "pescata_gratis": pescata_gratis(db, utente),
+            "regalo_compleanno": len(regali_possibili(db, utente, oggi_di(utente))) > 0,
         }

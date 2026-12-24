@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import secrets
+from calendar import isleap
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from zoneinfo import available_timezones
@@ -60,7 +61,6 @@ TABELLE = [
         pescate_senza_raro INTEGER NOT NULL DEFAULT 0,
         giorno_pesca_gratis TEXT NOT NULL DEFAULT '',
         ultimo_segno TEXT NOT NULL DEFAULT '',
-        nome_da_cambiare INTEGER NOT NULL DEFAULT 0,
         nomi_vietati INTEGER NOT NULL DEFAULT 0,
         giudice INTEGER NOT NULL DEFAULT 0,
         creato TEXT NOT NULL
@@ -145,12 +145,11 @@ TABELLE = [
         a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         PRIMARY KEY (da, a)
     )""",
-    """CREATE TABLE IF NOT EXISTS segnalazioni (
-        id TEXT PRIMARY KEY,
-        da TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
-        a TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
-        motivo TEXT NOT NULL,
-        creata TEXT NOT NULL
+    # uno all'anno, e si apre solo quel giorno
+    """CREATE TABLE IF NOT EXISTS regali_compleanno (
+        id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+        anno INTEGER NOT NULL,
+        PRIMARY KEY (id_utente, anno)
     )""",
 ]
 
@@ -229,10 +228,6 @@ class CodiceAmico(BaseModel):
     codice_amico: str = Field(max_length=20)
 
 
-class Segnalazione(BaseModel):
-    motivo: str = Field(min_length=1, max_length=500)
-
-
 def momento_fa(secondi: int) -> str:
     """L'ora di qualche secondo fa, nello stesso formato di adesso()."""
     momento = datetime.now(timezone.utc) - timedelta(seconds=secondi)
@@ -246,6 +241,15 @@ def anni_compiuti(nascita: date) -> int:
         # il compleanno di quest'anno deve ancora arrivare
         anni = anni - 1
     return anni
+
+
+def e_compleanno(utente: dict, oggi: date) -> bool:
+    """"oggi" è il giorno dove si trova questa persona. Chi è nato il 29 febbraio negli altri anni festeggia il 28."""
+    nascita = date.fromisoformat(utente["nascita"])
+    giorno = nascita.day
+    if nascita.month == 2 and nascita.day == 29 and not isleap(oggi.year):
+        giorno = 28
+    return oggi.month == nascita.month and oggi.day == giorno
 
 
 def nome_rifiutato() -> HTTPException:
@@ -335,7 +339,6 @@ def scheda_utente(utente: dict) -> dict:
         "banner": utente["banner"],
         "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
-        "nome_da_cambiare": utente["nome_da_cambiare"] == 1,
     }
 
 
@@ -388,6 +391,23 @@ def oggetti_posseduti(db: Database, id_utente: str) -> list[str]:
     for riga in db.leggi_tutti("SELECT id_oggetto FROM posseduti WHERE id_utente = ?", (id_utente,)):
         posseduti.append(riga["id_oggetto"])
     return posseduti
+
+
+def regali_possibili(db: Database, utente: dict, oggi: date) -> list[dict]:
+    """Gli oggetti di compleanno che le mancano. Nessuno se non è il giorno, o se quello di quest'anno l'ha già."""
+    if not e_compleanno(utente, oggi):
+        return []
+    gia_avuto = db.leggi_uno(
+        "SELECT anno FROM regali_compleanno WHERE id_utente = ? AND anno = ?", (utente["id"], oggi.year)
+    )
+    if gia_avuto is not None:
+        return []
+    posseduti = oggetti_posseduti(db, utente["id"])
+    possibili = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] == "compleanno" and oggetto["id"] not in posseduti:
+            possibili.append(oggetto)
+    return possibili
 
 
 # --- Iscrizione e accesso ---
@@ -551,7 +571,6 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
         modifiche["giudice"] = 1
     if "soprannome" in modifiche:
         controlla_nome_di(utente, modifiche["soprannome"])
-        modifiche["nome_da_cambiare"] = 0
     if "banner" in modifiche and modifiche["banner"].startswith("data:"):
         controlla_foto(utente["id"], modifiche["banner"], dati.ricorso)
     with Database() as db:
@@ -760,27 +779,6 @@ def blocca_persona(id_utente: str, utente: dict = Depends(utente_corrente)) -> d
         togli_amicizia(db, utente["id"], id_utente)
         cancella_aule_insieme(db, utente["id"], id_utente)
         db.esegui("INSERT INTO blocchi (da, a) VALUES (?, ?) ON CONFLICT DO NOTHING", (utente["id"], id_utente))
-    return {"ok": True}
-
-
-@router.post("/amici/{id_utente}/segnala")
-def segnala_persona(id_utente: str, dati: Segnalazione, utente: dict = Depends(utente_corrente)) -> dict:
-    """Se il nome della persona segnalata contiene una parolaccia, alla prossima apertura il sito glielo fa cambiare.
-
-    A chi segnala non si dice com'è andata.
-    """
-    with Database() as db:
-        controlla_persona(db, id_utente)
-        segnalato = blocca_utente(db, id_utente)
-        if segnalato["nome_da_cambiare"] == 0 and nome_sospetto(segnalato["soprannome"]):
-            db.esegui(
-                "UPDATE utenti SET nome_da_cambiare = 1, nomi_vietati = nomi_vietati + 1 WHERE id = ?",
-                (id_utente,),
-            )
-        db.esegui(
-            "INSERT INTO segnalazioni (id, da, a, motivo, creata) VALUES (?, ?, ?, ?, ?)",
-            (nuovo_id(), utente["id"], id_utente, dati.motivo, adesso()),
-        )
     return {"ok": True}
 
 

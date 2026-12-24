@@ -300,28 +300,6 @@ def test_soprannome_e_gruppo_passano_dal_filtro():
     assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
 
 
-def test_nome_segnalato_da_cambiare():
-    furbo, furbo_h = nuovo_utente("nomefurbo")
-    onesto, onesto_h = nuovo_utente("onesto")
-    # la parolaccia è nascosta dentro una parola più lunga: il primo controllo non la vede
-    assert client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h).status_code == 200
-    _, amico_h = nuovo_utente("chisegnala")
-    for persona in (furbo, onesto):
-        risposta = client.post(f"/api/amici/{persona['id']}/segnala", json={"motivo": "Rude name"}, headers=amico_h)
-        assert risposta.json() == {"ok": True}
-    # il nome innocuo resta, quello brutto va cambiato
-    assert not client.get("/api/io", headers=onesto_h).json()["nome_da_cambiare"]
-    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
-    # cambiare altro non basta, e il nome vecchio adesso è rifiutato
-    assert client.patch("/api/io", json={"obiettivo_minuti": 45}, headers=furbo_h).json()["nome_da_cambiare"]
-    vecchio = client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h)
-    assert codice_di(vecchio) == "nome_non_adatto"
-    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
-    nuovo = client.patch("/api/io", json={"soprannome": "Leo"}, headers=furbo_h).json()
-    assert nuovo["soprannome"] == "Leo"
-    assert not nuovo["nome_da_cambiare"]
-
-
 def test_chi_mette_parolacce_viene_ricordato():
     recidivo, recidivo_h = nuovo_utente("recidivo")
     # "Hancock" è un cognome vero: va bene a chi non ha mai provato a mettere parolacce
@@ -593,12 +571,14 @@ def test_codice_sbagliato_o_mio():
     assert chiedi_amicizia(pat_h, {"codice_amico": "ZZZZZZZZ"}).status_code == 404
 
 
-def test_blocco_e_segnalazione():
+def test_blocco():
     rio, rio_h = nuovo_utente("rio")
     sky, sky_h = nuovo_utente("sky")
     diventa_amici(rio, sky)
+    # le segnalazioni non esistono più: resta solo il blocco
     segnalazione = client.post(f"/api/amici/{sky['id']}/segnala", json={"motivo": "Spam"}, headers=rio_h)
-    assert segnalazione.status_code == 200
+    assert segnalazione.status_code in [404, 405]
+    assert "nome_da_cambiare" not in rio
     client.post(f"/api/amici/{sky['id']}/blocca", headers=rio_h)
     assert client.get("/api/amici", headers=sky_h).json() == []
     # chi è bloccato riceve la stessa risposta di un codice sbagliato
@@ -2388,6 +2368,63 @@ def test_mai_dieci_pescate_senza_raro():
     assert serie_piu_lunga == 9
     # la pesca non si ripaga da sola: anche chi ha già tutto riceve molto meno di quello che spende
     assert monete_tornate / pescate < negozio.PREZZO_PESCATA * 0.7
+
+
+# --- Compleanno ---
+
+
+def nato_il(nascita: str, nome: str) -> tuple[dict, dict]:
+    risposta = iscrivi(nome + "@example.com", nascita).json()
+    return risposta["utente"], {"Authorization": "Bearer " + risposta["token"]}
+
+
+def test_compleanno_agli_amici_e_regalo(orologio, con_segreti):
+    lia, lia_h = nato_il("2009-04-15", "lia")
+    ugo, ugo_h = nuovo_utente("ugocompleanno")
+    diventa_amici(lia, ugo)
+
+    for momento, atteso in [("2026-04-14 23:59", False), ("2026-04-15 00:01", True), ("2026-04-16 00:01", False)]:
+        punta(orologio, momento, NEW_YORK)
+        amica = client.get("/api/amici", headers=ugo_h).json()[0]
+        assert amica["compleanno_oggi"] is atteso, momento
+        assert "nascita" not in amica  # la data e l'età non si dicono mai
+        assert leggi_progressi(lia_h)["regalo_compleanno"] is atteso, momento
+    assert codice_di(client.post("/api/compleanno", headers=lia_h)) == "niente_regalo"
+    assert client.get("/api/amici", headers=lia_h).json()[0]["compleanno_oggi"] is False
+
+    # un regalo all'anno, sempre diverso, finché ce ne sono
+    avuti = set()
+    for anno in [2026, 2027]:
+        punta(orologio, f"{anno}-04-15 12:00", NEW_YORK)
+        assert codice_di(client.post("/api/compleanno", headers=ugo_h)) == "niente_regalo"
+        oggetto = client.post("/api/compleanno", headers=lia_h).json()["oggetto"]
+        assert oggetto["rarita"] == "compleanno"
+        assert oggetto["id"] in client.get("/api/negozio", headers=lia_h).json()["posseduti"]
+        assert codice_di(client.post("/api/compleanno", headers=lia_h)) == "niente_regalo"
+        assert leggi_progressi(lia_h)["regalo_compleanno"] is False
+        avuti.add(oggetto["id"])
+    assert avuti == {"compleanno0", "compleanno1"}
+    punta(orologio, "2028-04-15 12:00", NEW_YORK)
+    assert leggi_progressi(lia_h)["regalo_compleanno"] is False
+
+
+def test_chi_e_nato_il_29_febbraio():
+    utente = {"nascita": "2008-02-29"}
+    assert utenti.e_compleanno(utente, date(2026, 2, 28)) is True
+    assert utenti.e_compleanno(utente, date(2026, 3, 1)) is False
+    assert utenti.e_compleanno(utente, date(2028, 2, 28)) is False
+    assert utenti.e_compleanno(utente, date(2028, 2, 29)) is True
+    assert utenti.e_compleanno({"nascita": "2008-02-28"}, date(2028, 2, 28)) is True
+
+
+def test_regalo_aperto_piu_volte_insieme(orologio, con_segreti):
+    utente, intestazione = nato_il("2009-04-15", "regaloinsieme")
+    punta(orologio, "2026-04-15 12:00", NEW_YORK)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/compleanno", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+    assert quanti_posseduti(utente["id"]) == 1
 
 
 # --- Limiti ---

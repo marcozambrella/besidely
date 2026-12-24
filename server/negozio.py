@@ -1,4 +1,4 @@
-"""Negozio dei cosmetici, pesca, pacchetti e missioni.
+"""Negozio dei cosmetici, pesca, pacchetti, missioni e regalo di compleanno.
 
 Nel negozio si sceglie e si paga il prezzo pieno. Con la pesca e con i pacchetti si paga meno, ma decide la sorte.
 Le monete non sono mai soldi veri: si guadagnano solo studiando. Le probabilità si mostrano sempre.
@@ -18,6 +18,7 @@ from utenti import (
     blocca_utente,
     errore,
     oggetti_posseduti,
+    regali_possibili,
     togli_monete,
     trova_oggetto,
     utente_corrente,
@@ -44,7 +45,7 @@ TABELLE = [
 
 # --- Numeri del gioco: si cambiano solo qui ---
 
-# dalla meno alla più rara. "compleanno" non c'è: quegli oggetti non si pescano mai, vedi `apri_regalo`
+# dalla meno alla più rara. "compleanno" non c'è: quegli oggetti non si pescano mai, vedi `apri_regalo_di_compleanno`
 RARITA = ["comune", "non_comune", "raro", "epico", "leggendario", "segreto"]
 
 PREZZO_PESCATA = 150
@@ -538,3 +539,20 @@ def tieni_uno(id_scelta: str, dati: OggettoScelto, utente: dict = Depends(utente
         consegna(db, utente["id"], carta)
         carta["saldo"] = leggi_monete(db, utente["id"])
     return carta
+
+
+# --- Compleanno ---
+
+
+@router.post("/compleanno")
+def apri_regalo_di_compleanno(utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        utente = blocca_utente(db, utente["id"])
+        oggi = oggi_di(utente)
+        possibili = regali_possibili(db, utente, oggi)
+        if len(possibili) == 0:
+            raise errore(409, "niente_regalo", "There's no birthday gift to open right now.")
+        oggetto = SORTE.choice(possibili)
+        db.esegui("INSERT INTO regali_compleanno (id_utente, anno) VALUES (?, ?)", (utente["id"], oggi.year))
+        dai_oggetto(db, utente["id"], oggetto["id"])
+    return {"oggetto": oggetto}
