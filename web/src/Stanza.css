@@ -196,9 +196,24 @@
 }
 .stanza-nome .fumetto {
   position: relative;
-  left: auto;
-  bottom: auto;
-  transform: none;
+  padding: 0.3rem 0.9rem 0.45rem;
+  border-radius: 1rem;
+  font-weight: 900;
+  white-space: nowrap;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.3);
+}
+/* la punta, verso chi parla */
+.stanza-nome .fumetto::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 50%;
+  border: 0.45rem solid transparent;
+  border-top-color: var(--carta);
+  border-bottom: 0;
+  transform: translateX(-50%);
 }
 .stanza-invita {
   display: flex;
