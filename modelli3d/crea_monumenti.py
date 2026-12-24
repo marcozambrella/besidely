@@ -130,12 +130,13 @@ def cielo(colori, alto=30):
 
 
 def nuvola(x, y, z, grande, colore):
-    palle = [(-1.5, 0, 0.75), (-0.75, 0.25, 1.0), (0.1, 0.45, 1.25), (0.95, 0.2, 0.95), (1.65, 0, 0.7)]
-    pezzi = []
-    for lontana, su, raggio in palle:
+    # una base larga e piatta riempie i solchi tra una palla e l'altra
+    base = ellissoide((x, y, z), (1.95 * grande, 0.68 * grande, 0.4 * grande), 28, 10)
+    pezzi = [colora(base, colore)]
+    for lontana, su, raggio in ((-1.5, 0.05, 0.66), (-0.6, 0.35, 0.95), (0.45, 0.5, 1.08), (1.5, 0.08, 0.72)):
         centro = (x + lontana * grande, y, z + su * grande * 0.6)
-        raggi = (raggio * grande, raggio * grande * 0.6, raggio * grande * 0.55)
-        pezzi.append(colora(ellissoide(centro, raggi, 16, 10), colore))
+        raggi = (raggio * grande * 1.15, raggio * grande * 0.7, raggio * grande * 0.62)
+        pezzi.append(colora(ellissoide(centro, raggi, 22, 12), colore))
     return pezzi
 
 
@@ -567,8 +568,8 @@ def colosseo():
     for x, largo, alto in ((-34, 22, 6.5), (2, 26, 5), (30, 24, 7)):
         colli.append(colora(ellissoide((x, 66, 0), (largo, 6, alto), 28, 12), "#E3A98C"))
     costruisci("colli", colli)
-    nuvole = nuvola(4, 58, 13.2, 2.0, "#FFE6D6") + nuvola(-27, 60, 12.6, 2.2, "#FFE6D6")
-    nuvole += nuvola(21, 56, 12.4, 1.9, "#FFE6D6")
+    nuvole = nuvola(4, 58, 13.2, 2.0, "#FFF1E6") + nuvola(-27, 60, 12.6, 2.2, "#FFF1E6")
+    nuvole += nuvola(21, 56, 12.4, 1.9, "#FFF1E6")
     costruisci("nuvole", nuvole)
     erba_e_fiori(70, 44, ["#7E9C46", "#8FA94F", "#6F8E3E"], ["#E0503A", "#EB6A48"])
 
@@ -874,8 +875,8 @@ def parigi():
     colli = [colora(ellissoide((-9, 70, 0), (24, 5, 6), 24, 10), "#C5C99A"),
              colora(ellissoide((20, 72, 0), (28, 5, 7), 24, 10), "#BBC494")]
     costruisci("colli", colli)
-    nuvole = nuvola(-16, 58, 12.6, 2.2, "#FFEBDD") + nuvola(10, 60, 13.2, 2.2, "#FFEBDD")
-    nuvole += nuvola(24, 56, 10.8, 1.7, "#FFEBDD")
+    nuvole = nuvola(-16, 58, 12.6, 2.2, "#FFF4EA") + nuvola(10, 60, 13.2, 2.2, "#FFF4EA")
+    nuvole += nuvola(24, 56, 10.8, 1.7, "#FFF4EA")
     costruisci("nuvole", nuvole)
     erba_e_fiori(64, 34, ["#7AA34A", "#6C9640", "#88AE55"], ["#FFFDF5", "#FFF3E2"])
 
