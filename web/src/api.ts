@@ -654,7 +654,7 @@ export interface Materiali {
 }
 
 export function leggiStatoAI() {
-  return chiama<{ accesa: boolean; quota_finita: boolean; riparte: string | null }>('GET', '/ai/stato')
+  return chiama<{ accesa: boolean; quota_finita: boolean }>('GET', '/ai/stato')
 }
 
 export function leggiDocumenti() {
