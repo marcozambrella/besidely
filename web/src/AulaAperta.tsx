@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router'
 import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
 import type { Aula, Corso, Modalita } from './api.ts'
 import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
+import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import luoghi from './luoghi.json'
 import { FRASI_MODALITA, MODALITA, NOMI_MODALITA } from './modalita.ts'
@@ -205,6 +206,7 @@ function Avvio({ aula }: { aula: Aula }) {
         </button>
         <Oggetti aula={aula} />
       </form>
+      {dentro === '' && <Consigliere scegli={setModalita} />}
     </section>
   )
 }

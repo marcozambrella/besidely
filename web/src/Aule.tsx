@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { apriAula, leggiAmici, leggiAule } from './api.ts'
 import type { Amico, Aula } from './api.ts'
 import { altriIn, chiCe, indirizzoAula, nomeAula, ultimaVolta } from './aule.ts'
+import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import { Fiammella, Finestra, Icona, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
@@ -75,6 +76,7 @@ export default function Aule() {
           </li>
         )}
       </ul>
+      <Consigliere />
       {finestra === 'persone' && <FinestraPersone chiudi={() => setFinestra(null)} />}
       {finestra === 'codice' && <FinestraCodice chiudi={() => setFinestra(null)} />}
     </Scena>
