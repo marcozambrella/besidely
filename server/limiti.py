@@ -26,8 +26,8 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 SU_RENDER = os.environ.get("RENDER", "") == "true"
 
 # --- Numeri dei limiti ---
-# La quota gratuita dell'AI riparte a mezzanotte UTC, quindi i conti sono in UTC.
-# La quota vera la misura appunti.py: questi tetti sono una seconda barriera, più semplice.
+# Questi conti ripartono a mezzanotte UTC. La quota gratuita dell'AI no: Cloudflare sembra contare le ultime 24 ore,
+# e la misura appunti.py. Questi tetti sono una seconda barriera, più semplice.
 
 # quante volte ogni persona con un account può usare ogni funzione: al giorno, tranne quelle qui sotto
 # "materiale" vale per mappe, schemi, flashcard e quiz insieme, "pagina" per le pagine scansionate da leggere
@@ -75,8 +75,8 @@ SICUREZZA_PROXY = 85
 ATTESA_SERVIZI = 4
 
 QUOTA_FINITA = (
-    "This demo runs on free API keys and today's visitors used them all. "
-    "Back at 00:00 UTC. Coming soon: the full app without limits."
+    "This demo runs on free API keys, and recent visitors used up the AI for now. "
+    "It opens again within 24 hours. Coming soon: the full app without limits."
 )
 LIMITI_STRETTI = "This is a demo running on free AI, so limits are tight. "
 
