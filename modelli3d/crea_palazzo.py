@@ -188,11 +188,12 @@ def citta():
                 vetro_z = dadi.uniform(1.5, alto - 1)
                 pezzi.append(tra(vetro_x - 0.25, vetro_x + 0.25, y - 0.05, y, vetro_z, vetro_z + 0.7, LUCE_CALDA, 0.9))
     luna = gira(disco(2.6, 0.1), x=90)
-    pezzi.append(colora(porta(luna, 27, 60, 37), "#FFF0CF", luce=0.95))
+    pezzi.append(colora(porta(luna, 27, 57, 37), "#FFF0CF", luce=0.95))
     for _ in range(70):
         x = dadi.uniform(-55, 55)
         z = dadi.uniform(27, 60)
-        pezzi.append(tra(x - 0.09, x + 0.09, 61, 61.1, z - 0.09, z + 0.09, "#FFF0CF", 0.9))
+        y = -30 + math.sqrt(92 ** 2 - x ** 2)    # appena davanti al cielo, che è curvo
+        pezzi.append(tra(x - 0.09, x + 0.09, y, y + 0.1, z - 0.09, z + 0.09, "#FFF0CF", 0.9))
     costruisci("citta", pezzi)
 
 

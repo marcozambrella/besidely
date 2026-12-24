@@ -122,6 +122,8 @@ def tinta_sfumata(nome, colori, luce=1.0):
     ingressi = materia.node_tree.nodes["Principled BSDF"].inputs
     materia.node_tree.links.new(nodo.outputs["Color"], ingressi["Emission Color"])
     ingressi["Emission Strength"].default_value = luce
+    # senza il riflesso del sole, che cambia da un riquadro del cielo all'altro
+    ingressi["Specular IOR Level"].default_value = 0
     return materia
 
 
@@ -873,8 +875,8 @@ def gaming():
                      (-2.1, -1.5, 0, 0.86, 0.86), (2.1, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.3, 0.62),
                      (2.75, 1.96, 0, 1.55, 0.43), (-2.85, 1.88, 8, 0.72, 0.62), (-3.78, 1.92, 0, 0.6, 0.5)],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
-        "luci": {"sfondo": "#1E1840", "cielo": "#DCCBFF", "terra": "#8A6CC0", "forza_cielo": 2.1,
-                 "colore": "#EBDFFF", "forza": 1.9},
+        "luci": {"sfondo": "#1E1840", "cielo": "#DCCBFF", "terra": "#9A7CCC", "forza_cielo": 2.4,
+                 "colore": "#F2E8FF", "forza": 2.3},
         "togli": [],
     }
 
@@ -896,14 +898,18 @@ CREA = {
 }
 
 
+def salva(crea, quanto_fitto_qui):
+    """Legge ID e CARTELLA da come è stato lanciato il programma, e costruisce quel luogo."""
+    if len(sys.argv) < 3 or sys.argv[1] not in crea:
+        sys.exit("Uso: python " + sys.argv[0] + " ID CARTELLA [bozza]. Luoghi: " + ", ".join(crea))
+    if len(sys.argv) > 3:
+        prepara_luogo.CAMPIONI = 12
+        prepara_luogo.LATO_LUCE = 1024
+    svuota_scena()
+    materiali.clear()
+    misure = crea[sys.argv[1]]()
+    prepara_luogo.finisci("luogo_" + sys.argv[1], misure, sys.argv[2], quanto_fitto=quanto_fitto_qui)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in CREA:
-        print("Uso: python crea_luoghi.py ID CARTELLA [bozza]. Luoghi:", ", ".join(CREA))
-    else:
-        if len(sys.argv) > 3:
-            prepara_luogo.CAMPIONI = 12
-            prepara_luogo.LATO_LUCE = 1024
-        svuota_scena()
-        materiali.clear()
-        misure = CREA[sys.argv[1]]()
-        prepara_luogo.finisci("luogo_" + sys.argv[1], misure, sys.argv[2], quanto_fitto=quanto_fitto)
+    salva(CREA, quanto_fitto)
