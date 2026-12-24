@@ -1347,7 +1347,7 @@ def campidoglio():
 def museo(x1, x2, y, alto):
     """I palazzi bianchi lungo il viale: un portico di pilastri con l'ombra dietro."""
     pezzi = [
-        tra(x1, x2, y, y + 5, 0, alto, "#C9CDD0"),
+        tra(x1 + 0.1, x2 - 0.1, y, y + 4.8, 0, alto - 0.1, "#C9CDD0"),
         tra(x1 - 0.2, x2 + 0.2, y - 0.6, y + 5.1, alto, alto + 0.3, MARMO),
         tra(x1 - 0.2, x2 + 0.2, y - 0.6, y + 5.1, 0, 0.6, MARMO),
         tra(x1, x2, y - 0.4, y + 5, alto - 0.6, alto, MARMO),
