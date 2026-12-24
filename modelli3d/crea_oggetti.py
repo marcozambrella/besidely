@@ -405,7 +405,7 @@ def gatto():
     pelo = "#E8944A"
     scuro = "#C46E2B"
     pezzi = [
-        colora(ciambella((0, 0, -0.62), 0.74, 0.62, 0.2, 32, 12), BLU),
+        colora(ciambella((0, 0, -0.62), 0.74, 0.62, 0.2, 32, 12), VIOLA),
         colora(ellissoide((0, 0, -0.66), (0.72, 0.6, 0.12), 24, 8), CREMA),
         # acciambellato: il corpo gira intorno, la testa ci si appoggia sopra
         colora(ellissoide((0.12, 0.08, -0.42), (0.52, 0.42, 0.28), 24, 14), pelo),
@@ -628,10 +628,10 @@ def teiera():
     corpo = [(0, 0.34), (0.34, 0.34), (0.62, 0.02), (0.6, -0.4), (0.4, -0.68), (0, -0.7)]
     coperchio = [(0, 0.5), (0.12, 0.48), (0.34, 0.38), (0.38, 0.32), (0, 0.32)]
     pezzi = [
-        colora(tornio(corpo, 28, quadrato=2), AZZURRO),
+        colora(tornio(corpo, 28, quadrato=2), "#D9627E"),
         colora(tornio(coperchio, 24, quadrato=2), CREMA),
         colora(ellissoide((0, 0, 0.56), (0.09, 0.09, 0.09), 12, 8), ROSSO),
-        colora(tubo([(-0.5, 0, -0.24), (-0.76, 0, -0.04), (-0.84, 0, 0.28)], [0.16, 0.1, 0.075], 12, 3), AZZURRO),
+        colora(tubo([(-0.5, 0, -0.24), (-0.76, 0, -0.04), (-0.84, 0, 0.28)], [0.16, 0.1, 0.075], 12, 3), "#D9627E"),
         colora(tubo([(0.52, 0, 0.12), (0.88, 0, 0.14), (0.9, 0, -0.24), (0.52, 0, -0.38)], [0.06] * 4, 10, 4), CREMA),
         colora(ciambella((0, 0, -0.68), 0.38, 0.38, 0.05, 24, 8), CREMA),
     ]
@@ -769,15 +769,15 @@ def clessidra():
         colora(porta(disco(0.62, 0.14), 0, 0, 0.76), LEGNO),
         colora(porta(disco(0.62, 0.14), 0, 0, -0.9), LEGNO),
         # la sabbia: un po' sopra, il filo che scende, la montagnola sotto
-        colora(tornio([(0, 0.4), (0.4, 0.42), (0.36, 0.3), (0.06, 0.02), (0, 0)], 20, quadrato=2), ARANCIO),
-        colora(tubo([(0, 0, 0.02), (0, 0, -0.5)], [0.02, 0.02], 6, 1), ARANCIO),
-        colora(tornio([(0, -0.38), (0.08, -0.42), (0.38, -0.62), (0.36, -0.7), (0, -0.7)], 20, quadrato=2), ARANCIO),
+        colora(tornio([(0, 0.4), (0.4, 0.42), (0.36, 0.3), (0.06, 0.02), (0, 0)], 20, quadrato=2), "#EA6A1F"),
+        colora(tubo([(0, 0, 0.02), (0, 0, -0.5)], [0.02, 0.02], 6, 1), "#EA6A1F"),
+        colora(tornio([(0, -0.38), (0.08, -0.42), (0.38, -0.62), (0.36, -0.7), (0, -0.7)], 20, quadrato=2), "#EA6A1F"),
         colora(tornio(ampolla, 26, 3, quadrato=2), vetro),
     ]
     for numero in range(4):
         colonna = tubo([(0.53, 0, -0.78), (0.53, 0, 0), (0.53, 0, 0.78)], [0.04, 0.065, 0.04], 10, 3)
         pezzi.append(colora(gira(colonna, z=45 + 90 * numero), OTTONE))
-    materiali[vetro].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.35
+    materiali[vetro].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.2
     return pezzi
 
 
@@ -935,7 +935,6 @@ def neon():
         angolo = math.radians(gradi)
         x, z = 0.84 * math.cos(angolo), 0.84 * math.sin(angolo)
         pezzi.append(colora(tubo([(x, 0, z), (x, -0.1, z)], [0.05, 0.05], 8), SCURO))
-    pezzi.append(colora(mattone((0, -0.03, 0), (0.3, 0.03, 0.07)), SCURO))
     cavo = [(-0.42, -0.03, -0.72), (-0.46, -0.03, -0.9), (-0.4, -0.03, -0.98)]
     pezzi.append(colora(tubo(cavo, [0.015] * 3, 6), SCURO))
     return pezzi
@@ -1170,8 +1169,8 @@ def pianeti():
     filo = filo_teso(0.5, 0.1, 13)
     pezzi = [colora(tubo(filo, [0.014] * 13, 6, 1), SCURO)]
     # (punto del filo, quanto scende, raggio, colore)
-    palle = [(1, 0.5, 0.115, "#F2B63C"), (3, 0.22, 0.055, GRIGIO), (5, 0.58, 0.085, AZZURRO), (7, 0.3, 0.07, ROSSO),
-             (9, 0.6, 0.11, "#E3B778"), (11, 0.26, 0.09, VIOLA)]
+    palle = [(1, 0.46, 0.118, "#F2B63C"), (3, 0.22, 0.08, GRIGIO), (5, 0.56, 0.112, AZZURRO), (7, 0.26, 0.095, ROSSO),
+             (9, 0.56, 0.112, "#E3B778"), (11, 0.24, 0.115, VIOLA)]
     for posto, scende, raggio, colore in palle:
         x, y, z = filo[posto]
         centro = (x, -0.12, z - scende)
@@ -1186,7 +1185,7 @@ def pianeti():
                 terra = (x + dx, -0.12 - raggio * 0.85, centro[2] + dz)
                 pezzi.append(colora(ellissoide(terra, (largo, 0.02, largo), 8, 6), "#5FB58C"))
         if posto == 9:
-            anello = ciambella((0, 0, 0), 0.17, 0.115, 0.014, 26, 6)
+            anello = ciambella((0, 0, 0), 0.19, 0.108, 0.016, 26, 6)
             pezzi.append(colora(porta(gira(anello, y=20), *centro), OTTONE))
     return pezzi
 
@@ -1195,8 +1194,8 @@ def aeroplanini():
     filo = filo_teso(0.48, 0.16, 13)
     pezzi = [colora(tubo(filo, [0.012] * 13, 6, 1), SCURO)]
     # un foglio piegato: la pancia al centro e le due ali
-    vertici = [(0.24, 0, 0), (-0.2, 0, 0.02), (-0.24, -0.1, 0.07), (-0.24, 0.1, 0.07), (-0.2, 0, -0.1),
-               (0.24, 0, -0.01), (-0.2, 0, 0.005), (-0.24, -0.1, 0.055), (-0.24, 0.1, 0.055)]
+    vertici = [(0.31, 0, 0), (-0.26, 0, 0.026), (-0.31, -0.105, 0.1), (-0.31, 0.105, 0.1), (-0.26, 0, -0.13),
+               (0.31, 0, -0.013), (-0.26, 0, 0.007), (-0.31, -0.105, 0.08), (-0.31, 0.105, 0.08)]
     facce = [(0, 1, 2), (0, 3, 1), (5, 7, 6), (5, 6, 8), (0, 4, 1), (0, 2, 7, 5), (0, 5, 8, 3), (1, 4, 6), (5, 6, 4)]
     for posto, scende, giro, colore in ((1, 0.34, 18, CREMA), (6, 0.56, -14, ROSA), (10, 0.3, 24, GIALLO)):
         x, y, z = filo[posto]
@@ -1324,8 +1323,8 @@ NEI_LUOGHI = {
     "tappeto_fiore": (0.99, 0.3, "tappeto"),
     "tappeto_rana": (1.05, 0.3, "tappeto"),
     "tappeto_puzzle": (1.05, 0.35, "tappeto"),
-    "lampada": (0.36, 0.36, "terra"),
-    "pianta": (0.42, 0.42, "terra"),
+    "lampada": (0.39, 0.52, "terra"),
+    "pianta": (0.46, 0.54, "terra"),
     "libreria": (0.46, 0.62, "terra"),
     "pouf": (0.31, 0.36, "terra"),
     "cactus": (0.6, 0.6, "terra"),
@@ -1339,20 +1338,20 @@ NEI_LUOGHI = {
     "cavalletto": (0.6, 0.64, "terra"),
     "razzo": (0.6, 0.62, "terra"),
     "palloncini": (0.62, 0.68, "terra"),
-    "orologio": (0.22, 0.22, "piano"),
-    "mappamondo": (0.27, 0.27, "piano"),
+    "orologio": (0.27, 0.27, "piano"),
+    "mappamondo": (0.29, 0.29, "piano"),
     "coperta": (0.3, 0.3, "piano"),
     "giradischi": (0.29, 0.3, "piano"),
     "acquario": (0.26, 0.26, "piano"),
-    "papera": (0.24, 0.24, "piano"),
-    "palla_di_neve": (0.25, 0.25, "piano"),
-    "teiera": (0.26, 0.26, "piano"),
-    "cubo": (0.22, 0.22, "piano"),
+    "papera": (0.32, 0.32, "piano"),
+    "palla_di_neve": (0.3, 0.3, "piano"),
+    "teiera": (0.3, 0.31, "piano"),
+    "cubo": (0.24, 0.25, "piano"),
     "radio": (0.29, 0.29, "piano"),
-    "fungo": (0.25, 0.27, "piano"),
-    "robot": (0.28, 0.28, "piano"),
-    "bonsai": (0.29, 0.29, "piano"),
-    "clessidra": (0.27, 0.27, "piano"),
+    "fungo": (0.255, 0.3, "piano"),
+    "robot": (0.29, 0.29, "piano"),
+    "bonsai": (0.32, 0.33, "piano"),
+    "clessidra": (0.31, 0.31, "piano"),
     "poster": (0.42, 0.42, "parete"),
     "specchio": (0.45, 0.45, "parete"),
     "gagliardetto": (0.44, 0.44, "parete"),

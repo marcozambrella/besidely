@@ -1519,11 +1519,11 @@ TESTA_FIAMMA = [(0, 0.76), (0.018, 0.72), (0.05, 0.62), (0.105, 0.48), (0.185, 0
                 (0.285, -0.05), (0.255, -0.155), (0.16, -0.235), (0, -0.265)]
 TESTA_TONDA = [(0, 0.17), (0.15, 0.155), (0.235, 0.115), (0.279, 0.05), (0.285, -0.05), (0.255, -0.155),
                (0.16, -0.235), (0, -0.265)]
-FIAMMA_SOPRA = [(0, 0.7), (0.02, 0.66), (0.055, 0.56), (0.115, 0.43), (0.205, 0.29), (0.285, 0.15), (0.312, 0.05),
-                (0.27, -0.02), (0, -0.03)]
+FIAMMA_SOPRA = [(0, 0.84), (0.02, 0.79), (0.055, 0.68), (0.115, 0.54), (0.205, 0.39), (0.3, 0.25), (0.335, 0.14),
+                (0.3, 0.045), (0.215, -0.01), (0, -0.025)]
 
 
-def fiamma(profilo, comincia, onda):
+def fiamma(profilo, comincia, onda, rilievo):
     """Una fiamma sola, che sale a S. Sotto "comincia" resta liscia e dritta: lì c'è la faccia.
 
     Tre lingue appena in rilievo le girano intorno salendo: danno il movimento senza rompere la sagoma.
@@ -1534,7 +1534,7 @@ def fiamma(profilo, comincia, onda):
     for x, y, z in vertici:
         quota = min(1, max(0, (z - comincia) / (cima - comincia)))
         giro = math.atan2(y, x)
-        lingue = 1 + 0.085 * math.sin(math.pi * quota) * math.cos(3 * giro + 5 * quota)
+        lingue = 1 + rilievo * math.sin(math.pi * quota) * math.cos(3 * giro + 6 * quota)
         di_lato = -onda * math.sin(1.5 * math.pi * quota) * (0.35 + 0.65 * quota)
         mossi.append((x * lingue + di_lato, y * lingue, z))
     return mossi, facce
@@ -1620,7 +1620,7 @@ def crea_mascotte(stato):
     if misure["fiamma"] == "no":
         forma = testa_a_goccia(LUNGHEZZA_GOCCIA, CURVA_GOCCIA)
     elif misure["fiamma"] == "testa":
-        forma = fiamma(TESTA_FIAMMA, 0.1, 0.075)
+        forma = fiamma(TESTA_FIAMMA, 0.1, 0.075, 0.07)
     else:
         forma = tornio(TESTA_TONDA, 32, 3, 2.1, 0.95)
     albero = BVHTree.FromPolygons(forma[0], forma[1])
@@ -1638,11 +1638,11 @@ def crea_mascotte(stato):
     elif misure["fiamma"] == "testa":
         sfuma_colore(testa, misure["corpo"], misure["punta"], centro - 0.05, centro + 0.62, misure["luce"])
     else:
-        sopra = fiamma(FIAMMA_SOPRA, 0.02, 0.085)
-        posto = centro + 0.125
+        sopra = fiamma(FIAMMA_SOPRA, 0.06, 0.12, 0.13)
+        posto = centro + 0.12
         messa = sposta(sopra, Matrix.Translation((0, 0, posto)))
         pezzi["fiamma"] = crea_oggetto("fiamma", [(messa, materiale("fiamma", misure["punta"]))], (0, 0, posto), testa)
-        sfuma_colore(pezzi["fiamma"], "#F47A2C", misure["punta"], 0, 0.6, misure["luce"])
+        sfuma_colore(pezzi["fiamma"], "#F2672A", misure["punta"], 0, 0.66, misure["luce"])
     pezzi["testa"] = testa
     su = Matrix.Translation((0, 0, centro))
     pezzi["occhi"] = crea_oggetto("occhi", occhi_mascotte(misure["occhi"], albero, su, scuro, materiali["denti"]), (0, -0.27, centro), testa)
