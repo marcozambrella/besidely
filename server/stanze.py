@@ -69,6 +69,8 @@ MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
 PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
+# Questi cambiano qualcosa che resta: chi va veloce aspetta, perché un rifiuto lascerebbe gli altri a prima
+PAUSE_CON_ATTESA = ["mostra", "foglio"]
 
 # numeri con cui il server chiude un canale: con il primo il sito non deve riprovare a entrare da solo
 CHIUSURA_DEFINITIVA = 4000
@@ -1742,13 +1744,15 @@ async def rallenta(ritmo: dict) -> None:
         await asyncio.sleep(ritmo["inizio"] + 1 - adesso_preciso)
 
 
-def controlla_pausa(ritmo: dict, tipo: str) -> None:
+async def controlla_pausa(ritmo: dict, tipo: str) -> None:
     if tipo not in PAUSE:
         return
-    adesso_preciso = time.monotonic()
-    if adesso_preciso - ritmo["ultimi"].get(tipo, 0) < PAUSE[tipo]:
-        raise Rifiuto("troppo_veloce", "Slow down a little.")
-    ritmo["ultimi"][tipo] = adesso_preciso
+    manca = ritmo["ultimi"].get(tipo, 0) + PAUSE[tipo] - time.monotonic()
+    if manca > 0:
+        if tipo not in PAUSE_CON_ATTESA:
+            raise Rifiuto("troppo_veloce", "Slow down a little.")
+        await asyncio.sleep(manca)
+    ritmo["ultimi"][tipo] = time.monotonic()
 
 
 async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asyncio.Queue) -> None:
@@ -1758,9 +1762,9 @@ async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asy
         await rallenta(ritmo)  # prima di leggere: così vale anche per i messaggi rotti
         try:
             dati = await ricevi(websocket)
+            await controlla_pausa(ritmo, dati["tipo"])
             if stanza["posta"].get(id_utente) is not posta:
                 return  # nel frattempo è uscita, è stata allontanata o è entrata da un altro dispositivo
-            controlla_pausa(ritmo, dati["tipo"])
             if dati["tipo"] not in AZIONI:
                 raise Rifiuto("messaggio_sbagliato", "This message is not valid.")
             modello, funzione = AZIONI[dati["tipo"]]

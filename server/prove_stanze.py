@@ -704,6 +704,27 @@ def test_foto_non_valide():
     assert scheda(codice, ben)["mostra"] is None
 
 
+def test_chi_mostra_piu_cose_di_fila_aspetta_ma_non_ne_perde(monkeypatch):
+    codice, ana, ben, cleo = in_tre()
+    monkeypatch.setitem(stanze.PAUSE, "mostra", 0.2)
+    ben.canale.send_json({"tipo": "mostra", "cosa": "video"})
+    ben.canale.send_json({"tipo": "mostra", "cosa": "niente"})
+    ben.fa("mostra", cosa="cartello", testo="Quiz?")
+    assert ben.ricevuto("errore") is None
+    assert scheda(codice, ben)["mostra"]["testo"] == "Quiz?"
+
+
+def test_allontanato_mentre_il_server_lo_fa_aspettare(monkeypatch):
+    codice, ana, ben, cleo = in_tre()
+    monkeypatch.setitem(stanze.PAUSE, "mostra", 0.3)
+    ben.canale.send_json({"tipo": "mostra", "cosa": "cartello", "testo": "uno"})
+    ben.canale.send_json({"tipo": "mostra", "cosa": "cartello", "testo": "due"})
+    ana.fa("allontana", id_utente=ben.id)
+    time.sleep(0.4)
+    assert ben.id not in stanze.stanze_aperte[codice]["persone"]
+    ana.fa("chat", testo="still working")
+
+
 def test_uno_schermo_alla_volta_e_solo_col_permesso():
     codice, ana, ben, cleo = in_tre()
     assert ben.rifiutato("mostra", cosa="schermo") == "permesso_negato"
