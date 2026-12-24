@@ -119,9 +119,7 @@ function PostoGruppo({ gruppo, fai }: { gruppo: Gruppo; fai: (azione: () => Prom
           nome={gruppo.nome}
         />
         {gruppo.foto !== '' && <FotoGruppo gruppo={gruppo} />}
-        {gruppo.mio_stato === 'membro' && (
-          <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} />
-        )}
+        {gruppo.mio_stato === 'membro' && <Fiamma streak={gruppo.streak} settimana={gruppo.settimana} />}
       </div>
       <div className="etichetta">
         {gruppo.mio_stato === 'membro' && (

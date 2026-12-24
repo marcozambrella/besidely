@@ -29,6 +29,11 @@ const PAGINE = [
     nome: 'Profile',
     disegno: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 21c0-4.5 3.5-6.5 7.5-6.5s7.5 2 7.5 6.5',
   },
+  {
+    indirizzo: '/explore',
+    nome: 'Explore',
+    disegno: 'M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14.5 12v.6',
+  },
 ]
 
 function Navigazione() {
