@@ -644,21 +644,21 @@ def test_obiettivo_cambiato_vale_dalla_settimana_dopo(orologio):
     studia(orologio, intestazione, 15)
     # domenica prova ad abbassarlo: per questa settimana resta 6
     orologio.avanti(giorni=6)
-    furbo = client.patch("/api/streak", json={"giorni_settimana": 1}, headers=intestazione).json()
+    furbo = client.patch("/api/streak", json={"giorni_settimana": 2}, headers=intestazione).json()
     assert furbo["streak"] == 7
-    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 1]
+    assert [furbo["settimana"]["obiettivo"], furbo["settimana"]["obiettivo_prossimo"]] == [6, 2]
     # lunedì ne mancavano 5 su 6, e 4 salva-streak non bastano
     orologio.avanti(giorni=1)
     dopo = leggi_progressi(intestazione)
     assert dopo["streak"] == 0
     assert dopo["settimana"] == {
         "fatti": 0,
-        "obiettivo": 1,
-        "obiettivo_prossimo": 1,
+        "obiettivo": 2,
+        "obiettivo_prossimo": 2,
         "salva_streak": 4,
         "libera": False,
     }
-    for sbagliato in [0, 8]:
+    for sbagliato in [0, 1, 8]:
         risposta = client.patch("/api/streak", json={"giorni_settimana": sbagliato}, headers=intestazione)
         assert risposta.status_code == 422
 
@@ -670,6 +670,16 @@ def test_cambi_di_obiettivo_nel_passato():
     dopo = conto(studiati, 14, obiettivi)
     assert dopo["streak"] == 15
     assert dopo["settimana"]["salva_streak"] == 2
+
+
+def test_chi_aveva_scelto_un_giorno_passa_a_due():
+    obiettivi = {"2027-01-01": 1}
+    assert conto(giorni_dal_lunedi(0), 0, obiettivi)["settimana"]["obiettivo"] == 2
+    # con un giorno solo a settimana si usa un salva-streak
+    assert conto(giorni_dal_lunedi(0), 7, obiettivi)["settimana"]["salva_streak"] == 3
+    # e un mese intero senza studiare non si copre più: ne servono 2 a settimana, e sono 4
+    assert conto(giorni_dal_lunedi(-7, -6), 14, obiettivi)["settimana"]["salva_streak"] == 0
+    assert conto(giorni_dal_lunedi(-7, -6), 21, obiettivi)["streak"] == 0
 
 
 def test_streak_e_fiamma_nella_sessione(orologio):
@@ -775,9 +785,10 @@ def test_obiettivo_tra_amici_si_decide_in_due(orologio):
 
     # con la streak accesa il cambio vale dalla settimana dopo
     studiano_insieme(orologio, [(ivo, ivo_h), (gea, gea_h)], "OBIETTIVO", None)
-    client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h)
-    settimana = client.post(di_gea, json={"giorni_settimana": 1}, headers=gea_h).json()["settimana_insieme"]
-    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 1]
+    client.post(di_ivo, json={"giorni_settimana": 4}, headers=ivo_h)
+    settimana = client.post(di_gea, json={"giorni_settimana": 4}, headers=gea_h).json()["settimana_insieme"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [2, 4]
+    assert client.post(di_ivo, json={"giorni_settimana": 1}, headers=ivo_h).status_code == 422
 
     # una proposta si può rifiutare, e chi non è amico non ne fa
     client.post(di_ivo, json={"giorni_settimana": 7}, headers=ivo_h)
@@ -1268,8 +1279,10 @@ def test_obiettivo_del_gruppo_lo_decidono_gli_amministratori(orologio):
     gruppo = client.patch(indirizzo, json={"giorni_settimana": 4}, headers=capo_h).json()
     assert gruppo["settimana"]["obiettivo"] == 4
     studiano_insieme(orologio, persone, "OBGRUPPO", id_gruppo)
-    settimana = client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).json()["settimana"]
-    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 1]
+    settimana = client.patch(indirizzo, json={"giorni_settimana": 2}, headers=capo_h).json()["settimana"]
+    assert [settimana["obiettivo"], settimana["obiettivo_prossimo"]] == [4, 2]
+    assert client.patch(indirizzo, json={"giorni_settimana": 1}, headers=capo_h).status_code == 422
+    assert client.post("/api/gruppi", json={"nome": "Uno", "giorni_settimana": 1}, headers=capo_h).status_code == 422
     # si può scegliere anche creando il gruppo
     creato = client.post("/api/gruppi", json={"nome": "Noi", "giorni_settimana": 2}, headers=capo_h).json()
     assert creato["settimana"]["obiettivo"] == 2
@@ -2270,7 +2283,7 @@ def test_obiettivi_cambiati_insieme(lento):
     lento.pausa = PAUSA
     chiamate = []
     for numero in range(8):
-        dati = {"giorni_settimana": numero % 7 + 1}
+        dati = {"giorni_settimana": numero % 6 + 2}
         chiamate.append((manda, ("PATCH", "/api/streak", intestazione, dati)))
     assert conta_stati(tutte_insieme(chiamate)) == {200: 8}
     assert len(json.loads(leggi_utente(utente["id"])["obiettivi_giorni"])) == 1

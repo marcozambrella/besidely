@@ -59,6 +59,7 @@ PERCENTO_GRUPPO = 10
 
 # streak
 OBIETTIVO_DI_PARTENZA = 3  # giorni a settimana, per chi non ha ancora scelto
+OBIETTIVO_MINIMO = 2  # con 1 bastavano i salva-streak: si poteva non studiare per un mese intero
 # quanti giorni mancanti si possono coprire in un mese: il primo del mese tornano pieni
 SALVA_STREAK = 4  # per una persona e per un gruppo
 SALVA_STREAK_AMICI = 3  # per una coppia di amici
@@ -173,7 +174,7 @@ class FineSessione(BaseModel):
 
 
 class Obiettivo(BaseModel):
-    giorni_settimana: int = Field(ge=1, le=7)
+    giorni_settimana: int = Field(ge=OBIETTIVO_MINIMO, le=7)
 
 
 class NuovoGruppo(BaseModel):
@@ -182,13 +183,13 @@ class NuovoGruppo(BaseModel):
     invitati: list[str] = Field(default=[], max_length=PERSONE_MASSIME_GRUPPO - 1)
     # chi non sceglie ha la prima dell'elenco
     mascotte: str = MASCOTTE_GRUPPI[0]["id"]
-    giorni_settimana: int = Field(default=OBIETTIVO_DI_PARTENZA, ge=1, le=7)
+    giorni_settimana: int = Field(default=OBIETTIVO_DI_PARTENZA, ge=OBIETTIVO_MINIMO, le=7)
 
 
 class ModificaGruppo(BaseModel):
     nome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=30)
     mascotte: str | None = None
-    giorni_settimana: int | None = Field(default=None, ge=1, le=7)
+    giorni_settimana: int | None = Field(default=None, ge=OBIETTIVO_MINIMO, le=7)
     foto: str | None = Field(default=None, max_length=LUNGHEZZA_FOTO_GRUPPO)
 
 
@@ -268,7 +269,8 @@ def obiettivo_della_settimana(obiettivi: dict, lunedi: date) -> int:
     for dal in sorted(obiettivi):
         if dal <= lunedi.isoformat():
             giorni = obiettivi[dal]
-    return giorni
+    # chi aveva scelto 1 quando si poteva passa al minimo di adesso
+    return max(giorni, OBIETTIVO_MINIMO)
 
 
 def conta_streak(studiati: set[date], obiettivi: dict, salva_al_mese: int, oggi: date) -> dict:
