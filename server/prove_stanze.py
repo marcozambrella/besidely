@@ -776,9 +776,9 @@ def test_fine_della_sessione_condivisa(monkeypatch):
     assert chiamate == [(codice, [ana.id, ben.id], None)]  # una volta sola
 
 
-def apre_sessione(amico: Amico, codice: str, secondi: int) -> str:
+def apre_sessione(amico: Amico, codice: str, secondi: int, modalita_scelta: str = "sprint") -> str:
     """Una sessione personale in questa stanza, come se avesse già studiato per `secondi`."""
-    dati = {"modalita": "sprint", "minuti_previsti": 15, "codice_stanza": codice}
+    dati = {"modalita": modalita_scelta, "codice_stanza": codice}
     risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
     id_sessione = risposta.json()["id_sessione"]
     with Database() as db:
@@ -1384,10 +1384,69 @@ def test_modalita_libera():
     assert list(disegno_di(codice)) == ["a1"]
 
 
-def test_la_modalita_libera_non_conta_come_studio():
+async def finiscono_i_lavori() -> None:
+    """Aspetta quello che il server ha lasciato fare al database mentre andava avanti."""
+    await asyncio.gather(*stanze.compiti_in_corso)
+
+
+def test_open_room_si_conta_ogni_mezzo_minuto(monkeypatch):
+    chiamate = []
+
+    def finta(codice_stanza: str, id_presenti: list[str], id_gruppo: str | None) -> None:
+        chiamate.append(id_presenti)
+
+    monkeypatch.setattr(progressi, "sessione_condivisa_finita", finta)
     codice, ana, ben, cleo = in_tre("libera")
-    dati = {"modalita": "libera", "minuti_previsti": 15, "codice_stanza": codice}
-    assert client.post("/api/sessioni", json=dati, headers=ana.intestazione).status_code == 422
+    passano(30)
+    passano(10)  # non è ancora ora
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    passano(20)
+    ben.cade()
+    passano(30)  # da soli non è studio insieme
+    client.portal.call(finiscono_i_lavori)
+    assert chiamate == [[ana.id, ben.id, cleo.id], [ana.id, ben.id]]
+
+    ben.entra(codice)
+    ana.fa("modalita", modalita="sprint")
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    assert len(chiamate) == 2
+
+
+def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
+    """Quella del gruppo di Ana e quella tra Ana e Ben."""
+    passano(30)
+    client.portal.call(finiscono_i_lavori)
+    gruppo = client.get("/api/gruppi", headers=ana.intestazione).json()[0]
+    for amico in client.get("/api/amici", headers=ana.intestazione).json():
+        if amico["id"] == ben.id:
+            return [gruppo["streak"], amico["streak_insieme"]]
+    raise AssertionError("Ben non è tra gli amici di Ana")
+
+
+def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
+    """Con il vero progressi.py: streak di coppia, streak del gruppo e bonus."""
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    codice = ana.crea("libera", id_gruppo=id_gruppo)
+    sessioni = {}
+    # il server perdona mezzo minuto: chi resta cinque minuti li ha di sicuro al controllo prima di uscire
+    for amico, secondi in [(ana, 270), (ben, 200), (cleo, 60)]:
+        amico.entra(codice)
+        sessioni[amico.id] = apre_sessione(amico, codice, secondi, "libera")
+
+    assert streak_dopo_mezzo_minuto(ana, ben) == [0, 0]
+    with Database() as db:
+        db.esegui("UPDATE sessioni SET secondi = 270 WHERE id = ?", (sessioni[ben.id],))
+    assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]
+    assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]  # rifatto: non conta doppio
+
+    bonus = []
+    for amico in [ana, ben, cleo]:
+        indirizzo = f"/api/sessioni/{sessioni[amico.id]}/fine"
+        riepilogo = client.post(indirizzo, json={}, headers=amico.intestazione).json()
+        bonus.append(riepilogo["dettaglio_monete"]["gruppo"])
+    assert bonus == [3, 3, 0]
 
 
 def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):

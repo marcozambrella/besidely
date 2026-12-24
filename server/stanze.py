@@ -49,6 +49,7 @@ SECONDI_INVITO = 120  # per quanto suona una chiamata
 SECONDI_TRA_CHIAMATE = 5  # tra due chiamate alla stessa persona: contro le raffiche fatte da un programma
 SECONDI_TRA_DOMANDE = 45 * 60  # ogni quanto si chiede "Still here?" a chi è in chiamata
 SECONDI_PER_RISPONDERE = 5 * 60  # poi si viene tolti dalla chiamata: i minuti gratis di LiveKit sono contati
+SECONDI_TRA_CONTE = 30  # in Open Room: ogni quanto si guarda chi ha studiato insieme abbastanza
 SECONDI_TRA_SALVATAGGI = 10
 SECONDI_TRA_BATTITI = 300  # ogni quanto si dice al database che una stanza ferma è ancora viva
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
@@ -154,6 +155,7 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict) -> dict:
         "fogli": [nuovo_foglio()],  # il numero 1 è il primo della lista
         "foglio_schermo": nuovo_foglio(),  # vedi FOGLIO_SCHERMO. Mai nel database
         "punti_lavagna": 0,  # quanti punti ci sono in tutti i fogli insieme
+        "conta_alle": ora_adesso(),  # vedi `conta_open_room`
         "da_salvare": False,
         "salvata_alle": ora_adesso(),
     }
@@ -167,6 +169,7 @@ SOLO_IN_MEMORIA = [
     "fogli",
     "foglio_schermo",
     "punti_lavagna",
+    "conta_alle",
     "da_salvare",
     "salvata_alle",
 ]
@@ -330,26 +333,46 @@ def cambia(stanza: dict) -> None:
     manda_a_tutti(stanza, {"tipo": "stato", "stato": stato_pubblico(stanza)})
 
 
+def fai_intanto(lavoro: Coroutine) -> None:
+    """Fa partire un lavoro lento senza aspettarlo."""
+    compito = asyncio.create_task(lavoro)
+    # asyncio dimentica i compiti che nessuno tiene da parte
+    compiti_in_corso.add(compito)
+    compito.add_done_callback(compiti_in_corso.discard)
+
+
 def controlla_fine(stanza: dict) -> None:
     """Quando il timer arriva alla fine, fa partire una volta sola `annuncia_fine`."""
     finita = stanza["timer"]["fase"] == "fine"
     if finita and not stanza["fine_annunciata"]:
-        compito = asyncio.create_task(annuncia_fine(stanza, collegati(stanza)))
-        # asyncio dimentica i compiti che nessuno tiene da parte
-        compiti_in_corso.add(compito)
-        compito.add_done_callback(compiti_in_corso.discard)
+        fai_intanto(annuncia_fine(stanza, collegati(stanza)))
     stanza["fine_annunciata"] = finita
 
 
 async def annuncia_fine(stanza: dict, presenti: list[str]) -> None:
     """Il gruppo ha finito insieme: prima si segnano streak e bonus, poi il sito può chiudere le sessioni."""
+    await segna_studio_insieme(stanza, presenti)
+    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
+
+
+async def segna_studio_insieme(stanza: dict, presenti: list[str]) -> None:
+    """Streak tra amici, streak del gruppo e bonus. Chiamarla più volte non conta doppio."""
     try:
         finita = progressi.sessione_condivisa_finita
         await asyncio.to_thread(finita, stanza["codice"], presenti, stanza["id_gruppo"])
     except Exception:
-        # senza database si perde il bonus, ma il gruppo deve poter chiudere lo stesso
-        registro.exception("fine della sessione, stanza %s", stanza["codice"])
-    manda_a_tutti(stanza, {"tipo": "sessione_finita", "presenti": presenti})
+        # senza database si perde il bonus, ma il gruppo deve poter andare avanti lo stesso
+        registro.exception("studio insieme, stanza %s", stanza["codice"])
+
+
+def conta_open_room(stanza: dict) -> None:
+    """Open Room non ha una fine uguale per tutti: si conta mentre si sta insieme, così chi cade non perde niente."""
+    if stanza["modalita"] != "libera" or ora_adesso() < stanza["conta_alle"]:
+        return
+    stanza["conta_alle"] = ora_adesso() + SECONDI_TRA_CONTE
+    presenti = collegati(stanza)
+    if len(presenti) >= 2:
+        fai_intanto(segna_studio_insieme(stanza, presenti))
 
 
 def ferma_schermo_senza_permesso(stanza: dict) -> None:
@@ -1311,6 +1334,7 @@ def leggi_stanza(codice: str) -> dict | None:
         # raro: qualcuno è entrato nell'istante in cui la stanza vuota si cancellava. Meglio un foglio
         # bianco che una stanza in cui non si entra più
         stanza["fogli"].append(nuovo_foglio())
+    stanza["conta_alle"] = ora_adesso()
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
     return stanza
@@ -1432,6 +1456,7 @@ def controlla_stanza(stanza: dict) -> None:
         cambiata = True
     if cambiata:
         cambia(stanza)
+    conta_open_room(stanza)
 
 
 async def orologio() -> None:
