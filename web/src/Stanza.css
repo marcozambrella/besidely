@@ -162,24 +162,89 @@
   inset: var(--testa) var(--lato) auto 0;
   height: calc(var(--palco) - var(--testa));
 }
+/* Il luogo in 3D arriva fino ai bordi, dietro la testata, il pannello e i comandi: le persone però stanno nel
+   riquadro libero, che è .stanza-tela. Non serve l'asse, e i nomi stanno sopra le teste. */
 .stanza-tela {
   position: absolute;
-  inset: 0 0 var(--nomi);
+  inset: 0;
 }
-.stanza-reazioni {
-  position: absolute;
-  left: 1.5rem;
-  bottom: calc(var(--nomi) + 1rem);
+.stanza-luogo {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--luogo-fino-a, 100dvh);
+  overflow: hidden;
+}
+.stanza-luogo[role='img'] {
+  z-index: -1;
+}
+/* una scritta per posto: dove va lo decide Luogo3D.tsx, che prima di allora la tiene nascosta */
+.stanza-scritte {
   pointer-events: none;
 }
-.stanza-reazioni p {
-  width: fit-content;
-  margin-top: 0.3rem;
-  padding: 0.3rem 0.9rem 0.45rem;
-  border-radius: 1rem;
+.stanza-scritte > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  visibility: hidden;
+}
+/* il nome, su una targhetta scura: dietro può esserci qualunque colore */
+.stanza-nome {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+}
+.stanza-nome > div {
+  display: grid;
+  justify-items: center;
+  max-width: 11rem;
+  padding: 0.1rem 0.7rem 0.3rem;
+  border-radius: 0.7rem;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.stanza-nome strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 1.05rem;
   font-weight: 900;
-  color: var(--inchiostro);
-  background: var(--carta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stanza-nome small {
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.stanza-nome small:empty {
+  display: none;
+}
+.stanza-nome .stanza-livello {
+  background: rgb(255 255 255 / 0.25);
+}
+.stanza-nome .fumetto {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+}
+.stanza-invita {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 1rem 0 0.7rem;
+  border: 3px dashed var(--carta);
+  border-radius: 1.4rem;
+  font: 900 1rem/1 var(--testi);
+  color: var(--carta);
+  background: rgb(0 0 0 / 0.62);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.stanza-invita:hover {
+  background: var(--inchiostro);
 }
 .stanza-vuoto {
   position: absolute;
@@ -630,11 +695,14 @@
   .stanza-tempo .stanza-orologio {
     margin-right: auto;
   }
+  .stanza-tempo > .bottone {
+    flex: 1;
+  }
   .stanza-orologio strong {
     font-size: 1.4rem;
   }
-  /* chi non comanda legge "The host starts the session.": dice già tutto */
-  .stanza-orologio:has(+ p) {
+  /* a sessione ferma non c'è un tempo: dice già tutto "Start", o "The host starts the session." */
+  .stanza-orologio:has(strong:empty) {
     display: none;
   }
   .stanza-tempo p {
@@ -776,6 +844,34 @@
     height: 1px;
     min-height: 0;
     padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* ---------- Il luogo in 3D ---------- */
+
+.stanza:has(.stanza-tela) {
+  --nomi: 0rem;
+}
+/* sul telefono il pannello sta sotto: il luogo si ferma dove comincia lui */
+@media (max-width: 60rem) and (min-height: 34.01rem) {
+  .stanza:has(.stanza-tela) {
+    --luogo-fino-a: var(--palco);
+  }
+}
+/* le persone sono vicine: dell'invito resta il disegno, altrimenti copre le facce */
+@media (max-width: 60rem) {
+  .stanza-invita {
+    justify-content: center;
+    width: 2.9rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .stanza-invita span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }

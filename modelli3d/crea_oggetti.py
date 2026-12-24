@@ -1,9 +1,11 @@
 # Besidely: i 12 oggetti che si guadagnano studiando, uno alla volta, nella stanza di ogni streak.
 #
 # Uso:
-#   python crea_oggetti.py CARTELLA    salva un'immagine .webp per oggetto, con lo sfondo trasparente
+#   python crea_oggetti.py --immagini CARTELLA    un'immagine .webp per oggetto, con lo sfondo trasparente
+#   python crea_oggetti.py --glb CARTELLA         un modello oggetto_<nome>.glb per i luoghi, da rimpicciolire
+#                                                 con comprimi.sh
 #
-# I nomi sono quelli del server (OGGETTI_STANZA in progressi.py). Ogni oggetto sta in un cubo largo 2,
+# I nomi sono quelli del server (OGGETTI_STANZA in progressi.py). Ogni oggetto si disegna in un cubo largo 2,
 # con il centro nell'origine e il davanti verso -y, come i modelli di crea_modelli.py.
 
 import math
@@ -13,7 +15,7 @@ import sys
 import bpy
 from mathutils import Matrix
 
-from crea_modelli import (ciambella, crea_oggetto, ellissoide, materiale, prepara_studio, punta_camera,
+from crea_modelli import (ciambella, crea_oggetto, ellissoide, esporta, materiale, prepara_studio, punta_camera,
                           scatola_morbida, scatta, sposta, svuota_scena, tornio, tubo)
 
 LATO = 224    # punti per lato: nelle schede si vedono grandi un terzo
@@ -62,21 +64,18 @@ def verso_di_noi(forma):
 
 
 def tappeto():
-    distesi = [colora(scatola_morbida((0, 0, 0), (0.86, 0.62, 0.05), tondo=0.12), ROSSO)]
+    pezzi = [colora(scatola_morbida((0, 0, 0), (0.86, 0.62, 0.05), tondo=0.12), ROSSO)]
     strisce = [(-0.66, 0.07, CREMA), (-0.46, 0.08, BLU), (0.46, 0.08, BLU), (0.66, 0.07, CREMA)]
     for x, larga, colore in strisce:
-        distesi.append(colora(scatola_morbida((x, 0, 0.03), (larga, 0.62, 0.04), tondo=0.1), colore))
+        pezzi.append(colora(scatola_morbida((x, 0, 0.03), (larga, 0.62, 0.04), tondo=0.1), colore))
     for y in (-0.36, 0, 0.36):
         rombo = gira(scatola_morbida((0, 0, 0.03), (0.13, 0.13, 0.04), tondo=0.1), z=45)
-        distesi.append(colora(porta(rombo, 0, y, 0), GIALLO))
+        pezzi.append(colora(porta(rombo, 0, y, 0), GIALLO))
     for lato in (-1, 1):
         for numero in range(9):
             y = -0.56 + 0.14 * numero
             frangia = tubo([(0.86 * lato, y, 0), (1.02 * lato, y, 0)], [0.035, 0.03], spicchi=8)
-            distesi.append(colora(frangia, CREMA))
-    pezzi = []
-    for forma, colore in distesi:
-        pezzi.append((gira(gira(forma, z=-12), x=40), colore))    # verso chi guarda: disteso non si vedrebbe
+            pezzi.append(colora(frangia, CREMA))
     return pezzi
 
 
@@ -243,7 +242,7 @@ def coperta():
 
 
 def giradischi():
-    pezzi = [
+    return [
         colora(scatola_morbida((0, 0, -0.16), (0.98, 0.74, 0.2), tondo=0.2), LEGNO),
         colora(scatola_morbida((0, 0, 0.04), (0.92, 0.68, 0.05), tondo=0.15), CREMA),
         colora(porta(disco(0.6, 0.06), -0.24, 0, 0.09), SCURO),
@@ -256,10 +255,6 @@ def giradischi():
         colora(porta(disco(0.08, 0.08), 0.68, -0.42, 0.09), GIALLO),
         colora(porta(disco(0.08, 0.08), 0.46, -0.5, 0.09), GIALLO),
     ]
-    inclinati = []
-    for forma, colore in pezzi:
-        inclinati.append((gira(forma, x=24), colore))    # verso chi guarda, altrimenti il disco non si vede
-    return inclinati
 
 
 def acquario():
@@ -303,12 +298,100 @@ OGGETTI = {
 }
 
 
+# nelle immagini si girano verso chi guarda, altrimenti non si vedrebbe cosa sono. Gradi: prima z, poi x
+INCLINATI = {"tappeto": (-12, 40), "giradischi": (0, 24)}
+
+A_TERRA = "a terra"      # l'origine è il centro della base
+ALLA_PARETE = "parete"   # l'origine è il centro del dietro
+
+# Come stanno nei luoghi: quanto è lungo in metri un lato del disegno, quanto è alto, e dove si appoggiano.
+# Un personaggio seduto è alto un metro e trenta.
+NEI_LUOGHI = {
+    "tappeto": (1.0, 0.35, A_TERRA),    # sottile: ci si cammina sopra
+    "lampada": (0.36, 0.36, A_TERRA),
+    "pianta": (0.42, 0.42, A_TERRA),
+    "poster": (0.42, 0.42, ALLA_PARETE),
+    "libreria": (0.68, 0.68, A_TERRA),
+    "pouf": (0.4, 0.4, A_TERRA),
+    "orologio": (0.22, 0.22, A_TERRA),
+    "lucine": (1.0, 0.8, ALLA_PARETE),
+    "mappamondo": (0.27, 0.27, A_TERRA),
+    "coperta": (0.3, 0.3, A_TERRA),
+    "giradischi": (0.3, 0.3, A_TERRA),
+    "acquario": (0.3, 0.3, A_TERRA),
+}
+
+
+def nei_luoghi(nome):
+    """Le forme di un oggetto nella misura vera, con l'origine dove si appoggia."""
+    lato, altezza, appoggio = NEI_LUOGHI[nome]
+    pezzi = []
+    for forma, colore in OGGETTI[nome]():
+        pezzi.append((sposta(forma, Matrix.Diagonal((lato, lato, altezza, 1))), colore))
+    base = 100
+    dietro = -100
+    for forma, _ in pezzi:
+        for _, y, z in forma[0]:
+            base = min(base, z)
+            dietro = max(dietro, y)
+    appoggiati = []
+    for forma, colore in pezzi:
+        if appoggio == A_TERRA:
+            appoggiati.append((porta(forma, 0, 0, -base), colore))
+        else:
+            appoggiati.append((porta(forma, 0, -dietro, 0), colore))
+    return appoggiati
+
+
+def in_un_materiale(nome, pezzi):
+    """Un oggetto con i colori scritti nei vertici: la scheda grafica disegna un pezzo solo, non uno per colore.
+
+    Restano a parte le luci accese e il vetro, che non sono solo un colore.
+    """
+    tutti = materiale("a_colori", "#FFFFFF")
+    nuovi = []
+    tinte = []
+    for forma, colore in pezzi:
+        nodo = colore.node_tree.nodes["Principled BSDF"].inputs
+        tinta = tuple(nodo["Base Color"].default_value)
+        if nodo["Emission Strength"].default_value > 0 or nodo["Alpha"].default_value < 1:
+            nuovi.append((forma, colore))
+            tinta = (1, 1, 1, 1)    # il colore ce l'ha già il suo materiale
+        else:
+            nuovi.append((forma, tutti))
+        for _ in forma[0]:
+            tinte.append(tinta)
+    oggetto = crea_oggetto(nome, nuovi)
+    colori = oggetto.data.color_attributes.new("tinta", "FLOAT_COLOR", "POINT")
+    for indice in range(len(tinte)):
+        colori.data[indice].color = tinte[indice]
+    nodi = tutti.node_tree
+    lettore = nodi.nodes.new("ShaderNodeVertexColor")
+    lettore.layer_name = "tinta"
+    nodi.links.new(lettore.outputs["Color"], nodi.nodes["Principled BSDF"].inputs["Base Color"])
+
+
+def esporta_oggetti(cartella):
+    os.makedirs(cartella, exist_ok=True)
+    for nome in OGGETTI:
+        svuota_scena()
+        materiali.clear()
+        in_un_materiale("oggetto_" + nome, nei_luoghi(nome))
+        esporta(os.path.join(cartella, "oggetto_" + nome + ".glb"))
+
+
 def fotografa(cartella):
     os.makedirs(cartella, exist_ok=True)
     for nome in OGGETTI:
         svuota_scena()
         materiali.clear()
-        crea_oggetto(nome, OGGETTI[nome]())
+        pezzi = []
+        for forma, colore in OGGETTI[nome]():
+            if nome in INCLINATI:
+                giro, avanti = INCLINATI[nome]
+                forma = gira(gira(forma, z=giro), x=avanti)
+            pezzi.append((forma, colore))
+        crea_oggetto(nome, pezzi)
         prepara_studio(larghezza=LATO, altezza=LATO, campioni=64, trasparente=True)
         punta_camera((1.5, -7.2, 2.6), (0, 0, 0), 116)
         immagine = bpy.context.scene.render.image_settings
@@ -319,7 +402,9 @@ def fotografa(cartella):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Uso: python crea_oggetti.py CARTELLA")
-    else:
-        fotografa(sys.argv[1])
+    if len(sys.argv) != 3:
+        print("Uso: python crea_oggetti.py --immagini CARTELLA oppure --glb CARTELLA")
+    elif sys.argv[1] == "--immagini":
+        fotografa(sys.argv[2])
+    elif sys.argv[1] == "--glb":
+        esporta_oggetti(sys.argv[2])
