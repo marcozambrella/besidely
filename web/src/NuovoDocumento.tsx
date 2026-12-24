@@ -259,7 +259,7 @@ function Modulo({ aperto, inizio, aula, manda, fatto }: ProprietaModulo) {
         </div>
       )}
       <button className="bottone" disabled={lavora || (modo === 'ai' && !pagineGiuste)}>
-        {lavora ? 'Adding…' : 'Add to Notes'}
+        {lavora ? 'Adding…' : 'Add to the room'}
       </button>
     </form>
   )

@@ -22,10 +22,14 @@ const VISTE = [
   { inizio: '/join', vista: 'porta' },
 ]
 
-/** null dove il palazzo si spegne: la stanza dal vivo ha il suo luogo, un PDF aperto copre tutto. */
+// dove il palazzo si spegne: la stanza dal vivo ha il suo luogo, le altre coprono tutto
+const SENZA = ['/room/', '/notes/', '/demo', '/privacy']
+
 function vistaDi(indirizzo: string): string | null {
-  if (indirizzo.startsWith('/room/') || indirizzo.startsWith('/notes/')) {
-    return null
+  for (const inizio of SENZA) {
+    if (indirizzo.startsWith(inizio)) {
+      return null
+    }
   }
   for (const { inizio, vista } of VISTE) {
     if (indirizzo.startsWith(inizio)) {

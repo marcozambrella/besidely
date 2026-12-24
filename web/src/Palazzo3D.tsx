@@ -120,7 +120,10 @@ function Telecamera({ scena, vista, suLento }: { scena: Object3D; vista: string;
     }
 
     if (manca > 0.01) {
-      viaggio.current.secondi += passato
+      // il primo non si conta: porta con sé tutto il tempo in cui la telecamera era ferma
+      if (viaggio.current.fotogrammi > 0) {
+        viaggio.current.secondi += passato
+      }
       viaggio.current.fotogrammi += 1
       invalida()
       return

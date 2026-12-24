@@ -229,6 +229,9 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
       <p className="altrimenti">
         Already have an account? <Link to="/login">Log in</Link>
       </p>
+      <p className="altrimenti">
+        <Link to="/privacy">What we save and who sees it</Link>
+      </p>
     </Ingresso>
   )
 }
