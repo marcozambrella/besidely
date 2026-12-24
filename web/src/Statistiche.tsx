@@ -339,7 +339,7 @@ function Streak({ progressi, gruppi }: Dati) {
         ))}
       </ul>
       {accesi.length === 0 && progressi.streak_amici.length === 0 && (
-        <p>Study with a friend for 15 minutes and you two start a streak.</p>
+        <p>Study with a friend for 10 minutes and you two start a streak.</p>
       )}
     </section>
   )
