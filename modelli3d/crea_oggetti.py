@@ -683,8 +683,8 @@ def radio():
     for lato in (-1, 1):
         cassa = porta(gira(disco(0.31, 0.05), x=90), 0.62 * lato, -0.28, -0.24)
         pezzi.append(colora(cassa, SCURO))
-        pezzi.append(colora(porta(gira(ciambella((0, 0, 0), 0.27, 0.27, 0.035, 24, 8), x=90), 0.62 * lato, -0.33, -0.24),
-                            GIALLO))
+        bordo = gira(ciambella((0, 0, 0), 0.27, 0.27, 0.035, 24, 8), x=90)
+        pezzi.append(colora(porta(bordo, 0.62 * lato, -0.33, -0.24), GIALLO))
         pezzi.append(colora(ellissoide((0.62 * lato, -0.33, -0.24), (0.11, 0.05, 0.11), 14, 8), GRIGIO))
         rocchetto = ciambella((0, 0, 0), 0.055, 0.055, 0.018, 14, 6)
         pezzi.append(colora(porta(gira(rocchetto, x=90), 0.12 * lato, -0.33, -0.34), CREMA))

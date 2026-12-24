@@ -1497,17 +1497,47 @@ def crea_avatar(nome, cappello=None):
 # Un omino tutto di un colore, con la testa a goccia: la punta è il termometro della streak.
 # A zero pende di lato come un berretto da notte, poi si raddrizza, poi diventa alta e chiara come una fiamma.
 
+# "fiamma": "no" = la goccia di quando è spenta; "testa" = la testa stessa sale in una fiamma; "sopra" = la fiamma è un
+# pezzo a sé, un po' staccato dalla fascetta, e nel sito ondeggia.
 STATI_MASCOTTE = {
-    "assonnato": {"corpo": "#93A9AE", "punta": "#C9D6D5", "luce": 0.0, "lunghezza": 0.3, "curva": 7.2, "spalle": 0.125,
-                  "torace": 0.165, "vita": 0.2, "bicipite": 0.052, "gamba": 0.2, "occhi": "chiusi", "bocca": "piccola",
-                  "fascia": False},
-    "allegro": {"corpo": "#E3A644", "punta": "#FBE0A0", "luce": 0.0, "lunghezza": 0.27, "curva": 2.6, "spalle": 0.15,
-                "torace": 0.19, "vita": 0.182, "bicipite": 0.056, "gamba": 0.25, "occhi": "aperti", "bocca": "sorriso",
-                "fascia": False},
-    "sgargiante": {"corpo": "#E8703F", "punta": "#FFD75E", "luce": 0.3, "lunghezza": 0.4, "curva": 2.0, "spalle": 0.215,
-                   "torace": 0.245, "vita": 0.165, "bicipite": 0.074, "gamba": 0.31, "occhi": "aperti", "bocca": "aperta",
-                   "fascia": True},
+    "assonnato": {"corpo": "#93A9AE", "punta": "#C9D6D5", "basso": "#93A9AE", "luce": 0.0, "fiamma": "no",
+                  "spalle": 0.125, "torace": 0.165, "vita": 0.2, "bicipite": 0.052, "gamba": 0.2, "occhi": "chiusi",
+                  "bocca": "piccola", "fascia": False},
+    "allegro": {"corpo": "#F0812F", "punta": "#FFDD6B", "basso": "#DE5426", "luce": 0.12, "fiamma": "testa",
+                "spalle": 0.15, "torace": 0.19, "vita": 0.182, "bicipite": 0.056, "gamba": 0.25, "occhi": "aperti",
+                "bocca": "sorriso", "fascia": False},
+    "sgargiante": {"corpo": "#F0592B", "punta": "#FFE071", "basso": "#B8321F", "luce": 0.3, "fiamma": "sopra",
+                   "spalle": 0.215, "torace": 0.245, "vita": 0.165, "bicipite": 0.074, "gamba": 0.31, "occhi": "aperti",
+                   "bocca": "aperta", "fascia": True},
 }
+
+LUNGHEZZA_GOCCIA = 0.3
+CURVA_GOCCIA = 7.2    # la punta ricade di lato, come un berretto da notte
+
+# I profili delle fiamme: (raggio, altezza) dalla punta in giù, dal centro della testa e dalla fascetta.
+TESTA_FIAMMA = [(0, 0.76), (0.018, 0.72), (0.05, 0.62), (0.105, 0.48), (0.185, 0.33), (0.252, 0.19), (0.284, 0.06),
+                (0.285, -0.05), (0.255, -0.155), (0.16, -0.235), (0, -0.265)]
+TESTA_TONDA = [(0, 0.17), (0.15, 0.155), (0.235, 0.115), (0.279, 0.05), (0.285, -0.05), (0.255, -0.155),
+               (0.16, -0.235), (0, -0.265)]
+FIAMMA_SOPRA = [(0, 0.7), (0.02, 0.66), (0.055, 0.56), (0.115, 0.43), (0.205, 0.29), (0.285, 0.15), (0.312, 0.05),
+                (0.27, -0.02), (0, -0.03)]
+
+
+def fiamma(profilo, comincia, onda):
+    """Una fiamma sola, che sale a S. Sotto "comincia" resta liscia e dritta: lì c'è la faccia.
+
+    Tre lingue appena in rilievo le girano intorno salendo: danno il movimento senza rompere la sagoma.
+    """
+    cima = profilo[0][1]
+    vertici, facce = tornio(profilo, 40, 4, 2.0, 0.94)
+    mossi = []
+    for x, y, z in vertici:
+        quota = min(1, max(0, (z - comincia) / (cima - comincia)))
+        giro = math.atan2(y, x)
+        lingue = 1 + 0.085 * math.sin(math.pi * quota) * math.cos(3 * giro + 5 * quota)
+        di_lato = -onda * math.sin(1.5 * math.pi * quota) * (0.35 + 0.65 * quota)
+        mossi.append((x * lingue + di_lato, y * lingue, z))
+    return mossi, facce
 
 
 def testa_a_goccia(lunghezza, curva):
@@ -1550,6 +1580,7 @@ def crea_mascotte(stato):
     """Sid nello stato scelto. Stessi nomi dei pezzi degli avatar, così si anima allo stesso modo."""
     misure = STATI_MASCOTTE[stato]
     corpo = materiale("corpo", misure["corpo"])
+    corpo_gambe = materiale("corpo_gambe", misure["basso"])
     chiaro = materiale("dettagli", "#F6ECD9")
     sportivo = materiale("sportivo", "#1F5B63")
     scuro = materiale("occhi", COLORI_BASE["occhi"])
@@ -1574,29 +1605,44 @@ def crea_mascotte(stato):
             forme.append(ellissoide((lato * 0.095, -0.132, altezza - 0.12), (0.098, 0.068, 0.072), 18, 12))
             forme.append(ellissoide((lato * 0.215, 0, altezza - 0.055), (0.085, 0.08, 0.085), 18, 12))
     tronco = sposta(fondi(forme, 1000, 0.011, 4), Matrix.Translation((0, 0, anche)))
-    parti = [(tronco, corpo)]
     if atletico:
         pantaloncini = tornio([(0, 0.105), (0.13, 0.105), (0.178, 0.098), (0.186, 0.085), (0.188, 0.02), (0.15, -0.055), (0, -0.07)], 32, 2, 2.3, 0.84)
-        parti.append((sposta(pantaloncini, Matrix.Translation((0, 0, anche))), sportivo))
-    pezzi["busto"] = crea_oggetto("busto", parti, (0, 0, anche), radice)
+    corpo_busto = materiale("corpo_busto", misure["corpo"])
+    pezzi["busto"] = crea_oggetto("busto", [(tronco, corpo_busto)], (0, 0, anche), radice)
+    sfuma_colore(pezzi["busto"], misure["basso"], misure["corpo"], 0, altezza, 0)
+
+    if atletico:
+        crea_oggetto("pantaloncini", [(pantaloncini, sportivo)], genitore=pezzi["busto"])
 
     # testa
     collo = altezza + 0.02
     centro = 0.225
-    goccia = testa_a_goccia(misure["lunghezza"], misure["curva"])
-    albero = BVHTree.FromPolygons(goccia[0], goccia[1])
+    if misure["fiamma"] == "no":
+        forma = testa_a_goccia(LUNGHEZZA_GOCCIA, CURVA_GOCCIA)
+    elif misure["fiamma"] == "testa":
+        forma = fiamma(TESTA_FIAMMA, 0.1, 0.075)
+    else:
+        forma = tornio(TESTA_TONDA, 32, 3, 2.1, 0.95)
+    albero = BVHTree.FromPolygons(forma[0], forma[1])
     corpo_testa = materiale("corpo_testa", misure["corpo"])
-    testa = crea_oggetto("testa", [(sposta(goccia, Matrix.Translation((0, 0, collo + centro))), corpo_testa)], (0, 0, collo), pezzi["busto"])
-    if misure["curva"] > 5:
+    testa_messa = sposta(forma, Matrix.Translation((0, 0, collo + centro)))
+    testa = crea_oggetto("testa", [(testa_messa, corpo_testa)], (0, 0, collo), pezzi["busto"])
+    if misure["fiamma"] == "no":
         # la punta che pende: il colore cambia di lato, quindi si misura prima di piegare
-        dritta = testa_a_goccia(misure["lunghezza"], 0)
+        dritta = testa_a_goccia(LUNGHEZZA_GOCCIA, 0)
         for indice in range(len(testa.data.vertices)):
             testa.data.vertices[indice].co.z = dritta[0][indice][2] + centro
-        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.14, centro + 0.2 + misure["lunghezza"], misure["luce"])
+        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.14, centro + 0.2 + LUNGHEZZA_GOCCIA, 0)
         for indice in range(len(testa.data.vertices)):
-            testa.data.vertices[indice].co.z = goccia[0][indice][2] + centro
+            testa.data.vertices[indice].co.z = forma[0][indice][2] + centro
+    elif misure["fiamma"] == "testa":
+        sfuma_colore(testa, misure["corpo"], misure["punta"], centro - 0.05, centro + 0.62, misure["luce"])
     else:
-        sfuma_colore(testa, misure["corpo"], misure["punta"], centro + 0.1, centro + 0.17 + misure["lunghezza"], misure["luce"])
+        sopra = fiamma(FIAMMA_SOPRA, 0.02, 0.085)
+        posto = centro + 0.125
+        messa = sposta(sopra, Matrix.Translation((0, 0, posto)))
+        pezzi["fiamma"] = crea_oggetto("fiamma", [(messa, materiale("fiamma", misure["punta"]))], (0, 0, posto), testa)
+        sfuma_colore(pezzi["fiamma"], "#F47A2C", misure["punta"], 0, 0.6, misure["luce"])
     pezzi["testa"] = testa
     su = Matrix.Translation((0, 0, centro))
     pezzi["occhi"] = crea_oggetto("occhi", occhi_mascotte(misure["occhi"], albero, su, scuro, materiali["denti"]), (0, -0.27, centro), testa)
@@ -1613,7 +1659,7 @@ def crea_mascotte(stato):
         braccio, mano = braccio_mascotte(lato, nome, misure, altezza, pezzi["busto"], corpo, sportivo)
         pezzi["braccio_" + nome] = braccio
         pezzi["mano_" + nome] = mano
-        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo, chiaro, sportivo)
+        pezzi["gamba_" + nome] = gamba_mascotte(lato, nome, misure["gamba"], anche, radice, corpo_gambe, chiaro, sportivo)
     return pezzi
 
 

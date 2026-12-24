@@ -856,6 +856,12 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
     }
     giraVerso(pezzi, posa, secondi, fermo)
     muoviBocca(pezzi, !dorme && (livello > 3 || gesto) ? 0.7 : 0)
+    if (pezzi.fiamma !== undefined) {
+      // due onde che non vanno mai a tempo: guizza, non dondola
+      const quanto = fermo ? 0 : 1
+      pezzi.fiamma.rotation.z = (Math.sin(tempo * 3.1) * 0.05 + Math.sin(tempo * 5.3) * 0.03) * quanto
+      pezzi.fiamma.scale.y = 1 + Math.sin(tempo * 6.7) * 0.04 * quanto
+    }
     if (fermo) {
       fermati(pezzi)
     } else {
