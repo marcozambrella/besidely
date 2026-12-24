@@ -49,19 +49,3 @@ export function useVideo(flusso: MediaStream | null): VideoTexture | null {
   }, [flusso])
   return immagine
 }
-
-// l'oggetto numero 1 della stanza sta sul nodo oggetto_1 del luogo, e così via
-export const OGGETTI_STANZA = [
-  'tappeto',
-  'lampada',
-  'pianta',
-  'poster',
-  'libreria',
-  'pouf',
-  'orologio',
-  'lucine',
-  'mappamondo',
-  'coperta',
-  'giradischi',
-  'acquario',
-]

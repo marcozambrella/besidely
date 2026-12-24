@@ -16,6 +16,7 @@ import {
 import type { Amico, PersonaVicina, Presenza } from './api.ts'
 import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { StanzaMese } from './StanzaMese.tsx'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { useStrada } from './strada.ts'
@@ -400,6 +401,11 @@ function FinestraAmico(props: {
           <small>It changes when {amico.soprannome} agrees.</small>
         </div>
       )}
+      <StanzaMese
+        titolo="Your room together"
+        stanza={amico.stanza_mese}
+        come="A new thing shows up each day you study together."
+      />
 
       {errore !== '' && (
         <p className="errore" role="alert">

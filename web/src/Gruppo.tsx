@@ -22,6 +22,7 @@ import type { Amico, Gruppo as DatiGruppo, PersonaGruppo } from './api.ts'
 import { FotoGruppo, SceltaMascotte } from './Gruppi.tsx'
 import { Codice, Fiamma, Finestra, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { StanzaMese } from './StanzaMese.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import luoghi from './luoghi.json'
@@ -426,6 +427,11 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
         </div>
       </div>
       <p className="aiuto">A day counts when at least half the group studies in the group room.</p>
+      <StanzaMese
+        titolo="Your group's room"
+        stanza={gruppo.stanza_mese}
+        come="A new thing shows up each day that counts."
+      />
 
       <div className="campo">
         <span>Group code</span>

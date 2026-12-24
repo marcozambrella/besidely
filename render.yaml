@@ -90,6 +90,9 @@ services:
       - path: /luoghi/*
         name: Cache-Control
         value: public, max-age=86400
+      - path: /oggetti/*
+        name: Cache-Control
+        value: public, max-age=86400
       - path: /font/*
         name: Cache-Control
         value: public, max-age=86400

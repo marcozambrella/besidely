@@ -244,7 +244,7 @@ export interface Amico {
 
 /**
  * Gli oggetti che ogni streak ha guadagnato questo mese: una stanza mia, una per ogni amico, una per ogni gruppo.
- * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI_STANZA, non l'ordine in questa lista.
+ * Escono a caso: il posto nella scena è quello che l'oggetto ha in OGGETTI (oggetti.ts), non l'ordine in questa lista.
  */
 export interface StanzaMese {
   mese: string // es. "2027-01"

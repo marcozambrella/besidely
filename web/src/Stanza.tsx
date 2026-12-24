@@ -44,6 +44,7 @@ import { Icona, Panorama } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
+import { nomiOggetti } from './oggetti.ts'
 import {
   leggiFoto,
   rimpicciolisci,
@@ -98,21 +99,6 @@ const FRASI_MODALITA: Record<Modalita, string> = {
   team_battle: 'Two teams, same questions.',
   exam_sim: 'Real sections, real timing.',
   libera: 'No timer, no game. Talk, draw, study your own way.',
-}
-
-const NOMI_OGGETTI: Record<string, string> = {
-  tappeto: 'rug',
-  lampada: 'lamp',
-  pianta: 'plant',
-  poster: 'poster',
-  libreria: 'bookshelf',
-  pouf: 'pouf',
-  orologio: 'clock',
-  lucine: 'string lights',
-  mappamondo: 'globe',
-  coperta: 'blanket',
-  giradischi: 'record player',
-  acquario: 'fish tank',
 }
 
 // nome della reazione, come viaggia in rete -> cosa si legge e cosa fa l'avatar
@@ -172,10 +158,6 @@ function trovaPersona(stato: StatoStanza, id: string | null): PersonaStanza | nu
 function nomeDi(stato: StatoStanza, id: string | null): string {
   const persona = trovaPersona(stato, id)
   return persona === null ? 'Someone' : persona.soprannome
-}
-
-function nomiOggetti(oggetti: string[]): string {
-  return oggetti.map((id) => NOMI_OGGETTI[id] ?? id).join(', ')
 }
 
 function staFerma(stato: StatoStanza): boolean {
