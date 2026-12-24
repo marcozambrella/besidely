@@ -96,12 +96,13 @@ export default function Benvenuto({ frase }: { frase: string }) {
 }
 
 /** Un avatar che si può rivestire: resta com'è finché i pezzi nuovi non sono caricati, così non sparisce mai. */
-function AvatarInProva({ avatar, gesto }: { avatar: Avatar; gesto: Gesto | null }) {
+function AvatarInProva(props: { avatar: Avatar; gesto: Gesto | null; seduto?: boolean; mano?: boolean }) {
+  const { avatar } = props
   const [addosso, setAddosso] = useState(avatar)
   const pronto = useCallback(() => setAddosso(avatar), [avatar])
   return (
     <>
-      <Avatar3D avatar={addosso} gesto={gesto} />
+      <Avatar3D avatar={addosso} gesto={props.gesto} seduto={props.seduto} mano={props.mano} />
       {avatar !== addosso && (
         <Suspense fallback={null}>
           <PreparaAvatar avatar={avatar} pronto={pronto} />
@@ -121,6 +122,50 @@ export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | 
       <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
         <Mascotte3D livello={props.livello} />
       </group>
+    </Vetrina>
+  )
+}
+
+// i cuscini su cui ci si siede: per ora il luogo è una foto e i posti veri non ci sono
+const CUSCINI = ['#C9573F', '#D9A441', '#2F6166', '#7A4E57', '#4B6A8A']
+
+export interface InClasse {
+  nome: string
+  avatar: Avatar
+  x: number
+  dietro: boolean // seconda fila, su un gradino: serve sugli schermi stretti
+  gesto: Gesto | null
+  mano: boolean
+}
+
+export const GRADINO = 0.85 // quanto è più in alto la seconda fila
+
+/** Il gruppo della pagina demo, seduto a studiare; quando la sessione finisce si alzano tutti. */
+export function Classe(props: { persone: InClasse[]; seduti: boolean; largo: number; alto: number }) {
+  return (
+    <Vetrina largo={props.largo} alto={props.alto}>
+      {props.persone.map((persona, numero) => (
+        <group key={persona.nome} position={persona.dietro ? [persona.x, GRADINO, -0.9] : [persona.x, 0, 0]}>
+          {props.seduti && (
+            <mesh position={[0, 0.13, -0.04]} scale={[0.44, 0.15, 0.36]} castShadow receiveShadow>
+              <sphereGeometry args={[1, 32, 16]} />
+              <meshStandardMaterial color={CUSCINI[numero % CUSCINI.length]} roughness={0.8} />
+            </mesh>
+          )}
+          <AvatarInProva
+            avatar={persona.avatar}
+            gesto={persona.gesto}
+            seduto={props.seduti}
+            mano={persona.mano}
+          />
+        </group>
+      ))}
+      {props.persone.some((persona) => persona.dietro) && (
+        <mesh position={[0, GRADINO / 2, -0.95]} receiveShadow>
+          <boxGeometry args={[2.7, GRADINO, 0.9]} />
+          <meshStandardMaterial color="#8A4B28" roughness={0.75} />
+        </mesh>
+      )}
     </Vetrina>
   )
 }
