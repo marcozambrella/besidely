@@ -32,9 +32,11 @@ import { useCalma } from './schermo.ts'
 
 const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
-const PROPORZIONI_STRETTE = 1.2 // sotto, il luogo intero lascerebbe le persone troppo piccole
+const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
-const MEZZA_PERSONA = 0.62 // metri: quanto spazio lasciare di lato, con le braccia alzate
+const MEZZA_PERSONA = 0.5 // metri: quanto spazio lasciare di lato
+const INDIETRO = 0.25 // sul telefono in piedi, da più lontano chi sta in fondo è grande quasi come chi è davanti
+const PIU_GIU = 0.09 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
@@ -144,12 +146,16 @@ export interface Libero {
  * Su uno schermo largo si vede tutto il luogo, com'è stato composto. Su uno stretto si inquadrano i posti da far
  * vedere: con poche persone le figure sono grandi.
  */
-function scegliInquadratura(scena: Object3D, posti: Vector3[], libero: Libero): [number, number] {
+function scegliInquadratura(
+  scena: Object3D,
+  camera: Vector3,
+  posti: Vector3[],
+  libero: Libero,
+): [number, number] {
   const proporzioni = libero.largo / libero.alto
   if (proporzioni >= PROPORZIONI_STRETTE || posti.length === 0) {
     return [0, Math.tan(MathUtils.degToRad(APERTURA / 2)) * Math.max(1, PROPORZIONI / proporzioni)]
   }
-  const camera = trova(scena, 'camera').position
   const centro = trova(scena, 'centro').position
   const dritto = Math.atan2(centro.x - camera.x, camera.z - centro.z)
   let sinistra = Infinity
@@ -174,7 +180,11 @@ function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector
   const attuale = useRef<[number, number] | null>(null)
 
   useFrame((stato, passati) => {
-    const [giro, apertura] = scegliInquadratura(scena, posti, libero)
+    const inPiedi = libero.alto > libero.largo
+    const centro = trova(scena, 'centro').position
+    const daDove = trova(scena, 'camera').position.clone()
+    daDove.lerp(centro, inPiedi ? -INDIETRO : 0)
+    const [giro, apertura] = scegliInquadratura(scena, daDove, posti, libero)
     if (attuale.current === null || fermo) {
       attuale.current = [giro, apertura]
     }
@@ -184,13 +194,14 @@ function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector
     attuale.current[1] = MathUtils.damp(attuale.current[1], apertura, 4, secondi)
 
     const camera = stato.camera as PerspectiveCamera
-    camera.position.copy(trova(scena, 'camera').position)
-    const verso = trova(scena, 'centro').position.clone().sub(camera.position)
+    camera.position.copy(daDove)
+    const verso = centro.clone().sub(daDove)
     camera.lookAt(verso.applyAxisAngle(SU, -attuale.current[0]).add(camera.position))
     camera.fov = MathUtils.radToDeg(2 * Math.atan(attuale.current[1]))
     // la tela è più grande della parte libera: il luogo continua anche sotto la testata e sotto il pannello
     const { width, height } = stato.size
-    camera.setViewOffset(libero.largo, libero.alto, -libero.x, -libero.y, width, height)
+    const alto = libero.y + (inPiedi ? libero.alto * PIU_GIU : 0)
+    camera.setViewOffset(libero.largo, libero.alto, -libero.x, -alto, width, height)
     camera.updateMatrixWorld() // le scritte si posano adesso, prima del disegno
   })
   return null
@@ -548,13 +559,14 @@ interface Giretto {
  * server: ognuno vede la stessa scena senza dirsi niente. Da soli capita un minuto su tre.
  */
 function useGiretto(stanza: string, scarto: number, chi: string[]): Giretto | null {
+  const fermo = useCalma()
   const [adesso, setAdesso] = useState(() => Date.now() + scarto)
   useEffect(() => {
     const giro = setInterval(() => setAdesso(Date.now() + scarto), 2000)
     return () => clearInterval(giro)
   }, [scarto])
 
-  if (adesso % OGNI > A_SPASSO) {
+  if (fermo || adesso % OGNI > A_SPASSO) {
     return null
   }
   const caso = sorte(stanza + Math.floor(adesso / OGNI))
@@ -635,7 +647,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const { x, y } = dove.clone().project(camera)
     const aSinistra = libero.x + largo / 2
     const centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
-    let sotto = ((1 - y) / 2) * tela.height
+    let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
     let coperta = true
     while (coperta) {
       coperta = false

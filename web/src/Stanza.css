@@ -5,7 +5,7 @@
   --testa: 6.2rem; /* insegna, tempo, uscita */
   --comandi: 5.2rem;
   --lato: 26rem; /* il pannello con i suoi margini */
-  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sotto i nomi */
+  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sopra i comandi */
   position: fixed;
   inset: 0;
   isolation: isolate;
@@ -142,8 +142,7 @@
 }
 .stanza-luogo {
   position: fixed;
-  inset: 0 0 auto;
-  height: var(--luogo-fino-a, 100dvh);
+  inset: 0;
   overflow: hidden;
 }
 .stanza-luogo[role='img'] {
@@ -645,11 +644,6 @@
   .stanza[data-lato='chiuso'] {
     --palco: calc(100dvh - var(--comandi) - var(--schede));
   }
-  /* sopra le teste c'è aria: la scena sale fin dietro la seconda riga dell'insegna */
-  .stanza-palco {
-    top: calc(var(--testa) - 1.6rem);
-    height: calc(var(--palco) - var(--testa) + 1.6rem);
-  }
   .stanza-testata {
     flex-wrap: wrap;
     align-items: stretch;
@@ -831,12 +825,6 @@
 
 /* ---------- Il luogo in 3D ---------- */
 
-/* sul telefono il pannello sta sotto: il luogo si ferma dove comincia lui */
-@media (max-width: 60rem) and (min-height: 34.01rem) {
-  .stanza:has(.stanza-tela) {
-    --luogo-fino-a: var(--palco);
-  }
-}
 /* le persone sono vicine: dell'invito resta il disegno, altrimenti copre le facce */
 @media (max-width: 60rem) {
   .stanza-porta > .cartellino {
