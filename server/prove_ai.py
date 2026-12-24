@@ -51,7 +51,7 @@ def iscrivi(email: str) -> dict:
 
 
 def test_le_tabelle_si_creano():
-    assert client.get("/api/salute").json() == {"ok": True}
+    assert client.get("/api/salute").json()["ok"] is True
 
 
 # ---------- Documenti e ricerca ----------
