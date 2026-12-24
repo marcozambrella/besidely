@@ -311,27 +311,31 @@ def togli_ombra(materia, gruppo):
     return [numero, e_del_gruppo, raggio, di_passaggio, insieme, vuoto, scelta]
 
 
-def togli_la_grana(luce, normali):
-    """Ogni punto diventa la media dei vicini che guardano dalla sua parte e hanno una luce simile.
+def media_dei_vicini(luce, guida, normali, lontano):
+    """Ogni punto diventa la media dei vicini che guardano dalla sua parte e che nella guida hanno una luce simile."""
+    somma = np.zeros_like(luce)
+    pesi = np.zeros_like(guida)
+    for riga in range(-lontano, lontano + 1):
+        for colonna in range(-lontano, lontano + 1):
+            passo = (riga, colonna)
+            diversa = (np.roll(guida, passo, axis=(0, 1)) - guida) / (guida + 0.05)
+            stesso_verso = (np.roll(normali, passo, axis=(0, 1)) * normali).sum(axis=2, keepdims=True) > 0.97
+            peso = np.exp(-(diversa / 0.35) ** 2) * stesso_verso
+            somma += np.roll(luce, passo, axis=(0, 1)) * peso
+            pesi += peso
+    return np.where(pesi > 0, somma / np.maximum(pesi, 0.001), luce)
 
-    Così spariscono i puntini ma restano i bordi delle ombre. Con quattro volte i raggi il risultato è lo stesso, e
-    ci vogliono sette minuti invece di due.
+
+def togli_la_grana(luce, normali):
+    """Toglie i puntini e lascia i bordi delle ombre: con quattro volte i raggi verrebbe uguale, in molto più tempo.
+
+    La guida è la luce già un po' sfocata: con quella piena di puntini, i punti più diversi resterebbero come sono.
     """
     luce = luce.reshape(LATO_LUCE, LATO_LUCE, 3)
     normali = normali.reshape(LATO_LUCE, LATO_LUCE, 3).astype(np.float32)
     quanta = luce.mean(axis=2, keepdims=True)
-    somma = np.zeros_like(luce)
-    pesi = np.zeros_like(quanta)
-    for riga in range(-3, 4):
-        for colonna in range(-3, 4):
-            passo = (riga, colonna)
-            quanta_vicina = np.roll(quanta, passo, axis=(0, 1))
-            diversa = (quanta_vicina - quanta) / (quanta + 0.05)
-            stesso_verso = (np.roll(normali, passo, axis=(0, 1)) * normali).sum(axis=2, keepdims=True) > 0.97
-            peso = np.exp(-(diversa / 0.45) ** 2) * stesso_verso
-            somma += np.roll(luce, passo, axis=(0, 1)) * peso
-            pesi += peso
-    return np.where(pesi > 0, somma / np.maximum(pesi, 0.001), luce).reshape(-1, 3)
+    guida = media_dei_vicini(quanta, np.ones_like(quanta), normali, 2)
+    return media_dei_vicini(luce, guida, normali, 4).reshape(-1, 3)
 
 
 def cuoci_la_luce(luogo_intero, luogo):
