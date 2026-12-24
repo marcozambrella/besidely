@@ -51,9 +51,10 @@ export function chiCe(aula: Aula, io: string): string {
 
 const GIORNO = 86_400_000
 
+/** Vuoto per un'aula mai usata: scriverlo su ogni finestra nuova sarebbe solo rumore. */
 export function ultimaVolta(quando: string | null): string {
   if (quando === null) {
-    return 'Not used yet'
+    return ''
   }
   const oggi = new Date().setHours(0, 0, 0, 0)
   const allora = new Date(quando).setHours(0, 0, 0, 0)

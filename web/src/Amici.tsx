@@ -15,6 +15,7 @@ import {
 import type { Amico, PersonaVicina, Presenza } from './api.ts'
 import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
 import { indirizzoAula } from './aule.ts'
 import { useUtente } from './contesto.ts'
@@ -110,7 +111,7 @@ export default function Amici() {
           <li className="posto" key={persona.id}>
             <div className="figura">
               <span className="bandierina">Wants to be friends</span>
-              <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
+              <RitrattoVivo avatar={persona.avatar} nome={persona.soprannome} />
             </div>
             <div className="etichetta">
               <strong className="nome">{persona.soprannome}</strong>
@@ -127,12 +128,18 @@ export default function Amici() {
         ))}
 
         {(amici ?? []).map((amico) => (
-          <li className={'posto ' + amico.presenza.stato} key={amico.id}>
+          <li className={'posto seduto ' + amico.presenza.stato} key={amico.id}>
             <div className="figura">
               {amico.proposta !== null && !amico.proposta.mia && (
                 <span className="bandierina">Set your days</span>
               )}
-              <Ritratto soggetto={{ avatar: amico.avatar }} nome={amico.soprannome} />
+              <RitrattoVivo
+                avatar={amico.avatar}
+                nome={amico.soprannome}
+                seduto
+                dorme={amico.presenza.stato === 'offline'}
+                attesa={amico.presenza.stato === 'studying' ? 'scrivere' : undefined}
+              />
               <Fiamma streak={amico.streak_insieme} settimana={amico.settimana_insieme} />
             </div>
             <div className="etichetta">

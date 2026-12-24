@@ -85,6 +85,7 @@ export default function Aule() {
 
 function Vano({ aula, io }: { aula: Aula; io: string }) {
   const dentro = chiCe(aula, io)
+  const novita = dentro === '' ? ultimaVolta(aula.ultima_volta) : dentro
   let facce = altriIn(aula, io)
   if (aula.tipo === 'solo') {
     facce = aula.persone
@@ -104,7 +105,7 @@ function Vano({ aula, io }: { aula: Aula; io: string }) {
         <Link className="apri nome" to={indirizzoAula(aula.id)}>
           {nomeAula(aula, io)}
         </Link>
-        <span>{dentro === '' ? ultimaVolta(aula.ultima_volta) : dentro}</span>
+        {novita !== '' && <span>{novita}</span>}
         {aula.streak !== null && aula.streak > 0 && <Fiammella streak={aula.streak} />}
       </div>
     </li>

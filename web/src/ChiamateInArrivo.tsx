@@ -1,6 +1,6 @@
 // Gli amici che mi stanno chiamando, sopra a qualunque pagina. Si mette una volta sola, accanto alle pagine.
 import { useEffect, useRef } from 'react'
-import { Ritratto } from './Ritratto.tsx'
+import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { suona, useInviti } from './chiamate.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import './ChiamateInArrivo.css'
@@ -53,7 +53,7 @@ export function ChiamateInArrivo({ suAccetta }: { suAccetta: (codice: string) =>
       <div role="alert">
         {inviti.map((invito) => (
           <div key={invito.codice} className="cartellino">
-            <Ritratto soggetto={{ avatar: invito.da.avatar }} nome={invito.da.soprannome} />
+            <RitrattoVivo avatar={invito.da.avatar} nome={invito.da.soprannome} />
             <div>
               <p>
                 <strong>{invito.da.soprannome} is calling you</strong>
