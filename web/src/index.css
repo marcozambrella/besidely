@@ -69,17 +69,32 @@
   width: 0;
   height: 0;
 }
-:root[data-filtro='protan']:not(:has([data-video])),
-:root[data-filtro='protan'] dialog {
-  filter: url('#filtro-protan');
+:root[data-filtro='protan'] {
+  --filtro: url('#filtro-protan');
 }
-:root[data-filtro='deutan']:not(:has([data-video])),
-:root[data-filtro='deutan'] dialog {
-  filter: url('#filtro-deutan');
+:root[data-filtro='deutan'] {
+  --filtro: url('#filtro-deutan');
 }
-:root[data-filtro='tritan']:not(:has([data-video])),
-:root[data-filtro='tritan'] dialog {
-  filter: url('#filtro-tritan');
+:root[data-filtro='tritan'] {
+  --filtro: url('#filtro-tritan');
+}
+:root:not(:has([data-video])),
+dialog {
+  filter: var(--filtro, none);
+}
+/* Firefox non sa filtrare tutta la pagina con un disegno: lì il filtro sta su un velo sopra a tutto */
+@supports (-moz-appearance: none) {
+  :root:not(:has([data-video])) {
+    filter: none;
+  }
+  :root:not([data-filtro='no'], :has([data-video])) body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    backdrop-filter: var(--filtro);
+  }
 }
 
 *,
