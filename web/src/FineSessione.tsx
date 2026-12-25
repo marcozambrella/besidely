@@ -80,7 +80,7 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
   }, [])
 
   return (
-    <div className="scena palco premio" data-luogo={luogo}>
+    <div className="scena palco fine-sessione" data-luogo={luogo}>
       <Panorama luogo={luogo} />
       <header className="testata">
         <div className="insegna">
@@ -141,7 +141,7 @@ function FotoDiGruppo(props: { persone: PersonaStanza[]; io: string; festeggiano
     inPiedi.push(chi)
     largo = Math.max(largo, Math.abs(posto.x) * 2 + 1.3)
     if (posto.dietro) {
-      alto = 2.95
+      alto = 3.2 // sopra le teste di dietro ci sta anche il nome
     }
   }
 
@@ -281,16 +281,29 @@ function DellAula({ aula }: { aula: Aula }) {
   )
 }
 
-/** Le fiamme cresciute oggi con chi era nella stanza. */
+/** Le fiamme cresciute oggi con chi era nella stanza: una riga sola, se no in sei l'elenco non finisce più. */
 function ConGliAmici({ progressi, persone }: { progressi: Progressi; persone: PersonaStanza[] }) {
   const cerano = persone.map((persona) => persona.id)
   const cresciute = progressi.streak_amici.filter((amico) => amico.fatta_oggi && cerano.includes(amico.id))
-  return cresciute.map((amico) => (
+  if (cresciute.length === 0) {
+    return null
+  }
+  const primo = cresciute[0]
+  if (cresciute.length === 1) {
+    return (
+      <Avuto
+        figura={<Fiamma streak={primo.streak} settimana={primo.settimana} />}
+        cosa={'You and ' + primo.soprannome}
+        dettaglio={primo.streak + ' day streak together'}
+      />
+    )
+  }
+  const giorni = cresciute.map((amico) => amico.soprannome + ' ' + quanti(amico.streak, 'day', 'days'))
+  return (
     <Avuto
-      key={amico.id}
-      figura={<Fiamma streak={amico.streak} settimana={amico.settimana} />}
-      cosa={'You and ' + amico.soprannome}
-      dettaglio={amico.streak + ' day streak together'}
+      figura={<Fiammella streak={primo.streak} />}
+      cosa={cresciute.length + ' flames with friends grew'}
+      dettaglio={giorni.join(', ')}
     />
-  ))
+  )
 }
