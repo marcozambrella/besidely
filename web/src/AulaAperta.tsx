@@ -204,9 +204,11 @@ function Avvio({ aula }: { aula: Aula }) {
             {errore}
           </p>
         )}
-        <button className="bottone" disabled={invio}>
-          {bottone}
-        </button>
+        <div className="comincia">
+          <button className="bottone" disabled={invio}>
+            {bottone}
+          </button>
+        </div>
         <Oggetti aula={aula} />
       </form>
       {dentro === '' && <Consigliere scegli={setModalita} />}

@@ -372,8 +372,8 @@ p.nome-luogo {
   align-content: start;
   gap: 1.1rem;
 }
-.inizio > .bottone {
-  justify-self: stretch;
+.comincia {
+  display: grid;
 }
 .di-questa-aula {
   padding-top: 0.9rem;
@@ -420,33 +420,34 @@ p.nome-luogo {
   }
   /* una riga sola che si scorre di lato: così sotto si vede già il pulsante per cominciare */
   .arnesi {
-    --sale: 4.2rem;
+    --sale: 4.6rem;
     display: flex;
     min-width: 0;
-    padding: 1rem 0.6rem 0.8rem; /* sopra: chi è scelto si alza, e fuori da qui verrebbe tagliato */
+    padding: 1.4rem 0.6rem 0.8rem; /* sopra: chi è scelto si alza, e fuori da qui verrebbe tagliato */
     overflow-x: auto;
     scroll-behavior: smooth;
     scrollbar-width: none;
   }
   .arnesi label {
-    flex: 0 0 6.2rem; /* la quarta si vede a metà: si capisce che ce ne sono altre */
+    flex: 0 0 auto;
+    min-width: 6.2rem; /* la quarta si vede a metà: si capisce che ce ne sono altre */
+    white-space: nowrap;
   }
   .arnesi img {
     width: 4.8rem;
   }
-  /* il pulsante per cominciare è sempre in vista, appena sopra alla navigazione */
-  .inizio > .bottone {
+  /* il pulsante per cominciare è sempre in vista, appena sopra alla navigazione. Il resto del foglio gli scorre sotto */
+  .comincia {
     position: sticky;
-    bottom: calc(5rem + env(safe-area-inset-bottom));
+    bottom: calc(4rem + env(safe-area-inset-bottom));
     z-index: 1;
+    margin: -0.6rem -1.4rem;
+    padding: 0.6rem 1.4rem 0.8rem;
+    background: var(--carta);
+    box-shadow: 0 -0.5rem 0.5rem var(--carta);
   }
-  .inizio > .bottone:not(:focus-visible, :active) {
-    box-shadow:
-      0 0.28rem 0 var(--sotto),
-      0 0 0 0.6rem var(--carta); /* le scelte che ci scorrono sotto non lo toccano */
-  }
-  .scena:has(.cerchietto) .inizio > .bottone {
-    margin-right: 2.2rem; /* accanto c'è la faccina */
+  .scena:has(.cerchietto) .comincia {
+    padding-right: 3.6rem; /* accanto c'è la faccina */
   }
 }
 /* con il mouse una riga si scorre dalla sua barra */
