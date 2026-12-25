@@ -89,7 +89,12 @@ services:
       - path: /assets/*
         name: Cache-Control
         value: public, max-age=31536000, immutable
-      # questi invece tengono il nome anche quando cambiano: un giorno basta a non riscaricarli a ogni visita
+      # gli esempi della demo li legge il codice: vecchi con il codice nuovo la romperebbero, si ricontrollano ogni volta
+      - path: /esempio/*
+        name: Cache-Control
+        value: no-cache
+      # questi invece tengono il nome anche quando cambiano: un giorno basta a non riscaricarli a ogni visita.
+      # I modelli hanno in più la versione nell'indirizzo (vite.config.ts); gli altri sono immagini, suoni e caratteri
       - path: /modelli/*
         name: Cache-Control
         value: public, max-age=86400

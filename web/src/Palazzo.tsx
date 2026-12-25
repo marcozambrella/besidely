@@ -3,7 +3,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { useLocation } from 'react-router'
 import { Riparo } from './Pezzi.tsx'
-import { useCalma, useStretto, useTranquillo } from './schermo.ts'
+import { useCalma, useInPiedi, useTranquillo } from './schermo.ts'
 import './Palazzo.css'
 
 const Palazzo3D = lazy(() => import('./Palazzo3D.tsx'))
@@ -66,9 +66,9 @@ export function Palazzo() {
 
 /** La vista ferma. Sotto resta quella di prima, così cambiando si passa dall'una all'altra in dissolvenza. */
 function Immagine({ vista }: { vista: string }) {
-  const stretto = useStretto()
+  const inPiedi = useInPiedi()
   const [prima, setPrima] = useState(vista)
-  const formato = stretto ? '-stretta' : ''
+  const formato = inPiedi ? '-stretta' : ''
   return (
     <>
       <img src={'/palazzo/' + prima + formato + '.webp'} alt="" />
