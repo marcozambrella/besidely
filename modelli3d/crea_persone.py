@@ -49,7 +49,7 @@ COLORI = {
 
 # quanto è lucido ogni materiale (0 = specchio, 1 = gesso). Le stoffe, che non sono qui, sono opache
 RUVIDITA = {
-    "pelle": 0.42, "capelli": 0.46, "occhi": 0.16, "iride": 0.2, "bianco_occhi": 0.25, "luce_occhi": 0.3, "gomma": 0.5,
+    "pelle": 0.5, "capelli": 0.46, "occhi": 0.45, "iride": 0.2, "bianco_occhi": 0.25, "luce_occhi": 0.3, "gomma": 0.5,
     "suola": 0.7, "metallo": 0.28, "bocca": 0.5, "lingua": 0.4, "denti": 0.35, "scarpe": 0.62,
 }
 
@@ -251,7 +251,7 @@ def nasi(albero):
     largo = [ellissoide((0, -0.004, 0.004), (0.036, 0.036, 0.031), 14, 8)]
     for lato in (1, -1):
         largo.append(ellissoide((lato * 0.031, 0.004, -0.007), (0.025, 0.025, 0.021), 10, 7))
-    insu = [tubo([(0, 0.02, 0.055), (0, 0.004, 0.02), (0, -0.018, -0.006)], [0.013, 0.018, 0.027], 10, 2)]
+    insu = [tubo([(0, 0.022, 0.038), (0, 0.004, 0.016), (0, -0.014, -0.002)], [0.016, 0.022, 0.029], 10, 2)]
     pronti = {}
     for nome, forme in (("naso_bottone", bottone), ("naso_largo", largo), ("naso_insu", insu)):
         pronti[nome] = base.appoggia(albero, fondi(forme, 150, 0.0055, 5), 0, -0.095, 0.006)
@@ -395,20 +395,20 @@ def iride_e_luci(albero, x, z, largo, alto, fuori):
 
 def occhio_tondo(albero, lato):
     """Grande e tondo, senza bianco: quello di sempre, con dentro il colore."""
-    return iride_e_luci(albero, lato * 0.137, ALTEZZA_OCCHI, 0.046, 0.06, 0.0)
+    return iride_e_luci(albero, lato * 0.137, ALTEZZA_OCCHI, 0.049, 0.064, 0.0)
 
 
 def occhio_dolce(albero, lato):
     """Alto, con tre ciglia."""
     x = lato * 0.137
     forme = iride_e_luci(albero, x, ALTEZZA_OCCHI, 0.047, 0.063, 0.0)
-    for gradi, lungo in ((22, 0.032), (44, 0.034), (66, 0.028)):
+    for gradi, lungo in ((24, 0.026), (46, 0.026), (68, 0.02)):
         angolo = math.radians(gradi)
         dal_centro = lato * 0.0445 * math.cos(angolo)
         in_alto = 0.06 * math.sin(angolo)
         verso = angolo * 0.75
         forme.append((ciglio(albero, x + dal_centro, ALTEZZA_OCCHI + in_alto, lato * lungo * math.cos(verso),
-                             lungo * math.sin(verso), 0.0075), "occhi"))
+                             lungo * math.sin(verso), 0.006), "occhi"))
     return forme
 
 
@@ -436,12 +436,12 @@ def occhio_calmo(albero, lato):
     forme = iride_e_luci(albero, x, z, 0.05, 0.056, 0.0)
     palpebra = []
     for dx, dz in cerchio(0.056, 0.063, 24):
-        palpebra.append((dx, max(dz, 0.021 + 0.071 * lato * dx)))
+        palpebra.append((dx, max(dz, 0.029 + 0.071 * lato * dx)))
     forme.append((disco(albero, x, z, palpebra, 0.009, 0.007), "pelle"))
     bordo = []
     for passo in range(5):
         dx = -0.053 + 0.0265 * passo
-        bordo.append((x + dx, z + 0.021 + 0.071 * lato * dx))
+        bordo.append((x + dx, z + 0.029 + 0.071 * lato * dx))
     forme.append((riga(albero, bordo, 0.013, [0.0045, 0.0065, 0.007, 0.0065, 0.0045]), "occhi"))
     return forme
 
@@ -554,7 +554,7 @@ def ciuffo():
 
 def lunghi():
     """Mossi fin sotto le spalle, con la riga di lato e due ciocche davanti."""
-    dietro = scatola_morbida((0, 0.13, -0.16), (0.33, 0.17, 0.25), 0.9, 3)
+    dietro = scatola_morbida((0, 0.12, -0.17), (0.37, 0.2, 0.24), 0.85, 3)
     parti = [(fondi([guscio(0.034, davanti=46, tempia=24, orecchio=-14, dietro=-55), dietro], 520), 0.55)]
     # dalla riga verso i lati e in giù
     for lato, quante in ((1, 8), (-1, 7)):
@@ -564,14 +564,17 @@ def lunghi():
             onda = 0.022 * (-1) ** passo
             fondo = -0.4 - 0.05 * math.sin(quota * 3.1)
             fianco = punto_testa(direzione_da_gradi(giro, -16), 0.05)
+            # sotto le orecchie vanno dietro le spalle: davanti restano libere per alzare il braccio
+            in_mezzo = max(fianco.y, 0.05)
+            dietro_spalla = max(fianco.y, 0.15)
             punti = [punto_testa(direzione_da_gradi(-14 + lato * (4 + 18 * quota), 66 + 18 * quota), 0.018),
                      punto_testa(direzione_da_gradi(lato * (30 + 110 * quota), 42), 0.045),
                      punto_testa(direzione_da_gradi(giro, 6), 0.052),
-                     (fianco.x * 1.02, fianco.y + onda, -0.2),
-                     (fianco.x, fianco.y + 0.02 - onda, (fondo - 0.2) / 2),
-                     (fianco.x * 0.9, fianco.y + 0.02 + onda * 0.6, fondo)]
-            larghi = [0.03, 0.068, 0.078, 0.07, 0.062, 0.006]
-            parti.append((nastro(punti, larghi, 0.036), varia(len(parti))))
+                     (fianco.x * 0.94, in_mezzo + onda, -0.2),
+                     (fianco.x * 0.82, dietro_spalla + 0.02 - onda, (fondo - 0.2) / 2),
+                     (fianco.x * 0.76, dietro_spalla + 0.02 + onda * 0.6, fondo)]
+            larghi = [0.03, 0.074, 0.088, 0.086, 0.08, 0.03]
+            parti.append((nastro(punti, larghi, 0.03), varia(len(parti))))
     # due ciocche davanti, che incorniciano il viso
     tappe = [(-14, 64, 0.02), (14, 47, 0.05), (42, 30, 0.048), (62, 4, 0.045), (66, -24, 0.03)]
     parti.append((ciocca(tappe, [0.03, 0.06, 0.055, 0.04, 0.004], 0.03), 1.0))
@@ -587,45 +590,44 @@ def ricciolo(centro, fuori, grande, verso):
     b = asse.cross(a)
     punti = []
     for passo in range(9):
-        angolo = verso * passo * math.radians(62)
-        largo = grande * (1 - 0.085 * passo) * 0.62
-        punti.append(Vector(centro) + (a * math.cos(angolo) + b * math.sin(angolo)) * largo + asse * grande * 0.1 * passo)
-    return tubo(punti, [grande * 0.36] * 9, 8, 1)
+        angolo = verso * passo * math.radians(58)
+        largo = grande * (1 - 0.095 * passo) * 0.72
+        punti.append(Vector(centro) + (a * math.cos(angolo) + b * math.sin(angolo)) * largo + asse * grande * 0.085 * passo)
+    return tubo(punti, [grande * 0.33] * 9, 6, 1)
 
 
 def ricci():
     """Una nuvola di riccioli, ognuno arrotolato su sé stesso."""
-    forme = [guscio(0.06, davanti=40, tempia=26, orecchio=6, dietro=-34, sfuma=36)]
-    for indice in range(58):
-        altezza = math.degrees(math.asin(1 - 1.6 * (indice + 0.5) / 58))
+    parti = [(fondi([guscio(0.075, davanti=42, tempia=28, orecchio=8, dietro=-32, sfuma=30)], 420), 0.5)]
+    for indice in range(62):
+        altezza = math.degrees(math.asin(1 - 1.62 * (indice + 0.5) / 62))
         giro = (indice * 137.5) % 360 - 180
-        dal_bordo = altezza - base.altezza_attaccatura(giro, 40, 30, 12, -28)
+        dal_bordo = altezza - base.altezza_attaccatura(giro, 41, 30, 12, -29)
         if dal_bordo < 0:
             continue
         pieno = min(1, dal_bordo / 40)
         direzione = direzione_da_gradi(giro, altezza)
-        centro = punto_testa(direzione, 0.036 + 0.05 * pieno)
-        forme.append(ricciolo(centro, direzione, 0.074 + 0.022 * pieno, (-1) ** indice))
-    return [(fondi(forme, 3000, 0.0095, 2), 1.0)]
+        centro = punto_testa(direzione, 0.04 + 0.05 * pieno)
+        parti.append((ricciolo(centro, direzione, 0.084 + 0.022 * pieno, (-1) ** indice), varia(indice)))
+    return parti
 
 
 def rasati():
     """Rasati ai lati, sopra treccine corte attorcigliate."""
     parti = [(fondi([guscio(0.012, davanti=38, tempia=30, orecchio=6, dietro=-32, sfuma=46)], 420, 0.012, 3), 0.8),
              (fondi([guscio(0.036, davanti=43, tempia=46, orecchio=48, dietro=34, sfuma=12)], 260, 0.012, 3), 0.6)]
-    for fila in range(5):
-        for passo in range(8):
-            numero = fila * 8 + passo
-            x = -0.2 + 0.1 * fila
-            y = -0.22 + 0.075 * passo + 0.03 * (fila % 2)
+    for fila in range(8):
+        for passo in range(9):
+            numero = fila * 9 + passo
+            x = -0.214 + 0.061 * fila
+            y = -0.24 + 0.064 * passo + 0.03 * (fila % 2)
             pelle = punto_testa(Vector((x, y, 0.3)), 0.012)
-            if pelle.z < 0.2:
+            if pelle.z < 0.215:
                 continue
-            cade = Vector((0.03 * math.sin(numero * 2.4) + x * 0.35, -0.055 + 0.03 * math.cos(numero * 1.7), 0))
-            punti = [pelle, pelle + Vector((0, 0, 0.055)) + cade * 0.3, pelle + Vector((0, 0, 0.088)) + cade,
-                     pelle + Vector((0, 0, 0.062)) + cade * 1.9]
-            forma = nastro(punti, [0.03, 0.036, 0.034, 0.008], 0.033, 2, 7, (0, 0, -0.3))
-            parti.append((forma, varia(numero)))
+            cade = Vector((0.016 * math.sin(numero * 2.4) + x * 0.2, -0.02 + 0.016 * math.cos(numero * 1.7), 0))
+            su = 0.052 + 0.016 * math.sin(numero * 3.1)
+            punti = [pelle, pelle + Vector((0, 0, su * 0.6)) + cade * 0.4, pelle + Vector((0, 0, su)) + cade * 1.3]
+            parti.append((tubo(punti, [0.029, 0.031, 0.026], 6, 1), varia(numero)))
     return parti
 
 
@@ -636,45 +638,44 @@ def codini():
         for passo in range(6):
             quota = passo / 5
             giro = lato * (6 + 172 * quota)
-            altezza = 41 - 34 * math.sin(quota * math.pi * 0.62) - 28 * quota ** 3
-            inizio = punto_testa(direzione_da_gradi(giro, altezza), 0.008)
+            altezza = 46 - 36 * math.sin(quota * math.pi * 0.62) - 28 * quota ** 3
+            inizio = punto_testa(direzione_da_gradi(giro, altezza), 0.004)
             a_meta = direzione_da_gradi(giro + (lato * 84 - giro) * 0.42, altezza + (46 - altezza) * 0.55)
             meta = punto_testa(a_meta, 0.024)
             fine = punto_testa(direzione_da_gradi(lato * 82, 46), 0.03)
-            parti.append((nastro([inizio, meta, fine], [0.02, 0.05, 0.04], 0.022, 5), varia(len(parti))))
+            parti.append((nastro([inizio, meta, fine], [0.012, 0.05, 0.04], 0.018, 5), varia(len(parti))))
         verso = Vector((lato * 0.275, 0.03, 0.3))
         girato = Matrix.Translation(verso * 0.87) @ verso.normalized().to_track_quat("Z", "Y").to_matrix().to_4x4()
         parti.append((sposta(ciambella((0, 0, 0), 0.062, 0.062, 0.022, 16, 7), girato), 0.7))
         centro = Vector((lato * 0.29, 0.03, 0.33))
-        forme = [ellissoide(centro, (0.105, 0.105, 0.105), 16, 10)]
-        for indice in range(20):
-            alto = math.degrees(math.asin(1 - 2 * (indice + 0.5) / 20))
+        parti.append((ellissoide(centro, (0.1, 0.1, 0.1), 12, 8), 0.5))
+        for indice in range(18):
+            alto = math.degrees(math.asin(1 - 2 * (indice + 0.5) / 18))
             direzione = direzione_da_gradi(indice * 137.5, alto)
-            forme.append(ricciolo(centro + direzione * 0.098, direzione, 0.058, (-1) ** indice))
-        parti.append((fondi(forme, 1050, 0.0085, 2), 1.0))
+            parti.append((ricciolo(centro + direzione * 0.092, direzione, 0.066, (-1) ** indice), varia(indice)))
     return parti
 
 
 def velo():
     """Hijab: la stoffa fa le pieghe attorno al viso, si incrocia sotto il mento e scende su una spalla."""
-    sotto = ellissoide((0, 0.01, -0.33), (0.255, 0.235, 0.13), 24, 14)
+    sotto = ellissoide((0, 0.01, -0.33), (0.215, 0.225, 0.13), 24, 14)
     parti = [(fondi([guscio(0.046, foro=47), sotto], 900, lisciate=8), 1.0)]
     # le pieghe partono da sotto il mento e risalgono attorno al viso
     asse = Vector((0, -1, -0.12)).normalized()
     fianco = Vector((1, 0, 0))
-    alto = fianco.cross(asse)
+    alto = asse.cross(fianco)    # verso il mento: le punte delle pieghe finiscono lì, sotto il lembo
     for apre, fuori, grosso in ((48, 0.05, 0.026), (59, 0.056, 0.028), (72, 0.052, 0.024)):
         largo = math.radians(apre)
         punti = []
         for passo in range(13):
-            angolo = math.radians(-150 + 25 * passo)
-            attorno = fianco * math.sin(angolo) + alto * math.cos(angolo)
+            angolo = math.radians(-168 + 28 * passo)
+            attorno = fianco * math.sin(angolo) - alto * math.cos(angolo)
             punti.append(punto_testa(asse * math.cos(largo) + attorno * math.sin(largo), fuori))
         parti.append((nastro(punti, [0.01] + [grosso] * 11 + [0.01], 0.017, 2), 1.0))
     # il lembo davanti, con le sue pieghe
     for sopra, in_giu in ((0.0, 0.0), (0.045, -0.03), (0.088, -0.062)):
-        punti = [(0.235, -0.09, -0.2 - sopra), (0.12, -0.235, -0.31 - sopra), (-0.05, -0.262, -0.38 - sopra * 0.8),
-                 (-0.17, -0.2, -0.45 + in_giu * 0.4), (-0.215, -0.12, -0.55 + in_giu)]
+        punti = [(-0.215, -0.09, -0.2 - sopra), (-0.12, -0.235, -0.31 - sopra), (0.05, -0.262, -0.38 - sopra * 0.8),
+                 (0.17, -0.2, -0.45 + in_giu * 0.4), (0.215, -0.12, -0.55 + in_giu)]
         parti.append((nastro(punti, [0.02, 0.05, 0.055, 0.052, 0.03], 0.03, 4, 8, (0, 0, -0.4)), 1.0))
     return parti
 
@@ -708,7 +709,7 @@ def crea_chioma(nome):
 
 def torso(colore):
     """Il corpo della maglia. Tutte hanno questa sagoma: sciarpe, camici e zaini ci stanno sopra."""
-    return tornio(PROFILO_TORACE, 28, 1, 2.3, 0.84), colore
+    return tornio(PROFILO_TORACE, 32, 1, 2.3, 0.84), colore
 
 
 def girocollo(colore, grosso=0.03, alto=0.482):

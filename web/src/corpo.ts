@@ -17,6 +17,7 @@ const SOPRA_LA_SEDIA = 0.1 // da seduti, dal centro del bacino alla sedia
 export const SEDUTA_NORMALE = ANCHE - SOPRA_LA_SEDIA // sedendosi a questa altezza il bacino non sale e non scende
 const SEDUTA_ALTA = 0.36 // da qui in su gli stinchi pendono dal bordo; più in basso i piedi stanno sul cuscino
 const PALMO = new Vector3(0, -0.062, 0.012) // dal polso al centro della mano
+const TESTA_NUDA = 0.36 // mezza larghezza della testa, orecchie comprese
 const LARGO_BRACCIO = 0.07 // quanto spazio serve tra il braccio e i capelli
 const BOCCHE = ['chiusa', 'aperta', 'tonda', 'dritta', 'triste', 'incerta', 'lingua']
 
@@ -71,12 +72,12 @@ export function misuraTesta(pezzi: Pezzi) {
 }
 
 /** Se la mano finirebbe dentro la testa o dentro la pancia, la porta sulla superficie. */
-function tieniFuori(mano: Vector3, testa: Object3D) {
+function tieniFuori(mano: Vector3, testa: Object3D, inPiu = 0) {
   // la testa: 0.3 sopra il collo c'è il suo centro. Le misure hanno già dentro lo spessore della mano
   const grande = testa.scale.x
   const centro = new Vector3(0, 0.3 * grande, 0).applyQuaternion(testa.quaternion).add(testa.position)
   const dallaTesta = mano.clone().sub(centro).applyQuaternion(testa.quaternion.clone().invert())
-  const quanto = lontananza(dallaTesta, 0.425 * grande, 0.4 * grande, 0.385 * grande)
+  const quanto = lontananza(dallaTesta, 0.425 * grande + inPiu, 0.4 * grande + inPiu, 0.385 * grande + inPiu)
   if (quanto < 1) {
     dallaTesta.divideScalar(Math.max(0.1, quanto)).applyQuaternion(testa.quaternion)
     mano.copy(dallaTesta.add(centro))
@@ -125,16 +126,28 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre, sch
   const alta = MathUtils.smoothstep(dove[1], 0.45, 0.85)
   braccio.position.copy(braccio.userData.riposo)
   braccio.position.x += parte * 0.012 * alta
-  braccio.position.y = braccio.position.y * schiaccia + 0.07 * alta
+  braccio.position.y = braccio.position.y * schiaccia + 0.09 * alta
   // chi alza la mano di fianco alla testa la tiene fuori dai capelli; chi se la gratta no
   const accanto = alta * MathUtils.smoothstep(dove[0], 0.36, 0.46)
   const manca = pezzi.testa.userData.largo + LARGO_BRACCIO - Math.abs(meta.x)
   meta.x += parte * Math.max(0, manca) * accanto
-  meta.sub(braccio.position)
-
-  // il gomito: in basso e in fuori con la mano davanti, tutto in fuori con la mano in alto
-  const piega = new Vector3((0.75 + 0.6 * accanto) * parte, -0.6 + 0.3 * accanto, -0.3 + 0.3 * accanto)
-  const gomito = trovaGomito(meta, omero.length(), allaMano.length(), piega)
+  meta.z += 0.5 * Math.max(0, manca) * accanto // e un po' davanti, se no chi guarda vede solo i capelli
+  // Il gomito: in basso e in fuori con la mano davanti, tutto in fuori con la mano in alto.
+  // Il braccio non si allunga: se mano e avambraccio non ci stanno, la mano va nel punto libero più vicino.
+  const piega = new Vector3((0.75 + 0.6 * accanto) * parte, -0.6 + 0.3 * accanto, -0.3 + 0.55 * accanto)
+  const folti = MathUtils.clamp(pezzi.testa.userData.largo_basso - TESTA_NUDA, 0, 0.1) // velo e capelli lunghi
+  let gomito = new Vector3()
+  for (let volta = 0; volta < 5; volta++) {
+    tieniFuori(meta, pezzi.testa)
+    meta.sub(braccio.position)
+    gomito = trovaGomito(meta, omero.length(), allaMano.length(), piega.clone())
+    const aMeta = gomito.clone().lerp(meta, 0.35).add(braccio.position) // a metà avambraccio
+    const libero = aMeta.clone()
+    tieniFuori(libero, pezzi.testa, folti)
+    if (volta < 4) {
+      meta.add(braccio.position).addScaledVector(libero.sub(aMeta), 1.6)
+    }
+  }
   const verso = meta.sub(gomito)
   braccio.quaternion.setFromUnitVectors(GIU, gomito.normalize())
   verso.applyQuaternion(braccio.quaternion.clone().invert()).normalize()
@@ -165,8 +178,8 @@ function cavigliaSeduta(avanti: number, parte: number, pendono: boolean, modo: G
     if (modo === 'aperte') fuori = 0.045
     if (modo === 'una_avanti' && parte > 0) stinco += 26
     if (modo === 'incrociate') {
-      fuori = -0.135
-      stinco += parte > 0 ? 22 : 4 // una davanti all'altra
+      fuori = -0.15
+      stinco += parte > 0 ? 30 : 0 // una davanti all'altra
     }
     const coscia = gradi(88 + calcio * 0.3)
     return new Vector3(

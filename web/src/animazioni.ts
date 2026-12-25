@@ -150,8 +150,8 @@ export const IN_PIEDI: Figura = {
   seduto: 0,
   busto: [0, 0, 0],
   testa: [0, 0, 0],
-  mano_sx: [0.3, 0.08, 0.08],
-  mano_dx: [0.3, 0.08, 0.08],
+  mano_sx: [0.285, -0.06, 0.05],
+  mano_dx: [0.285, -0.06, 0.05],
   polso_sx: [0, 0, 0],
   polso_dx: [0, 0, 0],
   cosa: [0, 0, 0],
@@ -299,6 +299,25 @@ export const ADDORMENTATO: Figura = {
   cose: ['zeta'],
 }
 
+// ---------- Quello che si chiede da fuori ----------
+
+export type Gesto = 'saluta' | 'spiega' | 'festeggia'
+
+export const GESTI: Record<Gesto, Partial<Figura>> = {
+  saluta: { mano_dx: [0.62, 0.68, 0.2], busto: [0, 6, 0], testa: [0, 8, 0], viso: 'felice' },
+  spiega: { mano_dx: [0.62, 0.56, 0.16], mano_sx: [0.24, 0.26, 0.32], testa: [0, 4, -8] },
+  festeggia: { mano_dx: [0.62, 0.74, 0.12], mano_sx: [0.62, 0.74, 0.12], testa: [-6, 0, 0], viso: 'felice' },
+}
+
+export const MANO_ALZATA: Partial<Figura> = {
+  mano_dx: [0.52, 0.82, 0.1], // le braccia sono corte: si alza la spalla e si piega il busto, non si allunga
+  polso_dx: [0, 0, 70], // il palmo verso chi guarda
+  busto: [0, 14, 0],
+  testa: [0, 10, 0],
+  schiaccia: 1.05,
+  viso: 'curioso',
+}
+
 // ---------- Camminare ----------
 
 export const PASSO = 0.36 // metri: le gambe sono corte
@@ -314,8 +333,8 @@ export function camminando(fase: number, quanto: number): Figura {
     testa: [-3 * quanto, Math.cos(fase) * -4 * quanto, onda * 7],
     gamba_sx: [onda * 34, 0, 1 - 0.16 * quanto * Math.max(0, avanti)],
     gamba_dx: [-onda * 34, 0, 1 - 0.16 * quanto * Math.max(0, -avanti)],
-    mano_sx: [0.31, 0.12 + 0.05 * Math.abs(onda), 0.08 - onda * 0.26],
-    mano_dx: [0.31, 0.12 + 0.05 * Math.abs(onda), 0.08 + onda * 0.26],
+    mano_sx: [0.29, -0.045 + 0.06 * Math.abs(onda), 0.05 - onda * 0.24],
+    mano_dx: [0.29, -0.045 + 0.06 * Math.abs(onda), 0.05 + onda * 0.24],
   }
 }
 

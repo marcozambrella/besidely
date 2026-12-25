@@ -20,6 +20,7 @@ export const CAPELLI: Record<string, string> = {
   lunghi: 'Long',
   codini: 'Puffs',
   raccolti: 'Bun',
+  rasati: 'Fade',
   velo: 'Hijab',
 }
 
