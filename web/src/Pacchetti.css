@@ -47,6 +47,7 @@
   margin: 0 -1rem 2.9rem -0.8rem;
   object-fit: contain;
   object-position: bottom;
+  pointer-events: none; /* sugli schermi bassi il vuoto sopra di lui copriva "Go fishing" */
   transform-origin: 50% 90%;
   animation: russa 4.2s ease-in-out infinite;
 }
