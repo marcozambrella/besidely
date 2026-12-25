@@ -14,6 +14,11 @@ export interface Ostacolo extends Punto {
   fondo: number
 }
 
+/** Da dove si guarda la scena: y è quanto sta in alto. */
+export interface Occhio extends Punto {
+  y: number
+}
+
 const LATO = 0.2 // di un quadretto
 const SINISTRA = -4.1
 const DIETRO = -2.1
@@ -23,6 +28,10 @@ const CORPO = 0.22 // mezza larghezza di chi passa
 const PASSO_STRETTO = 4 // vicino a un mobile un metro ne vale quattro: ci si passa solo se conviene
 // dentro un mobile non è vietato ma quasi: chi si alza dal letto parte da lì, e deve poterne uscire
 const PASSO_ATTRAVERSO = 60
+const PASSO_DAVANTI = 10 // davanti alla faccia di qualcuno: meglio fare il giro largo
+const TESTA = 1.6 // metri da terra: la cima dei capelli. In piedi e seduti è quasi alla stessa altezza
+const MENTO = 0.6
+const LARGO_FASCIA = 1.5 // metri: di meno, le due teste si toccano. Misure prese contando i pixel di sei persone
 
 function dentro(punto: Punto, ostacolo: Ostacolo, margine: number): boolean {
   const dx = punto.x - ostacolo.x
@@ -38,26 +47,40 @@ export function occupato(punto: Punto, ostacoli: Ostacolo[]): boolean {
   return ostacoli.some((ostacolo) => dentro(punto, ostacolo, 0))
 }
 
-function costo(punto: Punto, ostacoli: Ostacolo[]): number {
-  let quanto = 1
+/**
+ * La fascia di pavimento davanti a una persona, verso chi guarda: chi ci sta le copre la faccia. Non è infinita:
+ * l'occhio sta in alto, e più in là la faccia si vede sopra la testa di chi passa.
+ */
+export function davantiA(persona: Punto, occhio: Occhio): Ostacolo {
+  const dx = occhio.x - persona.x
+  const dz = occhio.z - persona.z
+  const distanza = Math.hypot(dx, dz)
+  const fondo = (distanza * (TESTA - MENTO)) / (occhio.y - MENTO)
+  const x = persona.x + ((dx / distanza) * fondo) / 2
+  const z = persona.z + ((dz / distanza) * fondo) / 2
+  return { x, z, giro: Math.atan2(dx, dz), largo: LARGO_FASCIA, fondo }
+}
+
+function costo(punto: Punto, ostacoli: Ostacolo[], fasce: Ostacolo[]): number {
+  let quanto = occupato(punto, fasce) ? PASSO_DAVANTI : 1
   for (const ostacolo of ostacoli) {
     if (dentro(punto, ostacolo, 0)) {
       return PASSO_ATTRAVERSO
     }
     if (dentro(punto, ostacolo, CORPO)) {
-      quanto = PASSO_STRETTO
+      quanto = Math.max(quanto, PASSO_STRETTO)
     }
   }
   return quanto
 }
 
-function costoDritto(da: Punto, a: Punto, ostacoli: Ostacolo[]): number {
+function costoDritto(da: Punto, a: Punto, ostacoli: Ostacolo[], fasce: Ostacolo[]): number {
   const lungo = Math.hypot(a.x - da.x, a.z - da.z)
   const prove = Math.max(1, Math.ceil(lungo / 0.07))
   let somma = 0
   for (let i = 0; i < prove; i++) {
     const quota = (i + 0.5) / prove
-    somma += costo({ x: da.x + (a.x - da.x) * quota, z: da.z + (a.z - da.z) * quota }, ostacoli)
+    somma += costo({ x: da.x + (a.x - da.x) * quota, z: da.z + (a.z - da.z) * quota }, ostacoli, fasce)
   }
   return (somma / prove) * lungo
 }
@@ -103,7 +126,7 @@ function quadrettoLibero(punto: Punto, ostacoli: Ostacolo[]): number {
 }
 
 /** I quadretti da attraversare, dal primo all'ultimo: l'algoritmo di Dijkstra. */
-function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[] {
+function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[], fasce: Ostacolo[]): number[] {
   const speso: number[] = []
   const prima: number[] = []
   for (let numero = 0; numero < COLONNE * RIGHE; numero++) {
@@ -127,7 +150,7 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[]
       if (speso[vicino] <= speso[attuale]) {
         continue // da lì si è già passati spendendo meno
       }
-      const totale = speso[attuale] + costoDritto(centroDi(attuale), centroDi(vicino), ostacoli)
+      const totale = speso[attuale] + costoDritto(centroDi(attuale), centroDi(vicino), ostacoli, fasce)
       if (totale < speso[vicino] - 1e-9) {
         speso[vicino] = totale
         prima[vicino] = attuale
@@ -142,12 +165,12 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[]
   return strada
 }
 
-/** I punti da raggiungere uno dopo l'altro. L'ultimo è l'arrivo, la partenza non c'è. */
-export function trovaStrada(da: Punto, a: Punto, ostacoli: Ostacolo[]): Punto[] {
+/** I punti da raggiungere uno dopo l'altro. L'ultimo è l'arrivo, la partenza non c'è. `fasce` viene da davantiA. */
+export function trovaStrada(da: Punto, a: Punto, ostacoli: Ostacolo[], fasce: Ostacolo[]): Punto[] {
   const punti = [da]
   const partenza = quadrettoLibero(da, ostacoli)
   const arrivo = quadrettoLibero(a, ostacoli)
-  for (const numero of cerca(partenza, arrivo, ostacoli)) {
+  for (const numero of cerca(partenza, arrivo, ostacoli, fasce)) {
     punti.push(centroDi(numero))
   }
   punti.push(a)
@@ -157,10 +180,10 @@ export function trovaStrada(da: Punto, a: Punto, ostacoli: Ostacolo[]): Punto[] 
   let qui = 0
   while (qui < punti.length - 1) {
     let prossimo = qui + 1
-    let seguendo = costoDritto(punti[qui], punti[prossimo], ostacoli)
+    let seguendo = costoDritto(punti[qui], punti[prossimo], ostacoli, fasce)
     for (let i = qui + 2; i < punti.length; i++) {
-      seguendo += costoDritto(punti[i - 1], punti[i], ostacoli)
-      if (costoDritto(punti[qui], punti[i], ostacoli) <= seguendo + 0.01) {
+      seguendo += costoDritto(punti[i - 1], punti[i], ostacoli, fasce)
+      if (costoDritto(punti[qui], punti[i], ostacoli, fasce) <= seguendo + 0.01) {
         prossimo = i
       }
     }
