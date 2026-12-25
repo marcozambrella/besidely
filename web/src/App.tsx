@@ -6,6 +6,7 @@ import type { Utente } from './api.ts'
 import { Dimenticata, Entra, Iscriviti, NuovaPassword } from './Accesso.tsx'
 import Amici from './Amici.tsx'
 import AulaAperta from './AulaAperta.tsx'
+import { useGuardaRichieste } from './richieste.ts'
 import Aule from './Aule.tsx'
 import Casa from './Casa.tsx'
 import { ChiamateInArrivo } from './ChiamateInArrivo.tsx'
@@ -214,6 +215,7 @@ function ConAccesso() {
             <Route path="*" element={<Navigate to={partenza} replace />} />
           </Routes>
         </Suspense>
+        {!pathname.startsWith('/room/') && <GuardaRichieste />}
         <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
         {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
         {utente.preferenze.tour !== true && !pathname.startsWith('/room/') && <Tour />}
@@ -222,6 +224,12 @@ function ConAccesso() {
       </ContestoPreferenze>
     </ContestoUtente>
   )
+}
+
+/** I numeri accanto a Friends e Groups. Nella stanza la barra non c'è, e il server riposa. */
+function GuardaRichieste() {
+  useGuardaRichieste()
+  return null
 }
 
 function Risveglio({ errore, riprova }: { errore: string; riprova: () => void }) {

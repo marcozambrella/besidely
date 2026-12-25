@@ -593,6 +593,7 @@ img {
   box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
 }
 .navigazione a {
+  position: relative; /* per il numero nell'angolo */
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -602,6 +603,10 @@ img {
   font-weight: 900;
   color: var(--carta);
   text-decoration: none;
+}
+.navigazione .numero {
+  top: 0.2rem;
+  left: 2rem; /* sull'angolo del disegno */
 }
 .navigazione a:hover {
   background: rgb(255 255 255 / 0.12);
@@ -613,6 +618,19 @@ img {
 .navigazione svg {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+/* quante persone aspettano una risposta: sta nell'angolo del link che porta da loro */
+.numero {
+  position: absolute;
+  min-width: 1.35rem;
+  padding: 0 0.3rem;
+  border-radius: 0.7rem;
+  color: #fff8e7;
+  font: 900 0.9rem/1.35rem var(--testi);
+  text-align: center;
+  background: #a3341f;
+  box-shadow: 0 0 0 2px #fff8e7;
 }
 
 /* ---------- Ripiani: ogni persona è un pupazzetto, il nome sta sulla fascia sotto ---------- */
@@ -1052,6 +1070,10 @@ img {
   /* chi si muove con la tastiera (anche con la pagina al 200%) non finisce sotto il menu */
   :where(a, button, input, select, textarea, summary) {
     scroll-margin-bottom: 5rem;
+  }
+  .navigazione .numero {
+    top: 0.1rem;
+    left: calc(50% + 0.35rem);
   }
   .navigazione a {
     flex: 1 1 auto; /* "Study Rooms" ha bisogno di più posto degli altri */

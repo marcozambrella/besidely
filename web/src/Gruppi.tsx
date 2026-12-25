@@ -14,6 +14,7 @@ import {
 import type { Amico, Gruppo } from './api.ts'
 import { Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { segnaInviti } from './richieste.ts'
 import mascotte from './mascotte_gruppi.json'
 import { messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
 import './Gruppi.css'
@@ -28,7 +29,9 @@ export default function Gruppi() {
 
   const carica = useCallback(async () => {
     try {
-      setGruppi(await leggiGruppi())
+      const elenco = await leggiGruppi()
+      setGruppi(elenco)
+      segnaInviti(elenco)
       setErrore('')
     } catch (guasto) {
       setErrore(messaggioDi(guasto))

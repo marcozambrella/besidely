@@ -17,6 +17,7 @@ import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
+import { segnaRichieste } from './richieste.ts'
 import { indirizzoAula } from './aule.ts'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
@@ -69,6 +70,7 @@ export default function Amici() {
       elenco.sort((uno, altro) => ORDINE[uno.presenza.stato] - ORDINE[altro.presenza.stato])
       setAmici(elenco)
       setRicevute(richieste.ricevute)
+      segnaRichieste(richieste.ricevute.length)
       setInviate(richieste.inviate)
       setErrore('')
     } catch (guasto) {

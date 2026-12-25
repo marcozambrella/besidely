@@ -3,6 +3,7 @@ import { Component, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import type { Oggetto, Rarita, Settimana } from './api.ts'
+import { useRichieste } from './richieste.ts'
 import { RARITA } from './testi.ts'
 import './Poster.css'
 
@@ -56,6 +57,34 @@ const PAGINE = [
   },
 ]
 
+/** Quante persone aspettano una risposta in quella pagina: un numero per chi guarda, una frase per chi ascolta. */
+export function Numero({ pagina }: { pagina: string }) {
+  const richieste = useRichieste()
+  let quanti = 0
+  let cosa = ''
+  if (pagina === '/friends') {
+    quanti = richieste.amici
+    cosa = 'friend request'
+  }
+  if (pagina === '/groups') {
+    quanti = richieste.gruppi
+    cosa = 'group invite'
+  }
+  if (quanti === 0) {
+    return null
+  }
+  return (
+    <>
+      <span className="numero" aria-hidden="true">
+        {quanti}
+      </span>
+      <span className="nascosto">
+        , {quanti} {quanti === 1 ? cosa : cosa + 's'}
+      </span>
+    </>
+  )
+}
+
 export function Navigazione() {
   return (
     <nav className="navigazione" aria-label="Main">
@@ -63,6 +92,7 @@ export function Navigazione() {
         <NavLink key={pagina.indirizzo} to={pagina.indirizzo} end={pagina.indirizzo === '/profile'}>
           <Icona disegno={pagina.disegno} />
           {pagina.nome}
+          <Numero pagina={pagina.indirizzo} />
         </NavLink>
       ))}
     </nav>
