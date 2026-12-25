@@ -442,11 +442,30 @@ def stato_ai() -> dict:
 # ---------- Modello: qui e solo qui si parla con Cloudflare ----------
 
 
+# le risposte vere più lunghe misurate ne usano 321
+MASSIMO_TOKEN_DOMANDA = 500
+AI_LENTA = "The AI is taking too long, so we stopped waiting. This one doesn't count. Please try again in a minute."
+AI_INCEPPATA = "The AI got stuck, so we stopped it. This one doesn't count. Please try again."
+
+
+class AttesaScaduta(HTTPException):
+    """Abbiamo smesso di aspettare, ma il modello forse ha lavorato: la spesa prenotata resta segnata."""
+
+
+def attesa_massima(corpo: dict) -> int:
+    """Quanti secondi aspettare. Mazzi, mappe e pagine a volte ci mettono più di un minuto e poi vanno bene."""
+    if corpo.get("max_completion_tokens", 0) > MASSIMO_TOKEN_DOMANDA:
+        return 90
+    return 40
+
+
 def manda_a_cloudflare(percorso: str, corpo: dict) -> httpx2.Response:
     """L'unica funzione che esce su internet."""
     intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
     try:
-        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=180)
+        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=attesa_massima(corpo))
+    except httpx2.ReadTimeout:
+        raise AttesaScaduta(502, {"codice": "ai_lenta", "messaggio": AI_LENTA})
     except httpx2.HTTPError:
         raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
 
@@ -485,8 +504,9 @@ def chiama_e_conta(funzione: str, percorso: str, corpo: dict, token_entrata: int
         sto_riprovando = tocca_a_me_riprovare()
         risposta = chiama_cloudflare(percorso, corpo)
     except HTTPException as problema:
-        # il modello non ha lavorato: la spesa prenotata si toglie
-        annulla_chiamata(id_chiamata)
+        if not isinstance(problema, AttesaScaduta):
+            # il modello non ha lavorato: la spesa prenotata si toglie
+            annulla_chiamata(id_chiamata)
         if sto_riprovando and problema.detail["codice"] != "quota_finita":
             # un guasto non dice se la quota è riaperta: il turno passa subito al prossimo
             metti_pausa(0)
@@ -530,7 +550,12 @@ def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma:
             # un messaggio a più parti contiene l'immagine di una pagina
             token_entrata += TOKEN_IMMAGINE
     risposta = chiama_e_conta(funzione, "v1/chat/completions", corpo, token_entrata, massimo_token)
-    testo = risposta["choices"][0]["message"]["content"]
+    scelta = risposta["choices"][0]
+    if forma is not None and scelta.get("finish_reason") == "length":
+        # al tetto ci arriva solo chi gira a vuoto: niente secondo tentativo, che sprecherebbe altra quota.
+        # Una pagina letta da un'immagine (senza "forma") si tiene: le parole scritte fin lì servono
+        raise errore(502, "risposta_troppo_lunga", AI_INCEPPATA)
+    testo = scelta["message"]["content"]
     if testo is None:
         return ""
     return testo
@@ -785,7 +810,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
 
     for tentativo in range(2):
-        risposta = chiedi_risposta("domanda", messaggi, 700, RispostaModello)
+        risposta = chiedi_risposta("domanda", messaggi, MASSIMO_TOKEN_DOMANDA, RispostaModello)
         if risposta.rifiuto == "self_harm":
             return {"risposta": RISPOSTA_PERICOLO, "citazioni": [], "trovata": False, "pericolo": True}
         if risposta.rifiuto != "no":
@@ -866,6 +891,9 @@ FORME = {"mappa": Mappa, "schema": Schema, "flashcard": MazzoFlashcard, "quiz": 
 
 # quanti elementi chiedere: per una pagina sola e per 60 pagine
 QUANTI = {"mappa": (8, 25), "schema": (3, 10), "flashcard": (8, 30), "quiz": (5, 15)}
+# Il tetto di token, per una pagina e per 60: almeno una volta e mezza i più lunghi misurati (fino a 36 pagine).
+# Chi lo passa gira a vuoto: il 25 dicembre un mazzo è arrivato due volte a 5.000 token, tre minuti per un errore
+TETTI_MATERIALE = {"mappa": (900, 2200), "schema": (1500, 3000), "flashcard": (900, 2700), "quiz": (1300, 3000)}
 
 COMPITI = {
     "mappa": """Make a concept map with about {quanti} concepts.
@@ -999,13 +1027,19 @@ PREPARA = {
 }
 
 
+def in_proporzione(limiti: tuple[int, int], pagine: int) -> int:
+    """Dal numero per il documento più corto a quello per il più lungo."""
+    minimo, massimo = limiti
+    return minimo + (massimo - minimo) * pagine // MASSIMO_PAGINE
+
+
 def genera(pezzi: list[dict], tipo: str) -> dict:
     """Qui il modello legge tutto il documento, non solo i pezzi trovati: una mappa deve coprirlo intero."""
     pagine_vere = set()
     for pezzo in pezzi:
         pagine_vere.add(pezzo["pagina"])
-    minimo, massimo = QUANTI[tipo]
-    quanti = minimo + (massimo - minimo) * len(pagine_vere) // MASSIMO_PAGINE
+    quanti = in_proporzione(QUANTI[tipo], len(pagine_vere))
+    tetto = in_proporzione(TETTI_MATERIALE[tipo], len(pagine_vere))
 
     lingua = SCRIVI_COME_IL_TESTO
     if e_inglese(pezzi):
@@ -1021,7 +1055,7 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
         {"role": "system", "content": istruzioni},
         {"role": "user", "content": componi_materiale(pezzi, codice)},
     ]
-    risposta = chiedi_json(tipo, messaggi, 5000, FORME[tipo])
+    risposta = chiedi_json(tipo, messaggi, tetto, FORME[tipo])
     if risposta.rifiuto != "no":
         raise MaterialeRifiutato(400, {"codice": "richiesta_rifiutata", "messaggio": RIFIUTI[risposta.rifiuto]})
     materiale = PREPARA[tipo](risposta, pagine_vere)
