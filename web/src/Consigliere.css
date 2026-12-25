@@ -170,6 +170,9 @@
   .scena:has(.cerchietto) :is(a, button, input) {
     scroll-margin-bottom: 9.4rem;
   }
+  .scena:has(.cerchietto.nuovo) :is(a, button, input) {
+    scroll-margin-bottom: 12.4rem; /* la prima volta sopra alla faccina c'è anche la scritta */
+  }
   .cerchietto svg {
     width: 3.2rem;
     height: 3.2rem;
