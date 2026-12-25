@@ -2,8 +2,17 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 import { Link, useLocation } from 'react-router'
-import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati, svegliaServer } from './api.ts'
+import {
+  accedi,
+  cambiaPassword,
+  cambiaUtente,
+  chiediCollegamento,
+  ErroreServer,
+  registrati,
+  svegliaServer,
+} from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
+import { aspettoACaso } from './aspetto.ts'
 import { messaggioDi } from './testi.ts'
 import { CampoGiudici, Riparo } from './Pezzi.tsx'
 import './Accesso.css'
@@ -139,6 +148,15 @@ function CampoPassword(props: { valore: string; cambia: (valore: string) => void
   )
 }
 
+/** L'account ormai c'è: se l'aspetto non si salva si entra lo stesso, con quello di partenza. */
+async function conUnAspetto(utente: Utente): Promise<Utente> {
+  try {
+    return await cambiaUtente({ avatar: aspettoACaso() })
+  } catch {
+    return utente
+  }
+}
+
 export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
   const [soprannome, setSoprannome] = useState('')
   const [email, setEmail] = useState('')
@@ -171,7 +189,7 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
         fuso: Intl.DateTimeFormat().resolvedOptions().timeZone,
         codice_giudici: codiceGiudici.trim(),
       })
-      entra(utente)
+      entra(await conUnAspetto(utente))
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
       setInvio(false)
