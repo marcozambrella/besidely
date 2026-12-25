@@ -164,6 +164,22 @@ def test_ricerca_con_una_domanda_in_un_altra_lingua():
     assert [trovati[0]["pagina"], trovati[1]["pagina"], trovati[2]["pagina"]] == [3, 2, 1]
 
 
+def test_una_parola_rara_porta_il_suo_pezzo():
+    # trenta pezzi tutti uguali per significato: "microvilli" sta solo nell'ultimo, "membrane" in tutti
+    pezzi = []
+    for numero in range(1, 31):
+        pezzi.append({"pagina": numero, "testo": f"The membrane of cell {numero}.", "vettore": np.array([1.0, 0.0])})
+    pezzi[29]["testo"] = "Microvilli are folds of the membrane."
+    pezzi[29]["vettore"] = np.array([0.0, 1.0])
+    vettore = np.array([1.0, 0.0])
+    normali = appunti.cerca(pezzi, "What is a membrane?", 10, vettore)
+    assert len(normali) == 10
+    con_la_rara = appunti.cerca(pezzi, "What do microvilli do to the membrane?", 10, vettore)
+    # il pezzo in più non toglie il posto agli altri
+    assert len(con_la_rara) == 11
+    assert con_la_rara[10]["pagina"] == 30
+
+
 def test_unione_delle_classifiche():
     # il significato conta di più: vince il pezzo 0, primo per significato, e non il 5, primo per parole
     assert appunti.unisci_classifiche([5, 0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 5, 6])[0] == 0

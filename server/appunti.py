@@ -296,20 +296,49 @@ def unisci_classifiche(per_parole: list[int], per_significato: list[int]) -> lis
     return classifica(punti)
 
 
+# Una parola detta una volta sola, come "microvilli", cambia poco il significato di un pezzo: chi la contiene restava
+# fuori. Si aggiunge agli altri senza togliere il posto a nessuno: se la parola è rara per un refuso non fa danni
+PEZZI_IN_PIU = 2
+
+
+def pezzi_con_parole_rare(pezzi: list[dict], domanda: str) -> set[int]:
+    """Le posizioni dei pezzi con una parola della domanda che in tutto il documento sta in due pezzi al massimo."""
+    parole_dei_pezzi = []
+    for pezzo in pezzi:
+        parole_dei_pezzi.append(set(parole_di(pezzo["testo"])))
+    trovati = set()
+    for parola in parole_di(domanda):
+        dove = []
+        for posizione, parole in enumerate(parole_dei_pezzi):
+            if parola in parole:
+                dove.append(posizione)
+        if len(dove) <= 2:
+            trovati.update(dove)
+    return trovati
+
+
 def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndarray | None = None) -> list[dict]:
-    """I pezzi più utili per la domanda. Senza vettore cerca solo per parole."""
+    """I pezzi più utili per la domanda, più due al massimo per le parole rare. Senza vettore cerca solo per parole."""
     if not pezzi:
         return []
-    posizioni = cerca_per_parole(pezzi, domanda)
+    per_parole = cerca_per_parole(pezzi, domanda)
+    posizioni = per_parole
     if vettore_domanda is not None:
         per_significato = cerca_per_significato(pezzi, vettore_domanda)
         if parole_in_comune(pezzi, domanda):
-            posizioni = unisci_classifiche(posizioni, per_significato)
+            posizioni = unisci_classifiche(per_parole, per_significato)
         else:
             # una domanda in spagnolo su un testo inglese: per parole i pezzi sono tutti pari, conta solo il significato
             posizioni = per_significato
+
+    scelte = posizioni[:quanti]
+    con_parole_rare = pezzi_con_parole_rare(pezzi, domanda)
+    for posizione in per_parole:
+        if posizione in con_parole_rare and posizione not in scelte and len(scelte) < quanti + PEZZI_IN_PIU:
+            scelte.append(posizione)
+
     trovati = []
-    for posizione in posizioni[:quanti]:
+    for posizione in scelte:
         trovati.append(pezzi[posizione])
     return trovati
 
