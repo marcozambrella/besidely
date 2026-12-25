@@ -15,7 +15,7 @@ import './FineSessione.css'
 const Classe = lazy(() => import('./Scene3D.tsx').then((modulo) => ({ default: modulo.Classe })))
 
 const FESTA = 6000 // millisecondi
-const MINUTI_GIORNATA = 10 // da quanti minuti un giorno conta: lo decide server/progressi.py
+const MINUTI_GIORNATA = 10 // da quanti minuti un giorno conta: lo decide server/numeri.py
 
 // Dove sta ognuno, in metri dal centro. Io sono il primo; chi non ci sta davanti sale sul gradino, tra due teste
 interface Posto {
