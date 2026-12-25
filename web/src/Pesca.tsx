@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
 import type { Oggetto, Pesca as Dati, Pescabile, Pescata, Utente } from './api.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
-import { CartellinoRarita, FotoOggetto, Icona, Monete, Scena } from './Pezzi.tsx'
+import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
 import { haAddosso, indossa, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
@@ -25,6 +25,7 @@ export default function Pesca() {
   const [momento, setMomento] = useState<Momento>('pronti')
   const [pescata, setPescata] = useState<Pescata | null>(null)
   const [saltata, setSaltata] = useState(false)
+  const [senzaScena, setSenzaScena] = useState(false) // il laghetto in 3D non c'è: si va dritti al risultato
   const [festeggiata, setFesteggiata] = useState(false)
   const [durante, setDurante] = useState(0) // le monete da mostrare finché non si sa cosa è uscito
   const [errore, setErrore] = useState('')
@@ -71,7 +72,7 @@ export default function Pesca() {
   }
 
   let adesso = stato
-  if (stato === 'pesca' && saltata && pescata !== null) {
+  if (stato === 'pesca' && (saltata || senzaScena) && pescata !== null) {
     adesso = 'risultato'
   }
   const oggetto = pescata?.oggetto ?? null
@@ -100,16 +101,19 @@ export default function Pesca() {
       }
     >
       <div className="cielo" data-esce={colorata ? (pescata.rarita ?? 'monete') : undefined}>
-        <Suspense fallback={null}>
-          <Lago
-            avatar={avatar}
-            stato={adesso}
-            pescata={pescata}
-            momento={momento}
-            suMomento={setMomento}
-            finita={finita}
-          />
-        </Suspense>
+        <img className="ferma" src="/scene/lago.webp" alt="" />
+        <Riparo suRotto={() => setSenzaScena(true)}>
+          <Suspense fallback={null}>
+            <Lago
+              avatar={avatar}
+              stato={adesso}
+              pescata={pescata}
+              momento={momento}
+              suMomento={setMomento}
+              finita={finita}
+            />
+          </Suspense>
+        </Riparo>
       </div>
       <main className="sponda">
         {adesso === 'pronti' && (

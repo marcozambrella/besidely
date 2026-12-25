@@ -16,7 +16,8 @@ import {
 import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana } from './api.ts'
 import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
-import { Codice, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Codice, FotoFermata, Icona, Riparo, Scelta, Scena } from './Pezzi.tsx'
+import { Ritratto } from './Ritratto.tsx'
 import { CAPELLI, coloreFelpa, COLORI_CAPELLI, COLORI_VESTITI, indossa, indossati, PELLI } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -57,9 +58,11 @@ function Palco(props: { profilo: DatiProfilo; avatar: Avatar; banner: string; ge
       <div className="palchetto">
         {banner !== '' && <div className={'poster ' + banner.split(':')[0]} style={sfondo} />}
         <div className="personaggi">
-          <Suspense fallback={null}>
-            <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
-          </Suspense>
+          <Riparo invece={<Ritratto soggetto={{ avatar: props.avatar }} nome={profilo.soprannome} />}>
+            <Suspense fallback={null}>
+              <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
+            </Suspense>
+          </Riparo>
         </div>
       </div>
       <dl className="numeri">

@@ -31,6 +31,11 @@ class Riparo extends Component<{ chiave: string; children: ReactNode }, { rotto:
   componentDidCatch() {
     consegnaFoto(this.props.chiave, null)
   }
+  componentDidUpdate(prima: { chiave: string }) {
+    if (this.state.rotto && prima.chiave !== this.props.chiave) {
+      this.setState({ rotto: false }) // si prova con il prossimo: senza, dopo il primo guasto non arrivava più nessuno
+    }
+  }
   render() {
     if (this.state.rotto) {
       return null

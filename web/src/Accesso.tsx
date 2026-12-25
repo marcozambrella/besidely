@@ -5,6 +5,7 @@ import { Link, useLocation } from 'react-router'
 import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati, svegliaServer } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
 import { messaggioDi } from './testi.ts'
+import { Riparo } from './Pezzi.tsx'
 import './Accesso.css'
 
 const Benvenuto = lazy(() => import('./Scene3D.tsx'))
@@ -68,9 +69,12 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
       </header>
       <div className="accoglienza">
         <div className="personaggi">
-          <Suspense fallback={null}>
-            <Benvenuto frase={frase} />
-          </Suspense>
+          <img className="ferma" src="/scene/benvenuto.webp" alt="" />
+          <Riparo>
+            <Suspense fallback={null}>
+              <Benvenuto frase={frase} />
+            </Suspense>
+          </Riparo>
         </div>
         <p className="motto">Study beside your friends, wherever they are.</p>
       </div>

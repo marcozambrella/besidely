@@ -1,6 +1,6 @@
 // Il laghetto in 3D: la propria persona sul molo, e le quattro scene di una pescata, una dopo l'altra.
 // Il molo, le colline e la bottiglia li fa modelli3d/crea_lago.py; l'acqua, gli schizzi e i raggi sono fatti qui.
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, useGLTF } from '@react-three/drei'
@@ -22,7 +22,7 @@ import {
 import type { Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera } from 'three'
 import type { Avatar, Pescata, Rarita } from './api.ts'
 import { indirizzoModello, salta } from './modelli.ts'
-import { AvatarInProva } from './Scene3D.tsx'
+import { Arrivata, AvatarInProva } from './Scene3D.tsx'
 import { useCalma } from './schermo.ts'
 
 export type Stato = 'pronti' | 'pesca' | 'risultato' // a che punto è la pagina
@@ -75,12 +75,19 @@ export default function Lago(props: {
   finita: () => void
 }) {
   const orologio = useRef<Orologio>({ da: 0, momento: 'pronti' })
+  const [arrivata, setArrivata] = useState(false) // prima si vede l'immagine ferma del laghetto
   const { momento, pescata } = props
   const tinta = TINTE[pescata?.rarita ?? 'monete']
   const colorato = momento !== 'pronti' && momento !== 'calma'
 
   return (
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ toneMapping: NeutralToneMapping }} aria-hidden="true">
+    <Canvas
+      className={arrivata ? 'arrivata' : undefined}
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ toneMapping: NeutralToneMapping }}
+      aria-hidden="true"
+    >
       <fog attach="fog" args={['#f3b48a', 9, 34]} />
       <Regia
         orologio={orologio}
@@ -93,6 +100,7 @@ export default function Lago(props: {
       <Acqua tinta={colorato ? tinta : null} />
       <Suspense fallback={null}>
         <Paesaggio />
+        <Arrivata avvisa={() => setArrivata(true)} />
         <group position={[0, MOLO, 0]}>
           <AvatarInProva
             avatar={props.avatar}

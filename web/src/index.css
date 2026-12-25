@@ -843,6 +843,24 @@ img {
   width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
   height: calc(var(--ripiano-a) - 8rem + 0.7rem);
 }
+/* l'immagine ferma di una scena 3D: si vede finché la scena non è disegnata, e resta se non arriva mai */
+.ferma {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom; /* come Inquadra in Scene3D.tsx: i piedi sempre in basso */
+}
+:has(> .arrivata) > .ferma {
+  visibility: hidden;
+}
+/* se il 3D non c'è, al posto del proprio personaggio la sua foto o l'iniziale */
+:is(.personaggi, .specchio) > .ritratto {
+  position: absolute;
+  inset: auto 0 1rem;
+  margin: 0 auto;
+}
 @media (max-width: 56rem) {
   .palco {
     --ripiano-a: 17rem;

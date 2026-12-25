@@ -51,13 +51,35 @@ export function Inquadra({ largo, alto }: { largo: number; alto: number }) {
   )
 }
 
+/** Va dentro Suspense, accanto ai modelli: avvisa quando la prima immagine con loro è stata disegnata. */
+export function Arrivata({ avvisa }: { avvisa: () => void }) {
+  const giri = useRef(0)
+  useFrame(() => {
+    giri.current += 1
+    if (giri.current === 2) {
+      avvisa()
+    }
+  })
+  return null
+}
+
 /** Una tela trasparente con dentro i personaggi. `largo` e `alto` sono in metri di scena: un avatar è alto 1,6. */
 export function Vetrina({ largo, alto, children }: { largo: number; alto: number; children: ReactNode }) {
+  const [arrivata, setArrivata] = useState(false) // da qui in poi l'immagine ferma non serve: vedi .ferma in index.css
   return (
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ toneMapping: NeutralToneMapping }} aria-hidden="true">
+    <Canvas
+      className={arrivata ? 'arrivata' : undefined}
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ toneMapping: NeutralToneMapping }}
+      aria-hidden="true"
+    >
       <Inquadra largo={largo} alto={alto} />
       <Luci />
-      <Suspense fallback={null}>{children}</Suspense>
+      <Suspense fallback={null}>
+        {children}
+        <Arrivata avvisa={() => setArrivata(true)} />
+      </Suspense>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[12, 0.8]} />
         <shadowMaterial opacity={0.4} />
