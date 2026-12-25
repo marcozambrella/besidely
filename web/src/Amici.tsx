@@ -17,11 +17,12 @@ import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
+import { segnaRichieste } from './richieste.ts'
 import { indirizzoAula } from './aule.ts'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { useStrada } from './strada.ts'
-import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import { codiceDa, giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
 
 const OGNI_MINUTO = 60_000
 
@@ -69,6 +70,7 @@ export default function Amici() {
       elenco.sort((uno, altro) => ORDINE[uno.presenza.stato] - ORDINE[altro.presenza.stato])
       setAmici(elenco)
       setRicevute(richieste.ricevute)
+      segnaRichieste(richieste.ricevute.length)
       setInviate(richieste.inviate)
       setErrore('')
     } catch (guasto) {
@@ -249,7 +251,7 @@ function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => 
     <Finestra titolo="Add a friend" chiudi={chiudi}>
       <div className="campo">
         <span>Your code, to share with friends</span>
-        <Codice codice={utente.codice_amico} />
+        <Codice codice={utente.codice_amico} invito={invitoAmico(utente.codice_amico)} />
       </div>
       <form className="campo" onSubmit={manda}>
         <label htmlFor="codice-amico">Got a friend's code?</label>
@@ -257,11 +259,11 @@ function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => 
           <input
             id="codice-amico"
             required
-            maxLength={20}
+            maxLength={200}
             autoComplete="off"
             autoCapitalize="characters"
             value={codice}
-            onChange={(evento) => setCodice(evento.target.value)}
+            onChange={(evento) => setCodice(codiceDa(evento.target.value))}
           />
           <button className="bottone">Send request</button>
         </div>

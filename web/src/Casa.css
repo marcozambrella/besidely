@@ -9,6 +9,7 @@
   padding: 1.5rem max(1.5rem, calc((100% - 78rem) / 2)) 2.5rem;
 }
 .posti a {
+  position: relative; /* per il numero nell'angolo */
   display: grid;
   gap: 0.1rem;
   padding: 0.55rem 1rem 0.7rem;
@@ -25,10 +26,15 @@
 .posti strong {
   font: 400 1.35rem/1.15 var(--titoli);
 }
-.posti span {
+.posti .sotto {
   font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.3;
+}
+
+.posti .numero {
+  top: -0.6rem;
+  right: -0.6rem;
 }
 
 /* ogni cartello sta sul suo posto, con la punta verso il basso. Sugli schermi bassi non ci stanno: restano in fila */
@@ -76,7 +82,7 @@
   .posti li {
     left: clamp(4rem, var(--x), 100% - 4rem);
   }
-  .posti span {
+  .posti .sotto {
     display: none; /* sul telefono i cartelli sono vicini: basta il nome */
   }
   /* la camera e il laghetto restano fuori, ai lati: lì il cartello è una freccia sul bordo che punta da quella parte */
@@ -120,7 +126,7 @@
     grid-template-columns: repeat(3, 1fr);
     padding-bottom: 1.5rem;
   }
-  .posti span {
+  .posti .sotto {
     display: none;
   }
 }

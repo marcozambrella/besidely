@@ -42,7 +42,7 @@ import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
 import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
-import { giorniScritti, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import { giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
 import './Poster.css'
 import './Profilo.css'
 
@@ -712,7 +712,7 @@ function Dati() {
       <p role="status">{salvato && 'Saved.'}</p>
       <div className="campo">
         <span>Your friend code</span>
-        <Codice codice={utente.codice_amico} />
+        <Codice codice={utente.codice_amico} invito={invitoAmico(utente.codice_amico)} />
       </div>
     </form>
   )

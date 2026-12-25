@@ -64,6 +64,7 @@ const GIORNI = [1, 2, 3]
 const SETTIMANA = { obiettivo: 3, obiettivo_prossimo: 3, salva_streak: 4, libera: false }
 
 const MARGINE = 8 // pixel di luce intorno alla cosa illuminata
+const MARGINE_CARTELLINO = 32 // e tra lei, il cartellino e il bordo dello schermo
 
 interface Luce {
   left: number
@@ -108,8 +109,10 @@ export default function Tour() {
         return
       }
       if (!trovato) {
-        // una cosa alta va in cima allo schermo: sotto resta lo spazio per il cartellino
-        const alta = elemento.clientHeight > window.innerHeight / 3
+        // in mezzo allo schermo, se sopra o sotto resta lo spazio per il cartellino. Se no va in cima
+        const spazio = (window.innerHeight - elemento.clientHeight) / 2
+        const alta =
+          spazio < finestra.current!.querySelector('.cartellino')!.clientHeight + MARGINE_CARTELLINO
         elemento.scrollIntoView({ block: alta ? 'start' : 'center' })
         trovato = true
       }

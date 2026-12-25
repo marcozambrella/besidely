@@ -176,9 +176,16 @@
   }
   /* qui la scritta copre la pagina: si legge la prima volta, poi resta la faccina */
   .cerchietto > span {
+    position: absolute; /* sopra alla faccina: di fianco c'è il pulsante per cominciare */
+    right: 0;
+    bottom: calc(100% + 0.7rem);
     max-width: 14rem;
     white-space: nowrap;
     transition: 0.4s;
+  }
+  .cerchietto > span::after {
+    right: 1.2rem;
+    top: calc(100% - 0.4rem);
   }
   .cerchietto:not(.nuovo) {
     gap: 0; /* il pulsante è grande quanto la faccina: non prende i tocchi di quello che ha accanto */

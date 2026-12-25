@@ -1,7 +1,7 @@
 // La home: il palazzo intero, con un cartello su ogni posto. Toccandone uno la telecamera ci va e la pagina si apre.
 import { useEffect } from 'react'
 import { Link } from 'react-router'
-import { Navigazione } from './Pezzi.tsx'
+import { Numero, Navigazione } from './Pezzi.tsx'
 import './Casa.css'
 
 // `dove` è il nome del nodo `etichetta_...` in palazzo.glb. `destra` e `sotto` dicono dove cade guardando dalla vista
@@ -79,7 +79,8 @@ export default function Casa() {
             <li key={dove} data-posto={dove} style={punto}>
               <Link to={indirizzo}>
                 <strong>{nome}</strong>
-                <span>{testo}</span>
+                <span className="sotto">{testo}</span>
+                <Numero pagina={indirizzo} />
               </Link>
             </li>
           )

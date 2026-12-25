@@ -372,8 +372,8 @@ p.nome-luogo {
   align-content: start;
   gap: 1.1rem;
 }
-.inizio > .bottone {
-  justify-self: stretch;
+.comincia {
+  display: grid;
 }
 .di-questa-aula {
   padding-top: 0.9rem;
@@ -408,6 +408,7 @@ p.nome-luogo {
     inset: 0 auto 0 calc(50% - 0.15rem);
   }
   .avvio {
+    gap: 1rem;
     padding: 1rem 0.75rem 1rem;
   }
   .luoghi {
@@ -417,12 +418,41 @@ p.nome-luogo {
     top: 0.6rem;
     left: 0.6rem;
   }
+  /* una riga sola che si scorre di lato: così sotto si vede già il pulsante per cominciare */
   .arnesi {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.4rem;
-    padding: 0 0.6rem 0.8rem;
+    --sale: 4.6rem;
+    display: flex;
+    min-width: 0;
+    padding: 1.4rem 0.6rem 0.8rem; /* sopra: chi è scelto si alza, e fuori da qui verrebbe tagliato */
+    overflow-x: auto;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+  }
+  .arnesi label {
+    flex: 0 0 auto;
+    min-width: 6.2rem; /* la quarta si vede a metà: si capisce che ce ne sono altre */
+    white-space: nowrap;
   }
   .arnesi img {
-    width: 5rem;
+    width: 4.8rem;
+  }
+  /* il pulsante per cominciare è sempre in vista, appena sopra alla navigazione. Il resto del foglio gli scorre sotto */
+  .comincia {
+    position: sticky;
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    z-index: 1;
+    margin: -1.1rem -1.4rem -0.6rem;
+    padding: 1.1rem 1.4rem 0.8rem;
+    background: linear-gradient(transparent, var(--carta) 0.9rem);
+  }
+  .scena:has(.cerchietto) .comincia {
+    padding-right: 3.6rem; /* accanto c'è la faccina */
+  }
+}
+/* con il mouse una riga si scorre dalla sua barra */
+@media (max-width: 46rem) and (pointer: fine) {
+  .arnesi {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sole) transparent;
   }
 }

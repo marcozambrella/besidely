@@ -9,7 +9,7 @@ import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import { Fiammella, Finestra, Icona, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { messaggioDi } from './testi.ts'
+import { codiceDa, messaggioDi } from './testi.ts'
 import './Aule.css'
 
 const OGNI_MEZZO_MINUTO = 30_000
@@ -205,12 +205,12 @@ function FinestraCodice({ chiudi }: { chiudi: () => void }) {
         <input
           id="codice-stanza"
           required
-          maxLength={20}
+          maxLength={200}
           autoComplete="off"
           autoCapitalize="characters"
           placeholder="OTTER-4821"
           value={codice}
-          onChange={(evento) => setCodice(evento.target.value)}
+          onChange={(evento) => setCodice(codiceDa(evento.target.value))}
         />
         <button className="bottone">Find the room</button>
       </form>

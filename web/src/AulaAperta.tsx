@@ -204,9 +204,11 @@ function Avvio({ aula }: { aula: Aula }) {
             {errore}
           </p>
         )}
-        <button className="bottone" disabled={invio}>
-          {bottone}
-        </button>
+        <div className="comincia">
+          <button className="bottone" disabled={invio}>
+            {bottone}
+          </button>
+        </div>
         <Oggetti aula={aula} />
       </form>
       {dentro === '' && <Consigliere scegli={setModalita} />}
@@ -331,8 +333,16 @@ function Luoghi(props: { aula: Aula; luogo: string; fisso: boolean; cambia: (luo
 /** Ogni luogo ha i suoi oggetti per scegliere: cartucce, vinili, libri, templi. */
 function Arnesi(props: { luogo: string; modalita: Modalita; cambia: (modalita: Modalita) => void }) {
   const { luogo, modalita, cambia } = props
+  const fila = useRef<HTMLFieldSetElement>(null)
+
+  // sul telefono sono in una riga che scorre: quella scelta va in mezzo, anche quando la sceglie il consigliere
+  useEffect(() => {
+    const scelta = fila.current!.querySelector<HTMLElement>('label:has(:checked)')!
+    fila.current!.scrollLeft = scelta.offsetLeft - (fila.current!.clientWidth - scelta.offsetWidth) / 2
+  }, [modalita])
+
   return (
-    <fieldset className="arnesi">
+    <fieldset className="arnesi" ref={fila}>
       <legend>How do you want to study?</legend>
       {MODALITA.map((altra, numero) => (
         <label key={altra} style={{ '--numero': numero } as CSSProperties}>

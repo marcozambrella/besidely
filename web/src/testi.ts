@@ -47,3 +47,19 @@ export function percento(quanto: number): string {
   const cifre = quanto < 1 ? 2 : 1
   return Number(quanto.toFixed(cifre)) + '%'
 }
+
+// Gli inviti da mandare in chat. Dopo l'indirizzo non c'è il punto: alcune chat lo attaccano al link, che non si apre
+// più. Quello della stanza, in Stanza.tsx, finisce allo stesso modo: "The room code is ..."
+export function invitoAmico(codice: string): string {
+  return 'Study with me on Besidely: ' + window.location.origin + '/friends My friend code is ' + codice
+}
+
+export function invitoGruppo(codice: string): string {
+  return 'Study with my group on Besidely: ' + window.location.origin + '/groups Our group code is ' + codice
+}
+
+/** Chi riceve un invito spesso incolla tutto il messaggio: qui si tiene solo il codice. */
+export function codiceDa(testo: string): string {
+  const pezzi = testo.split('code is ')
+  return pezzi[pezzi.length - 1]
+}

@@ -18,6 +18,7 @@ import type { Libro } from './archivio.ts'
 import { useUtente } from './contesto.ts'
 import { LIMITI } from './documenti.ts'
 import { Finestra, Scelta, SceltaPagine } from './Pezzi.tsx'
+import { useStatoAI } from './statoAI.ts'
 
 /** Da dove si parte: un file appena scelto, un libro già sul ripiano, o un invio rimasto a metà. */
 export interface DaAggiungere {
@@ -43,6 +44,7 @@ export function NuovoDocumento({ inizio, aula, chiudi, fatto }: ProprietaNuovo) 
   const [aperto, setAperto] = useState<Aperto | null>(null)
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState<DatiInvio | null>(null)
+  const stato = useStatoAI(true)
   const daChiudere = useRef<PDFDocumentProxy[]>([])
 
   useEffect(() => {
@@ -91,7 +93,14 @@ export function NuovoDocumento({ inizio, aula, chiudi, fatto }: ProprietaNuovo) 
       )}
       {errore === '' && aperto === null && <p role="status">Opening the PDF…</p>}
       {aperto !== null && invio === null && (
-        <Modulo aperto={aperto} inizio={inizio} aula={aula} manda={manda} fatto={fatto} />
+        <Modulo
+          aperto={aperto}
+          inizio={inizio}
+          aula={aula}
+          spenta={stato !== null && !stato.accesa}
+          manda={manda}
+          fatto={fatto}
+        />
       )}
       {invio !== null && <Invio dati={invio} chiudi={chiudi} fatto={fatto} />}
     </Finestra>
@@ -109,19 +118,27 @@ interface ProprietaModulo {
   aperto: Aperto
   inizio: DaAggiungere
   aula: Aula
+  spenta: boolean // l'AI
   manda: (invio: DatiInvio) => void
   fatto: (id: string) => void
 }
 
-function Modulo({ aperto, inizio, aula, manda, fatto }: ProprietaModulo) {
+function Modulo({ aperto, inizio, aula, spenta, manda, fatto }: ProprietaModulo) {
   const { utente } = useUtente()
   const { pdf, file, vietata } = aperto
   const [titolo, setTitolo] = useState(inizio.libro?.titolo ?? inizio.file!.name.replace(/\.pdf$/i, ''))
-  const [modo, setModo] = useState(vietata ? 'leggi' : 'ai')
+  const [scelto, setScelto] = useState('') // vuoto finché la persona non sceglie
   const [da, setDa] = useState(1)
   const [a, setA] = useState(Math.min(pdf.numPages, LIMITI.pagine))
   const [lavora, setLavora] = useState(false)
   const [errore, setErrore] = useState('')
+
+  let modo = scelto
+  if (modo === '') {
+    // con l'AI spenta si propone solo di leggere. Un libro già sul ripiano è qui apposta per l'AI
+    const soloLeggere = vietata || (spenta && inizio.file !== undefined)
+    modo = soloLeggere ? 'leggi' : 'ai'
+  }
 
   const quante = a - da + 1
   const intero = quante === pdf.numPages
@@ -197,7 +214,7 @@ function Modulo({ aperto, inizio, aula, manda, fatto }: ProprietaModulo) {
           nome="modo"
           voci={MODI}
           scelto={modo}
-          cambia={setModo}
+          cambia={setScelto}
         />
       )}
       {modo === 'leggi' && (

@@ -52,15 +52,20 @@ interface Detto {
 export function Consigliere({ scegli }: { scegli?: (modalita: Modalita) => void }) {
   const [aperto, setAperto] = useState(false)
   const [nuovo, setNuovo] = useState(primaVolta)
+  const stato = useStatoAI(true)
+  const accesa = stato !== null && stato.accesa
   const cerchietto = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
+    if (!accesa) {
+      return // la scritta non è ancora comparsa
+    }
     const letta = setTimeout(() => {
       segnaVisto()
       setNuovo(false)
     }, PER_LEGGERLA)
     return () => clearTimeout(letta)
-  }, [])
+  }, [accesa])
 
   function chiudi() {
     setAperto(false)
@@ -73,6 +78,10 @@ export function Consigliere({ scegli }: { scegli?: (modalita: Modalita) => void 
     scegli!(modalita)
   }
 
+  // con l'AI spenta non si invita a chiederle una mano
+  if (!accesa) {
+    return null
+  }
   return (
     <>
       {!aperto && (
