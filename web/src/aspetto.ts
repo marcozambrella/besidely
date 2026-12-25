@@ -32,6 +32,50 @@ export const COLORI_CAPELLI: Record<string, { nome: string; colore: string }> = 
   menta: { nome: 'Mint', colore: '#7FB8A4' },
 }
 
+// ---------- La faccia ----------
+
+export const OCCHI: Record<string, string> = {
+  tondi: 'Round',
+  dolci: 'Lashes',
+  mandorla: 'Almond',
+  calmi: 'Relaxed',
+}
+
+export const COLORI_OCCHI: Record<string, { nome: string; colore: string }> = {
+  marroni: { nome: 'Brown', colore: '#8A5A34' },
+  nocciola: { nome: 'Hazel', colore: '#A9803F' },
+  verdi: { nome: 'Green', colore: '#5E9464' },
+  azzurri: { nome: 'Blue', colore: '#5F97BE' },
+  grigi: { nome: 'Gray', colore: '#8C98A3' },
+  scuri: { nome: 'Dark', colore: '#56392B' },
+}
+
+export const NASI: Record<string, string> = { bottone: 'Button', largo: 'Wide', insu: 'Upturned' }
+
+export const FORME_VISO: Record<string, string> = { tondo: 'Round', lungo: 'Long', largo: 'Wide' }
+
+// ---------- Il corpo ----------
+
+export const STATURE: Record<string, { nome: string; alto: number }> = {
+  bassa: { nome: 'Short', alto: 0.93 },
+  media: { nome: 'Medium', alto: 1 },
+  alta: { nome: 'Tall', alto: 1.07 },
+}
+
+export const CORPORATURE: Record<string, string> = { snella: 'Slim', robusta: 'Broad' }
+
+export const VESTITI: Record<string, string> = {
+  felpa: 'Hoodie',
+  maglietta: 'T-shirt',
+  maglione: 'Striped sweater',
+  giacca_college: 'Varsity jacket',
+  camicia_aperta: 'Open shirt',
+  salopette: 'Overalls',
+  cardigan_e_gonna: 'Cardigan and skirt',
+}
+
+export const SCARPE: Record<string, string> = { tela: 'High-tops', corsa: 'Runners', stivaletto: 'Boots' }
+
 // Per felpa, maniche e pantaloni
 export const COLORI_VESTITI: { nome: string; colore: string }[] = [
   { nome: 'Cream', colore: '#F3E7D3' },
@@ -85,6 +129,18 @@ export function coloreFelpa(avatar: Avatar): string {
     return avatar.maniche
   }
   return FELPA
+}
+
+/** La voce scelta, se esiste ancora; se no quella di partenza. Gli avatar salvati prima non hanno occhi, naso, scarpe... */
+export function scelto(
+  tavola: Record<string, unknown>,
+  scelta: string | undefined,
+  partenza: string,
+): string {
+  if (scelta !== undefined && tavola[scelta] !== undefined) {
+    return scelta
+  }
+  return partenza
 }
 
 /** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */

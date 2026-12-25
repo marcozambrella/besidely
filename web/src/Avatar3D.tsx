@@ -1,18 +1,32 @@
 // Gli avatar e la mascotte in 3D: caricano i pezzi, li colorano, li montano e li animano.
-// I modelli li crea modelli3d/crea_modelli.py: i nomi dei nodi e dei materiali sono gli stessi.
+// Le persone le crea modelli3d/crea_persone.py, cappelli e mascotte crea_modelli.py: i nomi dei nodi e dei materiali
+// sono gli stessi.
 // Cosa fa una persona lo decide regia.ts, come sono fatti i movimenti sta in animazioni.ts e attese.ts.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, useFrame } from '@react-three/fiber'
 import { RoundedBox, useGLTF } from '@react-three/drei'
-import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three'
+import { CanvasTexture, Color, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three'
 import type { Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import type { Avatar } from './api.ts'
 import { ADDORMENTATO, avvicina, camminando, IN_PIEDI, mescola, PASSO, SEDUTO } from './animazioni.ts'
 import type { Figura } from './animazioni.ts'
-import { CAPELLI, coloreFelpa, COLORI_CAPELLI, indossati, PELLI } from './aspetto.ts'
+import {
+  CAPELLI,
+  coloreFelpa,
+  COLORI_CAPELLI,
+  COLORI_OCCHI,
+  indossati,
+  NASI,
+  OCCHI,
+  PELLI,
+  SCARPE,
+  scelto,
+  STATURE,
+  VESTITI,
+} from './aspetto.ts'
 import { FERME } from './attese.ts'
 import type { NomeAttesa } from './attese.ts'
-import { dritto, FACCIA_FERMA, misuraManica, misuraTesta, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
+import { dritto, FACCIA_FERMA, misuraTesta, MODI_GAMBE, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
@@ -23,6 +37,8 @@ import { useCalma } from './schermo.ts'
 // ---------- Colori ----------
 
 const PANTALONI = '#3F5573' // se il profilo non ha un colore
+const CREMA = '#F3E7D3'
+const SCARPE_ROSSE = '#C9573F'
 const CAMICE = '#FBFAF5' // le sue maniche sono quelle della felpa, tinte di bianco
 
 function coloreDi(
@@ -41,13 +57,27 @@ function coloreDi(
 
 // ---------- Montaggio ----------
 
-/** I nomi dei file che servono per vestire questo avatar: il corpo per primo, poi i capelli, poi gli accessori. */
-function modelliDi(avatar: Avatar): string[] {
-  let capelli = 'corti'
-  if (avatar.capelli !== undefined && CAPELLI[avatar.capelli] !== undefined) {
-    capelli = avatar.capelli
+// Le acconciature rifatte con le ciocche; le altre sono ancora quelle di prima
+const CHIOME = ['ciuffo', 'codini', 'lunghi', 'rasati', 'ricci', 'velo']
+
+/** Che vestito ha: sotto il camice ci vogliono le maniche lunghe. */
+function vestitoDi(avatar: Avatar): string {
+  if (avatar.corpo === 'camice') {
+    return 'felpa'
   }
-  const indirizzi = [indirizzoModello('avatar_base'), indirizzoModello('capelli_' + capelli)]
+  return scelto(VESTITI, avatar.vestito, 'felpa')
+}
+
+/** I file che servono per questo avatar: corpo, occhi, capelli, vestito e scarpe, poi gli accessori. */
+function modelliDi(avatar: Avatar): string[] {
+  const capelli = scelto(CAPELLI, avatar.capelli, 'corti')
+  const indirizzi = [
+    indirizzoModello('persona'),
+    indirizzoModello('occhi_' + scelto(OCCHI, avatar.occhi, 'tondi')),
+    indirizzoModello((CHIOME.includes(capelli) ? 'chioma_' : 'capelli_') + capelli),
+    indirizzoModello('vestito_' + vestitoDi(avatar)),
+    indirizzoModello('scarpe_' + scelto(SCARPE, avatar.scarpe, 'tela')),
+  ]
   for (const accessorio of indossati(avatar)) {
     indirizzi.push(indirizzoModello(accessorio.id))
   }
@@ -58,8 +88,8 @@ function modelliDi(avatar: Avatar): string[] {
 const AGGANCI = {
   testa: 'aggancio_testa',
   viso: 'aggancio_testa',
-  corpo: 'busto',
-  schiena: 'busto',
+  corpo: 'tronco',
+  schiena: 'tronco',
   mano: 'mano_sx', // con la destra saluta e alza la mano
 }
 
@@ -70,9 +100,23 @@ const CALZATI = ['berretto', 'cappellino', 'cilindro', 'cappello_da_laurea', 'ca
 const RIALZO_FIOCCO: Record<string, number> = { ciuffo: 0.06, lunghi: 0.055, ricci: 0.05 }
 const VERSO_FIOCCO = new Vector3(0.36, 0.77, 0.53) // dal centro della testa a dove sta il fiocco
 
+/** Un filo di luce sul bordo, del colore della luce che c'è già: stacca la persona dallo sfondo. */
+function filoDiLuce(materiale: MeshStandardMaterial, quanto: number) {
+  materiale.onBeforeCompile = (disegno) => {
+    disegno.fragmentShader = disegno.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float bordo = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+      outgoingLight *= 1.0 + ${quanto.toFixed(2)} * bordo * bordo * bordo;
+      #include <opaque_fragment>`,
+    )
+  }
+  materiale.customProgramCacheKey = () => 'filo di luce ' + quanto
+}
+
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
-function copia(modello: Object3D, colori: Record<string, string>): Object3D {
+function copia(modello: Object3D, colori: Record<string, string>, filo = 0): Object3D {
   const copiato = modello.clone(true)
+  const miei: Record<string, MeshStandardMaterial> = {}
   copiato.traverse((nodo) => {
     const maglia = nodo as Mesh
     if (!maglia.isMesh) {
@@ -81,11 +125,20 @@ function copia(modello: Object3D, colori: Record<string, string>): Object3D {
     maglia.castShadow = true
     maglia.receiveShadow = true
     const materiale = maglia.material as MeshStandardMaterial
-    if (colori[materiale.name] !== undefined) {
-      const mio = materiale.clone()
-      mio.color.set(colori[materiale.name])
-      maglia.material = mio
+    if (colori[materiale.name] === undefined && filo === 0) {
+      return
     }
+    if (miei[materiale.name] === undefined) {
+      const mio = materiale.clone()
+      if (colori[materiale.name] !== undefined) {
+        mio.color.set(colori[materiale.name])
+      }
+      if (filo > 0) {
+        filoDiLuce(mio, filo)
+      }
+      miei[materiale.name] = mio
+    }
+    maglia.material = miei[materiale.name]
   })
   return copiato
 }
@@ -102,60 +155,119 @@ function trovaPezzi(radice: Object3D): Pezzi {
   return pezzi
 }
 
-/** Mette da parte la stoffa di un pezzo del braccio: si allunga lei sola, non quello che ci è attaccato (`dopo`). */
-function separaManica(pezzi: Pezzi, nome: string, dopo: string) {
-  const manica = new Group()
-  manica.matrixAutoUpdate = false
-  for (const figlio of [...pezzi[nome].children]) {
-    if (figlio.name !== dopo) {
-      manica.add(figlio)
+/** Sposta un valore nascosto nella forma: mano chiusa, capelli sotto il cappello, viso lungo, gonna da seduti. */
+function deforma(pezzo: Object3D | undefined, nome: string, quanto: number) {
+  pezzo?.traverse((nodo) => {
+    const maglia = nodo as Mesh
+    const numero = maglia.morphTargetDictionary?.[nome]
+    if (numero !== undefined) {
+      maglia.morphTargetInfluences![numero] = quanto
     }
-  }
-  misuraManica(manica, pezzi[dopo].userData.riposo)
-  pezzi[nome].add(manica)
-  pezzi['manica_' + nome] = manica
+  })
 }
 
-function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
-  let capelliColore = coloreDi(COLORI_CAPELLI, avatar.colore_capelli, COLORI_CAPELLI.castano.colore)
-  if (avatar.capelli === 'velo' && avatar.colore_capelli === undefined) {
-    capelliColore = '#C78C84'
+// I pezzi di un vestito che servono due volte, uno per parte
+const A_COPPIE = ['braccio', 'avambraccio', 'gamba', 'stinco', 'piede']
+const ROBUSTO = { largo: 1.09, profondo: 1.15, braccia: 1.06, gambe: 1.08 } // quanto è più grosso chi è robusto
+
+/** Attacca ogni pezzo del vestito, o delle scarpe, al suo osso. */
+function vesti(pezzi: Pezzi, vestito: Object3D, robusto: boolean) {
+  const trovati = trovaPezzi(vestito)
+  for (const osso of A_COPPIE) {
+    const pezzo = trovati[osso]
+    if (pezzo === undefined) {
+      continue
+    }
+    if (robusto && osso !== 'piede') {
+      const grosso = osso.includes('braccio') ? ROBUSTO.braccia : ROBUSTO.gambe
+      pezzo.scale.set(grosso, 1, grosso)
+    }
+    pezzi[osso + '_dx'].add(pezzo.clone(true))
+    pezzi[osso + '_sx'].add(pezzo)
   }
-  const felpa = coloreFelpa(avatar)
-  let maniche = coloreDi({}, avatar.maniche, felpa)
+  if (trovati.busto !== undefined) {
+    pezzi.tronco.add(trovati.busto)
+  }
+  if (trovati.gonna !== undefined) {
+    trovati.gonna.position.copy(pezzi.busto.position) // sta con il bacino: chinandosi non si muove
+    pezzi.corpo.add(trovati.gonna)
+    pezzi.gonna = trovati.gonna
+  }
+}
+
+/** I colori di questa persona, per nome del materiale. */
+function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
+  let capelli = coloreDi(COLORI_CAPELLI, avatar.colore_capelli, COLORI_CAPELLI.castano.colore)
+  if (avatar.capelli === 'velo' && avatar.colore_capelli === undefined) {
+    capelli = '#C78C84'
+  }
+  const pelle = coloreDi(PELLI, avatar.pelle, PELLI.rosata.colore)
+  const maglia = coloreFelpa(avatar)
+  // le righe del maglione e le maniche della giacca, se non scelte, sono chiare
+  let maniche = coloreDi({}, avatar.maniche, vestito === 'felpa' ? maglia : CREMA)
   if (avatar.corpo === 'camice') {
     maniche = CAMICE
   }
-  const colori = {
-    pelle: coloreDi(PELLI, avatar.pelle, PELLI.rosata.colore),
-    capelli: capelliColore,
-    maglia: felpa,
+  return {
+    pelle,
+    capelli,
+    maglia,
     maniche,
     pantaloni: coloreDi({}, avatar.pantaloni, PANTALONI),
+    scarpe: coloreDi({}, avatar.colore_scarpe, SCARPE_ROSSE),
+    iride: coloreDi(COLORI_OCCHI, avatar.colore_occhi, COLORI_OCCHI.scuri.colore),
+    lentiggini: '#' + new Color(pelle).multiply(new Color('#C98A6A')).getHexString(),
+    sopracciglia:
+      avatar.capelli === 'velo' ? '#3A2620' : '#' + new Color(capelli).multiplyScalar(0.8).getHexString(),
   }
+}
 
-  const corpo = copia(modelli[0], colori)
+const FILO_PELLE = 0.55
+const FILO_STOFFA = 0.7
+
+function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
+  const vestito = vestitoDi(avatar)
+  const colori = coloriDi(avatar, vestito)
+  const corpo = copia(modelli[0], colori, FILO_PELLE)
   const pezzi = trovaPezzi(corpo)
   pezzi.corpo = corpo
-  for (const lato of ['sx', 'dx']) {
-    separaManica(pezzi, 'braccio_' + lato, 'avambraccio_' + lato)
-    separaManica(pezzi, 'avambraccio_' + lato, 'mano_' + lato)
-  }
 
-  const capelli = copia(modelli[1], colori)
+  // statura e corporatura: la testa resta uguale per tutti, così i cappelli vanno bene a tutti
+  const robusto = avatar.corporatura === 'robusta'
+  const { alto } = STATURE[scelto(STATURE, avatar.statura, 'media')]
+  corpo.scale.setScalar(alto)
+  corpo.userData = { alto, modo_gambe: 'dritte' }
+  const busto = new Group() // il torso e quello che ci sta sopra: respira e si schiaccia da solo
+  if (robusto) {
+    busto.scale.set(ROBUSTO.largo, 1, ROBUSTO.profondo)
+  }
+  pezzi.tronco.add(busto)
+  const tronco = pezzi.tronco
+  pezzi.tronco = busto
+
+  const occhi = copia(modelli[1], colori, FILO_PELLE)
+  Object.assign(pezzi, trovaPezzi(occhi))
+  pezzi.sguardo.add(occhi)
+
+  const capelli = copia(modelli[2], colori, FILO_STOFFA)
   pezzi.aggancio_testa.add(capelli)
   if (avatar.testa !== undefined && CALZATI.includes(avatar.testa)) {
-    capelli.traverse((nodo) => {
-      const maglia = nodo as Mesh
-      if (maglia.morphTargetInfluences !== undefined) {
-        maglia.morphTargetInfluences[0] = 1
-      }
-    })
+    deforma(capelli, 'cappello', 1)
   }
+  vesti(pezzi, copia(modelli[3], colori, FILO_STOFFA), robusto)
+  vesti(pezzi, copia(modelli[4], colori, FILO_STOFFA), robusto)
 
-  // i modelli degli oggetti vengono dopo corpo e capelli, nello stesso ordine
+  deforma(pezzi.testa, 'lungo', avatar.forma_viso === 'lungo' ? 1 : 0)
+  deforma(pezzi.testa, 'largo', avatar.forma_viso === 'largo' ? 1 : 0)
+  const naso = scelto(NASI, avatar.naso, 'bottone')
+  for (const nome of Object.keys(NASI)) {
+    pezzi['naso_' + nome].visible = nome === naso
+  }
+  pezzi.lentiggini.visible = avatar.lentiggini === 'si'
+
+  // i modelli degli accessori vengono per ultimi, nello stesso ordine
   indossati(avatar).forEach((accessorio, numero) => {
-    const aggiunta = copia(modelli[numero + 2], colori)
+    const aggiunta = copia(modelli[numero + 5], colori)
     pezzi[AGGANCI[accessorio.posto]].add(aggiunta)
     if (accessorio.posto === 'mano') {
       aggiunta.position.set(0, -0.06, 0.012) // nel palmo
@@ -168,6 +280,7 @@ function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
       aggiunta.position.copy(VERSO_FIOCCO).multiplyScalar(RIALZO_FIOCCO[avatar.capelli ?? ''] ?? 0)
     }
   })
+  pezzi.tronco = tronco
   misuraTesta(pezzi)
   return pezzi
 }
@@ -482,6 +595,31 @@ function mostra(figura: Figura, inMano: InMano, da: number, su: number): Figura 
   return con(con(figura, CARTELLO_GIU), CARTELLO_SU, su)
 }
 
+/** Quanto sono chiuse le due mani, da 0 a 1: strette su quello che tengono, aperte se salutano, se no morbide. */
+function stringi(
+  pezzi: Pezzi,
+  memoria: Memoria,
+  inMano: InMano | null | undefined,
+  canna: boolean,
+  secondi: number,
+  fermo: boolean,
+) {
+  const { cose } = memoria.figura
+  const tiene = Boolean(inMano) || canna
+  let destra = 0.25
+  let sinistra = 0.25
+  if (memoria.alzata > 0.5) destra = 0
+  if (cose.includes('matita') || cose.includes('borraccia')) destra = 1
+  if (pezzi.tazza?.visible === true) sinistra = 1
+  if (tiene) sinistra = 0.9
+  if (tiene && memoria.alzata < 0.5) destra = 0.9
+  const rapidita = fermo ? 1000 : 12
+  memoria.dita[0] = MathUtils.damp(memoria.dita[0], sinistra, rapidita, secondi)
+  memoria.dita[1] = MathUtils.damp(memoria.dita[1], destra, rapidita, secondi)
+  deforma(pezzi.forma_mano_sx, 'chiusa', memoria.dita[0])
+  deforma(pezzi.forma_mano_dx, 'chiusa', memoria.dita[1])
+}
+
 // ---------- Guardare ----------
 
 const GIRO_TESTA = 62 // gradi: oltre, ci si dovrebbe voltare tutti
@@ -538,6 +676,7 @@ interface Memoria {
   attento: number // da 0 a 1: quanto è girato verso chi parla
   cambiaAttenzione: number // a che ora smette, o ricomincia, di guardarlo
   guardaChiParla: boolean
+  dita: [number, number] // quanto sono chiuse le mani, sinistra e destra
 }
 
 function nuovaMemoria(figura: Figura): Memoria {
@@ -555,6 +694,7 @@ function nuovaMemoria(figura: Figura): Memoria {
     attento: 0,
     cambiaAttenzione: 0,
     guardaChiParla: false,
+    dita: [0.25, 0.25],
   }
 }
 
@@ -626,6 +766,7 @@ export function Avatar3D(props: ProprietaAvatar) {
   const perFoto = calma === true
   const fermo = useCalma() || perFoto
   const [anticipo] = useState(() => Math.random() * 10) // così non respirano tutti insieme
+  const [gambe] = useState(() => MODI_GAMBE[Math.floor(Math.random() * MODI_GAMBE.length)])
   const [persona] = useState(() => nuovaPersona(seduto === true, props.dorme === true))
   const memoria = useRef<Memoria>(nuovaMemoria(persona.dorme ? ADDORMENTATO : persona.adesso))
   const radice = useRef<Group>(null)
@@ -748,6 +889,7 @@ export function Avatar3D(props: ProprietaAvatar) {
       quota: fermo ? 1 : 1 - Math.exp(-18 * secondi),
     }
     // chi si è addormentato in piedi si è seduto per terra, non su una sedia
+    pezzi.corpo.userData.modo_gambe = perFoto ? 'dritte' : gambe
     const alta = persona.perTerra ? 0 : (props.seduta ?? SEDUTA_NORMALE)
     const lontana = persona.perTerra ? 0 : (props.dietro ?? 0)
     posaPersona(pezzi, ricorda.figura, ricorda.faccia, vita, alta, lontana)
@@ -764,6 +906,8 @@ export function Avatar3D(props: ProprietaAvatar) {
     }
     const testa = pezzi.occhi.getWorldPosition(new Vector3())
     persona.testa = [testa.x, testa.y, testa.z]
+    deforma(pezzi.gonna, 'seduta', ricorda.figura.seduto)
+    stringi(pezzi, ricorda, inMano, props.posa !== undefined, secondi, fermo)
   })
 
   return (
