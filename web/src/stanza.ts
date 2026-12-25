@@ -696,7 +696,9 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
           guasto.codice === 'sessione_finita' &&
           sessione.current === mia
         ) {
-          sessione.current = null // l'ha chiusa un'altra scheda: al prossimo battito se ne apre una nuova
+          // chiusa da un'altra scheda, o dal server mentre non eravamo collegati: se ne apre subito una nuova
+          sessione.current = null
+          await batti()
         }
         // se invece manca la rete si riprova tra 30 secondi: i buchi sotto i 2 minuti contano lo stesso
       }
