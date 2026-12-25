@@ -2780,16 +2780,8 @@ def conta_triangoli():
 
 
 def esporta_tutto(cartella):
-    """Un file per il corpo e uno per ogni cosa che si può cambiare: capelli, cappelli, occhiali, mascotte."""
+    """Un file per ogni cosa: cappelli, occhiali, accessori, mascotte. Le persone le fa crea_persone.py."""
     os.makedirs(cartella, exist_ok=True)
-    svuota_scena()
-    pezzi = crea_avatar("Maya")
-    bpy.data.objects.remove(pezzi["capelli"])
-    esporta(os.path.join(cartella, "avatar_base.glb"))
-    for nome in ACCONCIATURE:
-        svuota_scena()
-        crea_capelli(nome, materiale("capelli", COLORI_BASE["capelli"]))
-        esporta(os.path.join(cartella, "capelli_" + nome + ".glb"))
     for nome in CAPPELLI:
         svuota_scena()
         crea_cappello(nome)

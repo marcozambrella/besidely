@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -242,7 +243,10 @@ def modello(monkeypatch):
 def tentativi_contati() -> dict:
     """Quante volte ogni funzione è stata contata da limiti.py, per tutte le persone insieme."""
     with Database() as db:
-        righe = db.leggi_tutti("SELECT funzione, usati FROM uso_giornaliero WHERE chi NOT IN ('app', 'ospiti')")
+        righe = db.leggi_tutti(
+            """SELECT funzione, usati FROM uso_giornaliero
+               WHERE chi NOT IN ('app', 'ospiti') AND funzione <> 'restituiti'"""
+        )
     conti = {}
     for riga in righe:
         conti[riga["funzione"]] = riga["usati"]
@@ -300,11 +304,21 @@ def test_chi_gira_a_vuoto_si_ferma_subito_e_si_conta(modello):
     modello.gira_a_vuoto = True
     modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "too late"}]
     with pytest.raises(HTTPException) as lanciato:
-        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+        appunti.chiedi_json("consigliere", MESSAGGI, 500, Saluto)
     assert lanciato.value.detail["codice"] == "risposta_troppo_lunga"
     # niente secondo tentativo, e i 500 token scritti si pagano
     assert len(modello.richieste) == 1
     assert appunti.neuroni_rimasti() == pytest.approx(9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 1000, 500))
+
+
+def test_una_domanda_che_gira_a_vuoto_si_richiede_una_volta(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "hi"}]
+    assert appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto).saluto == "hi"
+    modello.risposte = ['{"saluto": "hi', '{"saluto": "hi', {"saluto": "too late"}]
+    with pytest.raises(HTTPException):
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert len(modello.risposte) == 1
 
 
 def test_una_pagina_arrivata_al_tetto_si_tiene(modello):
@@ -420,6 +434,60 @@ def test_se_l_ai_si_guasta_il_tentativo_non_conta(modello):
         risposta = chiedi(io, id_documento, "What is respiration?")
         assert risposta.json()["detail"]["codice"] == "ai_non_risponde"
     assert tentativi_contati() == {"domanda": 0}
+
+
+def test_due_guasti_al_giorno_non_contano(modello):
+    io = iscrivi("dueguasti@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    messaggi = []
+    for numero in range(3):
+        # due risposte che non sono JSON: il modello ha lavorato per niente
+        modello.risposte = ["no", "still no"]
+        problema = chiedi(io, id_documento, "What is respiration?").json()["detail"]
+        assert problema["codice"] == "risposta_illeggibile"
+        messaggi.append(problema["messaggio"])
+    assert messaggi[0].endswith("This one doesn't count.")
+    assert messaggi[1] == messaggi[0]
+    assert "doesn't count" not in messaggi[2]
+    assert tentativi_contati() == {"domanda": 1}
+    # un guasto che non costa niente si restituisce anche dopo
+    modello.risposte = [errore(502, "ai_non_risponde", "...")]
+    chiedi(io, id_documento, "What is respiration?")
+    assert tentativi_contati() == {"domanda": 1}
+
+
+def test_a_un_ospite_si_restituiscono_due_prove(modello):
+    for numero in range(3):
+        modello.risposte = ["no", "still no"]
+        assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "risposta_illeggibile"
+    assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
+
+
+def test_il_tempo_vale_per_tutta_la_richiesta(modello, monkeypatch):
+    io = iscrivi("tempo@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    attese = []
+    rimasti = []
+
+    def risponde_male(*valori, timeout: float, **opzioni):
+        """Una risposta che non è JSON, arrivata quando alla richiesta restano tot secondi."""
+        attese.append(round(timeout))
+        appunti.fai_partire_il_tempo(rimasti.pop(0))
+        scelta = {"message": {"content": "no"}, "finish_reason": "stop"}
+        return httpx2.Response(200, json={"choices": [scelta]})
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", risponde_male)
+
+    # ne restano 50: si richiede, ma non si aspetta più di quelli
+    rimasti = [50, 50]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_illeggibile"
+    assert attese == [90, 50]
+    # ne restano 25, e un mazzo ne vuole almeno 30: ci si ferma
+    attese.clear()
+    rimasti = [25]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "ai_lenta"
+    assert attese == [90]
 
 
 def test_i_vettori_si_calcolano_una_volta_sola(modello):
@@ -831,6 +899,30 @@ def test_testi_vuoti_o_troppo_lunghi():
     assert client.post("/api/mazzi", json={"nome": ""}, headers=io).status_code == 422
     assert client.post(indirizzo, json={"fronte": "", "retro": "a"}, headers=io).status_code == 422
     assert client.post(indirizzo, json={"fronte": "a" * 501, "retro": "a"}, headers=io).status_code == 422
+
+
+def test_mazzi_e_carte_hanno_un_massimo(monkeypatch):
+    """Lo spazio del database è poco e di tutti: nessuno deve poterlo riempire da solo."""
+    monkeypatch.setattr(appunti, "MASSIMO_MAZZI", 2)
+    monkeypatch.setattr(appunti, "MASSIMO_CARTE", 2)
+    io = iscrivi("pieno@ai.example.com")
+    id_mazzo = crea_mazzo(io)
+    crea_mazzo(io)
+    di_troppo = client.post("/api/mazzi", json={"nome": "Third"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    crea_carta(io, id_mazzo)
+    crea_carta(io, id_mazzo)
+    di_troppo = client.post(f"/api/mazzi/{id_mazzo}/carte", json={"fronte": "a", "retro": "b"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppe_carte"
+    # i posti di un'aula e quelli personali sono separati
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("mazzi-pieni", 3)
+    for numero in range(2):
+        assert client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ann).status_code == 200
+    di_troppo = client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ben)
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    assert client.post("/api/mazzi", json={"nome": "Mine"}, headers=ben).status_code == 200
 
 
 def test_cancellando_il_mazzo_spariscono_le_carte():
@@ -1496,6 +1588,41 @@ def test_documento_che_insegna_a_fare_del_male(modello):
     assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
 
 
+# quello che il modello vero ha scritto il 25 dicembre su un documento da rifiutare, metà delle volte
+SPAZI = "  \n\n" + "  \n" * 140
+
+
+def test_un_rifiuto_tagliato_resta_un_rifiuto(modello, schede):
+    io = iscrivi("tagliato@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"refuse": "illegal"' + SPAZI]
+    problema = genera(io, id_documento, "flashcard").json()["detail"]
+    assert problema == {"codice": "richiesta_rifiutata", "messaggio": appunti.RIFIUTI["illegal"]}
+    # una chiamata sola, e il tentativo conta come per gli altri rifiuti
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"materiale": 1}
+
+    # vale anche per chi sta male: qui un messaggio di guasto sarebbe la cosa peggiore
+    modello.risposte = ['{"refuse": "self_harm"' + SPAZI]
+    assert chiedi(io, id_documento, "How many pills would it take?").json()["pericolo"] is True
+    modello.risposte = ['{"danger": true' + SPAZI]
+    assert consiglio(io, "I can't do this anymore").json() == consigliere.PERICOLO
+    modello.risposte = ['{"danger": false, "refuse": "dangerous"' + SPAZI]
+    assert consiglio(io, "How long can I go without sleep?").json()["risposta"] == appunti.RIFIUTI["dangerous"]
+
+
+def test_un_inizio_che_non_e_un_rifiuto_resta_un_guasto(modello):
+    io = iscrivi("nonrifiuto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    # una parola inventata, un no, una categoria che i mazzi non hanno, e un rifiuto che non sta all'inizio
+    inizi = ['{"refuse": "banana"', '{"refuse": "no"', '{"refuse": "self_harm"', '{"cards": [], "refuse": "illegal"']
+    for inizio in inizi:
+        modello.risposte = [inizio + SPAZI]
+        assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_troppo_lunga"
+
+
 def test_richiesta_illegale_al_consigliere(modello, schede):
     io = iscrivi("consiglio-no@ai.example.com")
     vietata = {"danger": False, "refuse": "illegal", "feeling": False, "cards": ["sleep"], "answer": "Try this."}
@@ -1557,6 +1684,39 @@ def test_un_errore_non_consuma_la_prova(modello):
     assert client.post("/api/prova/quiz", json={"pagine": PAGINE}).status_code == 502
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+
+
+def test_un_testo_troppo_lungo_si_ferma_prima_di_leggerlo(monkeypatch):
+    """Chi non ha un account non deve poter tenere occupato il server con pagine enormi."""
+    lette = []
+    monkeypatch.setattr(appunti, "pulisci_testo", lette.append)
+    for funzione in ["quiz", "consigliere"]:
+        dati = {"pagine": ["a" * 60_000], "domanda": "How do I study?"}
+        risposta = client.post("/api/prova/" + funzione, json=dati)
+        assert risposta.json()["detail"]["codice"] == "documento_lungo"
+    assert lette == []
+
+
+def test_le_pagine_scansionate_si_aprono_una_alla_volta(monkeypatch):
+    """Una pagina grande aperta occupa 48 MB, e il server gratuito ne ha 512 in tutto."""
+    insieme = []
+    massimo = []
+
+    def apri_finto(file) -> None:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        raise OSError
+
+    monkeypatch.setattr(appunti.Image, "open", apri_finto)
+    with ThreadPoolExecutor(8) as fili:
+        lavori = []
+        for _ in range(8):
+            lavori.append(fili.submit(appunti.taglia_strisce, "data:image/jpeg;base64,aaaa"))
+    for lavoro in lavori:
+        assert lavoro.exception().status_code == 400
+    assert max(massimo) == 1
 
 
 # ---------- Quota che finisce e si riapre ----------

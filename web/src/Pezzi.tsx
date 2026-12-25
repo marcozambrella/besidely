@@ -6,6 +6,18 @@ import type { Oggetto, Rarita, Settimana } from './api.ts'
 import { RARITA } from './testi.ts'
 import './Poster.css'
 
+/** Un'attesa a tutta pagina, o perché non si può andare avanti. Gli stili stanno in index.html, che la mostra per primo. */
+export function Attesa({ titolo = 'Besidely', children }: { titolo?: string; children: ReactNode }) {
+  return (
+    <main className="risveglio">
+      <div>
+        <h1>{titolo}</h1>
+        {children}
+      </div>
+    </main>
+  )
+}
+
 export function Icona({ disegno }: { disegno: string }) {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor">

@@ -133,7 +133,7 @@
   outline-offset: 6px;
 }
 
-/* le tre parti dell'aspetto */
+/* le parti dell'aspetto */
 .profilo details {
   border-bottom: 2px solid var(--carta-scura);
 }
@@ -212,9 +212,16 @@
     border-width: 0.4rem;
   }
   .profilo .modulo {
-    width: auto;
+    width: calc(100% - 2rem); /* sempre uguale: non si stringe aprendo un gruppo con poche scelte */
     margin: 1.4rem 1rem 0;
     padding: 1.1rem;
+  }
+  .tinte > div {
+    gap: 0.35rem;
+  }
+  .tinte label {
+    width: 2.5rem;
+    height: 2.5rem;
   }
   .numeri {
     position: static;

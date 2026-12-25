@@ -440,7 +440,7 @@
     --foto-fino-a: 20rem;
   }
   .bottega {
-    grid-template-columns: 1fr 16rem;
+    grid-template-columns: minmax(0, 1fr) 16rem; /* con 1fr e basta il banco spinge fuori il camerino */
     gap: 1rem;
     padding: 1rem 0.8rem 1rem;
   }
@@ -450,6 +450,9 @@
   }
   .negozio .posto input {
     scroll-margin: 1rem 0 9rem;
+  }
+  .in-cima img:nth-child(n + 4) {
+    display: none;
   }
   .borsellino {
     top: 0.3rem;
@@ -479,9 +482,60 @@
 }
 @media (max-height: 34rem) and (max-width: 46rem) {
   .bottega {
+    grid-template-columns: minmax(0, 1fr) 12.5rem;
     padding-bottom: 5rem; /* la navigazione sta in basso */
   }
   .camerino {
     height: calc(100dvh - 5.4rem);
+  }
+  /* gli scaffali stanno in mezzo schermo: tutto più piccolo */
+  .armadio {
+    --figura: 6.4rem;
+    --nomi: 5rem;
+    padding: 0.35rem;
+  }
+  .negozio .posto .etichetta {
+    padding-inline: 0;
+  }
+  .negozio .posto .nome {
+    font-size: 0.95rem;
+  }
+  .negozio .posto img {
+    width: 5rem;
+    height: 5rem;
+  }
+  .quadro {
+    width: 5.2rem;
+    height: 3.9rem;
+  }
+  .quadro .poster {
+    width: 20.8rem;
+    height: 15.6rem;
+    transform: scale(0.25);
+  }
+  .in-cima img {
+    width: 4.8rem;
+    height: 4.8rem;
+  }
+  .tessera {
+    padding: 0.9rem 0.6rem 1rem;
+  }
+  .timbro {
+    width: 3rem;
+    height: 3rem;
+    font-size: 0.66rem;
+  }
+  .timbro .ore {
+    font-size: 1.1rem;
+  }
+  .pacco .prezzo {
+    font-size: 1rem;
+  }
+  /* niente di scelto: lo spazio serve al personaggio */
+  .cassa:not(:has(h2, .errore)) {
+    display: none;
+  }
+  .cassa .lungo {
+    display: none;
   }
 }

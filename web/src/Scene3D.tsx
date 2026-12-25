@@ -92,17 +92,40 @@ const MAYA: Avatar = {
   pelle: 'bruna',
   capelli: 'codini',
   colore_capelli: 'nero',
-  corpo: '#D3A24C',
-  maniche: '#F3E7D3',
+  maglia: '#D3A24C',
+  pantaloni: '#3F5573',
+  occhi: 'dolci',
+  naso: 'largo',
+  vestito: 'salopette',
 }
 const THEO: Avatar = {
   pelle: 'chiara',
   capelli: 'ciuffo',
   colore_capelli: 'rame',
-  corpo: '#6C8468',
+  maglia: '#6C8468',
+  pantaloni: '#33363D',
   viso: 'occhiali_tondi',
+  colore_occhi: 'verdi',
+  forma_viso: 'lungo',
+  lentiggini: 'si',
+  vestito: 'maglione',
+  colore_scarpe: '#33363D',
+  statura: 'alta',
 }
-const AMIRA: Avatar = { pelle: 'olivastra', capelli: 'velo', colore_capelli: '#C78C84', corpo: '#2F6166' }
+const AMIRA: Avatar = {
+  pelle: 'olivastra',
+  capelli: 'velo',
+  colore_capelli: '#C78C84',
+  maglia: '#2F6166',
+  pantaloni: '#8E3B32',
+  occhi: 'dolci',
+  colore_occhi: 'verdi',
+  naso: 'insu',
+  vestito: 'cardigan_e_gonna',
+  scarpe: 'stivaletto',
+  colore_scarpe: '#33363D',
+  statura: 'bassa',
+}
 
 /** I tre che accolgono chi arriva: quella in mezzo tiene il cartello. */
 export default function Benvenuto({ frase }: { frase: string }) {

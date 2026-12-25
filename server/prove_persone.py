@@ -6,7 +6,9 @@ Per lanciarle: uv run pytest prove_persone.py
 import base64
 import json
 import os
+import queue
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
@@ -29,13 +32,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import aule  # noqa: E402
+import database  # noqa: E402
 import foto  # noqa: E402
 import limiti  # noqa: E402
 import negozio  # noqa: E402
 import progressi  # noqa: E402
 import utenti  # noqa: E402
-from app import app  # noqa: E402
-from database import INDIRIZZO, Database, connessioni_libere  # noqa: E402
+from app import CON_TABELLE, app  # noqa: E402
+from database import INDIRIZZO, Database, colonne_di, connessioni_libere, crea_tabelle  # noqa: E402
 from database import prendi_connessione, restituisci_connessione  # noqa: E402
 from nomi import nome_adatto  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
@@ -223,6 +227,39 @@ def test_freno_ai_tentativi_di_accesso():
     with Database() as db:
         db.esegui("UPDATE tentativi_accesso SET quando = '2026-01-01T00:00:00+00:00'")
     assert client.post("/api/accedi", json=giuste).status_code == 200
+
+
+def test_le_password_si_calcolano_una_alla_volta(monkeypatch):
+    """Ognuna occupa 16 MB: quaranta insieme supererebbero i 512 MB del server gratuito."""
+    insieme = []
+    massimo = []
+
+    def scrypt_finto(*valori, **opzioni) -> bytes:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        return b"chiave"
+
+    monkeypatch.setattr(utenti.hashlib, "scrypt", scrypt_finto)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((utenti.cifra_password, ("una-password-lunga", "00ff")))
+    tutte_insieme(chiamate)
+    assert max(massimo) == 1
+
+
+def test_gli_accessi_scaduti_spariscono_quando_qualcuno_entra():
+    token = iscrivi("scaduta@example.com").json()["token"]
+    with Database() as db:
+        db.esegui(
+            "UPDATE accessi SET scade = '2026-01-01T00:00:00+00:00' WHERE impronta = ?",
+            (utenti.impronta_token(token),),
+        )
+    valido = iscrivi("appena-entrata@example.com").json()["token"]
+    with Database() as db:
+        assert db.leggi_tutti("SELECT impronta FROM accessi WHERE scade < '2026-02-01'") == []
+    assert client.get("/api/io", headers={"Authorization": "Bearer " + valido}).status_code == 200
 
 
 # --- Password dimenticata ---
@@ -520,6 +557,46 @@ def test_colore_della_felpa_sotto_la_sciarpa():
 
     strano = client.patch("/api/io", json={"avatar": {"maglia": "red; x"}}, headers=intestazione)
     assert strano.status_code == 422
+
+
+VOCI_DEL_PERSONAGGIO = {
+    "occhi": "mandorla",
+    "colore_occhi": "#5B3A21",
+    "naso": "piccolo",
+    "forma_viso": "tondo",
+    "lentiggini": "si",
+    "vestito": "salopette",
+    "scarpe": "stivali",
+    "colore_scarpe": "#D8483B",
+    "statura": "alta",
+    "corporatura": "robusta",
+}
+
+
+def test_personaggio_con_tutte_le_voci():
+    _, intestazione = nuovo_utente("personaggio")
+    avatar = {"pelle": "bruna", "capelli": "rasati"}
+    avatar.update(VOCI_DEL_PERSONAGGIO)
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    assert risposta.status_code == 200
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == avatar
+
+
+def test_personaggio_di_prima_senza_le_voci_nuove():
+    _, intestazione = nuovo_utente("personaggiovecchio")
+    avatar = {"pelle": "bruna", "capelli": "ricci", "maglia": "#6C8468"}
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    # non compaiono nemmeno vuote: è il sito a scegliere occhi e scarpe di chi non li ha
+    assert risposta.json()["avatar"] == avatar
+
+
+def test_personaggio_con_una_voce_non_valida():
+    _, intestazione = nuovo_utente("personaggiostrano")
+    for voce in VOCI_DEL_PERSONAGGIO:
+        for valore in ["<script>", "", "x" * 41, 3]:
+            risposta = client.patch("/api/io", json={"avatar": {voce: valore}}, headers=intestazione)
+            assert risposta.status_code == 422, voce
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == {}
 
 
 def test_non_si_indossa_quello_che_non_si_ha():
@@ -3270,6 +3347,33 @@ def test_iscrizione_con_vpn_rifiutata(monkeypatch):
     assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
 
 
+def test_una_rete_non_crea_account_senza_fine(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setattr(limiti, "ISCRIZIONI_PER_RETE", 3)
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    for numero in range(3):
+        assert iscrivi_da("203.0.113.30", f"scuola{numero}").status_code == 200
+    rifiutata = iscrivi_da("203.0.113.30", "scuola3")
+    assert rifiutata.status_code == 429
+    assert rifiutata.json()["detail"]["codice"] == "troppe_iscrizioni"
+    # le altre reti e i giudici entrano lo stesso
+    assert iscrivi_da("203.0.113.31", "scuola3").status_code == 200
+    assert iscrivi_da("203.0.113.30", "giudice3", "codice-di-prova").status_code == 200
+
+
+def test_una_richiesta_enorme_non_riempie_la_memoria():
+    enorme = "x" * (limiti.MASSIMO_CORPO + 1)
+    risposta = client.post("/api/accedi", json={"email": enorme, "password": "no"})
+    assert risposta.status_code == 413
+    assert risposta.json()["detail"]["codice"] == "troppo_grande"
+    # a pezzi, senza dire prima quanto è lunga
+    pezzi = [b"x" * 100_000] * (limiti.MASSIMO_CORPO // 100_000 + 1)
+    assert client.post("/api/accedi", content=iter(pezzi)).status_code == 413
+    # il più grande che il sito può mandare davvero passa: qui si ferma solo perché non c'è un account
+    pagina = {"immagine": "data:image/jpeg;base64," + "x" * 1_990_000}
+    assert client.put("/api/documenti/uno/pagine/1", json=pagina).status_code == 401
+
+
 # --- Richieste contemporanee ---
 
 
@@ -3980,6 +4084,77 @@ def test_su_render_dice_quale_variabile_manca():
     assert "Manca SEGRETO_INDIRIZZI" in accendi_come_su_render(variabili)
     variabili["SEGRETO_INDIRIZZI"] = "segreto-di-prova"
     assert "Manca INDIRIZZO_SITO" in accendi_come_su_render(variabili)
+
+
+@pytest.fixture
+def database_vecchio(monkeypatch):
+    """Un database già online da tempo: durante questa prova il server usa solo quello."""
+    if INDIRIZZO:
+        with Database() as db:
+            db.esegui("DROP SCHEMA IF EXISTS vecchio CASCADE")
+            db.esegui("CREATE SCHEMA vecchio")
+        monkeypatch.setattr(database, "INDIRIZZO", INDIRIZZO + "&options=-csearch_path%3Dvecchio")
+        monkeypatch.setattr(database, "connessioni_libere", queue.LifoQueue(10))
+    else:
+        monkeypatch.setattr(database, "FILE_LOCALE", tempfile.mkdtemp() + "/vecchio.db")
+
+    file_schema = Path(__file__).parent / "schema_vecchio.sql"
+    with Database() as db:
+        for comando in file_schema.read_text(encoding="utf-8").split(";"):
+            if comando.strip() != "":
+                db.esegui(comando)
+
+
+def test_chi_era_gia_iscritto_non_perde_niente(database_vecchio, orologio):
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO utenti (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico,
+                                   monete, creato)
+               VALUES ('ada', 'ada@example.com', ?, 'Ada', '2009-01-15', 'high_school', 'junior',
+                       'America/New_York', 'ADA-1', 120, '2026-01-01T00:00:00+00:00')""",
+            (utenti.cifra_password("una-password-lunga", "00ff"),),
+        )
+        db.esegui(
+            """INSERT INTO sessioni (id, id_utente, modalita, minuti_previsti, codice_stanza, inizio, ultimo_battito,
+                                     secondi)
+               VALUES ('di-prima', 'ada', 'flow', 25, 'OTTER-1000', ?, ?, 600)""",
+            (progressi.testo_ora(), progressi.testo_ora()),
+        )
+
+    crea_tabelle(CON_TABELLE)
+    crea_tabelle(CON_TABELLE)  # il secondo avvio non trova più niente da aggiungere
+
+    accesso = client.post("/api/accedi", json={"email": "ada@example.com", "password": "una-password-lunga"}).json()
+    ada = {"Authorization": "Bearer " + accesso["token"]}
+    assert accesso["utente"]["monete"] == 120
+    batti(orologio, ada, "di-prima", 5)
+    progressi.conferma_tempo("OTTER-1000", "ada")
+    batti(orologio, ada, "di-prima", 3)
+    progressi.togli_tempo("OTTER-1000", "ada")  # si torna ai minuti dell'ultima risposta
+    assert client.post("/api/sessioni/di-prima/fine", json={}, headers=ada).json()["minuti"] == 15
+    # anche una sessione nuova funziona
+    assert studia(orologio, ada, 10)["minuti"] == 10
+
+
+def test_ogni_colonna_nuova_arriva_anche_sui_database_vecchi(database_vecchio, monkeypatch):
+    """Se è rossa, c'è una colonna nuova in una tabella che manca in COLONNE_NUOVE, in database.py."""
+    crea_tabelle(CON_TABELLE)
+    aggiornate = colonne_di_tutte()
+    monkeypatch.undo()  # si torna al database delle altre prove, nato con le tabelle di adesso
+    for tabella, colonne in colonne_di_tutte().items():
+        for colonna in colonne:
+            assert colonna in aggiornate[tabella], tabella
+
+
+def colonne_di_tutte() -> dict[str, list[str]]:
+    trovate = {}
+    with Database() as db:
+        for modulo in CON_TABELLE:
+            for sql in modulo.TABELLE:
+                tabella = re.search(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
+                if tabella is not None:
+                    trovate[tabella[1]] = colonne_di(db, tabella[1])
+    return trovate
 
 
 @pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")

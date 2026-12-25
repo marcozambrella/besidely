@@ -13,7 +13,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 import httpx2
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, WebSocket
 
 from database import Database, adesso
 
@@ -68,6 +68,12 @@ GIORNI_PROVA = 30
 # per quante ore si ricorda se una rete usa un proxy: proxycheck.io consiglia al massimo una
 ORE_CONTROLLO_PROXY = 1
 
+# quanti account può creare una rete in un giorno: basta per una scuola intera, non per un programma
+ISCRIZIONI_PER_RETE = 100
+
+# quanto può essere grande una richiesta, in byte: la più pesante è una pagina scansionata, 2 milioni di caratteri
+MASSIMO_CORPO = 2_500_000
+
 # quanto dev'essere sicuro proxycheck.io, da 0 a 100: consiglia più di 85 a chi non vuole bloccare innocenti
 SICUREZZA_PROXY = 85
 
@@ -111,6 +117,38 @@ def errore(stato: int, codice: str, messaggio: str) -> HTTPException:
     return HTTPException(stato, {"codice": codice, "messaggio": messaggio})
 
 
+# --- Richieste troppo grandi ---
+# FastAPI legge tutta la richiesta prima di guardare chi la manda: senza un tetto, poche richieste enormi, anche
+# di chi non ha un account, riempirebbero i 512 MB del server gratuito
+
+
+class LimiteCorpo:
+    """Sta davanti a tutte le rotte: app.py lo aggiunge all'avvio."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":  # i messaggi delle stanze hanno i loro limiti in stanze.py
+            receive = LetturaContata(receive).leggi
+        await self.app(scope, receive, send)
+
+
+class LetturaContata:
+    """Una richiesta arriva a pezzi: qui si contano, perché la lunghezza dichiarata può essere falsa o mancare."""
+
+    def __init__(self, receive):
+        self.receive = receive
+        self.letti = 0
+
+    async def leggi(self) -> dict:
+        pezzo = await self.receive()
+        self.letti = self.letti + len(pezzo.get("body", b""))
+        if self.letti > MASSIMO_CORPO:
+            raise errore(413, "troppo_grande", "This is too big to send. Try a smaller file.")
+        return pezzo
+
+
 # --- Da quale rete arriva la richiesta ---
 
 
@@ -129,7 +167,7 @@ def leggi_segreto() -> str:
 SEGRETO_INDIRIZZI = leggi_segreto()
 
 
-def indirizzo_vero(richiesta: Request) -> str:
+def indirizzo_vero(richiesta: Request | WebSocket) -> str:
     """L'indirizzo di chi chiama, oppure un testo vuoto se non lo sappiamo con certezza.
 
     Online davanti a Render c'è Cloudflare, che scrive l'indirizzo vero in CF-Connecting-IP e respinge
@@ -161,7 +199,7 @@ def rete_di_casa(indirizzo: str) -> str:
     return str(rete.network_address)
 
 
-def impronta_rete(richiesta: Request) -> str:
+def impronta_rete(richiesta: Request | WebSocket) -> str:
     """Quello che si salva al posto dell'indirizzo: sempre uguale per la stessa rete, ma illeggibile."""
     rete = rete_di_casa(indirizzo_vero(richiesta))
     return hmac.new(SEGRETO_INDIRIZZI.encode(), rete.encode(), hashlib.sha256).hexdigest()
@@ -344,12 +382,19 @@ def codice_giudici_giusto(codice: str | None) -> bool:
 
 
 def controlla_iscrizione(richiesta: Request, codice_giudici: str) -> None:
-    """Rifiuta VPN e proxy. Il numero di account per rete invece è libero: a dividere la quota è il consigliere."""
+    """Rifiuta VPN e proxy, e chi crea account a raffica.
+
+    In una casa ne può nascere quanti se ne vuole: a dividere la quota è il consigliere. Il tetto è per i programmi.
+    """
     if not SU_RENDER or codice_giudici_giusto(codice_giudici):
         return
     cancella_vecchi()
     if rete_con_proxy(richiesta):
         raise errore(403, "proxy", "Turn off your VPN or proxy to create an account.")
+    with Database() as db:
+        contata = conta_richiesta(db, impronta_rete(richiesta), "iscrizione", ISCRIZIONI_PER_RETE)
+    if not contata:
+        raise errore(429, "troppe_iscrizioni", "Too many new accounts from your network today. Try again tomorrow.")
 
 
 # --- Usare l'AI ---

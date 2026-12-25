@@ -22,7 +22,7 @@ import { Indietro, Lettore, VaiAPagina } from './Lettore.tsx'
 import type { Meta } from './Lettore.tsx'
 import { AreaLettura } from './Lettura.tsx'
 import { NuovoDocumento } from './NuovoDocumento.tsx'
-import { Icona } from './Pezzi.tsx'
+import { Attesa, Icona } from './Pezzi.tsx'
 import { useAffiancati } from './schermo.ts'
 import { AiutoAI, SenzaAI } from './AiutoAI.tsx'
 
@@ -93,19 +93,22 @@ export default function DocumentoAperto() {
   }
 
   if (libro === undefined) {
-    return <p className="risveglio">Opening your notes…</p>
+    return (
+      <Attesa>
+        <p role="status">Opening your notes…</p>
+      </Attesa>
+    )
   }
   if (libro === null && documento === null) {
     return (
-      <main className="risveglio">
-        <h1>We can't open this</h1>
+      <Attesa titolo="We can't open this">
         <p role="alert">
           {errore === '' ? 'It may have been removed, or it belongs to a group you left.' : errore}
         </p>
-        <button className="bottone" onClick={errore === '' ? chiudi : carica}>
+        <button className="bottone sole" onClick={errore === '' ? chiudi : carica}>
           {errore === '' ? 'Back to the room' : 'Try again'}
         </button>
-      </main>
+      </Attesa>
     )
   }
 

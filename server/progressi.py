@@ -40,6 +40,7 @@ from utenti import (
     regali_possibili,
     sono_amici,
     togli_monete,
+    usciti_dai_gruppi,
     utente_corrente,
 )
 
@@ -965,6 +966,7 @@ def fai_entrare(db: Database, id_gruppo: str, id_utente: str) -> None:
         "UPDATE membri_gruppo SET stato = 'membro', entrato = ? WHERE id_gruppo = ? AND id_utente = ?",
         (testo_ora(), id_gruppo, id_utente),
     )
+    usciti_dai_gruppi.discard((id_gruppo, id_utente))
 
 
 def invita(db: Database, id_gruppo: str, chi_invita: str, id_utente: str) -> None:

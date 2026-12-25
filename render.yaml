@@ -105,6 +105,15 @@ services:
       - path: /oggetti/*
         name: Cache-Control
         value: public, max-age=86400
+      - path: /palazzo/*
+        name: Cache-Control
+        value: public, max-age=86400
+      - path: /scene/*
+        name: Cache-Control
+        value: public, max-age=86400
+      - path: /modalita/*
+        name: Cache-Control
+        value: public, max-age=86400
       - path: /font/*
         name: Cache-Control
         value: public, max-age=86400

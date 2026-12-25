@@ -34,7 +34,7 @@ const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
 const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
-const MEZZA_PERSONA = 0.5 // metri: quanto spazio lasciare di lato
+const MEZZA_PERSONA = 0.6 // metri: quanto spazio lasciare di lato, anche a chi si dondola con il cartello in mano
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
@@ -651,9 +651,12 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const largo = elemento.offsetWidth + STACCO
     const alto = elemento.offsetHeight + STACCO
     const { x, y } = dove.clone().project(camera)
-    const aSinistra = libero.x + largo / 2
-    let centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
+    const testa = ((x + 1) / 2) * tela.width
+    const inizio = libero.x + largo / 2 // il centro sta tra questi due: più in là la scritta uscirebbe
+    const fine = libero.x + libero.largo - largo / 2
+    let centro = MathUtils.clamp(testa, inizio, fine)
     let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
+    let verso = 0 // -1 se si sposta a sinistra, 1 a destra
     let coperta = true
     for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
@@ -664,8 +667,15 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
           if (altra.sopra - alto >= libero.y) {
             sotto = altra.sopra
           } else {
+            if (verso === 0) {
+              verso = centro < altra.centro ? -1 : 1
+            }
             const lontano = (altra.largo + largo) / 2
-            centro = centro < altra.centro ? altra.centro - lontano : altra.centro + lontano
+            const accanto = altra.centro + verso * lontano
+            if (accanto < inizio || accanto > fine) {
+              verso = -verso // da quella parte non ci sta: si prova dall'altra
+            }
+            centro = MathUtils.clamp(altra.centro + verso * lontano, inizio, fine)
           }
         }
       }
@@ -674,6 +684,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     elemento.style.transform =
       'translate(-50%, -100%) translate(' + Math.round(centro) + 'px, ' + Math.round(sotto) + 'px)'
     elemento.style.visibility = 'visible'
+    elemento.style.setProperty('--punta', Math.round(testa - centro) + 'px') // il fumetto indica chi parla
   }
 }
 
