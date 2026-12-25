@@ -190,4 +190,14 @@
   .fine-sessione .bottone {
     padding-inline: 1rem;
   }
+  /* in sei l'elenco è lungo: i pulsanti restano in vista sopra alla navigazione, e le righe scorrono sotto */
+  .fine-sessione > main > .fila {
+    position: sticky;
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    z-index: 1;
+    margin: -0.9rem -1rem -1rem;
+    padding: 0.9rem 1rem 1rem;
+    border-radius: 0 0 1.1rem 1.1rem;
+    background: linear-gradient(transparent, var(--carta) 0.8rem);
+  }
 }
