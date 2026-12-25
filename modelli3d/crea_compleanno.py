@@ -273,9 +273,9 @@ def mantello_festa():
 
 def palloncini_festa():
     """Un pacco regalo portato come uno zaino, e cinque palloncini che lo tirano su."""
-    pezzi = [colora(scatola_morbida((0, 0.3, 0.19), (0.135, 0.095, 0.125), 0.12, 2), ROSA)]
-    pezzi.append(colora(scatola_morbida((0, 0.3, 0.3), (0.146, 0.106, 0.028), 0.12, 2), LAMPONE))
-    pezzi.append(colora(scatola_morbida((0, 0.3, 0.197), (0.026, 0.111, 0.136), 0.12, 2), GIALLO))
+    pezzi = [colora(scatola_morbida((0, 0.3, 0.19), (0.135, 0.095, 0.125), 0.12, 1), ROSA)]
+    pezzi.append(colora(scatola_morbida((0, 0.3, 0.3), (0.146, 0.106, 0.028), 0.12, 1), LAMPONE))
+    pezzi.append(colora(scatola_morbida((0, 0.3, 0.197), (0.026, 0.111, 0.136), 0.12, 1), GIALLO))
     for lato in (1, -1):
         cappio = tubo([(0, 0, 0), (lato * 0.045, 0, 0.026), (lato * 0.085, 0, 0.03)], [0.014, 0.028, 0.03], 10, 2)
         pezzi.append(colora(porta(sposta(cappio, Matrix.Scale(0.6, 4, (0, 1, 0))), 0, 0.3, 0.335), GIALLO))
@@ -288,8 +288,8 @@ def palloncini_festa():
     palle = [(-0.5, 0.3, 0.84, AZZURRO), (0.52, 0.32, 0.92, GIALLO), (-0.36, 0.42, 1.14, ROSSO),
              (0.33, 0.44, 1.21, MENTA), (0.0, 0.48, 1.3, VIOLA)]
     for x, y, z, colore in palle:
-        pezzi.append(colora(ellissoide((x, y, z), (0.125, 0.125, 0.148), 18, 12), colore))
-        pezzi.append(colora(ellissoide((x, y, z - 0.152), (0.022, 0.022, 0.016), 8, 5), colore))
+        pezzi.append(colora(ellissoide((x, y, z), (0.125, 0.125, 0.148), 16, 11), colore))
+        pezzi.append(colora(ellissoide((x, y, z - 0.152), (0.022, 0.022, 0.016), 7, 4), colore))
         filo = [(x, y, z - 0.16), (x * 0.62, y * 0.96, z * 0.62), (0, 0.3, 0.34)]
         pezzi.append(colora(tubo(filo, [0.006] * 3, 5, 3), CREMA))
     return pezzi
