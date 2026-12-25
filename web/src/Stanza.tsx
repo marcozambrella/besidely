@@ -357,7 +357,7 @@ export interface Uscita {
   esito: EsitoSessione
   luogo: string
   idAula: string | null
-  persone: PersonaStanza[] // prima chi c'è ancora, poi chi se n'è già andato
+  persone: PersonaStanza[] // prima chi c'è ancora, poi chi se n'è già andato da solo
 }
 
 interface ProprietaStanza {
@@ -509,7 +509,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
       return
     }
     const presenti = stato.persone.map((persona) => persona.id)
-    const usciti = Object.values(passati.current).filter((persona) => !presenti.includes(persona.id))
+    // chi è stato mandato via non è né tra i presenti né tra gli usciti
+    const usciti = Object.values(passati.current).filter(
+      (persona) => stanza.usciti.includes(persona.id) && !presenti.includes(persona.id),
+    )
     suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
 

@@ -584,6 +584,15 @@ def segna_se_vuota(stanza: dict) -> None:
         stanza["vuota_da"] = ora_adesso()
 
 
+def se_ne_va(stanza: dict, id_utente: str) -> None:
+    """Uscita da soli, o caduta senza ritorno. Gli altri lo ricordano a fine sessione, e per questo si avvisano.
+
+    Di chi viene mandato via non si dice niente: sparisce e basta.
+    """
+    togli_persona(stanza, id_utente)
+    manda_a_tutti(stanza, {"tipo": "uscito", "id_utente": id_utente})
+
+
 def togli_persona(stanza: dict, id_utente: str) -> None:
     """Uscita vera: il posto si libera e di quella persona non resta niente."""
     stanza["persone"].pop(id_utente, None)
@@ -730,7 +739,7 @@ def persona_indicata(stanza: dict, id_utente: str) -> dict:
 
 def su_esci(stanza: dict, persona: dict, messaggio: MessaggioVuoto) -> None:
     chiudi_canale(stanza, persona["id"], CHIUSURA_DEFINITIVA)
-    togli_persona(stanza, persona["id"])
+    se_ne_va(stanza, persona["id"])
     cambia(stanza)
 
 
@@ -1605,7 +1614,7 @@ def controlla_stanza(stanza: dict) -> None:
     for persona in list(stanza["persone"].values()):
         if persona["caduta_alle"] is not None:
             if ora_adesso() - persona["caduta_alle"] >= SECONDI_PER_RIENTRARE:
-                togli_persona(stanza, persona["id"])
+                se_ne_va(stanza, persona["id"])
                 cambiata = True
     for id_utente in list(stanza["persone"]):
         if (stanza["id_gruppo"], id_utente) in usciti_dai_gruppi:
