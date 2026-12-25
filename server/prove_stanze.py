@@ -435,6 +435,52 @@ def test_codice_inesistente_e_troppi_tentativi():
     assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
 
 
+def test_dopo_troppi_codici_sbagliati_neanche_quello_giusto(monkeypatch):
+    """Altrimenti un programma continua a tirare a caso, e capisce dalla risposta quando ha trovato una stanza."""
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    codice, ana, ben, cleo = in_tre()
+    dario = Amico("Dario")
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI):
+        client.get("/api/stanze/OTTER-0000", headers=dario.intestazione)
+    risposta = client.get("/api/stanze/" + codice, headers=dario.intestazione)
+    assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
+    assert dario.entra(codice)["codice"] == "troppi_tentativi"
+    passano(601)
+    assert client.get("/api/stanze/" + codice, headers=dario.intestazione).status_code == 200
+
+    # chi ha già un posto nella stanza rientra sempre, e i codici giusti non si contano
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI):
+        client.get("/api/stanze/OTTER-0000", headers=ben.intestazione)
+    ben.cade()
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI + 1):
+        assert client.get("/api/stanze/" + codice, headers=dario.intestazione).status_code == 200
+
+
+def test_aprire_tanti_account_non_da_piu_codici(monkeypatch):
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    monkeypatch.setattr(stanze, "MASSIMO_CODICI_RETE", 3)
+    for numero in range(3):
+        risposta = client.get("/api/stanze/OTTER-0000", headers=Amico("Robot").intestazione)
+        assert risposta.json()["detail"]["codice"] == "stanza_non_trovata"
+    risposta = client.get("/api/stanze/OTTER-0000", headers=Amico("Robot").intestazione)
+    assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
+
+
+def test_cento_codici_nello_stesso_istante(monkeypatch):
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    dario = Amico("Dario")
+    with ThreadPoolExecutor(20) as fili:
+        lavori = []
+        for _ in range(60):
+            lavori.append(fili.submit(client.get, "/api/stanze/OTTER-0000", headers=dario.intestazione))
+    provati = 0
+    for lavoro in lavori:
+        if lavoro.result().json()["detail"]["codice"] == "stanza_non_trovata":
+            provati = provati + 1
+    assert provati == stanze.MASSIMO_CODICI_SBAGLIATI
+
+
 def test_la_settima_persona_resta_fuori():
     host = Amico("Host")
     codice = host.crea()
@@ -655,6 +701,24 @@ def test_in_un_gruppo_non_entra_nessuno_da_fuori():
     assert [stato_di(codice)["id_aula"], stato_di(codice)["id_gruppo"]] == [prima, id_gruppo]
 
 
+def test_chi_viene_tolto_dal_gruppo_esce_anche_dalla_stanza():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    codice = studia_insieme(ana, id_gruppo)
+    for amico in [ana, ben, cleo]:
+        amico.entra(codice)
+    client.delete(f"/api/gruppi/{id_gruppo}/persone/{ben.id}", headers=ana.intestazione)
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=cleo.intestazione)
+    passano(1)
+    assert list(stanze.stanze_aperte[codice]["persone"]) == [ana.id]
+    assert ben.entra(codice)["codice"] == "solo_del_gruppo"
+    # se il gruppo lo riprende torna come gli altri, e ci resta
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": ben.id}, headers=ana.intestazione)
+    client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=ben.intestazione)
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    passano(1)
+    assert list(stanze.stanze_aperte[codice]["persone"]) == [ana.id, ben.id]
+
+
 def test_chi_e_bloccato_entra_lo_stesso_nella_stanza_del_gruppo():
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     client.post(f"/api/amici/{ben.id}/blocca", headers=ana.intestazione)
@@ -813,6 +877,50 @@ def test_chi_ha_la_rete_lenta_risulta_caduto():
     stanze.stanze_aperte[codice]["posta"][ben.id] = posta_piena
     ana.fa("chat", testo="hi!")  # la chat non fa partire uno `stato`: deve partire per la caduta
     assert cleo.ricevuto("stato")["stato"]["persone"][1]["collegato"] is False
+
+
+def test_la_posta_di_chi_non_legge_non_riempie_la_memoria(monkeypatch):
+    monkeypatch.setattr(stanze, "MASSIMO_PESO_POSTA", 100_000)
+    codice, ana, ben, cleo = in_tre()
+    ferma = stanze.Posta()  # quella di chi ha smesso di leggere: nessuno la svuota
+    stanze.stanze_aperte[codice]["posta"][ben.id] = ferma
+    foto = "data:image/jpeg;base64," + "aaaa" * 10_000
+    for _ in range(4):
+        ana.fa("mostra", cosa="foto", immagine=foto)
+    assert ferma.qsize() < 10
+    assert cleo.ricevuto("stato")["stato"]["persone"][1]["collegato"] is False
+
+
+def test_stanza_salvata_da_una_versione_di_prima():
+    """Dopo una pubblicazione nel database possono restare stanze a cui manca qualcosa: se ne apre una nuova."""
+    ana = Amico("Ana")
+    codice = ana.crea()
+    ana.entra(codice)
+    ana.cade()
+    client.portal.call(stanze.salva, stanze.stanze_aperte[codice])
+    stanze.stanze_aperte.clear()
+    with Database() as db:
+        stato = json.loads(db.leggi_uno("SELECT stato FROM stanze WHERE codice = ?", (codice,))["stato"])
+        del stato["persone"][ana.id]["presenza"]
+        db.esegui("UPDATE stanze SET stato = ? WHERE codice = ?", (json.dumps(stato), codice))
+    assert ana.entra(codice)["codice"] == "stanza_non_trovata"
+    nuova = ana.crea()
+    assert ana.entra(nuova)["tipo"] == "benvenuto"
+
+
+def test_un_account_cancellato_non_blocca_la_porta():
+    ana = Amico("Ana")
+    codice = ana.crea()
+    ana.entra(codice)
+    ben = Amico("Ben")
+    ben.entra(codice)
+    ben.cade()  # il suo posto resta per tre minuti
+    client.delete("/api/io", headers=ben.intestazione)
+    assert Amico("Cleo").entra(codice)["tipo"] == "benvenuto"
+    # anche se il posto rimasto è quello di chi aveva aperto la stanza
+    ana.cade()
+    client.delete("/api/io", headers=ana.intestazione)
+    assert Amico("Dario").entra(codice)["tipo"] == "benvenuto"
 
 
 # --- ruoli, mani e permessi ---

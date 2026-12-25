@@ -892,6 +892,11 @@ def blocca_gruppo(db: Database, id_gruppo: str) -> dict | None:
     return db.leggi_uno("SELECT * FROM gruppi WHERE id = ?", (id_gruppo,))
 
 
+# (id del gruppo, id della persona) di chi ne è uscito o è stato tolto. Lo guarda stanze.py ogni secondo, per far
+# uscire queste persone anche dalla stanza in cui il gruppo sta studiando adesso
+usciti_dai_gruppi: set[tuple[str, str]] = set()
+
+
 def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
     """Toglie una persona dal gruppo. Va chiamata dopo blocca_gruppo o blocca_utente.
 
@@ -900,6 +905,7 @@ def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
     """
     gruppo = blocca_gruppo(db, id_gruppo)
     db.esegui("DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?", (id_gruppo, id_utente))
+    usciti_dai_gruppi.add((id_gruppo, id_utente))
     if gruppo is None or gruppo["creatore"] != id_utente:
         return
 
