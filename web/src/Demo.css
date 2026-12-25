@@ -39,7 +39,7 @@
 }
 .targhetta.dietro {
   top: auto;
-  bottom: calc(var(--metro) * 2.5);
+  bottom: calc(var(--metro) * 2.6); /* sopra anche a chi si alza in piedi */
   padding: 0 0.6rem 0.1rem;
   border-radius: 0.5rem;
   color: var(--carta);
@@ -235,5 +235,30 @@
   }
   .banco {
     padding: 2.5rem 1rem 3rem;
+  }
+}
+
+/* Telefoni bassi, anche per le barre del browser: tempo, monete e persone più piccoli. Così sopra le teste di dietro
+   ci stanno il nome e il tabellone, e "Start the session" si vede senza scorrere. */
+@media (max-width: 46rem) and (max-height: 52rem) {
+  .palco.demo {
+    --ripiano-a: clamp(22rem, 100dvh - 17.5rem, 58dvh);
+    --alto-tela: min(var(--ripiano-a) - 4.4rem, (var(--ripiano-a) - 9.8rem) * 2.75 / 2.6);
+  }
+  .tabellone {
+    top: 4.5rem;
+    padding: 0.1rem 1rem 0.35rem;
+    border-radius: 0.9rem;
+  }
+  .cifre {
+    font-size: 1.7rem;
+  }
+  .tabellone .fiamma,
+  .tabellone .monete {
+    font-size: 1.5rem;
+  }
+  .tabellone .fiamma svg {
+    width: 1.7rem;
+    height: 2.2rem;
   }
 }
