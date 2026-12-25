@@ -7,13 +7,13 @@
   border: 0;
   border-radius: 0.5rem;
   font: 900 0.9rem/1.4 var(--testi);
-  color: var(--blu);
+  color: #1e4a7a; /* non --blu: di notte diventa chiaro, e qui il fondo resta chiaro */
   background: #dfe9f3;
   cursor: pointer;
 }
 .pagina:hover {
   color: #fff;
-  background: var(--blu);
+  background: #1e4a7a;
 }
 
 /* ---------- Domanda e risposta ---------- */

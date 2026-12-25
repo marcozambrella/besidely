@@ -159,9 +159,13 @@
   max-width: 46rem;
   font-size: 1.1rem;
 }
-.banco a {
+.banco a:not(.bottone) {
   font-weight: 900;
   color: var(--blu);
+}
+/* dentro il testo da leggere lo sfondo lo sceglie la persona: il colore è quello delle parole */
+.banco .lettura a:not(.bottone) {
+  color: inherit;
 }
 .banco > .scelta legend {
   position: absolute;

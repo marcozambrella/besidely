@@ -61,11 +61,6 @@
   font-weight: 900;
   color: var(--blu);
 }
-.modulo summary {
-  padding: 0.3rem 0;
-  font-weight: 900;
-  cursor: pointer;
-}
 
 /* L'età è la cosa che si deve vedere per forza */
 .eta {

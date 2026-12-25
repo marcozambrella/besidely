@@ -17,7 +17,7 @@ import {
 import type { Libro } from './archivio.ts'
 import { useUtente } from './contesto.ts'
 import { LIMITI } from './documenti.ts'
-import { Finestra, Scelta } from './Pezzi.tsx'
+import { Finestra, Scelta, SceltaPagine } from './Pezzi.tsx'
 
 /** Da dove si parte: un file appena scelto, un libro già sul ripiano, o un invio rimasto a metà. */
 export interface DaAggiungere {
@@ -216,35 +216,11 @@ function Modulo({ aperto, inizio, aula, manda, fatto }: ProprietaModulo) {
                 'read it and ask about it.'}
           </p>
           {pdf.numPages > 1 && (
-            <fieldset className="da-a">
-              <legend>Pages</legend>
-              <div className="fila">
-                <label>
-                  From
-                  <input
-                    type="number"
-                    min={1}
-                    max={pdf.numPages}
-                    value={da}
-                    onChange={(evento) => setDa(Number(evento.target.value))}
-                  />
-                </label>
-                <label>
-                  to
-                  <input
-                    type="number"
-                    min={1}
-                    max={pdf.numPages}
-                    value={a}
-                    onChange={(evento) => setA(Number(evento.target.value))}
-                  />
-                </label>
-                <span>of {pdf.numPages}</span>
-              </div>
+            <SceltaPagine da={da} a={a} totale={pdf.numPages} setDa={setDa} setA={setA}>
               {pdf.numPages > LIMITI.pagine && (
                 <p className="aiuto">The AI reads up to {LIMITI.pagine} pages at a time. Pick a chapter.</p>
               )}
-            </fieldset>
+            </SceltaPagine>
           )}
           <Peso scansioni={scansioni} pagineGiuste={pagineGiuste} />
         </>

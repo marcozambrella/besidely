@@ -225,14 +225,20 @@ function Chat({ aperto, chiudi, scegli }: ProprietaChat) {
         {AL_GIORNO} questions a day: this demo runs on free AI, so limits are tight.
       </ScriviDomanda>
       {/* sempre in vista, anche con l'AI spenta */}
-      <p className="crisi">
-        In crisis? <a href="tel:988">Call</a> or <a href="sms:988">text 988</a>
-      </p>
+      <InCrisi />
     </section>
   )
 }
 
-function Consiglio({ detto, scegli }: { detto: Detto; scegli?: (modalita: Modalita) => void }) {
+export function InCrisi() {
+  return (
+    <p className="crisi">
+      In crisis? <a href="tel:988">Call</a> or <a href="sms:988">text 988</a>
+    </p>
+  )
+}
+
+export function Consiglio({ detto, scegli }: { detto: Detto; scegli?: (modalita: Modalita) => void }) {
   const { risposta, fonti, modalita, pericolo } = detto.risposta
   return (
     <div className="scambio">

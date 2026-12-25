@@ -196,6 +196,64 @@ export function Scelta(props: {
   )
 }
 
+/** Quali pagine di un PDF deve leggere l'AI. */
+export function SceltaPagine(props: {
+  da: number
+  a: number
+  totale: number
+  setDa: (numero: number) => void
+  setA: (numero: number) => void
+  children?: ReactNode // sotto ai numeri
+}) {
+  return (
+    <fieldset className="da-a">
+      <legend>Pages</legend>
+      <div className="fila">
+        <label>
+          From
+          <input
+            type="number"
+            min={1}
+            max={props.totale}
+            value={props.da}
+            onChange={(evento) => props.setDa(Number(evento.target.value))}
+          />
+        </label>
+        <label>
+          to
+          <input
+            type="number"
+            min={1}
+            max={props.totale}
+            value={props.a}
+            onChange={(evento) => props.setA(Number(evento.target.value))}
+          />
+        </label>
+        <span>of {props.totale}</span>
+      </div>
+      {props.children}
+    </fieldset>
+  )
+}
+
+/** I giudici della gara hanno un codice che toglie i limiti personali. Se è sbagliato il server lo ignora. */
+export function CampoGiudici({ valore, cambia }: { valore: string; cambia: (codice: string) => void }) {
+  return (
+    <details className="codice-giudici">
+      <summary>I have a judge code</summary>
+      <label className="campo">
+        <span className="nascosto">Judge code</span>
+        <input
+          maxLength={100}
+          autoComplete="off"
+          value={valore}
+          onChange={(evento) => cambia(evento.target.value)}
+        />
+      </label>
+    </details>
+  )
+}
+
 /** Un codice da dare agli altri, grande e con il pulsante per copiarlo. */
 export function Codice({ codice }: { codice: string }) {
   const [copiato, setCopiato] = useState(false)
