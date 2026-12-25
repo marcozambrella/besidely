@@ -113,6 +113,19 @@ function filoDiLuce(materiale: MeshStandardMaterial, quanto: number) {
 }
 
 const SENZA_FILO = ['occhi', 'iride', 'bianco_occhi', 'luce_occhi']
+// L'ombra di queste cose è già dentro quella della persona: disegnarla due volte costa e non si vede
+const SENZA_OMBRA = [
+  ...SENZA_FILO,
+  'sopracciglia',
+  'lentiggini',
+  'bocca',
+  'denti',
+  'lingua',
+  'bordi',
+  'metallo',
+  'gomma',
+  'suola',
+]
 
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
 export function copia(modello: Object3D, colori: Record<string, string>, filo = 0): Object3D {
@@ -123,9 +136,9 @@ export function copia(modello: Object3D, colori: Record<string, string>, filo = 
     if (!maglia.isMesh) {
       return
     }
-    maglia.castShadow = true
-    maglia.receiveShadow = true
     const materiale = maglia.material as MeshStandardMaterial
+    maglia.castShadow = !SENZA_OMBRA.includes(materiale.name)
+    maglia.receiveShadow = true
     if (colori[materiale.name] === undefined && filo === 0) {
       return
     }
