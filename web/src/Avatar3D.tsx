@@ -11,6 +11,8 @@ import {
   ADDORMENTATO,
   avvicina,
   camminando,
+  CARTELLO_GIU,
+  CARTELLO_SU,
   GESTI,
   IN_PIEDI,
   MANO_ALZATA,
@@ -209,8 +211,8 @@ function Striscione({ testo }: { testo: string }) {
     <>
       <group name="pali">
         {[-0.44, 0.44].map((x) => (
-          <mesh key={x} position={[x, -0.38, 0]} castShadow>
-            <cylinderGeometry args={[0.016, 0.016, 1.17, 12]} />
+          <mesh key={x} position={[x, -0.5, 0]} castShadow>
+            <cylinderGeometry args={[0.016, 0.016, 1.41, 12]} />
             <meshStandardMaterial color="#A8754A" roughness={0.7} />
           </mesh>
         ))}
@@ -303,8 +305,6 @@ const SI_CHINA: Partial<Figura> = {
 }
 const CERCA_DIETRO: Partial<Figura> = { mano_dx: [0.35, 0.18, -0.21], testa: [6, 0, 16], busto: [0, 0, 8] }
 const SCUOTE: Partial<Figura> = { mano_dx: [0.27, 0.49, 0.36], testa: [4, 0, 8] }
-const CARTELLO_SU: Partial<Figura> = { mano_dx: [0.46, 0.66, 0.13], mano_sx: [0.46, 0.66, 0.13] }
-const CARTELLO_GIU: Partial<Figura> = { mano_dx: [0.36, 0.2, 0.4], mano_sx: [0.36, 0.2, 0.4] }
 function con(figura: Figura, parti: Partial<Figura>, quanto = 1): Figura {
   return mescola(figura, { ...figura, ...parti }, quanto)
 }
@@ -620,7 +620,8 @@ export function Avatar3D(props: ProprietaAvatar) {
       quota: fermo ? 1 : 1 - Math.exp(-18 * secondi),
     }
     // chi si è addormentato in piedi si è seduto per terra, non su una sedia
-    pezzi.corpo.userData.modo_gambe = perFoto ? 'dritte' : gambe
+    const composto = perFoto || pezzi.gonna !== undefined // con la gonna le gambe non si incrociano
+    pezzi.corpo.userData.modo_gambe = composto ? 'dritte' : gambe
     const alta = persona.perTerra ? 0 : (props.seduta ?? SEDUTA_NORMALE)
     const lontana = persona.perTerra ? 0 : (props.dietro ?? 0)
     posaPersona(pezzi, ricorda.figura, ricorda.faccia, vita, alta, lontana)
@@ -693,7 +694,7 @@ function sistemaOggetto(oggetto: Group, inMano: InMano, da: number, su: number) 
     const avanti = MathUtils.smoothstep(1 - su, 0, 0.35)
     oggetto.scale.setScalar(quota)
     oggetto.rotation.x = MathUtils.degToRad(-14 * (1 - su))
-    oggetto.position.set(0, 0.12 + 1.4 * su, 0.12 + 0.38 * avanti)
+    oggetto.position.set(0, 0.12 + 1.4 * su, 0.18 + 0.32 * avanti)
     const pali = oggetto.getObjectByName('pali')!
     pali.scale.y = 0.3 + 0.7 * su // abbassandolo i pali rientrano, come un ombrello
   }

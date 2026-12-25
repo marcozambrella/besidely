@@ -318,6 +318,10 @@ export const MANO_ALZATA: Partial<Figura> = {
   viso: 'curioso',
 }
 
+// le mani sulle due aste, che stanno a 44 cm dal centro
+export const CARTELLO_SU: Partial<Figura> = { mano_dx: [0.44, 0.42, 0.18], mano_sx: [0.44, 0.42, 0.18] }
+export const CARTELLO_GIU: Partial<Figura> = { mano_dx: [0.36, 0.2, 0.4], mano_sx: [0.36, 0.2, 0.4] }
+
 // ---------- Camminare ----------
 
 export const PASSO = 0.36 // metri: le gambe sono corte
