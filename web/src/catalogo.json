@@ -33,5 +33,15 @@
 
   {"id": "banner_eclissi", "nome": "Total Eclipse", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
   {"id": "banner_scarabocchi", "nome": "Page 47", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
-  {"id": "banner_balena", "nome": "Someone Down There", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false}
+  {"id": "banner_balena", "nome": "Someone Down There", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
+  {"id": "cappello_festa", "nome": "Party Cone", "posto": "testa", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "corona_di_carta", "nome": "Ruler for a Day", "posto": "testa", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "occhiali_festa", "nome": "Cupcake Specs", "posto": "viso", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "farfallone", "nome": "Very Big Bow", "posto": "corpo", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "fascia_festa", "nome": "Star of the Day", "posto": "corpo", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "cupcake", "nome": "Wish Cupcake", "posto": "mano", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "mantello_festa", "nome": "Streamer Cape", "posto": "schiena", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "palloncini_festa", "nome": "Lift-Off Pack", "posto": "schiena", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "banner_torta", "nome": "Make a Wish", "posto": "banner", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "banner_coriandoli", "nome": "Confetti Drop", "posto": "banner", "rarita": "compleanno", "prezzo": null, "gratis": false}
 ]

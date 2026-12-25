@@ -59,7 +59,7 @@
   border-color: #e2b344;
 }
 
-/* I segreti: i soli poster che si muovono. A tutto schermo hanno la loro scena in Trionfo.tsx */
+/* I segreti si muovono. A tutto schermo hanno la loro scena in Trionfo.tsx */
 .banner_eclissi {
   position: relative;
   overflow: hidden;
@@ -138,5 +138,87 @@
       88% 44%,
       3rem 0,
       0 0;
+  }
+}
+
+/* I regali di compleanno. La torta si accende in due volte, poi qualcuno soffia; fermi, sono accesi e pieni */
+.banner_torta,
+.banner_coriandoli {
+  position: relative;
+  overflow: hidden;
+}
+.banner_torta {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'%3E%3Cellipse cx='200' cy='238' rx='128' ry='11' fill='%23e8d5ea'/%3E%3Crect x='105' y='158' width='190' height='78' rx='12' fill='%23f2c78a'/%3E%3Cpath fill='%23ee8fa3' d='M105 170q0-12 12-12h166q12 0 12 12v14q-9 16-18 0q-10-8-20 4q-9 18-18-4q-10-10-20 0q-9 12-18 0q-10-8-20 6q-9 14-18-6q-10-12-20 0q-9 16-18 0q-10-6-20 0z'/%3E%3Crect x='140' y='108' width='120' height='54' rx='10' fill='%23fff3dc'/%3E%3Cpath fill='%23b8416f' d='M140 118q0-10 10-10h100q10 0 10 10v10q-9 14-18 0q-11-8-22 4q-10 14-20-4q-11-8-22 0q-9 14-18 0q-10-8-20 0z'/%3E%3Ccircle cx='122' cy='210' r='4' fill='%23fdc84b'/%3E%3Ccircle cx='148' cy='220' r='4' fill='%23c9573f'/%3E%3Ccircle cx='170' cy='206' r='4' fill='%236fb9e0'/%3E%3Ccircle cx='196' cy='222' r='4' fill='%237c63a8'/%3E%3Ccircle cx='224' cy='208' r='4' fill='%237c63a8'/%3E%3Ccircle cx='250' cy='220' r='4' fill='%23fdc84b'/%3E%3Ccircle cx='276' cy='210' r='4' fill='%236fb9e0'/%3E%3Ccircle cx='156' cy='146' r='4' fill='%236fb9e0'/%3E%3Ccircle cx='180' cy='152' r='4' fill='%236fb9e0'/%3E%3Ccircle cx='204' cy='144' r='4' fill='%237c63a8'/%3E%3Ccircle cx='228' cy='152' r='4' fill='%23c9573f'/%3E%3Ccircle cx='246' cy='146' r='4' fill='%236fb9e0'/%3E%3Crect x='152' y='74' width='8' height='40' rx='3' fill='%236fb9e0'/%3E%3Cpath stroke='%233a2e2c' stroke-width='2' d='M156 74v-6'/%3E%3Crect x='174' y='74' width='8' height='40' rx='3' fill='%23fdc84b'/%3E%3Cpath stroke='%233a2e2c' stroke-width='2' d='M178 74v-6'/%3E%3Crect x='196' y='74' width='8' height='40' rx='3' fill='%238fd0b5'/%3E%3Cpath stroke='%233a2e2c' stroke-width='2' d='M200 74v-6'/%3E%3Crect x='218' y='74' width='8' height='40' rx='3' fill='%23fdc84b'/%3E%3Cpath stroke='%233a2e2c' stroke-width='2' d='M222 74v-6'/%3E%3Crect x='240' y='74' width='8' height='40' rx='3' fill='%236fb9e0'/%3E%3Cpath stroke='%233a2e2c' stroke-width='2' d='M244 74v-6'/%3E%3C/svg%3E")
+      center / contain no-repeat,
+    linear-gradient(#3d2450, #6b3560 78%, #a9663a 78%);
+}
+.banner_torta::before,
+.banner_torta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'%3E%3Cdefs%3E%3CradialGradient id='a'%3E%3Cstop stop-color='%23ffd98a' stop-opacity='.75'/%3E%3Cstop offset='1' stop-color='%23ffd98a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='156' cy='58' r='34' fill='url(%23a)'/%3E%3Ccircle cx='200' cy='58' r='34' fill='url(%23a)'/%3E%3Ccircle cx='244' cy='58' r='34' fill='url(%23a)'/%3E%3Cpath fill='%23ff9d3c' d='M156 40c9 12 10 18 7 24c-3 6-11 6-14 0c-3-6-2-12 7-24z'/%3E%3Cpath fill='%23fff3b8' d='M156 53c4 6 5 9 3 12c-1 3-5 3-6 0c-2-3-1-6 3-12z'/%3E%3Cpath fill='%23ff9d3c' d='M200 40c9 12 10 18 7 24c-3 6-11 6-14 0c-3-6-2-12 7-24z'/%3E%3Cpath fill='%23fff3b8' d='M200 53c4 6 5 9 3 12c-1 3-5 3-6 0c-2-3-1-6 3-12z'/%3E%3Cpath fill='%23ff9d3c' d='M244 40c9 12 10 18 7 24c-3 6-11 6-14 0c-3-6-2-12 7-24z'/%3E%3Cpath fill='%23fff3b8' d='M244 53c4 6 5 9 3 12c-1 3-5 3-6 0c-2-3-1-6 3-12z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  animation: candeline 9s linear infinite;
+}
+.banner_torta::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'%3E%3Cdefs%3E%3CradialGradient id='a'%3E%3Cstop stop-color='%23ffd98a' stop-opacity='.75'/%3E%3Cstop offset='1' stop-color='%23ffd98a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='178' cy='58' r='34' fill='url(%23a)'/%3E%3Ccircle cx='222' cy='58' r='34' fill='url(%23a)'/%3E%3Cpath fill='%23ff9d3c' d='M178 40c9 12 10 18 7 24c-3 6-11 6-14 0c-3-6-2-12 7-24z'/%3E%3Cpath fill='%23fff3b8' d='M178 53c4 6 5 9 3 12c-1 3-5 3-6 0c-2-3-1-6 3-12z'/%3E%3Cpath fill='%23ff9d3c' d='M222 40c9 12 10 18 7 24c-3 6-11 6-14 0c-3-6-2-12 7-24z'/%3E%3Cpath fill='%23fff3b8' d='M222 53c4 6 5 9 3 12c-1 3-5 3-6 0c-2-3-1-6 3-12z'/%3E%3C/svg%3E");
+  animation-name: altre-candeline;
+}
+@keyframes candeline {
+  0%,
+  8% {
+    opacity: 0;
+  }
+  12%,
+  90% {
+    opacity: 1;
+  }
+  93%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes altre-candeline {
+  0%,
+  20% {
+    opacity: 0;
+  }
+  24%,
+  90% {
+    opacity: 1;
+  }
+  93%,
+  to {
+    opacity: 0;
+  }
+}
+.banner_coriandoli {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cpath fill='%23b8416f' d='M8 112L40 52l34 32z'/%3E%3Cpath fill='%23fdc84b' d='M19 91l25 15 13-9L30 70z'/%3E%3Cellipse cx='57' cy='68' rx='9' ry='24' transform='rotate(-47 57 68)' fill='%23ee8fa3'/%3E%3Cpath fill='none' stroke-width='5' stroke-linecap='round' stroke='%23fff3dc' d='M64 56q14-6 8-20t10-22'/%3E%3Cpath fill='none' stroke-width='5' stroke-linecap='round' stroke='%238fd0b5' d='M72 64q16 4 20-8t18-6'/%3E%3Ccircle cx='56' cy='30' r='5' fill='%23fdc84b'/%3E%3Ccircle cx='100' cy='30' r='5' fill='%236fb9e0'/%3E%3Ccircle cx='96' cy='74' r='5' fill='%23c9573f'/%3E%3C/svg%3E")
+      0 100% / 9rem no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cg transform='matrix(-1 0 0 1 120 0)'%3E%3Cpath fill='%23b8416f' d='M8 112L40 52l34 32z'/%3E%3Cpath fill='%23fdc84b' d='M19 91l25 15 13-9L30 70z'/%3E%3Cellipse cx='57' cy='68' rx='9' ry='24' transform='rotate(-47 57 68)' fill='%23ee8fa3'/%3E%3Cpath fill='none' stroke-width='5' stroke-linecap='round' stroke='%23fff3dc' d='M64 56q14-6 8-20t10-22'/%3E%3Cpath fill='none' stroke-width='5' stroke-linecap='round' stroke='%238fd0b5' d='M72 64q16 4 20-8t18-6'/%3E%3Ccircle cx='56' cy='30' r='5' fill='%23fdc84b'/%3E%3Ccircle cx='100' cy='30' r='5' fill='%236fb9e0'/%3E%3Ccircle cx='96' cy='74' r='5' fill='%23c9573f'/%3E%3C/g%3E%3C/svg%3E")
+      100% 100% / 9rem no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 70'%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3' d='M0 6Q120 46 240 6'/%3E%3Cpath fill='%23fdc84b' d='M6 8.0L42 17.5L24 47.2z'/%3E%3Cpath fill='%23ee8fa3' d='M54 20.0L90 24.8L72 56.8z'/%3E%3Cpath fill='%23fff3dc' d='M102 25.5L138 25.6L120 60.0z'/%3E%3Cpath fill='%23c9573f' d='M150 24.8L186 19.9L168 56.8z'/%3E%3Cpath fill='%238fd0b5' d='M198 17.6L234 8.0L216 47.2z'/%3E%3C/svg%3E")
+      50% 0 / 15rem repeat-x,
+    #2a6f7a;
+}
+.banner_coriandoli::before,
+.banner_coriandoli::after {
+  content: '';
+  position: absolute;
+  inset: -14rem 0 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 224 224'%3E%3Ccircle cx='129' cy='157' r='5.0' fill='%23fdc84b'/%3E%3Crect x='159.5' y='59.0' width='9' height='5.4' rx='1' fill='%23ee8fa3' transform='rotate(47 164 62)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3.1' stroke-linecap='round' d='M136 135q4-8 8 0t8 0' transform='rotate(161 145 135)'/%3E%3Ccircle cx='38' cy='128' r='5.0' fill='%23c9573f'/%3E%3Crect x='45.5' y='34.0' width='9' height='5.4' rx='1' fill='%238fd0b5' transform='rotate(137 50 37)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='3.1' stroke-linecap='round' d='M182 176q4-8 8 0t8 0' transform='rotate(10 191 176)'/%3E%3Ccircle cx='166' cy='115' r='5.0' fill='%23fdc84b'/%3E%3Crect x='176.5' y='200.0' width='9' height='5.4' rx='1' fill='%23ee8fa3' transform='rotate(157 181 203)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3.1' stroke-linecap='round' d='M164 17q4-8 8 0t8 0' transform='rotate(135 173 17)'/%3E%3Ccircle cx='23' cy='62' r='5.0' fill='%23c9573f'/%3E%3Crect x='127.5' y='94.0' width='9' height='5.4' rx='1' fill='%238fd0b5' transform='rotate(112 132 97)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='3.1' stroke-linecap='round' d='M168 89q4-8 8 0t8 0' transform='rotate(127 177 89)'/%3E%3Ccircle cx='15' cy='183' r='5.0' fill='%23fdc84b'/%3E%3Crect x='80.5' y='115.0' width='9' height='5.4' rx='1' fill='%23ee8fa3' transform='rotate(141 85 118)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3.1' stroke-linecap='round' d='M26 195q4-8 8 0t8 0' transform='rotate(65 35 195)'/%3E%3Ccircle cx='94' cy='208' r='5.0' fill='%23c9573f'/%3E%3Crect x='16.5' y='28.0' width='9' height='5.4' rx='1' fill='%238fd0b5' transform='rotate(144 21 31)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='3.1' stroke-linecap='round' d='M201 41q4-8 8 0t8 0' transform='rotate(102 210 41)'/%3E%3Ccircle cx='41' cy='88' r='5.0' fill='%23fdc84b'/%3E%3Crect x='63.5' y='64.0' width='9' height='5.4' rx='1' fill='%23ee8fa3' transform='rotate(13 68 67)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3.1' stroke-linecap='round' d='M112 32q4-8 8 0t8 0' transform='rotate(144 121 32)'/%3E%3Ccircle cx='17' cy='118' r='5.0' fill='%23c9573f'/%3E%3Crect x='54.5' y='185.0' width='9' height='5.4' rx='1' fill='%238fd0b5' transform='rotate(143 59 188)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='3.1' stroke-linecap='round' d='M112 68q4-8 8 0t8 0' transform='rotate(0 121 68)'/%3E%3Ccircle cx='83' cy='165' r='5.0' fill='%23fdc84b'/%3E%3Crect x='75.5' y='13.0' width='9' height='5.4' rx='1' fill='%23ee8fa3' transform='rotate(156 80 16)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='3.1' stroke-linecap='round' d='M89 89q4-8 8 0t8 0' transform='rotate(98 98 89)'/%3E%3Ccircle cx='109' cy='173' r='5.0' fill='%23c9573f'/%3E%3Crect x='41.5' y='161.0' width='9' height='5.4' rx='1' fill='%238fd0b5' transform='rotate(123 46 164)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='3.1' stroke-linecap='round' d='M190 62q4-8 8 0t8 0' transform='rotate(40 199 62)'/%3E%3C/svg%3E")
+    0 0 / 14rem;
+  animation: cadono 16s linear infinite;
+}
+.banner_coriandoli::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 224 224'%3E%3Ccircle cx='154' cy='33' r='7.7' fill='%23fdc84b'/%3E%3Crect x='160.0' y='164.3' width='14' height='8.4' rx='1' fill='%23ee8fa3' transform='rotate(73 167 169)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='4.9' stroke-linecap='round' d='M27 144q4-8 8 0t8 0' transform='rotate(88 36 144)'/%3E%3Ccircle cx='114' cy='120' r='7.7' fill='%23c9573f'/%3E%3Crect x='15.0' y='35.3' width='14' height='8.4' rx='1' fill='%238fd0b5' transform='rotate(113 22 40)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='4.9' stroke-linecap='round' d='M171 71q4-8 8 0t8 0' transform='rotate(89 180 71)'/%3E%3Ccircle cx='98' cy='169' r='7.7' fill='%23fdc84b'/%3E%3Crect x='114.0' y='195.3' width='14' height='8.4' rx='1' fill='%23ee8fa3' transform='rotate(51 121 200)'/%3E%3Cpath fill='none' stroke='%23fff3dc' stroke-width='4.9' stroke-linecap='round' d='M119 57q4-8 8 0t8 0' transform='rotate(56 128 57)'/%3E%3Ccircle cx='186' cy='122' r='7.7' fill='%23c9573f'/%3E%3Crect x='32.0' y='196.3' width='14' height='8.4' rx='1' fill='%238fd0b5' transform='rotate(94 39 201)'/%3E%3Cpath fill='none' stroke='%236fb9e0' stroke-width='4.9' stroke-linecap='round' d='M40 81q4-8 8 0t8 0' transform='rotate(38 49 81)'/%3E%3Ccircle cx='204' cy='192' r='7.7' fill='%23fdc84b'/%3E%3C/svg%3E");
+  animation-duration: 9s;
+}
+@keyframes cadono {
+  to {
+    transform: translateY(14rem);
   }
 }
