@@ -59,6 +59,9 @@
 .fine-sessione .foto.dietro {
   bottom: calc(var(--metro) * 1.3);
 }
+.fine-sessione .foto.dietro ~ .chi.dietro {
+  bottom: calc(var(--metro) * 1.3 + 5.4rem); /* le iniziali sono più basse dei personaggi */
+}
 
 /* ---------- Quello che hanno avuto ---------- */
 
