@@ -229,6 +229,39 @@ def test_freno_ai_tentativi_di_accesso():
     assert client.post("/api/accedi", json=giuste).status_code == 200
 
 
+def test_le_password_si_calcolano_una_alla_volta(monkeypatch):
+    """Ognuna occupa 16 MB: quaranta insieme supererebbero i 512 MB del server gratuito."""
+    insieme = []
+    massimo = []
+
+    def scrypt_finto(*valori, **opzioni) -> bytes:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        return b"chiave"
+
+    monkeypatch.setattr(utenti.hashlib, "scrypt", scrypt_finto)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((utenti.cifra_password, ("una-password-lunga", "00ff")))
+    tutte_insieme(chiamate)
+    assert max(massimo) == 1
+
+
+def test_gli_accessi_scaduti_spariscono_quando_qualcuno_entra():
+    token = iscrivi("scaduta@example.com").json()["token"]
+    with Database() as db:
+        db.esegui(
+            "UPDATE accessi SET scade = '2026-01-01T00:00:00+00:00' WHERE impronta = ?",
+            (utenti.impronta_token(token),),
+        )
+    valido = iscrivi("appena-entrata@example.com").json()["token"]
+    with Database() as db:
+        assert db.leggi_tutti("SELECT impronta FROM accessi WHERE scade < '2026-02-01'") == []
+    assert client.get("/api/io", headers={"Authorization": "Bearer " + valido}).status_code == 200
+
+
 # --- Password dimenticata ---
 
 

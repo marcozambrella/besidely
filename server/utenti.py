@@ -320,6 +320,8 @@ def impronta_token(token: str) -> str:
 
 
 def crea_accesso(db: Database, id_utente: str) -> str:
+    # quelli scaduti non fanno più entrare nessuno: si buttano qui, così non serve un programma che giri di notte
+    db.esegui("DELETE FROM accessi WHERE scade <= ?", (adesso(),))
     token = secrets.token_urlsafe(32)
     scade = datetime.now(timezone.utc) + timedelta(days=GIORNI_ACCESSO)
     db.esegui(
