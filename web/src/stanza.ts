@@ -643,41 +643,60 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
   const [minutiOggi, setMinutiOggi] = useState<number | null>(null) // null = il server non l'ha ancora detto
   const [esito, setEsito] = useState<EsitoSessione | null>(null)
   const [aspettato, setAspettato] = useState(false)
-  const idSessione = useRef<string | null>(null)
+  // Una promessa, perché il server può metterci un po' a dare il numero: chi esce intanto lo aspetta
+  const sessione = useRef<Promise<string> | null>(null)
 
   const stato = stanza.stato
   const fase = stato === null ? 'attesa' : stato.timer.fase
   const finita = fase === 'fine'
   const modalitaAdesso = stato?.modalita
   const libera = modalitaAdesso === 'libera' // Open Room: niente timer, si conta tutto il tempo passato dentro
-  const conta = libera || (stato !== null && fase !== 'attesa' && !finita && !stato.timer.in_pausa)
+  const dentro = stanza.collegamento !== 'rifiutato' // mandato via, o entrato da un'altra scheda: qui non si studia più
+  const cammina = fase !== 'attesa' && !finita && !stato!.timer.in_pausa
+  const conta = dentro && (libera || cammina)
 
   useEffect(() => {
     if (!conta) {
       return
     }
+    async function apri(): Promise<string> {
+      const { codice, modalita, impostazioni } = stato!
+      const previsti = (impostazioni.minuti ?? 25) * (impostazioni.giri ?? 1)
+      const nuova = await iniziaSessione({
+        modalita,
+        minuti_previsti: libera ? undefined : Math.min(Math.max(previsti, 1), 600),
+        codice_stanza: codice,
+        id_corso: idCorso,
+      })
+      return nuova.id_sessione
+    }
     async function batti() {
-      try {
-        if (idSessione.current === null) {
-          const { codice, modalita, impostazioni } = stato!
-          const previsti = (impostazioni.minuti ?? 25) * (impostazioni.giri ?? 1)
-          const nuova = await iniziaSessione({
-            modalita,
-            minuti_previsti: libera ? undefined : Math.min(Math.max(previsti, 1), 600),
-            codice_stanza: codice,
-            id_corso: idCorso,
-          })
-          idSessione.current = nuova.id_sessione
+      if (sessione.current === null) {
+        const nuova = apri()
+        sessione.current = nuova
+        try {
+          await nuova
           setMinuti(0)
           setEsito(null)
-          return
+        } catch {
+          if (sessione.current === nuova) {
+            sessione.current = null // si riprova al prossimo battito
+          }
         }
-        const conto = await battitoSessione(idSessione.current)
+        return
+      }
+      const mia = sessione.current
+      try {
+        const conto = await battitoSessione(await mia)
         setMinuti(conto.minuti)
         setMinutiOggi(conto.minuti_oggi)
       } catch (guasto) {
-        if (guasto instanceof ErroreServer && guasto.codice === 'sessione_finita') {
-          idSessione.current = null // l'ha chiusa un'altra scheda: al prossimo battito se ne apre una nuova
+        if (
+          guasto instanceof ErroreServer &&
+          guasto.codice === 'sessione_finita' &&
+          sessione.current === mia
+        ) {
+          sessione.current = null // l'ha chiusa un'altra scheda: al prossimo battito se ne apre una nuova
         }
         // se invece manca la rete si riprova tra 30 secondi: i buchi sotto i 2 minuti contano lo stesso
       }
@@ -701,21 +720,22 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
 
   /** Chiude la sessione e restituisce il riepilogo, anche prima della fine se si esce. Lancia ErroreServer. */
   async function concludi() {
-    const id = idSessione.current
-    if (id === null) {
+    const mia = sessione.current
+    if (mia === null) {
       return null
     }
-    idSessione.current = null // subito: se intanto ne comincia un'altra, i battiti non devono finire in questa
+    sessione.current = null // subito: se intanto ne comincia un'altra, i battiti non devono finire in questa
+    const id = await mia // se non si è mai aperta l'errore arriva da qui, e non c'è niente da riprovare
     let riepilogo
     try {
       riepilogo = await finisciSessione(id)
     } catch (guasto) {
-      if (idSessione.current === null) {
-        idSessione.current = id // si può riprovare
+      if (sessione.current === null) {
+        sessione.current = mia // si può riprovare
       }
       throw guasto
     }
-    if (idSessione.current === null) {
+    if (sessione.current === null) {
       setEsito(riepilogo)
     }
     return riepilogo

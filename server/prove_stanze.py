@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero, e senza voce.
 # DATABASE_PROVE serve a ripeterle su un PostgreSQL usa e getta
@@ -76,6 +77,12 @@ def passano(secondi: int) -> None:
     for stanza in list(stanze.stanze_aperte.values()):
         client.portal.call(stanze.controlla_stanza, stanza)
     client.portal.call(stanze.sistema_archivio)
+
+
+def aspetta_compiti() -> None:
+    """Le scritture partite in sottofondo devono essere finite prima di guardare il database."""
+    while stanze.compiti_in_corso:
+        time.sleep(0.01)
 
 
 class Amico:
@@ -2043,6 +2050,7 @@ def test_still_here_chi_arriva_dopo_e_chi_esce():
     assert len(progressi.assenti) == 2
     with pytest.raises(WebSocketDisconnect):
         ana.fa("esci")
+    aspetta_compiti()
     assert progressi.assenti == {(codice, ben.id)}
 
     # un riavvio del server non lo fa tornare presente
@@ -2050,6 +2058,92 @@ def test_still_here_chi_arriva_dopo_e_chi_esce():
     progressi.assenti.clear()
     assert stanze.leggi_stanza(codice)["persone"][ben.id]["presenza"]["assente"]
     assert progressi.assenti == {(codice, ben.id)}
+
+
+# --- chi lascia la stanza chiude anche la sessione di studio ---
+
+
+def ultimo_battito_fa(id_sessione: str, secondi: int) -> None:
+    momento = progressi.ora() - timedelta(seconds=secondi)
+    with Database() as db:
+        db.esegui(
+            "UPDATE sessioni SET inizio = ?, ultimo_battito = ? WHERE id = ?",
+            (momento.isoformat(timespec="seconds"), momento.isoformat(timespec="seconds"), id_sessione),
+        )
+
+
+def stato_sessione(id_sessione: str) -> list:
+    """[stato, secondi della sessione, secondi della giornata, monete della persona]"""
+    aspetta_compiti()
+    with Database() as db:
+        riga = db.leggi_uno(
+            """SELECT sessioni.stato, sessioni.secondi, utenti.monete, giorni.secondi AS giornata FROM sessioni
+               JOIN utenti ON utenti.id = sessioni.id_utente
+               JOIN giorni ON giorni.id_utente = sessioni.id_utente WHERE sessioni.id = ?""",
+            (id_sessione,),
+        )
+    return [riga["stato"], riga["secondi"], riga["giornata"], riga["monete"]]
+
+
+def test_chi_esce_chiude_la_sessione_anche_se_il_sito_non_lo_dice():
+    codice, ana, ben, cleo = in_tre()
+    di_ben = apre_sessione(ben, codice, 600)
+    di_cleo = apre_sessione(cleo, codice, 600)
+    ultimo_battito_fa(di_ben, 20)
+    with pytest.raises(WebSocketDisconnect):
+        ben.fa("esci")
+    stato, secondi, giornata, monete = stato_sessione(di_ben)
+    assert stato == "finita"
+    assert 620 <= secondi <= 622  # contati fino all'uscita, non solo fino all'ultimo battito
+    assert giornata == secondi
+    assert monete == 30
+    assert stato_sessione(di_cleo)[0] == "aperta"
+
+    # il sito può dirlo anche lui, prima o dopo: stesso riepilogo e nessuna moneta in più
+    riepilogo = client.post(f"/api/sessioni/{di_ben}/fine", headers=ben.intestazione).json()
+    assert riepilogo["minuti"] == 10
+    assert stato_sessione(di_ben) == ["finita", secondi, secondi, 30]
+
+
+def test_chi_non_torna_chiude_la_sessione_senza_minuti_in_piu():
+    codice, ana, ben, cleo = in_tre()
+    di_ben = apre_sessione(ben, codice, 600)
+    ben.cade()
+    passano(stanze.SECONDI_PER_RIENTRARE - 1)
+    assert stato_sessione(di_ben)[0] == "aperta"
+    ultimo_battito_fa(di_ben, stanze.SECONDI_PER_RIENTRARE)
+    passano(1)
+    assert stato_sessione(di_ben) == ["finita", 600, 600, 30]
+
+
+def test_chi_non_c_e_esce_senza_minuti_in_piu():
+    codice, ana, ben, cleo = in_tre()
+    di_ben = apre_sessione(ben, codice, 600)
+    progressi.assenti.add((codice, ben.id))
+    ultimo_battito_fa(di_ben, 100)
+    with pytest.raises(WebSocketDisconnect):
+        ben.fa("esci")
+    assert stato_sessione(di_ben) == ["finita", 600, 600, 30]
+    assert progressi.assenti == set()
+
+
+def test_uscire_non_chiude_la_sessione_di_un_altra_stanza():
+    codice, ana, ben, cleo = in_tre()
+    altrove = apre_sessione(ben, "ALTRA-1", 600)
+    with pytest.raises(WebSocketDisconnect):
+        ben.fa("esci")
+    assert stato_sessione(altrove)[0] == "aperta"
+
+
+def test_due_schede_si_passano_la_sessione_senza_perdere_tempo():
+    ana = Amico("Ana")
+    prima = apre_sessione(ana, "UNA-1", 600)
+    ultimo_battito_fa(prima, 25)
+    seconda = apre_sessione(ana, "DUE-2", 0)
+    stato, secondi, _, _ = stato_sessione(prima)
+    assert stato == "finita"
+    assert 625 <= secondi <= 627
+    assert stato_sessione(seconda)[0] == "aperta"
 
 
 # --- chiamata ---
