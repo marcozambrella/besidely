@@ -852,4 +852,4 @@ export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMasc
   return <primitive object={pezzi.corpo} dispose={null} />
 }
 
-useGLTF.preload(indirizzoModello('avatar_base'), false)
+useGLTF.preload(indirizzoModello('persona'), false)
