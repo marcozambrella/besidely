@@ -157,6 +157,11 @@
     0 0.28rem 0 var(--sotto),
     0 0 0 0.7rem var(--carta);
 }
+/* chi si muove con la tastiera non finisce sotto quel pulsante */
+.profilo summary,
+.profilo input {
+  scroll-margin-bottom: 6rem;
+}
 
 .materie {
   display: flex;
@@ -234,6 +239,10 @@
   }
   .numeri dd {
     font-size: 1.5rem;
+  }
+  .profilo summary,
+  .profilo input {
+    scroll-margin: calc(var(--ripiano-a) - 4.5rem) 0 9rem; /* sopra c'è il personaggio, sotto il pulsante e il menu */
   }
   .salva {
     bottom: 5.2rem;

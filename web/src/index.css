@@ -1020,6 +1020,10 @@ img {
     border-radius: 1.1rem 1.1rem 0 0;
     box-shadow: 0 -0.25rem 0 rgb(0 0 0 / 0.25);
   }
+  /* chi si muove con la tastiera (anche con la pagina al 200%) non finisce sotto il menu */
+  :where(a, button, input, select, textarea, summary) {
+    scroll-margin-bottom: 5rem;
+  }
   .navigazione a {
     flex: 1 1 auto; /* "Study Rooms" ha bisogno di più posto degli altri */
     flex-direction: column;
