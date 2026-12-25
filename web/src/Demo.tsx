@@ -21,7 +21,7 @@ const DURATA = 15 // secondi
 const MONETE = 2000 // quante bastano per un oggetto solo: nell'app vera se ne prende una al minuto
 const FESTA = 4000 // millisecondi
 const IN_VENDITA = ['cappello_da_laurea', 'cappello_da_mago']
-const PDF = '/demo/camus.pdf'
+const PDF = '/esempio/camus.pdf'
 
 const IO: Avatar = {
   pelle: 'ambrata',
@@ -346,7 +346,7 @@ function Esempi() {
   useEffect(() => {
     async function carica() {
       try {
-        const risposta = await fetch('/demo/esempi.json')
+        const risposta = await fetch('/esempio/esempi.json')
         setEsempi(await risposta.json())
       } catch {
         setErrore(true)

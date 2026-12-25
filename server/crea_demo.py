@@ -4,7 +4,7 @@ Dalla cartella server:
   uv run --with reportlab python crea_demo.py pdf     il documento, senza chiave
   uv run python crea_demo.py esempi                   gli esempi fatti dal modello vero, con la chiave
 
-I file finiscono in web/public/demo. Gli esempi vanno riletti prima del commit. Se qualcosa non va si rilancia
+I file finiscono in web/public/esempio. Gli esempi vanno riletti prima del commit. Se qualcosa non va si rilancia
 il comando, non si corregge a mano: nel sito sono presentati come risposte dell'AI, e devono esserlo.
 """
 
@@ -22,7 +22,7 @@ from database import crea_tabelle
 from limiti import controlla_interruttore
 
 FILE_TESTO = Path(__file__).with_name("camus.json")
-CARTELLA_DEMO = Path(__file__).resolve().parents[1] / "web" / "public" / "demo"
+CARTELLA_DEMO = Path(__file__).resolve().parents[1] / "web" / "public" / "esempio"
 DOMANDA = "Why can Sisyphus be happy, according to Camus?"
 
 # Noto Serif ha una licenza libera (SIL Open Font License) che permette di metterlo dentro un PDF

@@ -3,8 +3,17 @@ import { useEffect, useState } from 'react'
 import { SRGBColorSpace, TextureLoader, VideoTexture } from 'three'
 import type { Texture } from 'three'
 
+// l'impronta di ogni file, calcolata in vite.config.ts. Le prove non usano quella configurazione e non ce l'hanno
+const VERSIONI: Record<string, string> = import.meta.env.VERSIONI_MODELLI ?? {}
+
+/** Tutti i modelli si chiedono con questa: se un file cambia, cambia anche l'indirizzo e il browser lo riscarica. */
 export function indirizzoModello(nome: string): string {
-  return '/modelli/' + nome + '.glb'
+  const indirizzo = '/modelli/' + nome + '.glb'
+  const versione = VERSIONI[nome]
+  if (versione === undefined) {
+    return indirizzo
+  }
+  return indirizzo + '?v=' + versione
 }
 
 /** Da 0 a 1 passando un po' oltre: le cose sembrano saltare fuori. */

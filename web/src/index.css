@@ -1074,22 +1074,6 @@ img {
 
 /* ---------- Mentre il server si sveglia ---------- */
 
-.risveglio {
-  display: grid;
-  gap: 1rem;
-  place-content: center;
-  justify-items: center;
-  min-height: 100dvh;
-  padding: 1.5rem;
-  text-align: center;
-}
-.risveglio h1 {
-  font-size: 2.6rem;
-}
-.risveglio p {
-  max-width: 24rem;
-}
-
 /* ---------- Codici da condividere ---------- */
 
 .codice {

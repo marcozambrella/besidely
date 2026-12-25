@@ -46,9 +46,10 @@ function Edificio(props: { vista: string; suPronto: () => void; suLento: () => v
 
   useEffect(() => {
     suPronto()
-    document.documentElement.dataset.palazzo = 'vivo' // la home mette i cartelli sui posti veri
+    document.documentElement.dataset.palazzo = 'vivo' // lo aspettano le prove
     return () => {
       delete document.documentElement.dataset.palazzo
+      staccaCartelli(scene)
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -119,8 +120,10 @@ function Telecamera({ scena, vista, suLento }: { scena: Object3D; vista: string;
     camera.fov = MathUtils.radToDeg(Math.atan(apertura)) * 2
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    if (vista === 'home') {
+    if (vista === 'home' && manca > 0.01) {
       appendiCartelli(scena, camera)
+    } else {
+      staccaCartelli(scena)
     }
 
     if (manca > 0.01) {
@@ -147,7 +150,7 @@ function insegui(chi: Punto, cosa: Punto, quota: number) {
   chi.apertura += (cosa.apertura - chi.apertura) * quota
 }
 
-/** Scrive dove cadono sullo schermo i posti della home: i cartelli sono in Casa.tsx e leggono --x-shop e --y-shop. */
+/** Mentre la telecamera viaggia i cartelli della home la seguono: in Casa.tsx leggono --x-shop e --y-shop. */
 function appendiCartelli(scena: Object3D, camera: PerspectiveCamera) {
   const stile = document.documentElement.style
   scena.traverse((nodo) => {
@@ -156,6 +159,18 @@ function appendiCartelli(scena: Object3D, camera: PerspectiveCamera) {
       const nome = nodo.name.slice('etichetta_'.length)
       stile.setProperty('--x-' + nome, (punto.x + 1) * 50 + 'vw')
       stile.setProperty('--y-' + nome, (1 - punto.y) * 50 + 'dvh')
+    }
+  })
+}
+
+/** Arrivati, ogni cartello torna al posto scritto in Casa.tsx: è lo stesso. */
+function staccaCartelli(scena: Object3D) {
+  const stile = document.documentElement.style
+  scena.traverse((nodo) => {
+    if (nodo.name.startsWith('etichetta_')) {
+      const nome = nodo.name.slice('etichetta_'.length)
+      stile.removeProperty('--x-' + nome)
+      stile.removeProperty('--y-' + nome)
     }
   })
 }
