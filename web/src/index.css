@@ -783,6 +783,10 @@ img {
   display: inline-flex;
   gap: 0.25rem;
 }
+/* i regali di compleanno non hanno rombi: niente spazio vuoto davanti alla parola */
+.rarita > span:empty {
+  display: none;
+}
 .rarita i {
   width: 0.5rem;
   height: 0.5rem;
