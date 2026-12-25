@@ -53,10 +53,7 @@ export function ProvaTua({ voci }: { voci: Voce[] }) {
           setStato(await leggiStatoAI())
           return
         } catch {
-          if (!aperto) {
-            return // nessuno sta aspettando: si richiede quando apre il riquadro
-          }
-          await new Promise((passata) => setTimeout(passata, RIPROVA))
+          await new Promise((passata) => setTimeout(passata, RIPROVA)) // il server si sta svegliando
         }
       }
     }
@@ -64,7 +61,7 @@ export function ProvaTua({ voci }: { voci: Voce[] }) {
     return () => {
       uscito = true
     }
-  }, [aperto])
+  }, [aperto]) // aprendo si richiede: può essere cambiato da quando la pagina è aperta
 
   function apri() {
     flushSync(() => setAperto(true))
@@ -382,7 +379,7 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
         <p role="status" className="passo-prova">
           {passo}
           {!sveglio &&
-            'Our server is waking up. It takes about a minute: get your notes ready, and the button turns on by itself.'}
+            'Our server is waking up, which takes about a minute. Get your notes ready: the button turns on by itself.'}
           {passo === '' && fatto !== undefined && (
             <span className="nascosto">Done. The result is below.</span>
           )}
