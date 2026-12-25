@@ -80,7 +80,7 @@ def cappello_festa():
             righe.append(riga)
         pezzi.append(colora(foglio(righe, 0.008), CREMA))
     pezzi.append(colora(giro_di_perle((0, 0, 0), largo, 15, 0.032), GIALLO))
-    pezzi.append(colora(fondi(palla_di_ricci((0, 0, alto + 0.01), 0.055, 16, 0.028), 320, lisciate=2), GIALLO))
+    pezzi.append(colora(fondi(palla_di_ricci((0, 0, alto + 0.01), 0.055, 16, 0.028), 560, lisciate=3), GIALLO))
     storto = Matrix.Translation((0.03, -0.01, 0.315)) @ Matrix.Rotation(math.radians(9), 4, "Y")
     return nella_misura(pezzi, storto @ Matrix.Rotation(math.radians(-4), 4, "X"))
 
