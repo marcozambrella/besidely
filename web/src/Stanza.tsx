@@ -45,7 +45,6 @@ import type {
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
-import { LUOGHI_PRONTI } from './luoghiPronti.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona } from './Pezzi.tsx'
@@ -251,7 +250,7 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
         <Tela luogo={luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(luogo)}
+              quale={luogo}
               stanza="porta"
               io=""
               scarto={0}
@@ -785,11 +784,6 @@ function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui
 
 // ---------- Il luogo in 3D ----------
 
-/** Gli altri luoghi usano la camera lofi finché non arriva il loro modello. */
-function modelloDi(luogo: string): string {
-  return LUOGHI_PRONTI.includes(luogo) ? luogo : LUOGO_ATTESA
-}
-
 interface ProprietaTela {
   luogo: string
   libero: Libero | null // si disegna solo quando si sa quanto spazio c'è
@@ -1044,7 +1038,7 @@ function Scena(proprieta: ProprietaScena) {
         <Tela luogo={stato.luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(stato.luogo)}
+              quale={stato.luogo}
               stanza={stato.codice}
               io={io}
               scarto={stanza.scarto}
