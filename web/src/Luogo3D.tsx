@@ -36,7 +36,7 @@ const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone 
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
 const MEZZA_PERSONA = 0.5 // metri: quanto spazio lasciare di lato
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
-const PIU_GIU = 0.09 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
+const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
@@ -584,10 +584,10 @@ function versoCamera(scena: Object3D, punto: Vector3): number {
   return Math.atan2(punto.x - camera.x, camera.z - punto.z)
 }
 
-/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli seduti. */
-function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
+/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli fermi. */
+function siVede(scena: Object3D, punto: Vector3, fermi: Meta[]): boolean {
   const verso = versoCamera(scena, punto)
-  for (const posto of seduti) {
+  for (const posto of fermi) {
     if (Math.abs(versoCamera(scena, posto.piedi) - verso) < 0.1) {
       return false
     }
@@ -596,11 +596,17 @@ function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
 }
 
 /** Con qualcuno in stanza una volta su due si va da lui, altrimenti a una sosta. null se non c'è dove andare. */
-function doveVa(scena: Object3D, giretto: Giretto, altri: Meta[], ostacoli: Ostacolo[]): Meta | null {
+function doveVa(
+  scena: Object3D,
+  giretto: Giretto,
+  seduti: Meta[],
+  spiegano: Meta[], // quello alla lavagna, se c'è: non lo si va a trovare e non lo si copre
+  ostacoli: Ostacolo[],
+): Meta | null {
   const visite = []
-  for (const posto of altri) {
+  for (const posto of seduti) {
     const accanto = accantoA(posto, ostacoli)
-    if (accanto !== null && siVede(scena, accanto.piedi, altri)) {
+    if (accanto !== null && siVede(scena, accanto.piedi, [...seduti, ...spiegano])) {
       visite.push(accanto)
     }
   }
@@ -632,7 +638,7 @@ function altezzaScritta(persona: ProprietaAvatar): number {
 
 /**
  * Tiene ogni scritta della pagina sopra il suo punto della scena, dentro la parte libera. Se due si coprirebbero,
- * quella di chi sta dietro sale. `scritte` ha un figlio per posto.
+ * quella di chi sta dietro sale, e se in alto non c'è posto si sposta di lato. `scritte` ha un figlio per posto.
  */
 function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camera: Camera, tela: Size) {
   const daDavanti = [...punti]
@@ -646,16 +652,21 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const alto = elemento.offsetHeight + STACCO
     const { x, y } = dove.clone().project(camera)
     const aSinistra = libero.x + largo / 2
-    const centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
+    let centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
     let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
     let coperta = true
-    while (coperta) {
+    for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
       for (const altra of posate) {
         const siToccano = Math.abs(altra.centro - centro) < (altra.largo + largo) / 2
         if (siToccano && sotto > altra.sopra && sotto - alto < altra.sotto) {
-          sotto = altra.sopra
           coperta = true
+          if (altra.sopra - alto >= libero.y) {
+            sotto = altra.sopra
+          } else {
+            const lontano = (altra.largo + largo) / 2
+            centro = centro < altra.centro ? altra.centro - lontano : altra.centro + lontano
+          }
         }
       }
     }
@@ -763,6 +774,7 @@ export function Luogo3D(props: Proprieta) {
   // chi si alza per andare in giro, e i posti di chi resta seduto
   let ospite: InScena | null = null
   const occupati: Meta[] = []
+  const spiegano = spiega === null ? [] : [metaDi(scena, 'posto_lavagna', ostacoli)]
   for (let posto = 0; posto < persone.length; posto++) {
     const persona = persone[posto]
     if (persona === null || posto === spiega) {
@@ -774,7 +786,7 @@ export function Luogo3D(props: Proprieta) {
       occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
     }
   }
-  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, ostacoli)
+  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
 
   const daVedere: Vector3[] = []
   const vuoti: Sopra[] = []

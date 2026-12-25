@@ -504,11 +504,6 @@ export interface NuovaSessione {
   codice_stanza?: string
 }
 
-export interface FineSessione {
-  risposte_giuste?: number
-  ha_spiegato?: boolean
-}
-
 export interface EsitoSessione {
   minuti: number
   monete: number
@@ -573,8 +568,8 @@ export function battitoSessione(id: string) {
   )
 }
 
-export function finisciSessione(id: string, fine: FineSessione) {
-  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine', fine)
+export function finisciSessione(id: string) {
+  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine')
 }
 
 export function leggiProgressi() {
@@ -965,7 +960,8 @@ export interface PersonaStanza {
   mostra: CosaMostrata | null
   collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
   in_chiamata: boolean
-  rispondi_entro: string | null // ora entro cui rispondere a "Still here?", poi si esce dalla chiamata
+  rispondi_entro: string | null // ora entro cui rispondere a "Still here?"
+  assente: boolean // non ha risposto: è fuori dalla chiamata e il suo tempo non conta, finché non manda `ci_sono`
 }
 
 export interface StatoStanza {

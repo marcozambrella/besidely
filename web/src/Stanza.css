@@ -860,6 +860,10 @@
   .stanza-nome small {
     font-size: 0.8rem;
   }
+  .stanza-nome .fumetto {
+    padding: 0.1rem 0.6rem 0.2rem;
+    font-size: 0.85rem;
+  }
   .stanza-invita {
     justify-content: center;
     width: 2.9rem;

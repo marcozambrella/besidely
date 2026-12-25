@@ -124,6 +124,9 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[]
     }
     daGuardare.delete(attuale)
     for (const vicino of vicini(attuale)) {
+      if (speso[vicino] <= speso[attuale]) {
+        continue // da lì si è già passati spendendo meno
+      }
       const totale = speso[attuale] + costoDritto(centroDi(attuale), centroDi(vicino), ostacoli)
       if (totale < speso[vicino] - 1e-9) {
         speso[vicino] = totale
