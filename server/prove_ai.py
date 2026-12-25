@@ -196,6 +196,8 @@ class ModelloFinto:
     def __init__(self):
         self.risposte = []
         self.richieste = []
+        # come il modello vero quando scrive fino al tetto senza chiudere il JSON
+        self.gira_a_vuoto = False
 
     def chiama(self, percorso: str, corpo: dict) -> dict:
         self.richieste.append(corpo)
@@ -212,7 +214,11 @@ class ModelloFinto:
             # le prove scrivono solo quello che interessa: di solito il modello non rifiuta e non propone modalità
             risposta = json.dumps({"refuse": "no", "mode": ""} | risposta)
         uso = {"prompt_tokens": 1000, "completion_tokens": 100}
-        return {"choices": [{"message": {"content": risposta}}], "usage": uso}
+        fine = "stop"
+        if self.gira_a_vuoto:
+            uso["completion_tokens"] = corpo["max_completion_tokens"]
+            fine = "length"
+        return {"choices": [{"message": {"content": risposta}, "finish_reason": fine}], "usage": uso}
 
 
 # quella vera, da rimettere al suo posto quando si vuole fingere solo la rete
@@ -288,6 +294,42 @@ def test_se_il_modello_non_risponde_non_si_paga(modello):
     with pytest.raises(HTTPException):
         appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
     assert appunti.neuroni_rimasti() == 9500
+
+
+def test_chi_gira_a_vuoto_si_ferma_subito_e_si_conta(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "too late"}]
+    with pytest.raises(HTTPException) as lanciato:
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert lanciato.value.detail["codice"] == "risposta_troppo_lunga"
+    # niente secondo tentativo, e i 500 token scritti si pagano
+    assert len(modello.richieste) == 1
+    assert appunti.neuroni_rimasti() == pytest.approx(9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 1000, 500))
+
+
+def test_una_pagina_arrivata_al_tetto_si_tiene(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ["The cell is small."]
+    assert appunti.chiedi_testo("pagina", MESSAGGI, 2500, None) == "The cell is small."
+
+
+def test_dopo_troppa_attesa_ci_si_ferma_e_si_conta(modello, monkeypatch):
+    attese = []
+
+    def non_risponde(*valori, timeout: int, **opzioni):
+        attese.append(timeout)
+        raise httpx2.ReadTimeout("troppo lento")
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", non_risponde)
+    for massimo_token in [500, 900]:
+        with pytest.raises(HTTPException) as lanciato:
+            appunti.chiedi_json("domanda", MESSAGGI, massimo_token, Saluto)
+        assert lanciato.value.detail["codice"] == "ai_lenta"
+    # una chiamata sola per volta, più paziente se il modello può scrivere di più
+    assert attese == [40, 90]
+    # non si sa se il modello ha lavorato: resta segnata la spesa più alta possibile
+    assert appunti.neuroni_rimasti() < 9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 0, 1400)
 
 
 class RispostaFinta:
@@ -674,6 +716,22 @@ def test_generazione_vuota_o_fallita_non_si_salva(modello):
     assert genera(io, id_documento, "quiz").status_code == 502
     # si può riprovare: il lavoro non è rimasto segnato come in corso
     assert genera(io, id_documento, "quiz").json()["detail"]["codice"] == "risposta_illeggibile"
+
+
+def test_un_mazzo_che_gira_a_vuoto_costa_una_chiamata_corta(modello):
+    io = iscrivi("avuoto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"cards": [']
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_troppo_lunga"
+    assert len(modello.richieste) == 1
+    # tre pagine: poco più del tetto per una pagina sola, che è 900
+    assert modello.richieste[0]["max_completion_tokens"] == 990
+    assert tentativi_contati() == {"materiale": 0}
+    # la volta dopo si può rifare
+    modello.gira_a_vuoto = False
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    assert genera(io, id_documento, "flashcard").status_code == 200
 
 
 def foto_di_prova(larghezza: int, altezza: int) -> str:
