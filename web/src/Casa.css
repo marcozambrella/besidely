@@ -31,13 +31,16 @@
   line-height: 1.3;
 }
 
-/* con il 3D acceso ogni cartello sta sul suo posto, con la punta verso il basso. Sugli schermi bassi non ci stanno: restano in fila */
+/* ogni cartello sta sul suo posto, con la punta verso il basso. Sugli schermi bassi non ci stanno: restano in fila */
 @media (min-height: 34rem) {
-  [data-palazzo='vivo'] .posti {
+  .posti {
+    /* quanto è grande un metro alla distanza di un metro, come lo calcola la telecamera in Palazzo3D.tsx: 0.3249 è la
+       tangente di 18 gradi, 0.2134 la metà di `larga` divisa per quanto è lontana la vista della home */
+    --metro: min(50dvh / 0.3249, 50vw / 0.2134);
     display: block;
     padding: 0;
   }
-  [data-palazzo='vivo'] .posti li {
+  .posti li {
     position: absolute;
     left: clamp(6rem, var(--x), 100% - 6rem);
     top: max(var(--y), 11rem); /* mai sotto la barra in alto */
@@ -45,7 +48,7 @@
     max-width: 11.5rem;
     transform: translate(-50%, calc(-100% - 0.9rem));
   }
-  [data-palazzo='vivo'] .posti a::after {
+  .posti a::after {
     content: '';
     position: absolute;
     top: calc(100% - 0.1rem);
@@ -55,7 +58,7 @@
     border-bottom: 0;
     transform: translateX(-50%);
   }
-  [data-palazzo='vivo'] .posti a:hover::after {
+  .posti a:hover::after {
     border-top-color: var(--sole);
   }
 }
@@ -70,30 +73,30 @@
   }
 }
 @media (max-width: 46rem) and (min-height: 34rem) {
-  [data-palazzo='vivo'] .posti li {
+  .posti li {
     left: clamp(4rem, var(--x), 100% - 4rem);
   }
-  [data-palazzo='vivo'] .posti span {
+  .posti span {
     display: none; /* sul telefono i cartelli sono vicini: basta il nome */
   }
   /* la camera e il laghetto restano fuori, ai lati: lì il cartello è una freccia sul bordo che punta da quella parte */
-  [data-palazzo='vivo'] .posti li:is([data-posto='profile'], [data-posto='fishing']) {
+  .posti li:is([data-posto='profile'], [data-posto='fishing']) {
     --punta: 1.1rem;
-    top: calc(var(--y) + 2rem);
+    top: min(var(--y) + 2rem, 100dvh - 6.6rem); /* sopra alla navigazione, che sta in basso */
     transform: translateY(-50%);
   }
-  [data-palazzo='vivo'] .posti li[data-posto='profile'] {
+  .posti li[data-posto='profile'] {
     left: calc(var(--punta) + 0.5rem);
   }
-  [data-palazzo='vivo'] .posti li[data-posto='fishing'] {
+  .posti li[data-posto='fishing'] {
     left: auto;
     right: calc(var(--punta) + 0.5rem);
   }
-  [data-palazzo='vivo'] .posti li:is([data-posto='profile'], [data-posto='fishing']) a {
+  .posti li:is([data-posto='profile'], [data-posto='fishing']) a {
     box-shadow: none;
     filter: drop-shadow(0 0.3rem 0 rgb(0 0 0 / 0.35));
   }
-  [data-palazzo='vivo'] .posti li:is([data-posto='profile'], [data-posto='fishing']) a::after {
+  .posti li:is([data-posto='profile'], [data-posto='fishing']) a::after {
     inset: 0 auto 0 calc(100% - 0.4rem);
     width: calc(var(--punta) + 0.4rem);
     border: 0;
@@ -101,14 +104,14 @@
     clip-path: polygon(0 0, 100% 50%, 0 100%);
     transform: none;
   }
-  [data-palazzo='vivo'] .posti li[data-posto='profile'] a::after {
+  .posti li[data-posto='profile'] a::after {
     inset: 0 calc(100% - 0.4rem) 0 auto;
     clip-path: polygon(100% 0, 0 50%, 100% 100%);
   }
-  [data-palazzo='vivo'] .posti li[data-posto='profile'] a {
+  .posti li[data-posto='profile'] a {
     border-radius: 0.3rem 0.9rem 0.9rem 0.3rem;
   }
-  [data-palazzo='vivo'] .posti li[data-posto='fishing'] a {
+  .posti li[data-posto='fishing'] a {
     border-radius: 0.9rem 0.3rem 0.3rem 0.9rem;
   }
 }
@@ -119,5 +122,10 @@
   }
   .posti span {
     display: none;
+  }
+}
+@media (max-height: 33.99rem) and (max-width: 46rem) {
+  .posti {
+    padding-bottom: 6.5rem;
   }
 }
