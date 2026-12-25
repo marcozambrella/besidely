@@ -421,6 +421,9 @@ export function useStanza(codice: string, io: string) {
       if (messaggio.stato === 'collegato') {
         // il server può essere rimasto a prima della caduta, o di una pagina ricaricata
         nuovo.invia('mostra', mostrato.current)
+        if (voce.stato === 'accesa') {
+          nuovo.invia('voce_collegata', {}) // un server appena riavviato non sa chi è in chiamata
+        }
       }
       if (messaggio.stato === 'rifiutato') {
         voce.spegni()

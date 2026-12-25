@@ -648,7 +648,10 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
     <div className="stanza-avvisi">
       <div role="status">
         {stanza.collegamento === 'rientro' && (
-          <p className="stanza-avviso">Connection lost. Getting you back in, your seat is saved.</p>
+          <p className="stanza-avviso">
+            Connection lost. Getting you back in, your seat is saved.
+            {chiamata!.stato === 'accesa' && ' You can keep talking.'}
+          </p>
         )}
         {stato.turno !== null && stato.turno !== io && (
           <p className="stanza-avviso">{nomeDi(stato, stato.turno)} has the floor.</p>
