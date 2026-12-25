@@ -99,6 +99,80 @@ export const COLORI_VESTITI: { nome: string; colore: string }[] = [
 
 const FELPA = '#4F7390' // se il profilo non ha un colore
 
+// ---------- L'aspetto di chi si è appena iscritto ----------
+
+// Vestiti già abbinati: colori presi a caso uno per uno starebbero male insieme. Sono tutte scelte gratuite.
+// Il velo e la gonna non capitano mai: quelli li sceglie la persona. Statura e corporatura restano quelle medie.
+const ABITI: Avatar[] = [
+  { vestito: 'felpa', maglia: '#D3A24C', pantaloni: '#3F5573', scarpe: 'tela', colore_scarpe: '#F3E7D3' },
+  { vestito: 'felpa', maglia: '#6C8468', pantaloni: '#D9C7A5', scarpe: 'corsa', colore_scarpe: '#8E3B32' },
+  { vestito: 'felpa', maglia: '#C98BA0', pantaloni: '#33363D', scarpe: 'tela', colore_scarpe: '#F3E7D3' },
+  { vestito: 'maglietta', maglia: '#BC6350', pantaloni: '#3F5573', scarpe: 'tela', colore_scarpe: '#33363D' },
+  {
+    vestito: 'maglietta',
+    maglia: '#2F6166',
+    pantaloni: '#D9C7A5',
+    scarpe: 'corsa',
+    colore_scarpe: '#D3A24C',
+  },
+  {
+    vestito: 'maglione',
+    maglia: '#4F7390',
+    pantaloni: '#33363D',
+    scarpe: 'stivaletto',
+    colore_scarpe: '#8E3B32',
+  },
+  { vestito: 'maglione', maglia: '#8E3B32', pantaloni: '#3F5573', scarpe: 'tela', colore_scarpe: '#F3E7D3' },
+  {
+    vestito: 'giacca_college',
+    maglia: '#2F6166',
+    pantaloni: '#D9C7A5',
+    scarpe: 'corsa',
+    colore_scarpe: '#BC6350',
+  },
+  {
+    vestito: 'giacca_college',
+    maglia: '#7A4E57',
+    pantaloni: '#33363D',
+    scarpe: 'tela',
+    colore_scarpe: '#F3E7D3',
+  },
+  {
+    vestito: 'camicia_aperta',
+    maglia: '#6C8468',
+    pantaloni: '#3F5573',
+    scarpe: 'tela',
+    colore_scarpe: '#D3A24C',
+  },
+  {
+    vestito: 'camicia_aperta',
+    maglia: '#BC6350',
+    pantaloni: '#33363D',
+    scarpe: 'stivaletto',
+    colore_scarpe: '#33363D',
+  },
+  { vestito: 'salopette', maglia: '#D3A24C', pantaloni: '#3F5573', scarpe: 'tela', colore_scarpe: '#8E3B32' },
+]
+const CAPELLI_NATURALI = ['nero', 'castano', 'rame', 'biondo']
+
+function unoDi<Voce>(voci: Voce[]): Voce {
+  return voci[Math.floor(Math.random() * voci.length)]
+}
+
+/** Così in una stanza di nuovi iscritti non sono tutti uguali. La persona lo cambia quando vuole. */
+export function aspettoACaso(): Avatar {
+  return {
+    ...unoDi(ABITI),
+    pelle: unoDi(Object.keys(PELLI)),
+    capelli: unoDi(Object.keys(CAPELLI).filter((taglio) => taglio !== 'velo')),
+    colore_capelli: unoDi(CAPELLI_NATURALI),
+    occhi: unoDi(Object.keys(OCCHI)),
+    colore_occhi: unoDi(Object.keys(COLORI_OCCHI)),
+    naso: unoDi(Object.keys(NASI)),
+    forma_viso: unoDi(Object.keys(FORME_VISO)),
+  }
+}
+
 // ---------- Gli oggetti del catalogo addosso ----------
 
 type Posto = Exclude<Oggetto['posto'], 'banner'>

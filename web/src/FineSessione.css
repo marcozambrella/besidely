@@ -1,0 +1,193 @@
+/* La fine di una sessione: i personaggi a sinistra davanti al loro luogo, a destra quello che hanno avuto */
+
+.palco.fine-sessione {
+  --ripiano-a: max(34rem, 100dvh - 9rem); /* su uno schermo alto crescono loro, non il legno sotto */
+  --foto-fino-a: var(--ripiano-a);
+  padding-bottom: 2rem;
+}
+.fine-sessione .testata {
+  position: relative;
+  z-index: 1;
+}
+.fine-sessione .insegna h1:focus {
+  outline: none; /* ci arriva da sola la pagina: non è un pulsante */
+}
+.fine-sessione > main {
+  display: grid;
+  gap: 1.4rem;
+  width: 28rem;
+  margin: 2rem max(1.5rem, calc((100% - 78rem) / 2)) 0 auto;
+}
+.fine-sessione > main > p {
+  font-size: 1.1rem;
+}
+
+/* ---------- Chi c'era ---------- */
+
+.fine-sessione .personaggi {
+  container-type: size;
+}
+/* quanti pixel vale un metro della scena 3D: largo e alto arrivano da FineSessione.tsx */
+.fine-sessione :is(.chi, .foto) {
+  --metro: min(100cqh / var(--alto), 100cqw / var(--largo));
+  position: absolute;
+  left: calc(50% + var(--x) * var(--metro));
+  transform: translateX(-50%);
+}
+/* i nomi: davanti sulla fascia sotto l'asse, dietro sopra la testa */
+.fine-sessione .chi {
+  top: calc(100% + 0.5rem);
+  max-width: calc(var(--metro) * 1.08);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.1rem;
+  font-weight: 900;
+}
+.fine-sessione .chi.dietro {
+  top: auto;
+  bottom: calc(var(--metro) * 2.72);
+  padding: 0 0.6rem 0.1rem;
+  border-radius: 0.5rem;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.fine-sessione .foto {
+  --alta: calc(var(--metro) * 1.4);
+  bottom: 0.7rem;
+}
+.fine-sessione .foto.dietro {
+  bottom: calc(var(--metro) * 1.3);
+}
+.fine-sessione .foto.dietro ~ .chi.dietro {
+  bottom: calc(var(--metro) * 1.3 + 5.4rem); /* le iniziali sono più basse dei personaggi */
+}
+
+/* ---------- Quello che hanno avuto ---------- */
+
+.avuti {
+  display: grid;
+  gap: 0.5rem;
+}
+.avuti li {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  align-items: center;
+  gap: 0.9rem;
+  min-height: 4rem;
+  animation: arriva 0.45s cubic-bezier(0.2, 1.5, 0.5, 1) backwards;
+}
+.avuti li + li {
+  padding-top: 0.5rem;
+  border-top: 2px solid var(--carta-scura);
+}
+.avuti li:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.avuti li:nth-child(3) {
+  animation-delay: 0.5s;
+}
+.avuti li:nth-child(4) {
+  animation-delay: 0.75s;
+}
+.avuti li:nth-child(n + 5) {
+  animation-delay: 1s;
+}
+@keyframes arriva {
+  from {
+    opacity: 0;
+    transform: translateY(0.8rem) scale(0.94);
+  }
+}
+.avuti .figura {
+  display: grid;
+  place-items: center;
+  height: 3.4rem;
+}
+.avuti .figura img {
+  width: 4rem;
+  height: 4rem;
+  object-fit: contain;
+}
+.avuti .figura > svg {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+.avuti .figura .monete::before {
+  width: 2.3rem;
+  height: 2.3rem;
+  border-width: 0.32rem;
+}
+/* solo la fiamma: il numero lo dicono già le parole accanto */
+.avuti .figura .fiamma {
+  font-size: 0;
+}
+.avuti .fiamma svg {
+  width: 2.5rem;
+  height: 3.1rem;
+}
+.avuti strong,
+.avuti small {
+  display: block;
+}
+.avuti strong {
+  font: 400 1.35rem/1.2 var(--titoli);
+}
+.avuti small {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+@media (max-width: 56rem) {
+  .palco.fine-sessione {
+    --ripiano-a: clamp(16rem, 37dvh, 26rem);
+    --foto-fino-a: 20rem;
+  }
+  .fine-sessione > main {
+    width: min(34rem, 100% - 1.6rem);
+    /* la testata occupa già il suo posto: qui si scende fin sotto i nomi */
+    margin: calc(var(--ripiano-a) - 4.1rem + 2.7rem) auto 0;
+  }
+}
+/* sul telefono i pulsanti si vedono senza scorrere */
+@media (max-width: 46rem) {
+  .palco.fine-sessione {
+    padding-bottom: 5.5rem; /* lì c'è la navigazione */
+  }
+  .fine-sessione > main {
+    gap: 0.9rem;
+    padding: 0.7rem 1rem 1rem;
+  }
+  .avuti {
+    gap: 0.25rem;
+  }
+  .avuti li {
+    grid-template-columns: 3rem 1fr;
+    gap: 0.8rem;
+    min-height: 3.1rem;
+  }
+  .avuti li + li {
+    padding-top: 0.25rem;
+  }
+  .avuti .figura {
+    height: 2.9rem;
+  }
+  .avuti .figura img {
+    width: 3rem;
+    height: 3rem;
+  }
+  .avuti .fiamma svg {
+    width: 2rem;
+    height: 2.5rem;
+  }
+  .avuti strong {
+    font-size: 1.15rem;
+  }
+  .avuti small {
+    font-size: 0.95rem;
+    line-height: 1.25;
+  }
+  .fine-sessione .bottone {
+    padding-inline: 1rem;
+  }
+}
