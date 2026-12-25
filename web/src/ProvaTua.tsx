@@ -131,6 +131,7 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
   const campo = useRef<HTMLTextAreaElement>(null)
   const sceltaFile = useRef<HTMLInputElement>(null)
   const casella = useRef<HTMLDivElement>(null)
+  const avviso = useRef<HTMLDivElement>(null)
   const risultato = useRef<HTMLDivElement>(null)
 
   const sveglio = stato !== null
@@ -145,6 +146,11 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
     risultato.current?.focus({ preventScroll: true })
     risultato.current?.scrollIntoView()
   }, [fatti])
+
+  // sul telefono l'errore può finire sotto al bordo
+  useEffect(() => {
+    avviso.current?.scrollIntoView({ block: 'nearest' })
+  }, [errore])
 
   function guasto(problema: unknown) {
     const codice = problema instanceof ErroreServer ? problema.codice : ''
@@ -372,13 +378,6 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
             <Link to="/join">create a free account</Link> to keep going.
           </p>
         )}
-        {quale === 'consigliere' && <InCrisi />}
-        <p className="aiuto">
-          PDFs are read in your browser. Only the text goes to our server and to Cloudflare, which runs the
-          AI, and we don't save it. <Link to="/privacy">Privacy</Link>
-        </p>
-        <CampoGiudici valore={codiceGiudici} cambia={setCodiceGiudici} />
-
         <div className="casella-robot" ref={casella} />
         <p role="status" className="passo-prova">
           {passo}
@@ -390,8 +389,10 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
         </p>
         <AIaRiposo stato={stato} intanto="" />
         {errore !== null && (
-          <div className="errore" role="alert">
-            <p>{errore.messaggio}</p>
+          <div className="non-va" ref={avviso}>
+            <p className="errore" role="alert">
+              {errore.messaggio}
+            </p>
             <div className="fila">
               {errore.codice === 'limite_raggiunto' && (
                 <Link className="bottone piccolo" to="/join">
@@ -402,6 +403,13 @@ function Modulo({ voci, stato, spegni }: { voci: Voce[]; stato: StatoAI | null; 
             </div>
           </div>
         )}
+
+        {quale === 'consigliere' && <InCrisi />}
+        <p className="aiuto">
+          PDFs are read in your browser. Only the text goes to our server and to Cloudflare, which runs the
+          AI, and we don't save it. <Link to="/privacy">Privacy</Link>
+        </p>
+        <CampoGiudici valore={codiceGiudici} cambia={setCodiceGiudici} />
       </div>
       {fatto !== undefined && (
         <div className="esempio" ref={risultato} key={quale} tabIndex={-1}>

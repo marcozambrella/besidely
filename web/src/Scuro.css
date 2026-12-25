@@ -33,6 +33,11 @@
   background-color: var(--carta);
 }
 
+/* la prova con i propri appunti si stacca dagli esempi anche di notte */
+:root[data-tema='scuro'] .banco.prova-tua {
+  background-color: var(--carta-scura);
+}
+
 /* quello che è colorato resta colorato, con le sue scritte */
 :root[data-tema='scuro'] .bottone:not(.chiaro, .sole, .rosso) {
   --fondo: #2c6aa8;
