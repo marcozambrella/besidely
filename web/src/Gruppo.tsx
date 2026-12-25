@@ -28,7 +28,7 @@ import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import luoghi from './luoghi.json'
 import { useStrada } from './strada.ts'
-import { messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
+import { invitoGruppo, messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
 
 const LUOGO_INIZIALE = 'gaming' // finché nessuno sceglie: è lo stesso che usa il server per la stanza
 
@@ -266,7 +266,7 @@ export default function Gruppo() {
           />
           <div className="campo">
             <span>Or share the group code</span>
-            <Codice codice={gruppo.codice} />
+            <Codice codice={gruppo.codice} invito={invitoGruppo(gruppo.codice)} />
             <small>People who use it wait here until an admin lets them in.</small>
           </div>
         </Finestra>
@@ -440,7 +440,7 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
 
       <div className="campo">
         <span>Group code</span>
-        <Codice codice={gruppo.codice} />
+        <Codice codice={gruppo.codice} invito={invitoGruppo(gruppo.codice)} />
       </div>
 
       {comando && (

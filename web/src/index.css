@@ -1141,16 +1141,21 @@ img {
 
 .codice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.8rem;
+  gap: 0.5rem;
   padding: 0.6rem 0.8rem 0.6rem 1rem;
   border-radius: 0.8rem;
   background: var(--carta-scura);
 }
 .codice strong {
-  font: 400 1.7rem/1.1 var(--titoli);
+  font: 400 clamp(1.4rem, 6.4vw, 1.7rem) / 1.1 var(--titoli);
   letter-spacing: 0.06em;
+}
+.codice .bottone {
+  min-width: 7rem; /* non si stringe quando diventa "Copied" */
+  white-space: nowrap;
 }
 
 /* La tela dove si fotografano i personaggi: lavora fuori dallo schermo */

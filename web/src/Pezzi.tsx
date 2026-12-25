@@ -285,10 +285,11 @@ export function CampoGiudici({ valore, cambia }: { valore: string; cambia: (codi
 }
 
 /** Un codice da dare agli altri, grande e con il pulsante per copiarlo. */
-export function Codice({ codice }: { codice: string }) {
+/** Un codice da dare a qualcuno. Si copia tutto l'invito: un codice da solo non dice dove usarlo. */
+export function Codice({ codice, invito }: { codice: string; invito: string }) {
   const [copiato, setCopiato] = useState(false)
   async function copia() {
-    await navigator.clipboard.writeText(codice)
+    await navigator.clipboard.writeText(invito)
     setCopiato(true)
     setTimeout(() => setCopiato(false), 2000)
   }
@@ -296,7 +297,7 @@ export function Codice({ codice }: { codice: string }) {
     <div className="codice">
       <strong>{codice}</strong>
       <button type="button" className="bottone chiaro piccolo" onClick={copia}>
-        <span aria-live="polite">{copiato ? 'Copied' : 'Copy'}</span>
+        <span aria-live="polite">{copiato ? 'Copied' : 'Copy invite'}</span>
       </button>
     </div>
   )

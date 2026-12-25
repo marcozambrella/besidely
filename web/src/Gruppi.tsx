@@ -16,7 +16,7 @@ import { Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { segnaInviti } from './richieste.ts'
 import mascotte from './mascotte_gruppi.json'
-import { messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
+import { codiceDa, messaggioDi, quantiMembri, VOCI_GIORNI } from './testi.ts'
 import './Gruppi.css'
 
 const POSTI = 6
@@ -332,12 +332,12 @@ function FinestraCodice({ chiudi, fatto }: { chiudi: () => void; fatto: () => vo
           <input
             id="codice-gruppo"
             required
-            maxLength={20}
+            maxLength={200}
             autoComplete="off"
             autoCapitalize="characters"
             aria-describedby="aiuto-codice"
             value={codice}
-            onChange={(evento) => setCodice(evento.target.value)}
+            onChange={(evento) => setCodice(codiceDa(evento.target.value))}
           />
           <button className="bottone">Ask to join</button>
         </div>
