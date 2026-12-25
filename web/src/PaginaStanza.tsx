@@ -1,9 +1,9 @@
-// La stanza dal vivo: la porta per chi arriva con un codice, la stanza, e uscendo quanto si è guadagnato.
+// La stanza dal vivo: la porta per chi arriva con un codice, la stanza, e uscendo quello che si è avuto.
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import type { EsitoSessione } from './api.ts'
-import { Scena } from './Pezzi.tsx'
-import Stanza, { Guadagno, Ingresso } from './Stanza.tsx'
+import { FineSessione } from './FineSessione.tsx'
+import Stanza, { Ingresso } from './Stanza.tsx'
+import type { Uscita } from './Stanza.tsx'
 import { useUtente } from './contesto.ts'
 import type { Arrivo } from './strada.ts'
 
@@ -15,7 +15,7 @@ export default function PaginaStanza() {
   const luogo = useLocation()
   const [arrivo] = useState<Arrivo>(luogo.state ?? {})
   const [dentro, setDentro] = useState(arrivo.dentro === true)
-  const [esito, setEsito] = useState<EsitoSessione | null>(null)
+  const [uscita, setUscita] = useState<Uscita | null>(null)
   const casa = arrivo.da ?? '/rooms'
 
   useEffect(() => {
@@ -29,17 +29,8 @@ export default function PaginaStanza() {
     }
   }, [dentro, vai, luogo.pathname, arrivo.da, arrivo.idCorso])
 
-  if (esito !== null) {
-    return (
-      <Scena luogo="aula" titolo="Session over">
-        <div className="cartellino porta-stanza">
-          <Guadagno esito={esito} />
-          <button className="bottone" autoFocus onClick={() => vai(casa, { replace: true })}>
-            Done
-          </button>
-        </div>
-      </Scena>
-    )
+  if (uscita !== null) {
+    return <FineSessione uscita={uscita} chiudi={() => vai(casa, { replace: true })} />
   }
   if (!dentro) {
     return (
@@ -57,11 +48,11 @@ export default function PaginaStanza() {
       idCorso={arrivo.idCorso}
       subitoInVoce={arrivo.inVoce}
       chiama={arrivo.chiama}
-      suUscita={(guadagnato) => {
-        if (guadagnato === null) {
+      suUscita={(fatta) => {
+        if (fatta === null) {
           vai(casa, { replace: true })
         } else {
-          setEsito(guadagnato)
+          setUscita(fatta)
         }
       }}
     />

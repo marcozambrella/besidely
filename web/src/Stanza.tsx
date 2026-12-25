@@ -352,13 +352,21 @@ interface Comune {
 
 type Prova = (azione: () => Promise<unknown>) => void
 
+/** Quello che serve alla pagina di fine sessione. */
+export interface Uscita {
+  esito: EsitoSessione
+  luogo: string
+  idAula: string | null
+  persone: PersonaStanza[] // prima chi c'è ancora, poi chi se n'è già andato
+}
+
 interface ProprietaStanza {
   codice: string
   io: string
   idCorso?: string // la materia che sta studiando: è di ciascuno, non della stanza
   subitoInVoce?: boolean // chi risponde a una chiamata vuole già parlare
   chiama?: string[] // id di chi far squillare appena entrati: da fuori il server non lo permette
-  suUscita: (esito: EsitoSessione | null) => void // con le monete guadagnate, se ha studiato
+  suUscita: (uscita: Uscita | null) => void // null se non c'è niente da raccontare
 }
 
 /** Sul telefono si parte chiusi: la stanza riempie lo schermo, e persone e invito sono a un tocco. */
@@ -385,6 +393,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
+  const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
   const musica = useMusica(qualcunoParla)
 
@@ -406,6 +415,14 @@ export default function Stanza(proprieta: ProprietaStanza) {
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [subitoInVoce, collegamento])
+
+  useEffect(() => {
+    if (stato !== null) {
+      for (const persona of stato.persone) {
+        passati.current[persona.id] = persona
+      }
+    }
+  }, [stato])
 
   /** Gli altri, non io: mentre parlo la mia musica la sento solo io. */
   function qualcunoParla(): boolean {
@@ -484,7 +501,16 @@ export default function Stanza(proprieta: ProprietaStanza) {
     } catch {
       // senza rete la sessione la chiude il server da solo, con i minuti fatti finora
     }
-    suUscita(esito)
+    if (esito === null) {
+      esito = sessione.esito // le monete le aveva già prese dal pannello
+    }
+    if (esito === null || stato === null) {
+      suUscita(null)
+      return
+    }
+    const presenti = stato.persone.map((persona) => persona.id)
+    const usciti = Object.values(passati.current).filter((persona) => !presenti.includes(persona.id))
+    suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
 
   if (collegamento === 'rifiutato' || stato === null || ioPersona === null || chiamata === null) {
@@ -1899,7 +1925,7 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
   )
 }
 
-export function Guadagno({ esito }: { esito: EsitoSessione }) {
+function Guadagno({ esito }: { esito: EsitoSessione }) {
   if (esito.minuti === 0) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>
   }
