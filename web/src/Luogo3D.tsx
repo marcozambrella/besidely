@@ -26,7 +26,7 @@ import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
-import { occupato, trovaStrada } from './percorsi.ts'
+import { davantiA, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
 
@@ -34,7 +34,7 @@ const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
 const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
-const MEZZA_PERSONA = 0.6 // metri: quanto spazio lasciare di lato, anche a chi si dondola con il cartello in mano
+const MEZZA_PERSONA = 0.68 // metri: quanto spazio lasciare di lato, anche a un robusto che si dondola con il cartello
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
@@ -374,6 +374,7 @@ function avanza(
   cammino: Cammino,
   meta: Meta,
   ostacoli: Ostacolo[],
+  fasce: Ostacolo[],
   cammini: Map<string, Cammino>,
   secondi: number,
 ) {
@@ -393,7 +394,7 @@ function avanza(
   }
   if (cammino.verso !== meta.nodo) {
     cammino.arrivato = null
-    cammino.strada = trovaStrada(cammino.dove, meta.piedi, ostacoli)
+    cammino.strada = trovaStrada(cammino.dove, meta.piedi, ostacoli, fasce)
     cammino.verso = meta.nodo
   }
   if (cammino.strada.length === 0) {
@@ -453,11 +454,12 @@ interface ProprietaPersona {
   posto: Meta // dove si siede di solito
   da: Meta | null // da dove arriva, null se c'era già. Conta solo la prima volta
   ostacoli: Ostacolo[]
+  fasce: Ostacolo[] // davanti alle facce degli altri: non ci si passa
   cammini: RefObject<Map<string, Cammino>> // quelli di tutti, per id della persona
   suArrivo?: () => void
 }
 
-function Persona({ persona, meta, posto, da, ostacoli, cammini, suArrivo }: ProprietaPersona) {
+function Persona({ persona, meta, posto, da, ostacoli, fasce, cammini, suArrivo }: ProprietaPersona) {
   const fermo = useCalma()
   const gruppo = useRef<Group>(null)
   const [partenza] = useState(da ?? meta)
@@ -485,7 +487,7 @@ function Persona({ persona, meta, posto, da, ostacoli, cammini, suArrivo }: Prop
     if (fermo) {
       vaiSubito(mio, meta)
     } else {
-      avanza(mio, meta, ostacoli, cammini.current, Math.min(passati, 0.1))
+      avanza(mio, meta, ostacoli, fasce, cammini.current, Math.min(passati, 0.1))
     }
     spostaBase(mio, posto)
     if (mio.seduto !== seduto) {
@@ -578,21 +580,37 @@ function useGiretto(stanza: string, scarto: number, chi: string[]): Giretto | nu
   return { chi: inOrdine[scelto], caso: caso >>> 8 }
 }
 
-/** Da che parte si guarda un punto, dalla camera: radianti, 0 al centro della scena. */
-function versoCamera(scena: Object3D, punto: Vector3): number {
-  const camera = trova(scena, 'camera').position
-  return Math.atan2(punto.x - camera.x, camera.z - punto.z)
+/** La fascia davanti alla faccia di chi sta in un punto. Vale la camera del telefono: da più lontano si copre di più. */
+function fasciaDi(scena: Object3D, punto: Vector3): Ostacolo {
+  const occhio = trova(scena, 'camera').position.clone()
+  occhio.z += INDIETRO
+  return davantiA(punto, occhio)
 }
 
-/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli fermi. */
+/** Quelle di chi sta fermo, tranne la propria. */
+function fasceDi(scena: Object3D, fermi: Meta[], mio: string): Ostacolo[] {
+  const fasce = []
+  for (const { nodo } of fermi) {
+    if (nodo !== mio) {
+      fasce.push(fasciaDi(scena, trova(scena, nodo).position))
+    }
+  }
+  return fasce
+}
+
+/** Vero se lì in piedi non si copre nessuno, nessuno ti copre, e non si finisce al bordo dello schermo. */
 function siVede(scena: Object3D, punto: Vector3, fermi: Meta[]): boolean {
-  const verso = versoCamera(scena, punto)
-  for (const posto of fermi) {
-    if (Math.abs(versoCamera(scena, posto.piedi) - verso) < 0.1) {
+  if (occupato(punto, fasceDi(scena, fermi, ''))) {
+    return false
+  }
+  const mia = fasciaDi(scena, punto)
+  for (const { nodo } of fermi) {
+    if (occupato(trova(scena, nodo).position, [mia])) {
       return false
     }
   }
-  return Math.abs(verso) < 0.42
+  const camera = trova(scena, 'camera').position
+  return Math.abs(Math.atan2(punto.x - camera.x, camera.z - punto.z)) < 0.45
 }
 
 /** Con qualcuno in stanza una volta su due si va da lui, altrimenti a una sosta. null se non c'è dove andare. */
@@ -603,19 +621,24 @@ function doveVa(
   spiegano: Meta[], // quello alla lavagna, se c'è: non lo si va a trovare e non lo si copre
   ostacoli: Ostacolo[],
 ): Meta | null {
+  const fermi = [...seduti, ...spiegano]
   const visite = []
   for (const posto of seduti) {
     const accanto = accantoA(posto, ostacoli)
-    if (accanto !== null && siVede(scena, accanto.piedi, [...seduti, ...spiegano])) {
+    if (accanto !== null && siVede(scena, accanto.piedi, fermi)) {
       visite.push(accanto)
     }
   }
-  const quale = giretto.caso >>> 1
-  if (visite.length > 0 && giretto.caso % 2 === 0) {
-    return visite[quale % visite.length]
+  const soste = []
+  for (let numero = 1; numero <= contaSoste(scena); numero++) {
+    const sosta = metaDi(scena, 'sosta_' + numero, ostacoli)
+    if (siVede(scena, sosta.piedi, fermi)) {
+      soste.push(sosta)
+    }
   }
-  const soste = contaSoste(scena)
-  return soste === 0 ? null : metaDi(scena, 'sosta_' + ((quale % soste) + 1), ostacoli)
+  const daUnAmico = soste.length === 0 || giretto.caso % 2 === 0
+  const scelte = visite.length > 0 && daUnAmico ? visite : soste
+  return scelte.length === 0 ? null : scelte[(giretto.caso >>> 1) % scelte.length]
 }
 
 // ---------- Le scritte ----------
@@ -625,13 +648,18 @@ interface Sopra {
   dove: Vector3
 }
 
+/** Metri. Chi sta sui due posti di mezzo tiene il cartello più su: davanti può avere una persona alta, col suo. */
+function rialzoCartello(posto: number): number {
+  return posto === 2 || posto === 3 ? 0.4 : 0.07 // 0.07: niente ciuffi davanti alla scritta
+}
+
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
-function altezzaScritta(persona: ProprietaAvatar): number {
+function altezzaScritta(persona: ProprietaAvatar, posto: number): number {
   if (persona.mano) {
     return 1.85 // e il cartello, se c'è, è abbassato
   }
   if (persona.inMano?.cosa === 'cartello') {
-    return 2.45
+    return 2.45 + rialzoCartello(posto)
   }
   return 1.72
 }
@@ -706,7 +734,7 @@ function Scritte({ presenti, vuoti, cammini, scritte, libero }: ProprietaScritte
       const cammino = cammini.current.get(persona.chi)
       if (cammino !== undefined) {
         const dove = cammino.base.clone()
-        dove.y += altezzaScritta(persona)
+        dove.y += altezzaScritta(persona, posto)
         punti.push({ posto, dove })
       }
     }
@@ -798,6 +826,7 @@ export function Luogo3D(props: Proprieta) {
     }
   }
   const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
+  const fermi = [...occupati, ...spiegano]
 
   const daVedere: Vector3[] = []
   const vuoti: Sopra[] = []
@@ -833,11 +862,12 @@ export function Luogo3D(props: Proprieta) {
     seduti.push(
       <Persona
         key={persona.chi}
-        persona={{ ...persona, guarda }}
+        persona={{ ...persona, guarda, rialzo: rialzoCartello(posto) }}
         meta={meta}
         posto={seduta}
         da={arriva ? metaDi(scena, 'ingresso', ostacoli) : null}
         ostacoli={ostacoli}
+        fasce={fasceDi(scena, fermi, seduta.nodo)}
         cammini={cammini}
       />,
     )
@@ -853,6 +883,7 @@ export function Luogo3D(props: Proprieta) {
         posto={metaDi(scena, 'posto_' + (persona.posto + 1), ostacoli)}
         da={porta}
         ostacoli={ostacoli}
+        fasce={fasceDi(scena, fermi, '')}
         cammini={cammini}
         suArrivo={() => setUscenti((altri) => altri.filter((altro) => altro.chi !== persona.chi))}
       />,
