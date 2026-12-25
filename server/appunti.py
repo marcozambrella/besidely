@@ -13,6 +13,7 @@ import secrets
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Literal
@@ -27,7 +28,7 @@ from rank_bm25 import BM25Plus
 
 import aule
 from database import Database, adesso, nuovo_id
-from limiti import QUOTA_FINITA, controlla_limite, errore, restituisci_prova
+from limiti import QUOTA_FINITA, conta_richiesta, controlla_limite, errore, impronta_rete, restituisci_prova
 from utenti import utente_corrente
 
 router = APIRouter(prefix="/api")
@@ -448,26 +449,45 @@ def stato_ai() -> dict:
 
 # le risposte vere più lunghe misurate ne usano 321
 MASSIMO_TOKEN_DOMANDA = 500
-AI_LENTA = "The AI is taking too long, so we stopped waiting. This one doesn't count. Please try again in a minute."
-AI_INCEPPATA = "The AI got stuck, so we stopped it. This one doesn't count. Please try again."
+AI_LENTA = "The AI is taking too long, so we stopped waiting. Please try again in a minute."
+AI_INCEPPATA = "The AI got stuck, so we stopped it. Please try again."
+
+# i secondi per tutta una richiesta, compresi i nuovi tentativi quando una risposta è scritta male
+TEMPO_DOMANDA = 60
+TEMPO_MATERIALE = 120
+# quando scade la richiesta in corso, sull'orologio di time.monotonic(). Ogni richiesta ha la sua, anche se sono insieme
+SCADENZA = ContextVar("SCADENZA", default=float("inf"))
 
 
 class AttesaScaduta(HTTPException):
     """Abbiamo smesso di aspettare, ma il modello forse ha lavorato: la spesa prenotata resta segnata."""
 
 
-def attesa_massima(corpo: dict) -> int:
-    """Quanti secondi aspettare. Mazzi, mappe e pagine a volte ci mettono più di un minuto e poi vanno bene."""
+def fai_partire_il_tempo(secondi: int) -> None:
+    SCADENZA.set(time.monotonic() + secondi)
+
+
+def secondi_rimasti() -> float:
+    return SCADENZA.get() - time.monotonic()
+
+
+def attesa_minima_e_massima(corpo: dict) -> tuple[int, int]:
+    """I secondi per una chiamata: con meno del minimo non vale la pena cominciarla, dopo il massimo ci si ferma.
+
+    Nel minimo finiscono più di 9 risposte su 10. Mazzi, mappe e pagine a volte superano il minuto e poi vanno bene.
+    """
     if corpo.get("max_completion_tokens", 0) > MASSIMO_TOKEN_DOMANDA:
-        return 90
-    return 40
+        return 30, 90
+    return 10, 40
 
 
 def manda_a_cloudflare(percorso: str, corpo: dict) -> httpx2.Response:
     """L'unica funzione che esce su internet."""
     intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
+    massima = attesa_minima_e_massima(corpo)[1]
+    attesa = max(1, min(massima, secondi_rimasti()))
     try:
-        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=attesa_massima(corpo))
+        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=attesa)
     except httpx2.ReadTimeout:
         raise AttesaScaduta(502, {"codice": "ai_lenta", "messaggio": AI_LENTA})
     except httpx2.HTTPError:
@@ -501,6 +521,9 @@ def chiama_cloudflare(percorso: str, corpo: dict) -> dict:
 
 def chiama_e_conta(funzione: str, percorso: str, corpo: dict, token_entrata: int, token_uscita: int) -> dict:
     """Prenota la spesa stimata, chiama il modello e poi scrive la spesa vera."""
+    minima = attesa_minima_e_massima(corpo)[0]
+    if secondi_rimasti() < minima:
+        raise errore(502, "ai_lenta", AI_LENTA)
     modello = corpo["model"]
     id_chiamata = prenota_chiamata(funzione, modello, token_entrata, token_uscita)
     sto_riprovando = False
@@ -555,9 +578,10 @@ def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma:
             token_entrata += TOKEN_IMMAGINE
     risposta = chiama_e_conta(funzione, "v1/chat/completions", corpo, token_entrata, massimo_token)
     scelta = risposta["choices"][0]
-    if forma is not None and scelta.get("finish_reason") == "length":
-        # al tetto ci arriva solo chi gira a vuoto: niente secondo tentativo, che sprecherebbe altra quota.
-        # Una pagina letta da un'immagine (senza "forma") si tiene: le parole scritte fin lì servono
+    # al tetto ci arriva solo chi gira a vuoto: niente secondo tentativo, che sprecherebbe altra quota.
+    # Per le domande invece costa poco e serve: su 324 è successo due volte, e la seconda risposta andava bene.
+    # Una pagina letta da un'immagine (senza "forma") si tiene: le parole scritte fin lì servono
+    if forma is not None and funzione != "domanda" and scelta.get("finish_reason") == "length":
         raise errore(502, "risposta_troppo_lunga", AI_INCEPPATA)
     testo = scelta["message"]["content"]
     if testo is None:
@@ -647,6 +671,40 @@ def aggiungi_vettori(pezzi: list[dict]) -> None:
         testi.append(pezzo["testo"])
     for pezzo, vettore in zip(pezzi, calcola_vettori(testi, per_domanda=False)):
         pezzo["vettore"] = vettore
+
+
+# ---------- Quando l'AI si guasta ----------
+
+# un testo che blocca il modello spende ogni volta la quota di tutti: chi insiste non può farlo all'infinito
+RESTITUITI_AL_GIORNO = 2
+# qui il modello non ha lavorato: il tentativo torna sempre
+SENZA_SPESA = ["ai_non_risponde", "quota_finita"]
+
+
+def rendi_tentativo(
+    problema: Exception, richiesta: Request, utente: dict | None, funzione: str, id_aula: str | None = None
+) -> None:
+    """L'AI si è guastata, non è colpa dello studente: il tentativo non conta, e il messaggio lo dice.
+
+    Per gli ospiti "utente" è None e il conto dei due al giorno è della loro rete.
+    """
+    codice = ""
+    if isinstance(problema, HTTPException):
+        codice = problema.detail["codice"]
+    if codice in SENZA_SPESA:
+        restituisci_prova(richiesta, utente, funzione, id_aula)
+        return
+
+    if utente is None:
+        chi = impronta_rete(richiesta)
+    else:
+        chi = utente["id"]
+    with Database() as db:
+        ancora_uno = conta_richiesta(db, chi, "restituiti", RESTITUITI_AL_GIORNO)
+    if ancora_uno:
+        restituisci_prova(richiesta, utente, funzione, id_aula)
+        if codice != "":
+            problema.detail["messaggio"] += " This one doesn't count."
 
 
 # ---------- Quando l'AI dice di no ----------
@@ -1304,11 +1362,11 @@ def salva_pagina(
     testo = dati.testo
     if dati.immagine:
         controlla_limite(richiesta, utente, "pagina")
+        fai_partire_il_tempo(TEMPO_MATERIALE)
         try:
             testo = leggi_immagine(dati.immagine)
-        except Exception:
-            # colpa nostra, non sua: il tentativo non conta
-            restituisci_prova(richiesta, utente, "pagina")
+        except Exception as problema:
+            rendi_tentativo(problema, richiesta, utente, "pagina")
             raise
     with Database() as db:
         # se la rete cade a metà il sito rimanda la pagina: quella nuova prende il posto della vecchia
@@ -1387,11 +1445,12 @@ def fai_domanda(
     for scambio in dati.precedenti:
         precedenti.append(scambio.model_dump())
     controlla_limite(richiesta, utente, "domanda")
+    fai_partire_il_tempo(TEMPO_DOMANDA)
     try:
         completa_vettori(id_documento, pezzi)
         risposta = rispondi(pagine, pezzi, dati.domanda, precedenti)
-    except Exception:
-        restituisci_prova(richiesta, utente, "domanda")
+    except Exception as problema:
+        rendi_tentativo(problema, richiesta, utente, "domanda")
         raise
 
     # rifiuti e risposte con il 988 non si conservano: la domanda resta solo a chi l'ha scritta
@@ -1484,12 +1543,13 @@ def genera_materiale(
             return salvato
 
         controlla_limite(richiesta, utente, "materiale", documento["id_aula"])
+        fai_partire_il_tempo(TEMPO_MATERIALE)
         try:
             materiale = genera(pezzi, dati.tipo)
         except MaterialeRifiutato:
             raise
-        except Exception:
-            restituisci_prova(richiesta, utente, "materiale", documento["id_aula"])
+        except Exception as problema:
+            rendi_tentativo(problema, richiesta, utente, "materiale", documento["id_aula"])
             raise
         with Database() as db:
             # mentre il modello lavorava qualcuno può aver tolto il documento: qui si ferma con 404

@@ -243,7 +243,10 @@ def modello(monkeypatch):
 def tentativi_contati() -> dict:
     """Quante volte ogni funzione è stata contata da limiti.py, per tutte le persone insieme."""
     with Database() as db:
-        righe = db.leggi_tutti("SELECT funzione, usati FROM uso_giornaliero WHERE chi NOT IN ('app', 'ospiti')")
+        righe = db.leggi_tutti(
+            """SELECT funzione, usati FROM uso_giornaliero
+               WHERE chi NOT IN ('app', 'ospiti') AND funzione <> 'restituiti'"""
+        )
     conti = {}
     for riga in righe:
         conti[riga["funzione"]] = riga["usati"]
@@ -301,11 +304,21 @@ def test_chi_gira_a_vuoto_si_ferma_subito_e_si_conta(modello):
     modello.gira_a_vuoto = True
     modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "too late"}]
     with pytest.raises(HTTPException) as lanciato:
-        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+        appunti.chiedi_json("consigliere", MESSAGGI, 500, Saluto)
     assert lanciato.value.detail["codice"] == "risposta_troppo_lunga"
     # niente secondo tentativo, e i 500 token scritti si pagano
     assert len(modello.richieste) == 1
     assert appunti.neuroni_rimasti() == pytest.approx(9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 1000, 500))
+
+
+def test_una_domanda_che_gira_a_vuoto_si_richiede_una_volta(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "hi"}]
+    assert appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto).saluto == "hi"
+    modello.risposte = ['{"saluto": "hi', '{"saluto": "hi', {"saluto": "too late"}]
+    with pytest.raises(HTTPException):
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert len(modello.risposte) == 1
 
 
 def test_una_pagina_arrivata_al_tetto_si_tiene(modello):
@@ -421,6 +434,60 @@ def test_se_l_ai_si_guasta_il_tentativo_non_conta(modello):
         risposta = chiedi(io, id_documento, "What is respiration?")
         assert risposta.json()["detail"]["codice"] == "ai_non_risponde"
     assert tentativi_contati() == {"domanda": 0}
+
+
+def test_due_guasti_al_giorno_non_contano(modello):
+    io = iscrivi("dueguasti@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    messaggi = []
+    for numero in range(3):
+        # due risposte che non sono JSON: il modello ha lavorato per niente
+        modello.risposte = ["no", "still no"]
+        problema = chiedi(io, id_documento, "What is respiration?").json()["detail"]
+        assert problema["codice"] == "risposta_illeggibile"
+        messaggi.append(problema["messaggio"])
+    assert messaggi[0].endswith("This one doesn't count.")
+    assert messaggi[1] == messaggi[0]
+    assert "doesn't count" not in messaggi[2]
+    assert tentativi_contati() == {"domanda": 1}
+    # un guasto che non costa niente si restituisce anche dopo
+    modello.risposte = [errore(502, "ai_non_risponde", "...")]
+    chiedi(io, id_documento, "What is respiration?")
+    assert tentativi_contati() == {"domanda": 1}
+
+
+def test_a_un_ospite_si_restituiscono_due_prove(modello):
+    for numero in range(3):
+        modello.risposte = ["no", "still no"]
+        assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "risposta_illeggibile"
+    assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
+
+
+def test_il_tempo_vale_per_tutta_la_richiesta(modello, monkeypatch):
+    io = iscrivi("tempo@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    attese = []
+    rimasti = []
+
+    def risponde_male(*valori, timeout: float, **opzioni):
+        """Una risposta che non è JSON, arrivata quando alla richiesta restano tot secondi."""
+        attese.append(round(timeout))
+        appunti.fai_partire_il_tempo(rimasti.pop(0))
+        scelta = {"message": {"content": "no"}, "finish_reason": "stop"}
+        return httpx2.Response(200, json={"choices": [scelta]})
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", risponde_male)
+
+    # ne restano 50: si richiede, ma non si aspetta più di quelli
+    rimasti = [50, 50]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_illeggibile"
+    assert attese == [90, 50]
+    # ne restano 25, e un mazzo ne vuole almeno 30: ci si ferma
+    attese.clear()
+    rimasti = [25]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "ai_lenta"
+    assert attese == [90]
 
 
 def test_i_vettori_si_calcolano_una_volta_sola(modello):
