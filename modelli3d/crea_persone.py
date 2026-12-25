@@ -1258,7 +1258,6 @@ def stivaletto():
     forme = [(tomaia, "scarpe"), suola(0.061, 0.143, 0.079, 0.017, "suola")]
     for lato in (1, -1):
         forme.append((scatola_morbida((lato * 0.0505, 0.014, 0.026), (0.006, 0.021, 0.034), 0.45, 2), "bordi"))
-    forme.append((tubo([(0, 0.068, 0.03), (0, 0.078, 0.055), (0, 0.066, 0.078)], [0.007] * 3, 6, 2), "bordi"))
     forme.append((scatola_morbida((0, 0.05, -0.058), (0.047, 0.027, 0.009), 0.4, 1), "suola"))
     return forme
 

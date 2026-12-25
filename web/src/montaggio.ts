@@ -44,9 +44,11 @@ function coloreDi(
 
 // ---------- Montaggio ----------
 
-/** Che vestito ha: sotto il camice ci vogliono le maniche lunghe. */
+const CON_LA_FELPA = ['camice', 'felpa_con_cappuccio'] // il camice vuole le maniche lunghe; l'altra è solo la fascia sul petto
+
+/** Che vestito ha: qualche oggetto si porta solo sopra la felpa. */
 function vestitoDi(avatar: Avatar): string {
-  if (avatar.corpo === 'camice') {
+  if (avatar.corpo !== undefined && CON_LA_FELPA.includes(avatar.corpo)) {
     return 'felpa'
   }
   return scelto(VESTITI, avatar.vestito, 'felpa')
@@ -88,9 +90,14 @@ const CALZATI = [
 ]
 const MANTELLI = ['mantello', 'mantello_festa'] // da seduti si raccolgono: stesso collo e stessa lunghezza
 
-// Il fiocco è appoggiato sui capelli lisci: su quelli più gonfi sale di qualche centimetro, o ci affonda
-const RIALZO_FIOCCO: Record<string, number> = { ciuffo: 0.06, lunghi: 0.055, ricci: 0.05 }
+// Quello che sta sopra i capelli è fatto per i capelli lisci: su quelli più gonfi sale di qualche centimetro, o affonda
+const RIALZI: Record<string, Record<string, number>> = {
+  fiocco: { ciuffo: 0.06, lunghi: 0.035, ricci: 0.05, afro: 0.03 },
+  corona: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
+  orecchie_da_gatto: { ciuffo: 0.04, ricci: 0.08, afro: 0.05 },
+}
 const VERSO_FIOCCO = new Vector3(0.36, 0.77, 0.53) // dal centro della testa a dove sta il fiocco
+const IN_ALTO = new Vector3(0, 1, 0)
 
 /** Un filo di luce sul bordo, del colore della luce che c'è già: stacca la persona dallo sfondo. */
 function filoDiLuce(materiale: MeshStandardMaterial, quanto: number) {
@@ -270,8 +277,10 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
     if (MANTELLI.includes(accessorio.id)) {
       pezzi.mantello = aggiunta
     }
-    if (accessorio.id === 'fiocco') {
-      aggiunta.position.copy(VERSO_FIOCCO).multiplyScalar(RIALZO_FIOCCO[avatar.capelli ?? ''] ?? 0)
+    const rialzo = RIALZI[accessorio.id]?.[scelto(CAPELLI, avatar.capelli, 'corti')]
+    if (rialzo !== undefined) {
+      const verso = accessorio.id === 'fiocco' ? VERSO_FIOCCO : IN_ALTO
+      aggiunta.position.copy(verso).multiplyScalar(rialzo)
     }
   })
   pezzi.tronco = tronco
