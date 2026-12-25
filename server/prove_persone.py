@@ -3274,6 +3274,33 @@ def test_iscrizione_con_vpn_rifiutata(monkeypatch):
     assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
 
 
+def test_una_rete_non_crea_account_senza_fine(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setattr(limiti, "ISCRIZIONI_PER_RETE", 3)
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    for numero in range(3):
+        assert iscrivi_da("203.0.113.30", f"scuola{numero}").status_code == 200
+    rifiutata = iscrivi_da("203.0.113.30", "scuola3")
+    assert rifiutata.status_code == 429
+    assert rifiutata.json()["detail"]["codice"] == "troppe_iscrizioni"
+    # le altre reti e i giudici entrano lo stesso
+    assert iscrivi_da("203.0.113.31", "scuola3").status_code == 200
+    assert iscrivi_da("203.0.113.30", "giudice3", "codice-di-prova").status_code == 200
+
+
+def test_una_richiesta_enorme_non_riempie_la_memoria():
+    enorme = "x" * (limiti.MASSIMO_CORPO + 1)
+    risposta = client.post("/api/accedi", json={"email": enorme, "password": "no"})
+    assert risposta.status_code == 413
+    assert risposta.json()["detail"]["codice"] == "troppo_grande"
+    # a pezzi, senza dire prima quanto è lunga
+    pezzi = [b"x" * 100_000] * (limiti.MASSIMO_CORPO // 100_000 + 1)
+    assert client.post("/api/accedi", content=iter(pezzi)).status_code == 413
+    # il più grande che il sito può mandare davvero passa: qui si ferma solo perché non c'è un account
+    pagina = {"immagine": "data:image/jpeg;base64," + "x" * 1_990_000}
+    assert client.put("/api/documenti/uno/pagine/1", json=pagina).status_code == 401
+
+
 # --- Richieste contemporanee ---
 
 

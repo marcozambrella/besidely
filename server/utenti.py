@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 from calendar import isleap
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
@@ -296,9 +297,15 @@ def controlla_nome_di(utente: dict, nome: str) -> None:
     raise nome_rifiutato()
 
 
+# Ogni password occupa 16 MB mentre si calcola: se quaranta persone entrano insieme si fa una alla volta, altrimenti
+# finirebbe la memoria del server. Con un processore solo non ci si mette di più
+UNA_PASSWORD_ALLA_VOLTA = threading.Lock()
+
+
 def cifra_password(password: str, sale: str) -> str:
     """scrypt è lento apposta: rende difficile provare tante password."""
-    chiave = hashlib.scrypt(password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
+    with UNA_PASSWORD_ALLA_VOLTA:
+        chiave = hashlib.scrypt(password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
     return sale + "$" + chiave.hex()
 
 
