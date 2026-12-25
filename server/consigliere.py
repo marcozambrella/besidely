@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 import appunti
 from appunti import MATERIE_DI_SCUOLA, RIFIUTI, RISPOSTA_INTERA, RISPOSTA_PERICOLO, Domanda
-from limiti import controlla_limite, controlla_ospite, errore, restituisci_prova
+from limiti import controlla_limite, controlla_ospite, errore
 from utenti import utente_corrente
 
 router = APIRouter(prefix="/api")
@@ -246,11 +246,11 @@ def chiedi_consiglio(dati: Domanda, richiesta: Request, utente: dict = Depends(u
     for scambio in dati.precedenti:
         precedenti.append(scambio.model_dump())
     controlla_limite(richiesta, utente, "consigliere")
+    appunti.fai_partire_il_tempo(appunti.TEMPO_DOMANDA)
     try:
         return consiglia(dati.domanda, precedenti)
-    except Exception:
-        # colpa nostra, non sua: il tentativo non conta
-        restituisci_prova(richiesta, utente, "consigliere")
+    except Exception as problema:
+        appunti.rendi_tentativo(problema, richiesta, utente, "consigliere")
         raise
 
 
@@ -288,6 +288,10 @@ def prova(funzione: str, dati: Prova, richiesta: Request) -> dict:
             raise errore(400, "documento_lungo", "This text is too long for the demo. Try fewer pages.")
 
     controlla_ospite(richiesta, funzione, dati.controllo_robot, dati.codice_giudici)
+    tempo = appunti.TEMPO_MATERIALE
+    if funzione in ["domanda", "consigliere"]:
+        tempo = appunti.TEMPO_DOMANDA
+    appunti.fai_partire_il_tempo(tempo)
     try:
         if funzione == "consigliere":
             return consiglia(dati.domanda, [])
@@ -297,7 +301,7 @@ def prova(funzione: str, dati: Prova, richiesta: Request) -> dict:
         return appunti.genera(pezzi, funzione)
     except appunti.MaterialeRifiutato:
         raise
-    except Exception:
+    except Exception as problema:
         # un ospite ha una prova sola: se l'AI si guasta deve poter riprovare
-        restituisci_prova(richiesta, None, funzione)
+        appunti.rendi_tentativo(problema, richiesta, None, funzione)
         raise
