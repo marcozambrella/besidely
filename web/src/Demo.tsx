@@ -13,7 +13,7 @@ import type { Preferenze } from './preferenze.ts'
 import { ProvaTua } from './ProvaTua.tsx'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
-import { useStretto } from './schermo.ts'
+import { useCalma, useStretto } from './schermo.ts'
 import './Demo.css'
 
 const Classe = lazy(() => import('./Scene3D.tsx').then((modulo) => ({ default: modulo.Classe })))
@@ -155,6 +155,7 @@ export default function Demo() {
   const [comprato, setComprato] = useState('') // id dell'oggetto
   const [festa, setFesta] = useState(false)
   const inPosa = useStretto()
+  const calma = useCalma()
 
   useEffect(() => {
     document.title = 'Demo · Besidely'
@@ -190,6 +191,8 @@ export default function Demo() {
     setMonete(monete - prezzo)
     setComprato(id)
     setFesta(true)
+    // sul telefono i cappelli stanno sotto ai personaggi: si torna su a vedersi con quello nuovo in testa
+    window.scrollTo({ top: 0, behavior: calma ? 'instant' : 'smooth' })
   }
 
   const persone: InClasse[] = []
