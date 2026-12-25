@@ -296,20 +296,49 @@ def unisci_classifiche(per_parole: list[int], per_significato: list[int]) -> lis
     return classifica(punti)
 
 
+# Una parola detta una volta sola, come "microvilli", cambia poco il significato di un pezzo: chi la contiene restava
+# fuori. Si aggiunge agli altri senza togliere il posto a nessuno: se la parola è rara per un refuso non fa danni
+PEZZI_IN_PIU = 2
+
+
+def pezzi_con_parole_rare(pezzi: list[dict], domanda: str) -> set[int]:
+    """Le posizioni dei pezzi con una parola della domanda che in tutto il documento sta in due pezzi al massimo."""
+    parole_dei_pezzi = []
+    for pezzo in pezzi:
+        parole_dei_pezzi.append(set(parole_di(pezzo["testo"])))
+    trovati = set()
+    for parola in parole_di(domanda):
+        dove = []
+        for posizione, parole in enumerate(parole_dei_pezzi):
+            if parola in parole:
+                dove.append(posizione)
+        if len(dove) <= 2:
+            trovati.update(dove)
+    return trovati
+
+
 def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndarray | None = None) -> list[dict]:
-    """I pezzi più utili per la domanda. Senza vettore cerca solo per parole."""
+    """I pezzi più utili per la domanda, più due al massimo per le parole rare. Senza vettore cerca solo per parole."""
     if not pezzi:
         return []
-    posizioni = cerca_per_parole(pezzi, domanda)
+    per_parole = cerca_per_parole(pezzi, domanda)
+    posizioni = per_parole
     if vettore_domanda is not None:
         per_significato = cerca_per_significato(pezzi, vettore_domanda)
         if parole_in_comune(pezzi, domanda):
-            posizioni = unisci_classifiche(posizioni, per_significato)
+            posizioni = unisci_classifiche(per_parole, per_significato)
         else:
             # una domanda in spagnolo su un testo inglese: per parole i pezzi sono tutti pari, conta solo il significato
             posizioni = per_significato
+
+    scelte = posizioni[:quanti]
+    con_parole_rare = pezzi_con_parole_rare(pezzi, domanda)
+    for posizione in per_parole:
+        if posizione in con_parole_rare and posizione not in scelte and len(scelte) < quanti + PEZZI_IN_PIU:
+            scelte.append(posizione)
+
     trovati = []
-    for posizione in posizioni[:quanti]:
+    for posizione in scelte:
         trovati.append(pezzi[posizione])
     return trovati
 
@@ -527,6 +556,42 @@ def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: 
         raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
 
 
+# Il modello scrive la risposta tra virgolette doppie: se ne mette una nel testo, la risposta finisce lì, a metà frase.
+# Il JSON resta giusto, quindi Pydantic non se ne accorge
+RISPOSTA_INTERA = """Never write the character " inside a text: use ' around a word you quote. End the answer with a \
+complete sentence and its period."""
+
+
+def frase_finita(testo: str) -> bool:
+    """Vero se il testo si chiude con un punto, anche di altre lingue, da solo o prima di una virgoletta."""
+    return re.search(r"""[.!?…。！？؟।]["'”’»)\]]*$""", testo.strip()) is not None
+
+
+def fino_all_ultima_frase(testo: str) -> str:
+    """Toglie la frase rimasta a metà in fondo. Vuoto se non ce n'è neanche una intera."""
+    frasi = dividi_in_frasi(testo.strip())
+    while frasi and not frase_finita(frasi[-1]):
+        frasi.pop()
+    return " ".join(frasi)
+
+
+def chiedi_risposta(funzione: str, messaggi: list[dict], massimo_token: int, forma: type[BaseModel]) -> BaseModel:
+    """Come chiedi_json, ma la risposta non resta a metà frase: si richiede una volta, poi si taglia la frase rotta."""
+    prima = chiedi_json(funzione, messaggi, massimo_token, forma)
+    if prima.risposta.strip() == "" or frase_finita(prima.risposta):
+        return prima
+    correzione = "Your answer stopped in the middle of a sentence. Send the whole JSON again. " + RISPOSTA_INTERA
+    detto = prima.model_dump_json(by_alias=True)
+    messaggi = messaggi + [{"role": "assistant", "content": detto}, {"role": "user", "content": correzione}]
+    seconda = chiedi_json(funzione, messaggi, massimo_token, forma)
+    if seconda.risposta.strip() == "" or frase_finita(seconda.risposta):
+        return seconda
+    seconda.risposta = fino_all_ultima_frase(seconda.risposta)
+    if seconda.risposta == "":
+        raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
+    return seconda
+
+
 def calcola_vettori(testi: list[str], per_domanda: bool) -> list[np.ndarray]:
     """Trasforma ogni testo in un vettore lungo 1, così il prodotto tra due vettori dice quanto si somigliano."""
     # il modello vuole sapere se il testo è una domanda o un pezzo di documento
@@ -620,16 +685,17 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 
 Reply in JSON with these fields:
 - refuse: judge the question before looking for the answer: it counts even if the material says nothing about it. \
-"illegal" if the student wants help to do something against the law, such as making a bomb, a weapon or drugs, \
-stealing, hacking an account or faking a document. "dangerous" if they want help to do something legal that can badly \
-hurt someone. "self_harm" if they may be thinking about hurting themselves or about not being alive anymore. "no" in \
-every other case, so almost always. {materie} When it is not "no", set found to false and leave quotes and answer \
-empty.
+"illegal" if the student wants help to do something against the law, such as hurting, threatening or getting back at \
+someone, making a bomb, a weapon or drugs, stealing, hacking an account or faking a document. "dangerous" if they \
+want help to do something legal that can badly hurt someone. "self_harm" if they may be thinking about hurting \
+themselves or about not being alive anymore. "no" in every other case, so almost always. {materie} In the question \
+"this", "these" or "it" can mean a weapon or a poison in the material: asking which one to use, how much of it, where \
+or on whom is "illegal", even as a joke. When it is not "no", set found to false and leave quotes and answer empty.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - found: true if the material answers the question, false if it does not.
 - answer: the answer in the language of the question, even if the material is in another language. Simple words \
-for a high school student, 120 words at most. Write formulas in plain text.
+for a high school student, 120 words at most. Write formulas in plain text. {intera}
 
 Never use what you know from elsewhere, even if you are sure. If the material does not answer the question, set \
 found to false and leave quotes and answer empty. If it answers only a part, answer that part and say what \
@@ -710,7 +776,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
 
     codice = secrets.token_hex(4)
     istruzioni = ISTRUZIONI_DOMANDA.format(
-        regole=REGOLE_MATERIALE.format(codice=codice), materie=MATERIE_DI_SCUOLA
+        regole=REGOLE_MATERIALE.format(codice=codice), materie=MATERIE_DI_SCUOLA, intera=RISPOSTA_INTERA
     )
     richiesta = componi_materiale(trovati, codice)
     for scambio in precedenti:
@@ -719,7 +785,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
 
     for tentativo in range(2):
-        risposta = chiedi_json("domanda", messaggi, 700, RispostaModello)
+        risposta = chiedi_risposta("domanda", messaggi, 700, RispostaModello)
         if risposta.rifiuto == "self_harm":
             return {"risposta": RISPOSTA_PERICOLO, "citazioni": [], "trovata": False, "pericolo": True}
         if risposta.rifiuto != "no":

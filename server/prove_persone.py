@@ -977,6 +977,26 @@ def test_still_here_mai_risposto_ma_il_giorno_resta(orologio, monkeypatch):
     assert leggi_progressi(intestazione)["studiato_oggi"] is False
 
 
+def test_still_here_senza_risposta_niente_pescata_gratis(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("nientepesca")
+    id_sessione = inizia(intestazione, "SOLA-4")
+    batti(orologio, intestazione, id_sessione, 50)
+    assert leggi_progressi(intestazione)["pescata_gratis"] is True
+    progressi.togli_tempo("SOLA-4", utente["id"])
+
+    # il giorno e la streak restano, la pescata no
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["studiato_oggi"], progresso["streak"], progresso["pescata_gratis"]] == [True, 1, False]
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert codice_di(risposta) == "pescata_gratis_usata"
+
+    # torna e studia davvero: bastano dieci minuti
+    batti(orologio, intestazione, id_sessione, 10)
+    assert client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200
+
+
 def test_still_here_senza_risposta_dopo_mezzanotte(orologio, monkeypatch):
     monkeypatch.setattr(progressi, "assenti", set())
     utente, intestazione = nuovo_utente("mezzanotteassente")
@@ -2495,12 +2515,18 @@ def test_probabilita_dei_pacchetti(con_segreti, pacchetto):
         assert monete_tornate / quanti < pacchetto["prezzo"] * 0.7
 
 
-def test_una_rarita_senza_oggetti_non_si_promette():
-    # oggi nel catalogo non c'è nessun segreto: vale zero e gli altri si rifanno su cento
-    quanti_segreti = len(negozio.oggetti_da_pescare("segreto"))
+def test_una_rarita_senza_oggetti_non_si_promette(monkeypatch):
+    for pacchetto in negozio.schede_pacchetti():
+        assert pacchetto["probabilita"]["segreto"] > 0
+    # senza segreti nel catalogo valgono zero, e gli altri si rifanno su cento
+    senza_segreti = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] != "segreto":
+            senza_segreti.append(oggetto)
+    monkeypatch.setattr(negozio, "CATALOGO", senza_segreti)
     for pacchetto in negozio.schede_pacchetti():
         assert abs(sum(pacchetto["probabilita"].values()) - 100) < 0.05
-        assert (pacchetto["probabilita"]["segreto"] > 0) == (quanti_segreti > 0)
+        assert pacchetto["probabilita"]["segreto"] == 0
     garantita = negozio.pesi_possibili(negozio.PROBABILITA, "raro")
     assert [garantita["monete"], garantita["comune"], garantita["non_comune"]] == [0, 0, 0]
     assert abs(sum(garantita.values()) - 100) < 0.05

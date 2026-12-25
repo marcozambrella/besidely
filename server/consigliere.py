@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 import appunti
-from appunti import MATERIE_DI_SCUOLA, RIFIUTI, RISPOSTA_PERICOLO, Domanda
+from appunti import MATERIE_DI_SCUOLA, RIFIUTI, RISPOSTA_INTERA, RISPOSTA_PERICOLO, Domanda
 from limiti import controlla_limite, controlla_ospite, errore, restituisci_prova
 from utenti import utente_corrente
 
@@ -134,7 +134,7 @@ modes. If they have no special need, Standard is a good choice. Never call a mod
 what it is good for.
 - answer: your answer, 120 words at most. Start with what to do today, in 2 to 4 concrete steps, then say briefly \
 why it works. Friendly and direct, simple words, no jargon, no guilt. Write it in the language of the student's \
-message, even though the cards are in English.
+message, even though the cards are in English. {intera}
 
 When "feeling" is true the answer has another shape, 80 words at most, in this order:
 1. One or two short, warm sentences that recognize how hard this is, using what the student told you. Write like a \
@@ -165,7 +165,7 @@ def scrivi_istruzioni() -> str:
     righe = []
     for _, nome, spiegazione in MODALITA_APP:
         righe.append(f"- {nome}: {spiegazione}")
-    return ISTRUZIONI.format(materie=MATERIE_DI_SCUOLA, modalita="\n".join(righe))
+    return ISTRUZIONI.format(materie=MATERIE_DI_SCUOLA, intera=RISPOSTA_INTERA, modalita="\n".join(righe))
 
 
 # le schede pronte per la ricerca: si preparano alla prima domanda e restano in memoria
@@ -208,7 +208,7 @@ def consiglia(domanda: str, precedenti: list[dict]) -> dict:
         richiesta += f"\nEarlier question: {scambio['domanda']}\nEarlier answer: {scambio['risposta']}\n"
     richiesta += "\nStudent: " + domanda
     messaggi = [{"role": "system", "content": scrivi_istruzioni()}, {"role": "user", "content": richiesta}]
-    risposta = appunti.chiedi_json("consigliere", messaggi, 600, RispostaConsigliere)
+    risposta = appunti.chiedi_risposta("consigliere", messaggi, 600, RispostaConsigliere)
     if risposta.in_pericolo:
         # il modello lo segnala soltanto: le parole da dire in un momento così non le sceglie lui
         return PERICOLO

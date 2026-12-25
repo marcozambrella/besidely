@@ -37,6 +37,10 @@
 .cielo[data-esce='leggendario'] {
   --tinta: #ffc23d;
 }
+/* per un segreto si spegne il tramonto */
+.cielo[data-esce='segreto'] {
+  --tinta: #140f33;
+}
 .cielo[data-esce='monete'] {
   --tinta: #c9dce6;
 }

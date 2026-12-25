@@ -164,6 +164,22 @@ def test_ricerca_con_una_domanda_in_un_altra_lingua():
     assert [trovati[0]["pagina"], trovati[1]["pagina"], trovati[2]["pagina"]] == [3, 2, 1]
 
 
+def test_una_parola_rara_porta_il_suo_pezzo():
+    # trenta pezzi tutti uguali per significato: "microvilli" sta solo nell'ultimo, "membrane" in tutti
+    pezzi = []
+    for numero in range(1, 31):
+        pezzi.append({"pagina": numero, "testo": f"The membrane of cell {numero}.", "vettore": np.array([1.0, 0.0])})
+    pezzi[29]["testo"] = "Microvilli are folds of the membrane."
+    pezzi[29]["vettore"] = np.array([0.0, 1.0])
+    vettore = np.array([1.0, 0.0])
+    normali = appunti.cerca(pezzi, "What is a membrane?", 10, vettore)
+    assert len(normali) == 10
+    con_la_rara = appunti.cerca(pezzi, "What do microvilli do to the membrane?", 10, vettore)
+    # il pezzo in più non toglie il posto agli altri
+    assert len(con_la_rara) == 11
+    assert con_la_rara[10]["pagina"] == 30
+
+
 def test_unione_delle_classifiche():
     # il significato conta di più: vince il pezzo 0, primo per significato, e non il 5, primo per parole
     assert appunti.unisci_classifiche([5, 0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 5, 6])[0] == 0
@@ -404,6 +420,39 @@ def test_citazione_storpiata_si_chiede_di_nuovo(modello):
     ]
     assert chiedi(io, id_documento, "What is the process called?").json()["citazioni"] == [{"pagina": 2, "frase": vera}]
     assert tentativi_contati() == {"domanda": 1}
+
+
+def test_una_risposta_a_meta_frase_si_chiede_di_nuovo(modello):
+    io = iscrivi("meta@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    frase = "The French Revolution began in 1789 with the storming of the Bastille."
+    a_meta = risposta_ai("It began in 1789. People called it the", (3, frase))
+    modello.risposte = [a_meta, risposta_ai("It began in 1789. People called it the 'Revolution'.", (3, frase))]
+    risposta = chiedi(io, id_documento, "When did it begin?").json()
+    assert risposta["risposta"] == "It began in 1789. People called it the 'Revolution'."
+    assert "stopped in the middle" in modello.richieste[-1]["messages"][-1]["content"]
+    assert tentativi_contati() == {"domanda": 1}
+
+    # se resta a metà anche la seconda volta, la frase rotta non si mostra
+    modello.risposte = [a_meta, a_meta]
+    risposta = chiedi(io, id_documento, "When was the start?").json()
+    assert risposta["risposta"] == "It began in 1789."
+
+    # se di intero non c'è niente è un guasto nostro, e il tentativo non conta
+    niente = risposta_ai("People called it the", (3, frase))
+    modello.risposte = [niente, niente]
+    risposta = chiedi(io, id_documento, "What did they call it?")
+    assert risposta.json()["detail"]["codice"] == "risposta_illeggibile"
+    assert tentativi_contati() == {"domanda": 2}
+
+
+def test_quando_una_frase_e_finita():
+    for intera in ["It is 4.", "He said 'stop.'", "Really?", "(See page 3.)", "细胞膜控制进出。", "It ends…"]:
+        assert appunti.frase_finita(intera)
+    for rotta in ["It is called the", "It is called the '", "First, steam:", "one, two,"]:
+        assert not appunti.frase_finita(rotta)
+    assert appunti.fino_all_ultima_frase("One. Two! And then the") == "One. Two!"
+    assert appunti.fino_all_ultima_frase("And then the") == ""
 
 
 def test_frasi_lontane_cucite_insieme(modello):

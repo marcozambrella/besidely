@@ -530,12 +530,15 @@ def studiato_oggi(db: Database, utente: dict) -> bool:
 
 
 def pescata_gratis(db: Database, utente: dict) -> bool:
-    """Una pescata gratis al giorno, dopo aver studiato i minuti che fanno valere la giornata."""
+    """Una pescata gratis al giorno, dopo aver studiato i minuti che fanno valere la giornata.
+
+    Il giorno resta valido anche a chi non ha risposto a "Still here?", ma i minuti tolti qui non bastano più.
+    """
     oggi = oggi_di(utente)
     # ">=" e non "==": chi torna indietro di un giorno cambiando fuso non deve ripescare
     if utente["giorno_pesca_gratis"] >= oggi.isoformat():
         return False
-    return studiato_oggi(db, utente)
+    return studiato_oggi(db, utente) and abbastanza(secondi_del_giorno(db, utente["id"], oggi))
 
 
 def chiudi_sessione(db: Database, utente: dict, sessione: dict) -> dict:

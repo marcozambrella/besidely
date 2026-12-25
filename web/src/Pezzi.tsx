@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
-import type { Rarita, Settimana } from './api.ts'
+import type { Oggetto, Rarita, Settimana } from './api.ts'
 import { RARITA } from './testi.ts'
+import './Poster.css'
 
 export function Icona({ disegno }: { disegno: string }) {
   return (
@@ -254,7 +255,7 @@ export function Monete({ quante }: { quante: number }) {
   )
 }
 
-/** Il cartellino della rarità: il colore, ma anche la parola e da uno a cinque rombi. */
+/** Il cartellino della rarità: il colore, ma anche la parola e fino a sei rombi. */
 export function CartellinoRarita({ rarita }: { rarita: Rarita }) {
   const voce = RARITA[rarita]
   const rombi = []
@@ -267,4 +268,16 @@ export function CartellinoRarita({ rarita }: { rarita: Rarita }) {
       {voce.nome}
     </span>
   )
+}
+
+/** Le foto le fa modelli3d/crea_modelli.py; i poster sono disegnati in Poster.css. */
+export function FotoOggetto({ oggetto }: { oggetto: Oggetto }) {
+  if (oggetto.posto === 'banner') {
+    return (
+      <span className="quadro">
+        <span className={'poster ' + oggetto.id} />
+      </span>
+    )
+  }
+  return <img src={'/negozio/' + oggetto.id + '.webp'} width="288" height="288" alt="" loading="lazy" />
 }
