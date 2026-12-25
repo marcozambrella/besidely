@@ -353,11 +353,14 @@ def luce_del_giorno(colore, forza, colore_cielo, forza_cielo):
 
 
 def quanto_fitto(centro):
-    """Attorno a chi studia la luce è dettagliata; davanti e lontano bastano pochi punti."""
+    """Attorno a chi studia la luce è dettagliata; davanti e lontano bastano pochi punti.
+
+    Non troppo pochi: una faccia più stretta di un punto prende il colore del pezzo che ha accanto, anche nero.
+    """
     if abs(centro.x) < 5.5 and -3 < centro.y < 3:
         return 1
-    if centro.y < 5 and abs(centro.x) < 12:
-        return 0.3
+    if centro.y < 9 and abs(centro.x) < 12:
+        return 0.35
     if centro.y < 40:
         return 0.16
     return 0.06
@@ -1142,8 +1145,8 @@ def barcaccia():
             colore = AVORIO
             if angolo == 4:
                 colore = acqua    # dentro la barca c'è l'acqua, quasi al bordo
-            pezzi.append(quadro([prima[altro], prima[angolo], dopo[angolo], dopo[altro]], colore))
-        pezzi.append(quadro([prima[0], prima[5], dopo[5], dopo[0]], AVORIO))
+            pezzi.append(quadro([prima[angolo], prima[altro], dopo[altro], dopo[angolo]], colore))
+        pezzi.append(quadro([prima[5], prima[0], dopo[0], dopo[5]], AVORIO))
     vasca = tornio([(0, 0.95), (0.36, 0.95), (0.3, 0.86), (0.08, 0.78), (0.09, 0.4), (0, 0.4)], 18, 1, quadrato=2)
     pezzi.append(colora(vasca, AVORIO))
     pezzi.append(colora(porta(disco(0.32, 0.02), 0, 0, 0.945), acqua))
@@ -1230,7 +1233,7 @@ def spagna():
     piccioni = piccione(4.7, -2.1, 60) + piccione(5.2, -1.5, -40) + piccione(-4.9, -1.7, 100) + piccione(-5.3, -2.2, 30)
     piccioni += piccione(1.9, 4.2, 20) + piccione(2.4, 4.6, -70)
     costruisci("piccioni", piccioni)
-    nuvole = nuvola(-11, 58, 13.2, 2.0, "#FFFFFF") + nuvola(9, 60, 13.0, 2.1, "#FFFFFF")
+    nuvole = nuvola(-11, 58, 13.2, 2.0, "#FFF4F8") + nuvola(9, 60, 13.0, 2.1, "#FFF4F8")
     costruisci("nuvole", nuvole)
 
     misure = piazzola("#A9683A", "#2F8060", ["#E8A92F", "#D9715A", "#4A6EA0", "#D9715A", "#4A6EA0"])
@@ -1272,27 +1275,29 @@ def portico():
 
 
 def vasca():
-    """L'acqua lunga e dritta che arriva fino all'obelisco. Il riflesso è dipinto: una striscia chiara che si
-    allarga quanto l'obelisco visto da dove guarda il pubblico."""
+    """L'acqua lunga e dritta che arriva fino all'obelisco. Il riflesso è dipinto: una striscia appena più chiara
+    dell'acqua, che si allarga quanto l'obelisco visto da dove guarda il pubblico."""
     pezzi = [tra(-2.35, 2.35, 5.6, 28.4, 0, 0.1, MARMO)]
-    colori = ["#6FA8DC", "#7DB1E0", "#8BBAE4", "#99C3E8", "#A8CCEC", "#B7D5EF", "#C5DDF2", "#D2E4F4"]
+    colori = [("#6FA8DC", "#8DB8DF"), ("#7DB1E0", "#98BFE2"), ("#8BBAE4", "#A4C6E5"), ("#99C3E8", "#AFCDE8"),
+              ("#A8CCEC", "#BCD5EC"), ("#B7D5EF", "#C8DCEE"), ("#C5DDF2", "#D3E3F1"), ("#D2E4F4", "#DEE9F3")]
     for numero in range(8):
+        acqua, riflesso = colori[numero]
         y1 = 5.9 + 22.2 * numero / 8
         y2 = 5.9 + 22.2 * (numero + 1) / 8
-        pezzi.append(quadro([(-2, y1, 0.11), (2, y1, 0.11), (2, y2, 0.11), (-2, y2, 0.11)], colori[numero]))
-    vicino = 0.4 * (5.9 - CAMERA[1]) / (32 - CAMERA[1])
-    lontano = 0.4 * (28.1 - CAMERA[1]) / (32 - CAMERA[1])
-    striscia = [(-vicino, 5.9, 0.118), (vicino, 5.9, 0.118), (lontano, 28.1, 0.118), (-lontano, 28.1, 0.118)]
-    pezzi.append(quadro(striscia, "#C9DBEA"))
+        pezzi.append(quadro([(-2, y1, 0.11), (2, y1, 0.11), (2, y2, 0.11), (-2, y2, 0.11)], acqua))
+        vicino = 0.36 * (y1 - CAMERA[1]) / (32 - CAMERA[1])
+        lontano = 0.36 * (y2 - CAMERA[1]) / (32 - CAMERA[1])
+        striscia = [(-vicino, y1, 0.118), (vicino, y1, 0.118), (lontano, y2, 0.118), (-lontano, y2, 0.118)]
+        pezzi.append(quadro(striscia, riflesso))
     costruisci("vasca", pezzi)
 
 
 def obelisco():
-    """Il Washington Monument: alto 8,2 perché a quaranta metri la punta resti sotto la trave del portico."""
-    fusto = tornio([(0, 8.2), (0.3, 7.75), (0.42, 0), (0, 0)], 4, 1, quadrato=2)
+    """Il Washington Monument: alto 7,7 perché a quaranta metri la punta resti sotto la trave del portico."""
+    fusto = tornio([(0, 7.7), (0.3, 7.25), (0.42, 0), (0, 0)], 4, 1, quadrato=2)
     pezzi = [colora(gira(fusto, z=45), MARMO)]
     for z in range(1, 8):    # i corsi di pietra, appena segnati
-        largo = 0.3 + 0.12 * (7.75 - z) / 7.75
+        largo = 0.3 + 0.12 * (7.25 - z) / 7.25
         lato = largo * math.sqrt(0.5) + 0.004
         pezzi.append(tra(-lato, lato, -lato, lato, z, z + 0.03, MARMO_SCURO))
     pezzi.append(tra(-0.7, 0.7, -0.7, 0.7, 0, 0.14, MARMO_SCURO))
@@ -1426,8 +1431,8 @@ def washington():
     costruisci("lampioni", luci)
     metti(panchina("#3E7A5A"), -4.4, 9.2, giro=50)
     metti(panchina("#3E7A5A"), 4.4, 9.2, giro=-50)
-    nuvole = nuvola(-15, 58, 11.4, 2.0, "#FFFFFF") + nuvola(9.5, 60, 12.0, 2.2, "#FFFFFF")
-    nuvole += nuvola(24, 56, 9.2, 1.7, "#FFFFFF")
+    nuvole = nuvola(-13.5, 58, 9.6, 1.6, "#FFF4F8") + nuvola(6.5, 60, 9.9, 1.6, "#FFF4F8")
+    nuvole += nuvola(21, 56, 8.6, 1.4, "#FFF4F8")
     costruisci("nuvole", nuvole)
 
     misure = piazzola("#A9683A", "#3F63B8", ["#E8A92F", "#D9715A", "#3E7F66", "#D9715A", "#E8A92F"])
