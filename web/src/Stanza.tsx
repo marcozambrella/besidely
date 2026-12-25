@@ -10,7 +10,7 @@ import type {
   ReactNode,
   RefObject,
 } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, type RootState } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
 import {
   apriMazzo,
@@ -45,7 +45,6 @@ import type {
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
 import { useLavagna } from './lavagna3d.ts'
-import { LUOGHI_PRONTI } from './luoghiPronti.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona } from './Pezzi.tsx'
@@ -240,6 +239,7 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   const riquadro = useRef<HTMLDivElement>(null)
   const niente = useRef(null)
   const libero = useLibero(riquadro)
+  const [ferma, setFerma] = useState(false)
   const persone: InScena[] = []
   for (const avatar of dentro) {
     persone.push({ chi: String(persone.length), avatar })
@@ -247,10 +247,10 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   return (
     <div className="stanza stanza-porta" data-luogo={luogo}>
       <div className="stanza-luogo" aria-hidden="true">
-        <Tela libero={libero}>
+        <Tela luogo={luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(luogo)}
+              quale={luogo}
               stanza="porta"
               io=""
               scarto={0}
@@ -784,38 +784,55 @@ function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui
 
 // ---------- Il luogo in 3D ----------
 
-/** Gli altri luoghi usano la camera lofi finché non arriva il loro modello. */
-function modelloDi(luogo: string): string {
-  return LUOGHI_PRONTI.includes(luogo) ? luogo : LUOGO_ATTESA
+interface ProprietaTela {
+  luogo: string
+  libero: Libero | null // si disegna solo quando si sa quanto spazio c'è
+  ferma: boolean // il 3D non c'è: si vede l'immagine del luogo
+  suFerma: (ferma: boolean) => void
+  children: (libero: Libero) => ReactNode
 }
 
-/** La tela su cui si disegna. Aspetta di sapere quanto spazio c'è. */
-function Tela({ libero, children }: { libero: Libero | null; children: (libero: Libero) => ReactNode }) {
-  if (libero === null) {
-    return null
+/** La tela su cui si disegna il luogo. */
+function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
+  /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
+  function guardaGrafica({ gl }: RootState) {
+    gl.domElement.addEventListener('webglcontextlost', () => suFerma(true))
+    gl.domElement.addEventListener('webglcontextrestored', () => suFerma(false))
   }
+
   return (
-    <SenzaScena>
-      <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
-        <Suspense fallback={null}>{children(libero)}</Suspense>
-      </Canvas>
-    </SenzaScena>
+    <>
+      {libero !== null && (
+        <SenzaScena suRotta={() => suFerma(true)}>
+          <Canvas
+            shadows="percentage"
+            dpr={[1, 1.5]}
+            gl={{ toneMapping: NeutralToneMapping }}
+            onCreated={guardaGrafica}
+          >
+            <Suspense fallback={null}>{children(libero)}</Suspense>
+          </Canvas>
+        </SenzaScena>
+      )}
+      {ferma && <img className="stanza-ferma" src={'/luoghi/' + luogo + '.webp'} alt="" />}
+    </>
   )
 }
 
-/** Se il luogo non si carica, o il computer non sa disegnare in 3D, il resto della stanza continua. */
-class SenzaScena extends Component<{ children: ReactNode }> {
+/** Se un modello non si carica, o il computer non sa disegnare in 3D, il resto della stanza continua. */
+class SenzaScena extends Component<{ suRotta: () => void; children: ReactNode }> {
   state = { rotta: false }
 
   static getDerivedStateFromError() {
     return { rotta: true }
   }
 
+  componentDidCatch() {
+    this.props.suRotta()
+  }
+
   render() {
-    if (this.state.rotta) {
-      return <p className="stanza-vuoto">The 3D room can't be shown here. Everything else works.</p>
-    }
-    return this.props.children
+    return this.state.rotta ? null : this.props.children
   }
 }
 
@@ -971,6 +988,7 @@ function Scena(proprieta: ProprietaScena) {
   const riquadro = useRef<HTMLDivElement>(null)
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
+  const [ferma, setFerma] = useState(false)
 
   const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
@@ -1016,11 +1034,11 @@ function Scena(proprieta: ProprietaScena) {
 
   return (
     <div className="stanza-tela" ref={riquadro}>
-      <div className="stanza-luogo" role="img" aria-label={'3D room with ' + nomi.join(', ')}>
-        <Tela libero={libero}>
+      <div className="stanza-luogo" role="img" aria-label={'Room with ' + nomi.join(', ')}>
+        <Tela luogo={stato.luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(stato.luogo)}
+              quale={stato.luogo}
               stanza={stato.codice}
               io={io}
               scarto={stanza.scarto}
@@ -1036,11 +1054,20 @@ function Scena(proprieta: ProprietaScena) {
           )}
         </Tela>
       </div>
-      <div className="stanza-luogo stanza-scritte" ref={scritte}>
-        {sopra.map((scritta, posto) => (
-          <div key={posto}>{scritta}</div>
-        ))}
-      </div>
+      {ferma ? (
+        <div className="stanza-fila">
+          {sopra.map((scritta, posto) => (
+            <div key={posto}>{scritta}</div>
+          ))}
+          <p>The 3D room can't be shown here. Everything else works.</p>
+        </div>
+      ) : (
+        <div className="stanza-luogo stanza-scritte" ref={scritte}>
+          {sopra.map((scritta, posto) => (
+            <div key={posto}>{scritta}</div>
+          ))}
+        </div>
+      )}
       <div className="nascosto" role="log" aria-label="Reactions">
         {stanza.reazioni.map((reazione) => (
           <p key={reazione.numero}>
