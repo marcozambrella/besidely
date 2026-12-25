@@ -361,7 +361,7 @@ def quanto_fitto(centro):
         return 1
     if centro.y < 9 and abs(centro.x) < 12:
         return 0.35
-    if centro.y < 40:
+    if centro.y < 40 or centro.z > 5:    # sopra i 5 metri ci sono le nuvole
         return 0.16
     return 0.06
 
