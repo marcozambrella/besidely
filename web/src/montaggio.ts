@@ -1,6 +1,6 @@
 // Come si costruisce una persona: quali file servono, di che colore sono e a che osso si attacca ogni pezzo.
 // Le persone le crea modelli3d/crea_persone.py, cappelli e accessori crea_modelli.py: qui si cercano gli stessi nomi.
-import { Color, Group, Vector3 } from 'three'
+import { Color, Group, MeshDepthMaterial, Vector3 } from 'three'
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three'
 import type { Avatar } from './api.ts'
 import {
@@ -117,6 +117,10 @@ const SENZA_OMBRA = [
   'suola',
 ]
 
+// Un materiale usato da pezzi con e senza forme nascoste fa ricontrollare tutto a three.js a ogni disegno:
+// su un telefono sono 5 millisecondi a fotogramma. Quindi uno per ogni numero di forme, anche per l'ombra
+const OMBRE_CON_FORME = [new MeshDepthMaterial(), new MeshDepthMaterial(), new MeshDepthMaterial()]
+
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
 export function copia(modello: Object3D, colori: Record<string, string>, filo = 0): Object3D {
   const copiato = modello.clone(true)
@@ -132,7 +136,13 @@ export function copia(modello: Object3D, colori: Record<string, string>, filo = 
     if (colori[materiale.name] === undefined && filo === 0) {
       return
     }
-    if (miei[materiale.uuid] === undefined) {
+    let forme = 0
+    if (maglia.morphTargetInfluences !== undefined) {
+      forme = maglia.morphTargetInfluences.length
+      maglia.customDepthMaterial = OMBRE_CON_FORME[forme]
+    }
+    const quale = materiale.uuid + forme
+    if (miei[quale] === undefined) {
       const mio = materiale.clone()
       if (colori[materiale.name] !== undefined) {
         mio.color.set(colori[materiale.name])
@@ -140,9 +150,9 @@ export function copia(modello: Object3D, colori: Record<string, string>, filo = 
       if (filo > 0 && !SENZA_FILO.includes(materiale.name)) {
         filoDiLuce(mio, filo)
       }
-      miei[materiale.uuid] = mio
+      miei[quale] = mio
     }
-    maglia.material = miei[materiale.uuid]
+    maglia.material = miei[quale]
   })
   return copiato
 }
