@@ -605,8 +605,8 @@ img {
   text-decoration: none;
 }
 .navigazione .numero {
-  top: 0.2rem;
-  left: 2rem; /* sull'angolo del disegno */
+  top: -0.35rem;
+  right: -0.25rem;
 }
 .navigazione a:hover {
   background: rgb(255 255 255 / 0.12);
@@ -1072,8 +1072,9 @@ img {
     scroll-margin-bottom: 5rem;
   }
   .navigazione .numero {
-    top: 0.1rem;
-    left: calc(50% + 0.35rem);
+    top: 0;
+    right: auto;
+    left: calc(50% + 0.6rem); /* accanto al disegno: sotto c'è il nome */
   }
   .navigazione a {
     flex: 1 1 auto; /* "Study Rooms" ha bisogno di più posto degli altri */
