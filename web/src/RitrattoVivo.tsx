@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Avatar } from './api.ts'
 import type { NomeAttesa } from './attese.ts'
+import { Riparo } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { useCalma } from './schermo.ts'
 import { metti, useVivi } from './vivi.ts'
@@ -75,8 +76,10 @@ export function PalcoDeiVivi() {
     return null
   }
   return (
-    <Suspense fallback={null}>
-      <Palco vivi={vivi} />
-    </Suspense>
+    <Riparo>
+      <Suspense fallback={null}>
+        <Palco vivi={vivi} />
+      </Suspense>
+    </Riparo>
   )
 }

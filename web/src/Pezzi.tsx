@@ -1,5 +1,5 @@
 // I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
-import { useEffect, useRef, useState } from 'react'
+import { Component, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import type { Oggetto, Rarita, Settimana } from './api.ts'
@@ -93,6 +93,26 @@ export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }
       {children}
     </div>
   )
+}
+
+/**
+ * Intorno a ogni scena 3D. Se un modello non arriva, o il browser non ha la grafica 3D, senza di lui sparirebbe tutta
+ * la pagina: così al posto della scena c'è `invece`, o l'immagine ferma che sta sotto, e il resto continua.
+ */
+export class Riparo extends Component<{ invece?: ReactNode; suRotto?: () => void; children: ReactNode }> {
+  state = { rotto: false }
+  static getDerivedStateFromError() {
+    return { rotto: true }
+  }
+  componentDidCatch() {
+    this.props.suRotto?.()
+  }
+  render() {
+    if (this.state.rotto) {
+      return this.props.invece ?? null
+    }
+    return this.props.children
+  }
 }
 
 /** La foto di un luogo dove si studia: solo per le lezioni. */

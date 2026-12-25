@@ -18,6 +18,7 @@ import Pesca from './Pesca.tsx'
 import Privacy from './Privacy.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
+import { Riparo } from './Pezzi.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import { PalcoDeiVivi } from './RitrattoVivo.tsx'
 import Tour from './Tour.tsx'
@@ -49,20 +50,35 @@ export default function App() {
       <DaCapo />
       <Filtri />
       <Palazzo />
-      <Routes>
-        {/* questi due stanno fuori da tutto il resto: non devono aspettare il server */}
-        <Route
-          path="/demo"
-          element={
-            <Suspense fallback={null}>
-              <Demo />
-            </Suspense>
-          }
-        />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="*" element={<ConAccesso />} />
-      </Routes>
+      <Riparo invece={<NonArrivata />}>
+        <Routes>
+          {/* questi due stanno fuori da tutto il resto: non devono aspettare il server */}
+          <Route
+            path="/demo"
+            element={
+              <Suspense fallback={null}>
+                <Demo />
+              </Suspense>
+            }
+          />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="*" element={<ConAccesso />} />
+        </Routes>
+      </Riparo>
     </BrowserRouter>
+  )
+}
+
+/** Un pezzo del sito non si è scaricato, o una pagina si è rotta: meglio dirlo che lasciare lo schermo vuoto. */
+function NonArrivata() {
+  return (
+    <main className="risveglio">
+      <h1>Besidely</h1>
+      <p role="alert">This page didn't load. Check your connection and try again.</p>
+      <button className="bottone" onClick={() => window.location.reload()}>
+        Try again
+      </button>
+    </main>
   )
 }
 
