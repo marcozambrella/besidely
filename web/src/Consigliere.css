@@ -166,6 +166,10 @@
   .scena:has(.cerchietto) :is(.mensola, .muro) {
     padding-bottom: 9.4rem;
   }
+  /* con Tab la pagina si ferma più in su: quello che ha il fuoco non finisce sotto alla faccina */
+  .scena:has(.cerchietto) :is(a, button, input) {
+    scroll-margin-bottom: 9.4rem;
+  }
   .cerchietto svg {
     width: 3.2rem;
     height: 3.2rem;
