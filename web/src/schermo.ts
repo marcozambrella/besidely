@@ -13,6 +13,18 @@ export function useStretto(): boolean {
   return useSyncExternalStore(ascoltaStretto, () => stretto.matches)
 }
 
+const inPiedi = window.matchMedia('(max-aspect-ratio: 2/3)')
+
+function ascoltaInPiedi(avvisa: () => void) {
+  inPiedi.addEventListener('change', avvisa)
+  return () => inPiedi.removeEventListener('change', avvisa)
+}
+
+/** Lo schermo è molto più alto che largo: qui il palazzo in 3D si allontana, e serve l'immagine fatta da lontano. */
+export function useInPiedi(): boolean {
+  return useSyncExternalStore(ascoltaInPiedi, () => inPiedi.matches)
+}
+
 const piccolo = window.matchMedia('(max-width: 46rem), (max-height: 34rem)')
 
 function ascoltaPiccolo(avvisa: () => void) {
