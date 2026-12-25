@@ -361,7 +361,7 @@ def quanto_fitto(centro):
         return 1
     if centro.y < 9 and abs(centro.x) < 12:
         return 0.35
-    if centro.y < 40:
+    if centro.y < 40 or centro.z > 0.5:    # in fondo solo il terreno può averne meno: nuvole e palazzi no
         return 0.16
     return 0.06
 
