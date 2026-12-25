@@ -632,11 +632,12 @@ function doveVa(
   const soste = []
   for (let numero = 1; numero <= contaSoste(scena); numero++) {
     const sosta = metaDi(scena, 'sosta_' + numero, ostacoli)
-    if (siVede(scena, sosta.piedi, spiegano)) {
+    if (siVede(scena, sosta.piedi, fermi)) {
       soste.push(sosta)
     }
   }
-  const scelte = visite.length > 0 && giretto.caso % 2 === 0 ? visite : soste
+  const daUnAmico = soste.length === 0 || giretto.caso % 2 === 0
+  const scelte = visite.length > 0 && daUnAmico ? visite : soste
   return scelte.length === 0 ? null : scelte[(giretto.caso >>> 1) % scelte.length]
 }
 
