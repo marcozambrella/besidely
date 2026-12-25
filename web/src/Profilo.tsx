@@ -37,6 +37,7 @@ import {
   VESTITI,
   vestitoDi,
 } from './aspetto.ts'
+import { InCrisi } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
@@ -899,6 +900,8 @@ function Impostazioni() {
           </div>
         </div>
       )}
+      {/* qui c'è sempre: la faccina dell'AI, che la mostra pure, con l'AI spenta non compare */}
+      <InCrisi />
     </div>
   )
 }

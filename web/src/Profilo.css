@@ -21,6 +21,12 @@
   padding-top: 1.4rem;
   border-top: 2px solid var(--carta-scura);
 }
+.impostazioni .crisi {
+  padding-top: 1rem;
+  border-top: 2px solid var(--carta-scura);
+  font-size: 1rem;
+  text-align: left;
+}
 /* il testo di prova resta in vista mentre si spostano i cursori */
 .impostazioni .area-lettura:not(.da-sola) {
   position: sticky;
