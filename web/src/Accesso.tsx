@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router'
 import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati, svegliaServer } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
 import { messaggioDi } from './testi.ts'
-import { Riparo } from './Pezzi.tsx'
+import { CampoGiudici, Riparo } from './Pezzi.tsx'
 import './Accesso.css'
 
 const Benvenuto = lazy(() => import('./Scene3D.tsx'))
@@ -214,18 +214,7 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
 
         <SceltaAnno scuola={scuola} cambia={setScuola} />
 
-        <details>
-          <summary>I have a judge code</summary>
-          <label className="campo">
-            <span className="nascosto">Judge code</span>
-            <input
-              maxLength={100}
-              autoComplete="off"
-              value={codiceGiudici}
-              onChange={(evento) => setCodiceGiudici(evento.target.value)}
-            />
-          </label>
-        </details>
+        <CampoGiudici valore={codiceGiudici} cambia={setCodiceGiudici} />
 
         {errore !== '' && (
           <p className="errore" role="alert">
