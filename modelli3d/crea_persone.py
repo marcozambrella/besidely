@@ -143,8 +143,11 @@ def albero_di(oggetti):
     return BVHTree.FromPolygons(vertici, facce)
 
 
-def togli_nascoste(oggetto, attorno=None):
-    """Via le facce che da fuori non si vedono mai (il sotto delle ciocche, la maglia sotto la giacca): pesano e basta."""
+def togli_nascoste(oggetto, attorno=None, calotta=0):
+    """Via le facce che da fuori non si vedono mai (il sotto delle ciocche, la maglia sotto la giacca): pesano e basta.
+
+    Le prime `calotta` facce restano, se guardano in fuori: tra una ciocca e l'altra si vedrebbe la pelle.
+    """
     oggetti = [oggetto]
     if attorno is not None:
         oggetti.append(attorno)
@@ -152,6 +155,8 @@ def togli_nascoste(oggetto, attorno=None):
     maglia = oggetto.data
     nascoste = []
     for faccia in maglia.polygons:
+        if faccia.index < calotta and faccia.normal.dot(faccia.center) > 0:
+            continue
         punti = [faccia.center]
         for indice in faccia.vertices:
             punti.append(faccia.center.lerp(maglia.vertices[indice].co, 0.8))
@@ -878,7 +883,8 @@ def crea_chioma(nome):
     """I capelli, con dentro la versione "cappello" (nel sito vale da 0 a 1): schiacciati contro la testa."""
     forme = []
     luci = []
-    for forma, luce in CHIOME[nome]():
+    parti = CHIOME[nome]()
+    for forma, luce in parti:
         forme.append((forma, "capelli"))
         luci.extend([luce] * len(forma[0]))
     oggetto = pezzo("capelli", forme)
@@ -887,7 +893,7 @@ def crea_chioma(nome):
         colori.data[indice].color = (luce, luce, luce, 1)
     testa = pezzo("testa_sotto", [(base.forma_testa(32, 20), "pelle")])
     dipingi_ombre(oggetto, 0.07, 0.85, (0.3, 0.27, 0.3), testa)
-    togli_nascoste(oggetto, testa)
+    togli_nascoste(oggetto, testa, len(parti[0][0][1]))
     bpy.data.objects.remove(testa)
     schiacciati = []
     for vertice in oggetto.data.vertices:
