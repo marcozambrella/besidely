@@ -452,9 +452,9 @@ export default function Stanza(proprieta: ProprietaStanza) {
     evento.currentTarget.parentElement!.querySelector('button')!.focus()
   }
 
-  /** Con la tastiera si passa ad altro: il cassetto si chiude, se no coprirebbe quello che si raggiunge. */
-  function lasciaComandi(evento: FocusEvent<HTMLElement>) {
-    if (evento.relatedTarget !== null && !evento.currentTarget.contains(evento.relatedTarget)) {
+  /** Con la tastiera si arriva ad altro: il cassetto si chiude, se no coprirebbe quello che si raggiunge. */
+  function cambiaFuoco(evento: FocusEvent<HTMLElement>) {
+    if (evento.target.closest('.stanza-comandi') === null) {
       setCassetto(null)
     }
   }
@@ -529,6 +529,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
       data-luogo={stato.luogo}
       data-lato={pannello === null ? 'chiuso' : 'aperto'}
       data-video={conVideo ? '' : undefined}
+      onFocus={cambiaFuoco}
     >
       <header className="stanza-testata">
         <div className="insegna">
@@ -577,7 +578,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </section>
       </main>
 
-      <footer className="stanza-comandi" onBlur={lasciaComandi} onKeyDown={tastoComandi}>
+      <footer className="stanza-comandi" onKeyDown={tastoComandi}>
         <Comandi {...comune} cassetto={cassetto} suCassetto={setCassetto} prova={prova} />
         {cassetto !== null && (
           <div className="cartellino stanza-cassetto">
