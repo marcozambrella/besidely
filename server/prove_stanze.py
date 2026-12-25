@@ -29,7 +29,7 @@ import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
-from utenti import LUOGHI  # noqa: E402
+from utenti import LUOGHI, POSTI_AVATAR, Avatar  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
@@ -699,6 +699,40 @@ def test_in_un_gruppo_non_entra_nessuno_da_fuori():
     client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=dario.intestazione)
     assert dario.entra(codice)["tipo"] == "benvenuto"
     assert [stato_di(codice)["id_aula"], stato_di(codice)["id_gruppo"]] == [prima, id_gruppo]
+
+
+def avatar_tra(persone: list[dict], id_utente: str) -> dict | None:
+    """L'avatar di questa persona in un elenco mandato dal server. None se non c'è."""
+    for persona in persone:
+        if persona["id"] == id_utente:
+            return persona["avatar"]
+    return None
+
+
+def test_il_personaggio_arriva_intero_agli_altri():
+    """Ogni voce dell'avatar deve uscire da tutti i posti dove gli amici lo vedono."""
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    avatar = {}
+    for voce in Avatar.model_fields:
+        if voce not in POSTI_AVATAR:  # quelli sono oggetti del catalogo, da possedere
+            avatar[voce] = "voce_" + voce
+    assert client.patch("/api/io", json={"avatar": avatar}, headers=ana.intestazione).status_code == 200
+
+    assert avatar_tra(client.get("/api/amici", headers=ben.intestazione).json(), ana.id) == avatar
+    gruppo = client.get("/api/gruppi", headers=ben.intestazione).json()[0]
+    assert avatar_tra(gruppo["persone"], ana.id) == avatar
+    trovati = []
+    for aula in client.get("/api/aule", headers=ben.intestazione).json():
+        trovati.append(avatar_tra(aula["persone"], ana.id))
+    assert trovati.count(avatar) == 2  # l'aula noi due e quella del gruppo: in quella da solo non c'è
+    assert client.get("/api/profilo/" + ana.id, headers=ben.intestazione).json()["avatar"] == avatar
+
+    codice = studia_insieme(ana, id_gruppo)
+    ana.entra(codice)
+    fuori = client.get("/api/stanze/" + codice, headers=ben.intestazione).json()
+    assert fuori["persone"][0]["avatar"] == avatar
+    dentro = ben.entra(codice)["stato"]
+    assert avatar_tra(dentro["persone"], ana.id) == avatar
 
 
 def test_chi_viene_tolto_dal_gruppo_esce_anche_dalla_stanza():

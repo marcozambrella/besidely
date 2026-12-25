@@ -559,6 +559,46 @@ def test_colore_della_felpa_sotto_la_sciarpa():
     assert strano.status_code == 422
 
 
+VOCI_DEL_PERSONAGGIO = {
+    "occhi": "mandorla",
+    "colore_occhi": "#5B3A21",
+    "naso": "piccolo",
+    "forma_viso": "tondo",
+    "lentiggini": "si",
+    "vestito": "salopette",
+    "scarpe": "stivali",
+    "colore_scarpe": "#D8483B",
+    "statura": "alta",
+    "corporatura": "robusta",
+}
+
+
+def test_personaggio_con_tutte_le_voci():
+    _, intestazione = nuovo_utente("personaggio")
+    avatar = {"pelle": "bruna", "capelli": "rasati"}
+    avatar.update(VOCI_DEL_PERSONAGGIO)
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    assert risposta.status_code == 200
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == avatar
+
+
+def test_personaggio_di_prima_senza_le_voci_nuove():
+    _, intestazione = nuovo_utente("personaggiovecchio")
+    avatar = {"pelle": "bruna", "capelli": "ricci", "maglia": "#6C8468"}
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    # non compaiono nemmeno vuote: è il sito a scegliere occhi e scarpe di chi non li ha
+    assert risposta.json()["avatar"] == avatar
+
+
+def test_personaggio_con_una_voce_non_valida():
+    _, intestazione = nuovo_utente("personaggiostrano")
+    for voce in VOCI_DEL_PERSONAGGIO:
+        for valore in ["<script>", "", "x" * 41, 3]:
+            risposta = client.patch("/api/io", json={"avatar": {voce: valore}}, headers=intestazione)
+            assert risposta.status_code == 422, voce
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == {}
+
+
 def test_non_si_indossa_quello_che_non_si_ha():
     _, intestazione = nuovo_utente("vanitoso")
     # la corona non è gratis, il berretto non va in mano, l'ultimo non esiste

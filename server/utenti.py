@@ -223,6 +223,17 @@ class Avatar(BaseModel):
     viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
     mano: str | None = Field(default=None, pattern=VOCE_AVATAR)
     schiena: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    # com'è fatta la persona e com'è vestita di base: le scelte le decide il sito, non sono oggetti da possedere
+    occhi: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    colore_occhi: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    naso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    forma_viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    lentiggini: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    vestito: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    colore_scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    statura: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    corporatura: str | None = Field(default=None, pattern=VOCE_AVATAR)
 
 
 class ModificaProfilo(BaseModel):
