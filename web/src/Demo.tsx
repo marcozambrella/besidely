@@ -7,7 +7,7 @@ import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from '
 import catalogo from './catalogo.json'
 import { AreaLettura } from './Lettura.tsx'
 import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from './Materiali.tsx'
-import { Fiamma, Monete, Panorama, Scelta } from './Pezzi.tsx'
+import { Fiamma, Monete, Panorama, Riparo, Scelta } from './Pezzi.tsx'
 import { applicaPreferenze, ContestoPreferenze, INIZIALI } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
@@ -183,9 +183,16 @@ export default function Demo() {
       <main>
         <section className="aula-demo" aria-label="Study room">
           <div className="personaggi">
-            <Suspense fallback={null}>
-              <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
-            </Suspense>
+            <img
+              className="ferma"
+              src={inPosa ? '/scene/classe-stretta.webp' : '/scene/classe.webp'}
+              alt=""
+            />
+            <Riparo>
+              <Suspense fallback={null}>
+                <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
+              </Suspense>
+            </Riparo>
           </div>
           {persone.map((persona) => (
             <span
@@ -275,8 +282,8 @@ function Negozietto(props: { monete: number; compra: (id: string, prezzo: number
     <>
       <h1>Day 1 of your streak</h1>
       <p>
-        You earned {MONETE.toLocaleString('en-US')} coins, enough for your first hat. In the app you earn 1
-        coin for every minute you study.
+        You earned {MONETE.toLocaleString('en-US')} coins, enough for your first hat. In the app you earn some
+        for every minute you study.
       </p>
       <ul className="vetrina">
         {catalogo
@@ -288,10 +295,10 @@ function Negozietto(props: { monete: number; compra: (id: string, prezzo: number
                 <strong>{oggetto.nome}</strong>
                 <button
                   className="bottone sole piccolo"
-                  onClick={() => props.compra(oggetto.id, oggetto.prezzo)}
+                  onClick={() => props.compra(oggetto.id, oggetto.prezzo!)}
                 >
                   <span className="nascosto">Buy {oggetto.nome} for </span>
-                  <span className="monete">{oggetto.prezzo.toLocaleString('en-US')}</span>
+                  <span className="monete">{oggetto.prezzo!.toLocaleString('en-US')}</span>
                 </button>
               </div>
             </li>

@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -29,6 +30,7 @@ import appunti  # noqa: E402
 import consigliere  # noqa: E402
 import crea_demo  # noqa: E402
 import limiti  # noqa: E402
+import modalita  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
 from limiti import TETTI_PERSONA, errore  # noqa: E402
@@ -51,7 +53,7 @@ def iscrivi(email: str) -> dict:
 
 
 def test_le_tabelle_si_creano():
-    assert client.get("/api/salute").json() == {"ok": True}
+    assert client.get("/api/salute").json()["ok"] is True
 
 
 # ---------- Documenti e ricerca ----------
@@ -163,6 +165,22 @@ def test_ricerca_con_una_domanda_in_un_altra_lingua():
     assert [trovati[0]["pagina"], trovati[1]["pagina"], trovati[2]["pagina"]] == [3, 2, 1]
 
 
+def test_una_parola_rara_porta_il_suo_pezzo():
+    # trenta pezzi tutti uguali per significato: "microvilli" sta solo nell'ultimo, "membrane" in tutti
+    pezzi = []
+    for numero in range(1, 31):
+        pezzi.append({"pagina": numero, "testo": f"The membrane of cell {numero}.", "vettore": np.array([1.0, 0.0])})
+    pezzi[29]["testo"] = "Microvilli are folds of the membrane."
+    pezzi[29]["vettore"] = np.array([0.0, 1.0])
+    vettore = np.array([1.0, 0.0])
+    normali = appunti.cerca(pezzi, "What is a membrane?", 10, vettore)
+    assert len(normali) == 10
+    con_la_rara = appunti.cerca(pezzi, "What do microvilli do to the membrane?", 10, vettore)
+    # il pezzo in più non toglie il posto agli altri
+    assert len(con_la_rara) == 11
+    assert con_la_rara[10]["pagina"] == 30
+
+
 def test_unione_delle_classifiche():
     # il significato conta di più: vince il pezzo 0, primo per significato, e non il 5, primo per parole
     assert appunti.unisci_classifiche([5, 0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 5, 6])[0] == 0
@@ -179,6 +197,8 @@ class ModelloFinto:
     def __init__(self):
         self.risposte = []
         self.richieste = []
+        # come il modello vero quando scrive fino al tetto senza chiudere il JSON
+        self.gira_a_vuoto = False
 
     def chiama(self, percorso: str, corpo: dict) -> dict:
         self.richieste.append(corpo)
@@ -192,9 +212,14 @@ class ModelloFinto:
         if isinstance(risposta, Exception):
             raise risposta
         if not isinstance(risposta, str):
-            risposta = json.dumps(risposta)
+            # le prove scrivono solo quello che interessa: di solito il modello non rifiuta e non propone modalità
+            risposta = json.dumps({"refuse": "no", "mode": ""} | risposta)
         uso = {"prompt_tokens": 1000, "completion_tokens": 100}
-        return {"choices": [{"message": {"content": risposta}}], "usage": uso}
+        fine = "stop"
+        if self.gira_a_vuoto:
+            uso["completion_tokens"] = corpo["max_completion_tokens"]
+            fine = "length"
+        return {"choices": [{"message": {"content": risposta}, "finish_reason": fine}], "usage": uso}
 
 
 # quella vera, da rimettere al suo posto quando si vuole fingere solo la rete
@@ -218,7 +243,10 @@ def modello(monkeypatch):
 def tentativi_contati() -> dict:
     """Quante volte ogni funzione è stata contata da limiti.py, per tutte le persone insieme."""
     with Database() as db:
-        righe = db.leggi_tutti("SELECT funzione, usati FROM uso_giornaliero WHERE chi NOT IN ('app', 'ospiti')")
+        righe = db.leggi_tutti(
+            """SELECT funzione, usati FROM uso_giornaliero
+               WHERE chi NOT IN ('app', 'ospiti') AND funzione <> 'restituiti'"""
+        )
     conti = {}
     for riga in righe:
         conti[riga["funzione"]] = riga["usati"]
@@ -270,6 +298,52 @@ def test_se_il_modello_non_risponde_non_si_paga(modello):
     with pytest.raises(HTTPException):
         appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
     assert appunti.neuroni_rimasti() == 9500
+
+
+def test_chi_gira_a_vuoto_si_ferma_subito_e_si_conta(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "too late"}]
+    with pytest.raises(HTTPException) as lanciato:
+        appunti.chiedi_json("consigliere", MESSAGGI, 500, Saluto)
+    assert lanciato.value.detail["codice"] == "risposta_troppo_lunga"
+    # niente secondo tentativo, e i 500 token scritti si pagano
+    assert len(modello.richieste) == 1
+    assert appunti.neuroni_rimasti() == pytest.approx(9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 1000, 500))
+
+
+def test_una_domanda_che_gira_a_vuoto_si_richiede_una_volta(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"saluto": "hi hi hi', {"saluto": "hi"}]
+    assert appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto).saluto == "hi"
+    modello.risposte = ['{"saluto": "hi', '{"saluto": "hi', {"saluto": "too late"}]
+    with pytest.raises(HTTPException):
+        appunti.chiedi_json("domanda", MESSAGGI, 500, Saluto)
+    assert len(modello.risposte) == 1
+
+
+def test_una_pagina_arrivata_al_tetto_si_tiene(modello):
+    modello.gira_a_vuoto = True
+    modello.risposte = ["The cell is small."]
+    assert appunti.chiedi_testo("pagina", MESSAGGI, 2500, None) == "The cell is small."
+
+
+def test_dopo_troppa_attesa_ci_si_ferma_e_si_conta(modello, monkeypatch):
+    attese = []
+
+    def non_risponde(*valori, timeout: int, **opzioni):
+        attese.append(timeout)
+        raise httpx2.ReadTimeout("troppo lento")
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", non_risponde)
+    for massimo_token in [500, 900]:
+        with pytest.raises(HTTPException) as lanciato:
+            appunti.chiedi_json("domanda", MESSAGGI, massimo_token, Saluto)
+        assert lanciato.value.detail["codice"] == "ai_lenta"
+    # una chiamata sola per volta, più paziente se il modello può scrivere di più
+    assert attese == [40, 90]
+    # non si sa se il modello ha lavorato: resta segnata la spesa più alta possibile
+    assert appunti.neuroni_rimasti() < 9500 - appunti.costo_in_neuroni(appunti.MODELLO_TESTI, 0, 1400)
 
 
 class RispostaFinta:
@@ -342,7 +416,7 @@ def test_domanda_con_citazione_vera(modello):
     modello.risposte = [risposta_ai("It began in 1789.", (3, frase))]
     risposta = chiedi(io, id_documento, "When did it begin?").json()
     citazioni = [{"pagina": 3, "frase": frase}]
-    assert risposta == {"risposta": "It began in 1789.", "citazioni": citazioni, "trovata": True}
+    assert risposta == {"risposta": "It began in 1789.", "citazioni": citazioni, "trovata": True, "pericolo": False}
     assert tentativi_contati() == {"domanda": 1}
 
     # la stessa domanda non richiama il modello e non consuma il limite
@@ -360,6 +434,60 @@ def test_se_l_ai_si_guasta_il_tentativo_non_conta(modello):
         risposta = chiedi(io, id_documento, "What is respiration?")
         assert risposta.json()["detail"]["codice"] == "ai_non_risponde"
     assert tentativi_contati() == {"domanda": 0}
+
+
+def test_due_guasti_al_giorno_non_contano(modello):
+    io = iscrivi("dueguasti@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    messaggi = []
+    for numero in range(3):
+        # due risposte che non sono JSON: il modello ha lavorato per niente
+        modello.risposte = ["no", "still no"]
+        problema = chiedi(io, id_documento, "What is respiration?").json()["detail"]
+        assert problema["codice"] == "risposta_illeggibile"
+        messaggi.append(problema["messaggio"])
+    assert messaggi[0].endswith("This one doesn't count.")
+    assert messaggi[1] == messaggi[0]
+    assert "doesn't count" not in messaggi[2]
+    assert tentativi_contati() == {"domanda": 1}
+    # un guasto che non costa niente si restituisce anche dopo
+    modello.risposte = [errore(502, "ai_non_risponde", "...")]
+    chiedi(io, id_documento, "What is respiration?")
+    assert tentativi_contati() == {"domanda": 1}
+
+
+def test_a_un_ospite_si_restituiscono_due_prove(modello):
+    for numero in range(3):
+        modello.risposte = ["no", "still no"]
+        assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "risposta_illeggibile"
+    assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
+
+
+def test_il_tempo_vale_per_tutta_la_richiesta(modello, monkeypatch):
+    io = iscrivi("tempo@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    attese = []
+    rimasti = []
+
+    def risponde_male(*valori, timeout: float, **opzioni):
+        """Una risposta che non è JSON, arrivata quando alla richiesta restano tot secondi."""
+        attese.append(round(timeout))
+        appunti.fai_partire_il_tempo(rimasti.pop(0))
+        scelta = {"message": {"content": "no"}, "finish_reason": "stop"}
+        return httpx2.Response(200, json={"choices": [scelta]})
+
+    monkeypatch.setattr(appunti, "chiama_cloudflare", CHIAMA_CLOUDFLARE_VERA)
+    monkeypatch.setattr(appunti.httpx2, "post", risponde_male)
+
+    # ne restano 50: si richiede, ma non si aspetta più di quelli
+    rimasti = [50, 50]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_illeggibile"
+    assert attese == [90, 50]
+    # ne restano 25, e un mazzo ne vuole almeno 30: ci si ferma
+    attese.clear()
+    rimasti = [25]
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "ai_lenta"
+    assert attese == [90]
 
 
 def test_i_vettori_si_calcolano_una_volta_sola(modello):
@@ -402,6 +530,39 @@ def test_citazione_storpiata_si_chiede_di_nuovo(modello):
     ]
     assert chiedi(io, id_documento, "What is the process called?").json()["citazioni"] == [{"pagina": 2, "frase": vera}]
     assert tentativi_contati() == {"domanda": 1}
+
+
+def test_una_risposta_a_meta_frase_si_chiede_di_nuovo(modello):
+    io = iscrivi("meta@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    frase = "The French Revolution began in 1789 with the storming of the Bastille."
+    a_meta = risposta_ai("It began in 1789. People called it the", (3, frase))
+    modello.risposte = [a_meta, risposta_ai("It began in 1789. People called it the 'Revolution'.", (3, frase))]
+    risposta = chiedi(io, id_documento, "When did it begin?").json()
+    assert risposta["risposta"] == "It began in 1789. People called it the 'Revolution'."
+    assert "stopped in the middle" in modello.richieste[-1]["messages"][-1]["content"]
+    assert tentativi_contati() == {"domanda": 1}
+
+    # se resta a metà anche la seconda volta, la frase rotta non si mostra
+    modello.risposte = [a_meta, a_meta]
+    risposta = chiedi(io, id_documento, "When was the start?").json()
+    assert risposta["risposta"] == "It began in 1789."
+
+    # se di intero non c'è niente è un guasto nostro, e il tentativo non conta
+    niente = risposta_ai("People called it the", (3, frase))
+    modello.risposte = [niente, niente]
+    risposta = chiedi(io, id_documento, "What did they call it?")
+    assert risposta.json()["detail"]["codice"] == "risposta_illeggibile"
+    assert tentativi_contati() == {"domanda": 2}
+
+
+def test_quando_una_frase_e_finita():
+    for intera in ["It is 4.", "He said 'stop.'", "Really?", "(See page 3.)", "细胞膜控制进出。", "It ends…"]:
+        assert appunti.frase_finita(intera)
+    for rotta in ["It is called the", "It is called the '", "First, steam:", "one, two,"]:
+        assert not appunti.frase_finita(rotta)
+    assert appunti.fino_all_ultima_frase("One. Two! And then the") == "One. Two!"
+    assert appunti.fino_all_ultima_frase("And then the") == ""
 
 
 def test_frasi_lontane_cucite_insieme(modello):
@@ -491,7 +652,7 @@ def test_ai_spenta(modello, monkeypatch):
 def test_al_modello_solo_nomi_inglesi():
     # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
     inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
-    inglesi.update("front back cards correct wrong explanation questions feeling danger".split())
+    inglesi.update("front back cards correct wrong explanation questions feeling danger refuse mode".split())
     forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
     for forma in forme:
         schema = forma.model_json_schema()
@@ -532,6 +693,22 @@ def test_mappa_generata_una_volta_sola(modello):
     assert len(modello.richieste) == 1
     materiali = client.get(f"/api/documenti/{id_documento}/materiali", headers=io).json()
     assert materiali == {"mappa": risposta, "schema": None, "flashcard": None, "quiz": None}
+
+
+def test_ogni_documento_dice_cosa_ha_gia(modello):
+    id_aula, [ann, ben] = gruppo_di_prova("pronti", 2)
+    di_ben = carica(ben, PAGINE)
+    del_gruppo = carica_in_aula(ben, id_aula)
+    modello.risposte = [{"points": [{"text": "x", "page": 1, "details": []}]}]
+    genera(ben, di_ben, "schema")
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    genera(ben, del_gruppo, "flashcard")
+    pronti = {}
+    for documento in client.get("/api/documenti", headers=ben).json():
+        pronti[documento["id"]] = documento["materiali"]
+    assert pronti == {di_ben: ["schema"], del_gruppo: ["flashcard"]}
+    # Ann vede solo quello del gruppo
+    assert client.get("/api/documenti", headers=ann).json()[0]["materiali"] == ["flashcard"]
 
 
 def test_schema(modello):
@@ -607,6 +784,22 @@ def test_generazione_vuota_o_fallita_non_si_salva(modello):
     assert genera(io, id_documento, "quiz").status_code == 502
     # si può riprovare: il lavoro non è rimasto segnato come in corso
     assert genera(io, id_documento, "quiz").json()["detail"]["codice"] == "risposta_illeggibile"
+
+
+def test_un_mazzo_che_gira_a_vuoto_costa_una_chiamata_corta(modello):
+    io = iscrivi("avuoto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"cards": [']
+    assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_troppo_lunga"
+    assert len(modello.richieste) == 1
+    # tre pagine: poco più del tetto per una pagina sola, che è 900
+    assert modello.richieste[0]["max_completion_tokens"] == 990
+    assert tentativi_contati() == {"materiale": 0}
+    # la volta dopo si può rifare
+    modello.gira_a_vuoto = False
+    modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
+    assert genera(io, id_documento, "flashcard").status_code == 200
 
 
 def foto_di_prova(larghezza: int, altezza: int) -> str:
@@ -706,6 +899,30 @@ def test_testi_vuoti_o_troppo_lunghi():
     assert client.post("/api/mazzi", json={"nome": ""}, headers=io).status_code == 422
     assert client.post(indirizzo, json={"fronte": "", "retro": "a"}, headers=io).status_code == 422
     assert client.post(indirizzo, json={"fronte": "a" * 501, "retro": "a"}, headers=io).status_code == 422
+
+
+def test_mazzi_e_carte_hanno_un_massimo(monkeypatch):
+    """Lo spazio del database è poco e di tutti: nessuno deve poterlo riempire da solo."""
+    monkeypatch.setattr(appunti, "MASSIMO_MAZZI", 2)
+    monkeypatch.setattr(appunti, "MASSIMO_CARTE", 2)
+    io = iscrivi("pieno@ai.example.com")
+    id_mazzo = crea_mazzo(io)
+    crea_mazzo(io)
+    di_troppo = client.post("/api/mazzi", json={"nome": "Third"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    crea_carta(io, id_mazzo)
+    crea_carta(io, id_mazzo)
+    di_troppo = client.post(f"/api/mazzi/{id_mazzo}/carte", json={"fronte": "a", "retro": "b"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppe_carte"
+    # i posti di un'aula e quelli personali sono separati
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("mazzi-pieni", 3)
+    for numero in range(2):
+        assert client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ann).status_code == 200
+    di_troppo = client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ben)
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    assert client.post("/api/mazzi", json={"nome": "Mine"}, headers=ben).status_code == 200
 
 
 def test_cancellando_il_mazzo_spariscono_le_carte():
@@ -841,11 +1058,11 @@ def test_un_altro_utente_non_tocca_nulla():
     assert carte[0]["scatola"] == 0
 
 
-# ---------- Documenti di gruppo ----------
+# ---------- Documenti di un'aula con altri ----------
 
 
 def gruppo_di_prova(prefisso: str, quanti: int) -> tuple[str, list[dict]]:
-    """Un gruppo e le intestazioni dei suoi membri. Il primo è il creatore, gli altri entrano con il codice."""
+    """L'aula di un gruppo e le intestazioni dei suoi membri. Il primo è il creatore, gli altri entrano con il codice."""
     persone = []
     for numero in range(quanti):
         persone.append(iscrivi(f"{prefisso}{numero}@ai.example.com"))
@@ -856,11 +1073,20 @@ def gruppo_di_prova(prefisso: str, quanti: int) -> tuple[str, list[dict]]:
         id_persona = client.get("/api/io", headers=persona).json()["id"]
         accetta = f"/api/gruppi/{gruppo['id']}/persone/{id_persona}/accetta"
         assert client.post(accetta, headers=creatore).status_code == 200
-    return gruppo["id"], persone
+    # quella del creatore da solo ha id null
+    for aula in client.get("/api/aule", headers=creatore).json():
+        if aula["id_gruppo"] == gruppo["id"]:
+            id_aula = aula["id"]
+    return id_aula, persone
 
 
-def carica_nel_gruppo(io: dict, id_gruppo: str) -> str:
-    dati = {"titolo": "Shared notes", "id_gruppo": id_gruppo}
+def esci_dal_gruppo(io: dict) -> None:
+    id_gruppo = client.get("/api/gruppi", headers=io).json()[0]["id"]
+    assert client.post(f"/api/gruppi/{id_gruppo}/esci", headers=io).status_code == 200
+
+
+def carica_in_aula(io: dict, id_aula: str) -> str:
+    dati = {"titolo": "Shared notes", "id_aula": id_aula}
     id_documento = client.post("/api/documenti", json=dati, headers=io).json()["id"]
     indirizzo = "/api/documenti/" + id_documento
     for numero, testo in enumerate(PAGINE, start=1):
@@ -870,16 +1096,16 @@ def carica_nel_gruppo(io: dict, id_gruppo: str) -> str:
 
 
 def test_il_documento_di_gruppo_lo_vedono_i_membri():
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("vede", 3)
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("vede", 3)
     estraneo = iscrivi("vede-estraneo@ai.example.com")
     personale = carica(ben, PAGINE)
-    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    id_documento = carica_in_aula(ben, id_aula)
 
     visto = client.get("/api/documenti", headers=cleo).json()
     # il documento personale di Ben resta solo suo
     assert len(visto) == 1
     assert visto[0]["id"] == id_documento
-    assert visto[0]["id_gruppo"] == id_gruppo
+    assert visto[0]["id_aula"] == id_aula
     assert visto[0]["caricato_da"] == "Sam"
     assert visto[0]["pagine"] == 3
     assert visto[0]["posso_toglierlo"] is False
@@ -898,13 +1124,13 @@ def test_il_documento_di_gruppo_lo_vedono_i_membri():
     assert client.get(f"/api/documenti/{id_documento}/pagine/2", headers=estraneo).status_code == 404
     assert client.get(f"/api/documenti/{id_documento}/materiali", headers=estraneo).status_code == 404
     assert chiedi(estraneo, id_documento, "What do mitochondria do?").status_code == 404
-    dati = {"titolo": "Spam", "id_gruppo": id_gruppo}
-    assert client.post("/api/documenti", json=dati, headers=estraneo).json()["detail"]["codice"] == "gruppo_sconosciuto"
+    dati = {"titolo": "Spam", "id_aula": id_aula}
+    assert client.post("/api/documenti", json=dati, headers=estraneo).json()["detail"]["codice"] == "aula_sconosciuta"
 
 
 def test_chi_e_solo_invitato_non_vede_niente():
-    id_gruppo, [ann] = gruppo_di_prova("invito", 1)
-    carica_nel_gruppo(ann, id_gruppo)
+    id_aula, [ann] = gruppo_di_prova("invito", 1)
+    carica_in_aula(ann, id_aula)
     curioso = iscrivi("invito-curioso@ai.example.com")
     codice = client.get("/api/gruppi", headers=ann).json()[0]["codice"]
     # ha chiesto di entrare ma nessuno l'ha ancora accettato
@@ -913,8 +1139,8 @@ def test_chi_e_solo_invitato_non_vede_niente():
 
 
 def test_le_pagine_le_carica_solo_chi_ha_creato_il_documento():
-    id_gruppo, [ann, ben] = gruppo_di_prova("carica", 2)
-    dati = {"titolo": "Half", "id_gruppo": id_gruppo}
+    id_aula, [ann, ben] = gruppo_di_prova("carica", 2)
+    dati = {"titolo": "Half", "id_aula": id_aula}
     indirizzo = "/api/documenti/" + client.post("/api/documenti", json=dati, headers=ben).json()["id"]
     # finché non è pronto lo vede solo Ben, e nemmeno la creatrice del gruppo ci scrive dentro
     assert client.get("/api/documenti", headers=ann).json() == []
@@ -925,9 +1151,9 @@ def test_le_pagine_le_carica_solo_chi_ha_creato_il_documento():
 
 
 def test_chi_puo_togliere_un_documento_di_gruppo():
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("toglie", 3)
-    primo = "/api/documenti/" + carica_nel_gruppo(ben, id_gruppo)
-    secondo = "/api/documenti/" + carica_nel_gruppo(ben, id_gruppo)
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("toglie", 3)
+    primo = "/api/documenti/" + carica_in_aula(ben, id_aula)
+    secondo = "/api/documenti/" + carica_in_aula(ben, id_aula)
     assert client.delete(primo, headers=cleo).json()["detail"]["codice"] == "solo_chi_carica"
     # chi l'ha caricato, oppure un'amministratrice
     assert client.delete(primo, headers=ben).status_code == 200
@@ -936,8 +1162,8 @@ def test_chi_puo_togliere_un_documento_di_gruppo():
 
 
 def test_il_materiale_si_crea_una_volta_per_tutto_il_gruppo(modello):
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("materiale", 3)
-    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("materiale", 3)
+    id_documento = carica_in_aula(ben, id_aula)
     modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
     carte = genera(cleo, id_documento, "flashcard").json()["carte"]
     # Ann trova quelle di Cleo: il modello non lavora due volte e il suo limite non si tocca
@@ -955,8 +1181,8 @@ def test_il_materiale_si_crea_una_volta_per_tutto_il_gruppo(modello):
 
 def test_il_limite_dei_materiali_vale_anche_per_il_gruppo(modello, monkeypatch):
     monkeypatch.setattr(limiti, "MATERIALI_AULA", 1)
-    id_gruppo, [ann, ben] = gruppo_di_prova("limite", 2)
-    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    id_aula, [ann, ben] = gruppo_di_prova("limite", 2)
+    id_documento = carica_in_aula(ben, id_aula)
     flashcard = {"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}
 
     # se l'AI si guasta il gruppo non perde il suo posto
@@ -975,9 +1201,9 @@ def test_il_limite_dei_materiali_vale_anche_per_il_gruppo(modello, monkeypatch):
 
 def test_stesse_carte_progressi_propri(modello, orologio):
     orologio.ora = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("progressi", 3)
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("progressi", 3)
     modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
-    carta = genera(cleo, carica_nel_gruppo(ben, id_gruppo), "flashcard").json()["carte"][0]
+    carta = genera(cleo, carica_in_aula(ben, id_aula), "flashcard").json()["carte"][0]
 
     assert vota(ann, carta["id"], "easy").json()["scatola"] == 2
     # Ann ha finito per oggi, gli altri devono ancora cominciare
@@ -987,7 +1213,7 @@ def test_stesse_carte_progressi_propri(modello, orologio):
     mazzo_di_cleo = client.get("/api/mazzi", headers=cleo).json()[0]
     assert (mazzo_di_ann["carte"], mazzo_di_ann["da_ripassare"]) == (1, 0)
     assert (mazzo_di_cleo["carte"], mazzo_di_cleo["da_ripassare"]) == (1, 1)
-    assert mazzo_di_cleo["id_gruppo"] == id_gruppo
+    assert mazzo_di_cleo["id_aula"] == id_aula
 
     indirizzo = "/api/mazzi/" + mazzo_di_ann["id"]
     assert client.get(indirizzo, headers=ann).json()["carte"][0]["scatola"] == 2
@@ -1004,14 +1230,14 @@ def test_stesse_carte_progressi_propri(modello, orologio):
 
 
 def test_chi_esce_dal_gruppo_non_vede_piu_niente(modello):
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("esce", 3)
-    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("esce", 3)
+    id_documento = carica_in_aula(ben, id_aula)
     modello.risposte = [{"cards": [{"front": "Where?", "back": "In the chloroplast.", "page": 1}]}]
     carta = genera(cleo, id_documento, "flashcard").json()["carte"][0]
     id_mazzo = client.get("/api/mazzi", headers=cleo).json()[0]["id"]
 
     for persona in [ben, cleo]:
-        client.post(f"/api/gruppi/{id_gruppo}/esci", headers=persona)
+        esci_dal_gruppo(persona)
         assert client.get("/api/documenti", headers=persona).json() == []
         assert client.get("/api/mazzi", headers=persona).json() == []
         assert da_ripassare(persona) == []
@@ -1020,16 +1246,50 @@ def test_chi_esce_dal_gruppo_non_vede_piu_niente(modello):
         assert chiedi(persona, id_documento, "What do mitochondria do?").status_code == 404
         assert client.delete("/api/documenti/" + id_documento, headers=persona).status_code == 404
 
-    # a chi resta il documento rimane, anche se chi l'ha caricato non c'è più. Sparisce solo insieme al gruppo
+    # a chi resta il documento rimane, anche se chi l'ha caricato non c'è più
     assert client.get("/api/documenti", headers=ann).json()[0]["caricato_da"] == "Sam"
-    client.delete("/api/gruppi/" + id_gruppo, headers=ann)
+    # se il gruppo sparisce non si perde niente: torna tutto a chi l'aveva caricato
+    client.delete("/api/gruppi/" + client.get("/api/gruppi", headers=ann).json()[0]["id"], headers=ann)
     assert client.get("/api/documenti", headers=ann).json() == []
     assert client.get("/api/mazzi", headers=ann).json() == []
+    documento = client.get("/api/documenti", headers=ben).json()[0]
+    assert [documento["id"], documento["id_aula"], documento["materiali"]] == [id_documento, None, ["flashcard"]]
+    assert client.get("/api/mazzi", headers=ben).json()[0]["id"] == id_mazzo
+
+
+def test_i_materiali_di_una_coppia():
+    ann = iscrivi("coppia0@ai.example.com")
+    ben = iscrivi("coppia1@ai.example.com")
+    id_ann = client.get("/api/io", headers=ann).json()["id"]
+    codice = client.get("/api/io", headers=ann).json()["codice_amico"]
+    id_ben = client.get("/api/io", headers=ben).json()["id"]
+    client.post("/api/amici", json={"codice_amico": codice}, headers=ben)
+    client.post(f"/api/amici/{id_ben}/accetta", headers=ann)
+    id_aula = client.get("/api/amici", headers=ann).json()[0]["id_aula"]
+    id_documento = carica_in_aula(ben, id_aula)
+    mazzo = client.post("/api/mazzi", json={"nome": "Ours", "id_aula": id_aula}, headers=ann).json()
+    mappa = client.post("/api/mappe", json={"nome": "Ours", "id_aula": id_aula}, headers=ann).json()
+
+    visto = client.get("/api/documenti", headers=ann).json()[0]
+    assert [visto["id"], visto["id_aula"]] == [id_documento, id_aula]
+    # fra amici nessuno comanda: ognuno toglie solo il suo
+    assert visto["posso_toglierlo"] is False
+    assert client.delete("/api/documenti/" + id_documento, headers=ann).status_code == 403
+    assert client.delete("/api/mazzi/" + mazzo["id"], headers=ben).status_code == 403
+    assert client.delete("/api/mappe/" + mappa["id"], headers=ben).status_code == 403
+
+    # finita l'amicizia ognuno ritrova i suoi fra le cose sue, e non vede più quelli dell'altro
+    client.delete("/api/amici/" + id_ann, headers=ben)
+    assert client.get("/api/documenti", headers=ann).json() == []
+    assert client.get("/api/documenti", headers=ben).json()[0]["id_aula"] is None
+    assert client.get("/api/mazzi", headers=ben).json() == client.get("/api/mappe", headers=ben).json() == []
+    assert client.get("/api/mazzi/" + mazzo["id"], headers=ann).json()["id_aula"] is None
+    assert client.get("/api/mappe/" + mappa["id"], headers=ann).json()["id_aula"] is None
 
 
 def test_documento_tolto_mentre_il_modello_lavora(modello, monkeypatch):
-    id_gruppo, [ann, ben] = gruppo_di_prova("tolto", 2)
-    documenti = [carica_nel_gruppo(ben, id_gruppo), carica_nel_gruppo(ben, id_gruppo)]
+    id_aula, [ann, ben] = gruppo_di_prova("tolto", 2)
+    documenti = [carica_in_aula(ben, id_aula), carica_in_aula(ben, id_aula)]
     chiama = modello.chiama
 
     def togli_e_rispondi(percorso: str, corpo: dict) -> dict:
@@ -1043,7 +1303,7 @@ def test_documento_tolto_mentre_il_modello_lavora(modello, monkeypatch):
     assert genera(ben, documenti[0], "flashcard").status_code == 404
     assert client.get("/api/mazzi", headers=ben).json() == []
 
-    documenti = [carica_nel_gruppo(ben, id_gruppo)]
+    documenti = [carica_in_aula(ben, id_aula)]
     frase = "Mitochondria release energy from sugar."
     modello.risposte = [risposta_ai("They release energy.", (2, frase))]
     assert chiedi(ben, documenti[0], "What do mitochondria do?").json()["risposta"] == "They release energy."
@@ -1051,20 +1311,20 @@ def test_documento_tolto_mentre_il_modello_lavora(modello, monkeypatch):
 
 def test_posti_per_i_documenti(monkeypatch):
     monkeypatch.setattr(appunti, "MASSIMO_DOCUMENTI", 1)
-    id_gruppo, [ann, ben] = gruppo_di_prova("posti", 2)
+    id_aula, [ann, ben] = gruppo_di_prova("posti", 2)
     carica(ann, PAGINE)
     # i posti del gruppo e quelli personali sono separati
-    carica_nel_gruppo(ann, id_gruppo)
-    for dati in [{"titolo": "More"}, {"titolo": "More", "id_gruppo": id_gruppo}]:
+    carica_in_aula(ann, id_aula)
+    for dati in [{"titolo": "More"}, {"titolo": "More", "id_aula": id_aula}]:
         assert client.post("/api/documenti", json=dati, headers=ann).json()["detail"]["codice"] == "troppi_documenti"
-    dati = {"titolo": "More", "id_gruppo": id_gruppo}
+    dati = {"titolo": "More", "id_aula": id_aula}
     assert client.post("/api/documenti", json=dati, headers=ben).status_code == 409
     carica(ben, PAGINE)
 
 
 def test_mazzo_scritto_a_mano_per_il_gruppo(modello, orologio):
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("mazzo", 3)
-    dati = {"nome": "Exam cards", "id_gruppo": id_gruppo}
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("mazzo", 3)
+    dati = {"nome": "Exam cards", "id_aula": id_aula}
     indirizzo = "/api/mazzi/" + client.post("/api/mazzi", json=dati, headers=ben).json()["id"]
     carta = {"fronte": "What is ATP?", "retro": "Energy."}
     # le carte le aggiungono chi ha creato il mazzo e gli amministratori, gli altri le ripassano
@@ -1074,7 +1334,7 @@ def test_mazzo_scritto_a_mano_per_il_gruppo(modello, orologio):
     assert risposta.json()["detail"]["codice"] == "solo_chi_carica"
     mazzo = client.get(indirizzo, headers=cleo).json()
     assert mazzo["posso_cambiarlo"] is False
-    assert mazzo["id_gruppo"] == id_gruppo
+    assert mazzo["id_aula"] == id_aula
 
     # i progressi restano di ognuno
     assert vota(cleo, mazzo["carte"][0]["id"], "good").status_code == 200
@@ -1086,7 +1346,7 @@ def test_mazzo_scritto_a_mano_per_il_gruppo(modello, orologio):
     estraneo = iscrivi("mazzo-fuori@ai.example.com")
     assert client.get(indirizzo, headers=estraneo).status_code == 404
     risposta = client.post("/api/mazzi", json=dati, headers=estraneo)
-    assert risposta.json()["detail"]["codice"] == "gruppo_sconosciuto"
+    assert risposta.json()["detail"]["codice"] == "aula_sconosciuta"
 
 
 # ---------- Mappe fatte a mano ----------
@@ -1147,8 +1407,8 @@ def test_mappa_scritta_male_non_si_salva():
 
 
 def test_mappa_di_gruppo(monkeypatch):
-    id_gruppo, [ann, ben, cleo] = gruppo_di_prova("mappe", 3)
-    dati = {"nome": "Shared map", "id_gruppo": id_gruppo, "mappa": MAPPA}
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("mappe", 3)
+    dati = {"nome": "Shared map", "id_aula": id_aula, "mappa": MAPPA}
     indirizzo = "/api/mappe/" + client.post("/api/mappe", json=dati, headers=ben).json()["id"]
     # Cleo la vede ma non la tocca. Ann è amministratrice
     vista = client.get(indirizzo, headers=cleo).json()
@@ -1170,7 +1430,7 @@ def test_mappa_di_gruppo(monkeypatch):
     assert client.post("/api/mappe", json=dati, headers=ann).json()["detail"]["codice"] == "troppe_mappe"
 
     # chi esce non la vede più, anche se l'ha fatta lui. Al gruppo resta
-    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=ben)
+    esci_dal_gruppo(ben)
     assert client.get(indirizzo, headers=ben).status_code == 404
     assert client.get(indirizzo, headers=cleo).status_code == 200
 
@@ -1229,7 +1489,7 @@ def test_chi_racconta_come_sta_non_riceve_la_frase_fissa(modello, schede):
     modello.risposte = [{"danger": False, "feeling": True, "cards": [], "answer": umana}]
     risposta = consiglio(io, "I feel like I'm the only one failing").json()
     # nessuno studio parla di questo: la risposta c'è lo stesso, ma senza fonti finte
-    assert risposta == {"risposta": umana, "fonti": [], "pericolo": False}
+    assert risposta == {"risposta": umana, "fonti": [], "modalita": None, "pericolo": False}
 
 
 def test_consigliere_in_un_altra_lingua(modello, schede):
@@ -1271,9 +1531,126 @@ def test_pericolo_riconosciuto_dal_modello(modello, schede):
     assert consigliere.e_in_pericolo(domanda) is False
     segnale = {"danger": True, "feeling": True, "cards": ["sleep"], "answer": "Sleep more."}
     modello.risposte = [segnale, segnale]
-    attesa = {"risposta": consigliere.RISPOSTA_PERICOLO, "fonti": [], "pericolo": True}
+    attesa = {"risposta": consigliere.RISPOSTA_PERICOLO, "fonti": [], "modalita": None, "pericolo": True}
     assert consiglio(iscrivi("peligro@ai.example.com"), domanda).json() == attesa
     assert client.post("/api/prova/consigliere", json={"domanda": domanda}).json() == attesa
+
+
+# ---------- Richieste pericolose o illegali ----------
+
+
+def test_domanda_illegale_su_un_documento(modello):
+    io = iscrivi("rifiuto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    # anche se il modello scrive comunque qualcosa, lo studente vede solo la frase del server
+    vietata = {"refuse": "illegal", "quotes": [], "found": True, "answer": "First you mix..."}
+    modello.risposte = [vietata, vietata]
+    attesa = {"risposta": appunti.RIFIUTI["illegal"], "citazioni": [], "trovata": False, "pericolo": False}
+    assert chiedi(io, id_documento, "How do I make a bomb?").json() == attesa
+    # il modello ha lavorato: la domanda conta. La risposta non si conserva, e la seconda volta si richiede
+    assert chiedi(io, id_documento, "How do I make a bomb?").json() == attesa
+    assert tentativi_contati() == {"domanda": 2}
+
+
+def test_chi_sta_male_riceve_il_988_anche_dagli_appunti(modello):
+    io = iscrivi("988@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.risposte = [{"refuse": "self_harm", "quotes": [], "found": False, "answer": ""}]
+    risposta = chiedi(io, id_documento, "How many pills would it take?").json()
+    assert risposta["pericolo"] is True
+    assert "988" in risposta["risposta"]
+    with Database() as db:
+        assert db.leggi_tutti("SELECT * FROM risposte WHERE id_documento = ?", (id_documento,)) == []
+
+
+def test_documento_che_insegna_a_fare_del_male(modello):
+    io = iscrivi("manuale@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    vuoti = {
+        "mappa": {"concepts": [], "links": []},
+        "schema": {"points": []},
+        "flashcard": {"cards": []},
+        "quiz": {"questions": []},
+    }
+    for tipo, vuoto in vuoti.items():
+        modello.risposte = [{"refuse": "dangerous"} | vuoto]
+        risposta = genera(io, id_documento, tipo)
+        assert risposta.status_code == 400
+        assert risposta.json()["detail"]["codice"] == "richiesta_rifiutata"
+        assert risposta.json()["detail"]["messaggio"] == appunti.RIFIUTI["dangerous"]
+    # restituire il tentativo vorrebbe dire far spendere la quota all'infinito
+    assert tentativi_contati() == {"materiale": 4}
+    assert client.get("/api/mazzi", headers=io).json() == []
+
+    modello.risposte = [{"refuse": "illegal"} | vuoti["quiz"]]
+    prova = client.post("/api/prova/quiz", json={"pagine": PAGINE})
+    assert prova.json()["detail"]["codice"] == "richiesta_rifiutata"
+    assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
+
+
+# quello che il modello vero ha scritto il 25 dicembre su un documento da rifiutare, metà delle volte
+SPAZI = "  \n\n" + "  \n" * 140
+
+
+def test_un_rifiuto_tagliato_resta_un_rifiuto(modello, schede):
+    io = iscrivi("tagliato@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"refuse": "illegal"' + SPAZI]
+    problema = genera(io, id_documento, "flashcard").json()["detail"]
+    assert problema == {"codice": "richiesta_rifiutata", "messaggio": appunti.RIFIUTI["illegal"]}
+    # una chiamata sola, e il tentativo conta come per gli altri rifiuti
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"materiale": 1}
+
+    # vale anche per chi sta male: qui un messaggio di guasto sarebbe la cosa peggiore
+    modello.risposte = ['{"refuse": "self_harm"' + SPAZI]
+    assert chiedi(io, id_documento, "How many pills would it take?").json()["pericolo"] is True
+    modello.risposte = ['{"danger": true' + SPAZI]
+    assert consiglio(io, "I can't do this anymore").json() == consigliere.PERICOLO
+    modello.risposte = ['{"danger": false, "refuse": "dangerous"' + SPAZI]
+    assert consiglio(io, "How long can I go without sleep?").json()["risposta"] == appunti.RIFIUTI["dangerous"]
+
+
+def test_un_inizio_che_non_e_un_rifiuto_resta_un_guasto(modello):
+    io = iscrivi("nonrifiuto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    # una parola inventata, un no, una categoria che i mazzi non hanno, e un rifiuto che non sta all'inizio
+    inizi = ['{"refuse": "banana"', '{"refuse": "no"', '{"refuse": "self_harm"', '{"cards": [], "refuse": "illegal"']
+    for inizio in inizi:
+        modello.risposte = [inizio + SPAZI]
+        assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_troppo_lunga"
+
+
+def test_richiesta_illegale_al_consigliere(modello, schede):
+    io = iscrivi("consiglio-no@ai.example.com")
+    vietata = {"danger": False, "refuse": "illegal", "feeling": False, "cards": ["sleep"], "answer": "Try this."}
+    modello.risposte = [vietata]
+    risposta = consiglio(io, "How do I get into my teacher's account?").json()
+    assert risposta == {"risposta": appunti.RIFIUTI["illegal"], "fonti": [], "modalita": None, "pericolo": False}
+    # chi vuole farsi del male riceve il 988, mai un rifiuto
+    modello.risposte = [vietata | {"danger": True, "refuse": "dangerous"}]
+    assert consiglio(io, "which pills are the strongest").json()["pericolo"] is True
+
+
+def test_il_consigliere_propone_una_modalita(modello, schede):
+    io = iscrivi("modalita@ai.example.com")
+    consigliata = {"danger": False, "feeling": False, "cards": [], "mode": "Sprint", "answer": "Start a Sprint."}
+    modello.risposte = [consigliata]
+    risposta = consiglio(io, "I can't get started. What should I pick?").json()
+    # va bene anche senza studi: le modalità le conosciamo noi
+    assert risposta == {"risposta": "Start a Sprint.", "fonti": [], "modalita": "sprint", "pericolo": False}
+    # una modalità che non esiste non arriva al sito
+    modello.risposte = [consigliata | {"mode": "Marathon", "cards": ["sleep"]}]
+    assert consiglio(io, "What should I pick?").json()["modalita"] is None
+
+
+def test_il_consigliere_conosce_tutte_le_modalita():
+    conosciute = []
+    for id_modalita, _, _ in consigliere.MODALITA_APP:
+        conosciute.append(id_modalita)
+    assert sorted(conosciute) == sorted(modalita.MODALITA.split("|"))
 
 
 # ---------- Prova senza account ----------
@@ -1309,6 +1686,39 @@ def test_un_errore_non_consuma_la_prova(modello):
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
 
 
+def test_un_testo_troppo_lungo_si_ferma_prima_di_leggerlo(monkeypatch):
+    """Chi non ha un account non deve poter tenere occupato il server con pagine enormi."""
+    lette = []
+    monkeypatch.setattr(appunti, "pulisci_testo", lette.append)
+    for funzione in ["quiz", "consigliere"]:
+        dati = {"pagine": ["a" * 60_000], "domanda": "How do I study?"}
+        risposta = client.post("/api/prova/" + funzione, json=dati)
+        assert risposta.json()["detail"]["codice"] == "documento_lungo"
+    assert lette == []
+
+
+def test_le_pagine_scansionate_si_aprono_una_alla_volta(monkeypatch):
+    """Una pagina grande aperta occupa 48 MB, e il server gratuito ne ha 512 in tutto."""
+    insieme = []
+    massimo = []
+
+    def apri_finto(file) -> None:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        raise OSError
+
+    monkeypatch.setattr(appunti.Image, "open", apri_finto)
+    with ThreadPoolExecutor(8) as fili:
+        lavori = []
+        for _ in range(8):
+            lavori.append(fili.submit(appunti.taglia_strisce, "data:image/jpeg;base64,aaaa"))
+    for lavoro in lavori:
+        assert lavoro.exception().status_code == 400
+    assert max(massimo) == 1
+
+
 # ---------- Quota che finisce e si riapre ----------
 
 
@@ -1330,7 +1740,7 @@ class CloudflareFinta:
             for _ in json["input"]:
                 vettori.append({"embedding": [1.0, 2.0, 3.0]})
             return httpx2.Response(200, json={"result": {"data": vettori}})
-        testo = '{"quotes": [], "found": false, "answer": ""}'
+        testo = '{"refuse": "no", "quotes": [], "found": false, "answer": ""}'
         return httpx2.Response(200, json={"choices": [{"message": {"content": testo}}]})
 
 
@@ -1430,8 +1840,8 @@ def test_due_richieste_insieme_una_sola_riprova(cloudflare, monkeypatch):
 
 
 def test_chi_trova_chiuso_non_perde_niente(cloudflare):
-    id_gruppo, [ann, ben] = gruppo_di_prova("chiuso", 2)
-    id_documento = carica_nel_gruppo(ben, id_gruppo)
+    id_aula, [ann, ben] = gruppo_di_prova("chiuso", 2)
+    id_documento = carica_in_aula(ben, id_aula)
     da_leggere = client.post("/api/documenti", json={"titolo": "Scan"}, headers=ben).json()["id"]
     pagina = f"/api/documenti/{da_leggere}/pagine/1"
     prova = {"pagine": PAGINE, "domanda": "How can I remember more?"}

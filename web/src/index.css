@@ -386,41 +386,114 @@ img {
   background: var(--parete);
   overflow: clip; /* con hidden i pezzi "sticky" non resterebbero in vista */
 }
-:is(.scena, .stanza)[data-luogo='lofi'] {
+:is(.scena, .stanza, .veduta)[data-luogo='lofi'] {
   --parete: #5e2b38;
   --ripiano: #a2562c;
   --fronte: #6a3018;
   --scritta: #ffefd6;
 }
-:is(.scena, .stanza)[data-luogo='gaming'] {
+:is(.scena, .stanza, .veduta)[data-luogo='gaming'] {
   --parete: #18123e;
   --ripiano: #8be3ff;
   --fronte: #211d4e;
   --scritta: #f6eeff;
 }
-:is(.scena, .stanza)[data-luogo='colosseo'] {
+:is(.scena, .stanza, .veduta)[data-luogo='colosseo'] {
   --parete: #f0cda0;
   --ripiano: #f7dcb0;
   --fronte: #e2ae6c;
   --scritta: #1d2b33;
 }
-:is(.scena, .stanza)[data-luogo='parigi'] {
+:is(.scena, .stanza, .veduta)[data-luogo='parigi'] {
   --parete: #a8ba84;
   --ripiano: #f0dcb4;
   --fronte: #d9b984;
   --scritta: #1d2b33;
 }
-:is(.scena, .stanza)[data-luogo='spagna'] {
+:is(.scena, .stanza, .veduta)[data-luogo='spagna'] {
   --parete: #eed6b0;
   --ripiano: #fbecd0;
   --fronte: #e3c48f;
   --scritta: #1d2b33;
 }
-:is(.scena, .stanza)[data-luogo='washington'] {
+:is(.scena, .stanza, .veduta)[data-luogo='washington'] {
   --parete: #bcd4e2;
   --ripiano: #fdfaf0;
   --fronte: #ddd6c2;
   --scritta: #1d2b33;
+}
+
+/* i posti del palazzo, per tutte le pagine che non sono una lezione */
+.scena[data-luogo='rooms'] {
+  --parete: #7c3b2c;
+  --ripiano: #e8cfa4;
+  --fronte: #5c2a20;
+  --scritta: #fff1d8;
+}
+.scena[data-luogo='aula'] {
+  --parete: #5b3f50;
+  --ripiano: #b5793f;
+  --fronte: #6a4124;
+  --scritta: #fff1d8;
+}
+.scena[data-luogo='friends'] {
+  --parete: #866a5c;
+  --ripiano: #d6bda6;
+  --fronte: #6d5347;
+  --scritta: #fff4df;
+}
+.scena[data-luogo='groups'] {
+  --parete: #43365f;
+  --ripiano: #c58a57;
+  --fronte: #38294f;
+  --scritta: #f8ecff;
+}
+.scena[data-luogo='shop'] {
+  --parete: #2f5a4a;
+  --ripiano: #c98a4b;
+  --fronte: #6a4124;
+  --scritta: #fff1d8;
+}
+.scena[data-luogo='profile'] {
+  --parete: #b3946b;
+  --ripiano: #a06c45;
+  --fronte: #6f4529;
+  --scritta: #fff1d8;
+}
+.scena[data-luogo='fishing'] {
+  --parete: #35607a;
+  --ripiano: #a0653a;
+  --fronte: #5b3820;
+  --scritta: #f0f8ff;
+}
+/* il palazzo si vede in alto; più giù, dove stanno persone e testi, lo copre il colore della parete */
+.scena:has(> .velo),
+.casa {
+  background: none;
+}
+.velo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(
+    transparent calc(var(--foto-fino-a) * 0.53),
+    var(--parete) calc(var(--foto-fino-a) * 0.93)
+  );
+}
+
+/* Friends, Groups e il gruppo: finita l'ultima fila il ripiano si ferma, e sotto la scena continua: i gradini, il tetto */
+.scena:has(> .mensola) > .velo {
+  bottom: auto;
+  height: calc(var(--foto-fino-a) + 4rem); /* più giù la copre il ripiano */
+}
+.velo ~ .mensola {
+  flex: none;
+  padding-bottom: 1rem;
+  margin-bottom: 2rem;
+}
+.velo ~ .mensola::before {
+  border-bottom: 3px solid rgb(0 0 0 / 0.3);
+  box-shadow: 0 0.6rem 1.2rem rgb(0 0 0 / 0.35);
 }
 
 /* La foto del luogo: nitida in alto, sfocata e poi coperta dalla parete dove stanno le persone */
@@ -634,6 +707,12 @@ img {
   transition: transform 0.18s;
   transform-origin: bottom;
 }
+.posto.seduto .ritratto {
+  margin-bottom: calc(var(--asse) * -1); /* seduto sul bordo, con i piedi davanti all'asse */
+}
+.posto.seduto .bandierina {
+  bottom: calc(var(--alta) * 0.8);
+}
 .posto:has(.apri:hover) .ritratto {
   transform: scale(1.05) rotate(-1.5deg);
 }
@@ -726,6 +805,18 @@ img {
 .rarita[data-rarita='leggendario'] {
   color: var(--inchiostro);
 }
+[data-rarita='segreto'] {
+  --colore-rarita: #17132e;
+}
+.rarita[data-rarita='segreto'] i:nth-child(odd) {
+  background: #8fe3ff;
+}
+.rarita[data-rarita='segreto'] i:nth-child(even) {
+  background: #ff9ecb;
+}
+[data-rarita='compleanno'] {
+  --colore-rarita: #a83a68;
+}
 
 /* ---------- Il palco: i personaggi in 3D su un ripiano a sinistra, un cartellino a destra ---------- */
 
@@ -751,6 +842,24 @@ img {
   top: 8rem;
   width: calc(100% - 28rem - max(2rem, (100% - 78rem) / 2) - 2rem);
   height: calc(var(--ripiano-a) - 8rem + 0.7rem);
+}
+/* l'immagine ferma di una scena 3D: si vede finché la scena non è disegnata, e resta se non arriva mai */
+.ferma {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom; /* come Inquadra in Scene3D.tsx: i piedi sempre in basso */
+}
+:has(> .arrivata) > .ferma {
+  visibility: hidden;
+}
+/* se il 3D non c'è, al posto del proprio personaggio la sua foto o l'iniziale */
+:is(.personaggi, .specchio) > .ritratto {
+  position: absolute;
+  inset: auto 0 1rem;
+  margin: 0 auto;
 }
 @media (max-width: 56rem) {
   .palco {
@@ -905,13 +1014,14 @@ img {
     box-shadow: 0 -0.25rem 0 rgb(0 0 0 / 0.25);
   }
   .navigazione a {
-    flex: 1;
+    flex: 1 1 auto; /* "Study Rooms" ha bisogno di più posto degli altri */
     flex-direction: column;
     justify-content: center;
     gap: 0;
     min-height: 3.2rem;
     padding: 0 0.3rem;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
   }
   .panorama {
     height: max(24rem, var(--foto-fino-a));
@@ -922,6 +1032,9 @@ img {
   }
   .mensola::before {
     inset: calc(1.5rem + var(--figura)) 0 0;
+  }
+  .velo ~ .mensola {
+    margin-bottom: 6.5rem; /* lì c'è la navigazione */
   }
   /* Accept e Decline uno sopra l'altro */
   .mensola:has(.bandierina) {

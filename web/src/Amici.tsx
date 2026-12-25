@@ -9,14 +9,15 @@ import {
   leggiAmici,
   leggiRichiesteAmicizia,
   proponiObiettivo,
-  segnalaAmico,
   togliAmico,
   togliProposta,
 } from './api.ts'
 import type { Amico, PersonaVicina, Presenza } from './api.ts'
 import { Codice, Fiamma, Finestra, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
+import { indirizzoAula } from './aule.ts'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { useStrada } from './strada.ts'
@@ -98,7 +99,7 @@ export default function Amici() {
   const posti = ricevute.length + (amici ?? []).length + inviate.length + 1
 
   return (
-    <Scena luogo="salotto" titolo="Friends" posti={posti}>
+    <Scena luogo="friends" titolo="Friends" posti={posti}>
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}
@@ -110,7 +111,7 @@ export default function Amici() {
           <li className="posto" key={persona.id}>
             <div className="figura">
               <span className="bandierina">Wants to be friends</span>
-              <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
+              <RitrattoVivo avatar={persona.avatar} nome={persona.soprannome} />
             </div>
             <div className="etichetta">
               <strong className="nome">{persona.soprannome}</strong>
@@ -127,12 +128,19 @@ export default function Amici() {
         ))}
 
         {(amici ?? []).map((amico) => (
-          <li className={'posto ' + amico.presenza.stato} key={amico.id}>
+          <li className={'posto seduto ' + amico.presenza.stato} key={amico.id}>
             <div className="figura">
-              {amico.proposta !== null && !amico.proposta.mia && (
+              {amico.compleanno_oggi && <span className="bandierina">It's my birthday!</span>}
+              {!amico.compleanno_oggi && amico.proposta !== null && !amico.proposta.mia && (
                 <span className="bandierina">Set your days</span>
               )}
-              <Ritratto soggetto={{ avatar: amico.avatar }} nome={amico.soprannome} />
+              <RitrattoVivo
+                avatar={amico.avatar}
+                nome={amico.soprannome}
+                seduto
+                dorme={amico.presenza.stato === 'offline'}
+                attesa={amico.presenza.stato === 'studying' ? 'scrivere' : undefined}
+              />
               <Fiamma streak={amico.streak_insieme} settimana={amico.settimana_insieme} />
             </div>
             <div className="etichetta">
@@ -259,7 +267,7 @@ function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => 
 
 // ---------- Un amico da vicino ----------
 
-type Pericolo = 'togli' | 'blocca' | 'segnala'
+type Pericolo = 'togli' | 'blocca'
 
 function FinestraAmico(props: {
   amico: Amico
@@ -273,15 +281,14 @@ function FinestraAmico(props: {
   const [chiamo, setChiamo] = useState(false)
   const [giorni, setGiorni] = useState(String(amico.settimana_insieme.obiettivo_prossimo))
   const [pericolo, setPericolo] = useState<Pericolo | null>(null)
-  const [motivo, setMotivo] = useState('')
-  const [segnalato, setSegnalato] = useState(false)
   const [errore, setErrore] = useState('')
 
   async function chiama() {
     setChiamo(true)
     setErrore('')
     try {
-      await apri({ nome: utente.soprannome + "'s room", modalita: 'libera', luogo: 'salotto' }, [amico.id])
+      const nome = utente.soprannome + ' and ' + amico.soprannome
+      await apri({ id_aula: amico.id_aula, nome, modalita: 'libera' }, [amico.id])
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
       setChiamo(false)
@@ -301,12 +308,6 @@ function FinestraAmico(props: {
     evento.preventDefault()
     setErrore('')
     try {
-      if (pericolo === 'segnala') {
-        await segnalaAmico(amico.id, motivo)
-        setSegnalato(true)
-        setPericolo(null)
-        return
-      }
       if (pericolo === 'togli') {
         await togliAmico(amico.id)
       } else {
@@ -350,6 +351,9 @@ function FinestraAmico(props: {
           <button className={stanza ? 'bottone chiaro' : 'bottone sole'} disabled={chiamo} onClick={chiama}>
             Call {amico.soprannome}
           </button>
+          <Link className="link" to={indirizzoAula(amico.id_aula)}>
+            Go to your room
+          </Link>
         </div>
         {amico.presenza.stato === 'offline' && (
           <small>{amico.soprannome} is offline: the call rings only while Besidely is open.</small>
@@ -412,7 +416,6 @@ function FinestraAmico(props: {
           {errore}
         </p>
       )}
-      {segnalato && <p role="status">Thanks, we got your report.</p>}
 
       {pericolo === null && (
         <div className="fila pericoli">
@@ -421,9 +424,6 @@ function FinestraAmico(props: {
           </button>
           <button className="link" onClick={() => setPericolo('blocca')}>
             Block
-          </button>
-          <button className="link" onClick={() => setPericolo('segnala')}>
-            Report
           </button>
         </div>
       )}
@@ -436,24 +436,8 @@ function FinestraAmico(props: {
               tell them.
             </p>
           )}
-          {pericolo === 'segnala' && (
-            <label className="campo">
-              <span>What happened?</span>
-              <textarea
-                required
-                rows={3}
-                maxLength={500}
-                value={motivo}
-                onChange={(evento) => setMotivo(evento.target.value)}
-              />
-            </label>
-          )}
           <div className="fila">
-            <button className="bottone rosso">
-              {pericolo === 'togli' && 'Remove friend'}
-              {pericolo === 'blocca' && 'Block'}
-              {pericolo === 'segnala' && 'Send report'}
-            </button>
+            <button className="bottone rosso">{pericolo === 'togli' ? 'Remove friend' : 'Block'}</button>
             <button type="button" className="bottone chiaro" onClick={() => setPericolo(null)}>
               Cancel
             </button>

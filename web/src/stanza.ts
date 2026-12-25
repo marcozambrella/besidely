@@ -638,14 +638,12 @@ function chiCondivide(stato: StatoStanza): string | null {
 // ---------- Tempo di studio ----------
 
 /** Conta lo studio di chi è nella stanza: comincia col timer, manda il battito, alla fine riscuote le monete. */
-export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) {
+export function useSessione(stanza: StanzaAperta, idCorso?: string) {
   const [minuti, setMinuti] = useState(0) // di questa sessione
   const [minutiOggi, setMinutiOggi] = useState<number | null>(null) // null = il server non l'ha ancora detto
   const [esito, setEsito] = useState<EsitoSessione | null>(null)
   const [aspettato, setAspettato] = useState(false)
   const idSessione = useRef<string | null>(null)
-  const haSpiegato = useRef(false)
-  const giuste = useRef(0)
 
   const stato = stanza.stato
   const fase = stato === null ? 'attesa' : stato.timer.fase
@@ -701,38 +699,22 @@ export function useSessione(stanza: StanzaAperta, io: string, idCorso?: string) 
     }
   }, [finita])
 
-  let risposteGiuste = 0
-  if (stato !== null && 'giuste' in stato.gioco) {
-    risposteGiuste = stato.gioco.giuste[io] ?? 0
-  }
-  useEffect(() => {
-    giuste.current = risposteGiuste
-  }, [risposteGiuste])
-  const spiegoIo = stato !== null && 'chi' in stato.gioco && stato.gioco.chi === io
-  useEffect(() => {
-    if (spiegoIo) {
-      haSpiegato.current = true
-    }
-  }, [spiegoIo])
-
   /** Chiude la sessione e restituisce il riepilogo, anche prima della fine se si esce. Lancia ErroreServer. */
-  async function concludi(nota = '') {
+  async function concludi() {
     const id = idSessione.current
     if (id === null) {
       return null
     }
     idSessione.current = null // subito: se intanto ne comincia un'altra, i battiti non devono finire in questa
-    const fine = { nota, risposte_giuste: giuste.current, ha_spiegato: haSpiegato.current }
     let riepilogo
     try {
-      riepilogo = await finisciSessione(id, fine)
+      riepilogo = await finisciSessione(id)
     } catch (guasto) {
       if (idSessione.current === null) {
         idSessione.current = id // si può riprovare
       }
       throw guasto
     }
-    haSpiegato.current = false
     if (idSessione.current === null) {
       setEsito(riepilogo)
     }

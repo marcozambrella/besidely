@@ -15,15 +15,15 @@ import bpy
 from mathutils import Vector
 
 import prepara_luogo
-from crea_luoghi import (TRAMONTO, fila_di_libri, lastra, letto, metti, mondo, scatola, stendi_in_altezza,
-                         tappeto_tondo, tinta_sfumata)
-from crea_modelli import (aggiungi_alla_scena, aggiungi_luce, ciambella, colore_lineare, crea_oggetto, ellissoide,
+from crea_luoghi import (TRAMONTO, costruisci, fiamma, fila_di_libri, lastra, letto, metti, mondo, scatola,
+                         stendi_in_altezza, tappeto_tondo, tinta_sfumata)
+from crea_modelli import (aggiungi_alla_scena, aggiungi_luce, ciambella, colore_lineare, ellissoide,
                           svuota_scena, tornio, tubo)
 from crea_oggetti import colora, disco, gira, materiali, porta
 
-MATTONE = "#A4523A"
-MATTONI_DIVERSI = ["#B4604A", "#94452F", "#AE5B3C", "#8C3F2C"]
-MATTONE_SCURO = "#7A3A2A"
+MATTONE = "#B4705A"
+MATTONI_DIVERSI = ["#C47F69", "#A5614D", "#BF7860", "#9C5A48"]
+MATTONE_SCURO = "#8A5041"
 PIETRA = "#E2C9A2"
 PIETRA_SCURA = "#B79A86"
 FERRO = "#352C3A"
@@ -77,9 +77,13 @@ def lampada_vera(x, y, z, potenza, colore="#FFC47A", raggio=0.25):
 def mattoni_sparsi(x1, x2, z1, z2, quanti):
     """Qualche mattone di un altro rosso che sporge appena dalla facciata."""
     pezzi = []
+    messi = set()    # due mattoni nello stesso punto si farebbero ombra a vicenda
     for _ in range(quanti):
         x = round(dadi.uniform(x1 + 0.3, x2 - 0.3) / 0.36) * 0.36
         z = round(dadi.uniform(z1 + 0.1, z2 - 0.1) / 0.16) * 0.16
+        if (x, z) in messi:
+            continue
+        messi.add((x, z))
         pezzi.append(tra(x - 0.165, x + 0.165, -0.018, 0.01, z - 0.065, z + 0.065, dadi.choice(MATTONI_DIVERSI)))
     return pezzi
 
@@ -126,8 +130,8 @@ def strada():
     pezzi = [
         tra(-26, 26, -22, -6.3, -0.4, -0.18, asfalto),
         tra(-26, 26, -60, -22, -0.4, -0.18, asfalto),
-        tra(-17, 27, -6.0, 11, -0.4, -0.02, terra),
-        tra(-26, 27, 11, 48, -0.4, -0.02, terra),
+        tra(-17, 26, -6.0, 11, -0.4, -0.02, terra),
+        tra(-26, 26, 11, 48, -0.4, -0.02, terra),
         tra(-26, 26, -6.3, -6.0, -0.4, 0.0, "#C9B9B4"),
         tra(-26, -17, -6.0, 11, -0.4, -0.02, terra),
     ]
@@ -146,9 +150,9 @@ def strada():
             y = -6 + 2 * riga
             colore = dadi.choice(["#A89BA6", "#A294A0", "#AFA1A9"])
             pezzi.append(tra(x + 0.02, x + 1.98, y + 0.02, y + 1.98, -0.05, 0.0, colore))
-    crea_oggetto("strada", pezzi)
-    crea_oggetto("alberi", albero(-7.0, -4.9, 3.6, 1.35) + albero(9.4, -4.9, 3.9, 1.45) + albero(-16.4, -2.5, 4.4, 1.8))
-    crea_oggetto("lampioni", lampione(-5.9, -5.4) + lampione(1.9, -5.4) + lampione(10.2, -5.4))
+    costruisci("strada", pezzi)
+    costruisci("alberi", albero(-7.0, -4.9, 3.6, 1.35) + albero(9.4, -4.9, 3.9, 1.45) + albero(-16.4, -2.5, 4.4, 1.8))
+    costruisci("lampioni", lampione(-5.9, -5.4) + lampione(1.9, -5.4) + lampione(10.2, -5.4))
 
 
 def cielo_intorno():
@@ -156,16 +160,17 @@ def cielo_intorno():
     righe = 9
     vertici = []
     facce = []
-    for colonna in range(17):
-        giro = math.radians(-100 + 200 * colonna / 16)
-        for riga in range(righe):
-            vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), -6 + 78 * riga / (righe - 1)))
     for colonna in range(16):
         for riga in range(righe - 1):
-            a = colonna * righe + riga
-            facce.append((a, a + 1, a + righe + 1, a + righe))
+            # ogni riquadro ha i suoi quattro angoli: così resta girato verso l'interno (vedi costruisci)
+            inizio = len(vertici)
+            for avanti, su in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                giro = math.radians(-100 + 200 * (colonna + avanti) / 16)
+                alto = -6 + 78 * (riga + su) / (righe - 1)
+                vertici.append((95 * math.sin(giro), -30 + 95 * math.cos(giro), alto))
+            facce.append((inizio, inizio + 1, inizio + 2, inizio + 3))
     colori = ["#F6A97C", "#EE8F80", "#C96A93", "#8E4F9C", "#5B3D93", "#3B2F7E", "#2C2767", "#262259"]
-    cielo = crea_oggetto("cielo", [((vertici, facce), tinta_sfumata("cielo", colori))])
+    cielo = costruisci("cielo", [((vertici, facce), tinta_sfumata("cielo", colori))])
     stendi_in_altezza(cielo, 0, 62)
 
 
@@ -183,12 +188,13 @@ def citta():
                 vetro_z = dadi.uniform(1.5, alto - 1)
                 pezzi.append(tra(vetro_x - 0.25, vetro_x + 0.25, y - 0.05, y, vetro_z, vetro_z + 0.7, LUCE_CALDA, 0.9))
     luna = gira(disco(2.6, 0.1), x=90)
-    pezzi.append(colora(porta(luna, 27, 60, 37), "#FFF0CF", luce=0.95))
+    pezzi.append(colora(porta(luna, 27, 57, 37), "#FFF0CF", luce=0.95))
     for _ in range(70):
         x = dadi.uniform(-55, 55)
         z = dadi.uniform(27, 60)
-        pezzi.append(tra(x - 0.09, x + 0.09, 61, 61.1, z - 0.09, z + 0.09, "#FFF0CF", 0.9))
-    crea_oggetto("citta", pezzi)
+        y = -30 + math.sqrt(92 ** 2 - x ** 2)    # appena davanti al cielo, che è curvo
+        pezzi.append(tra(x - 0.09, x + 0.09, y, y + 0.1, z - 0.09, z + 0.09, "#FFF0CF", 0.9))
+    costruisci("citta", pezzi)
 
 
 # ------------------------------------------------------------------ la facciata
@@ -221,7 +227,7 @@ def muri():
     pezzi += mattoni_sparsi(-7.6, 7.6, 4.9, 15.2, 420)
     pezzi += mattoni_sparsi(-7.8, -3.5, 1.0, 4.3, 45)
     pezzi += mattoni_sparsi(-0.5, 2.5, 1.0, 4.3, 30)
-    crea_oggetto("muri", pezzi)
+    costruisci("muri", pezzi)
 
 
 def finestra_di_facciata(x, z, accesa):
@@ -232,16 +238,16 @@ def finestra_di_facciata(x, z, accesa):
         luce = 1.0
     bianco = "#F0E2CC"
     pezzi = [
-        tra(x - 0.62, x + 0.62, -0.03, 0.02, z + 0.1, z + 2.1, vetro, luce),
+        tra(x - 0.62, x + 0.62, -0.045, 0.02, z + 0.1, z + 2.1, vetro, luce),
         tra(x - 0.78, x + 0.78, -0.12, 0, z + 2.08, z + 2.32, PIETRA),
         tra(x - 0.82, x + 0.82, -0.22, 0, z - 0.08, z + 0.1, PIETRA),
-        tra(x - 0.035, x + 0.035, -0.07, 0, z + 0.1, z + 2.1, bianco),
-        tra(x - 0.62, x + 0.62, -0.07, 0, z + 1.08, z + 1.16, bianco),
+        tra(x - 0.035, x + 0.035, -0.08, 0, z + 0.1, z + 2.1, bianco),
+        tra(x - 0.62, x + 0.62, -0.08, 0, z + 1.08, z + 1.16, bianco),
     ]
     for lato in (-1, 1):
         pezzi.append(tra(x + lato * 0.66 - 0.07, x + lato * 0.66 + 0.07, -0.09, 0, z + 0.1, z + 2.1, bianco))
         if accesa:    # le tende
-            pezzi.append(tra(x + lato * 0.5 - 0.12, x + lato * 0.5 + 0.12, -0.045, 0, z + 0.1, z + 2.1, "#E79A5B", 0.8))
+            pezzi.append(tra(x + lato * 0.5 - 0.12, x + lato * 0.5 + 0.12, -0.06, 0, z + 0.1, z + 2.1, "#E79A5B", 0.8))
     return pezzi
 
 
@@ -312,9 +318,9 @@ def edera():
         su = dadi.random() ** 1.6
         z = 4.8 + 9.2 * su
         x = 7.95 - abs(dadi.gauss(0, 0.62 * (1.15 - su)))
-        foglia = ellissoide((x, -0.07 - dadi.uniform(0, 0.09), z), (0.15, 0.06, 0.17), 7, 5)
+        foglia = ellissoide((x, -0.07 - dadi.uniform(0, 0.09), z), (0.15, 0.06, 0.17), 6, 4)
         pezzi.append(colora(foglia, dadi.choice(VERDE_FOGLIA)))
-    crea_oggetto("edera", pezzi)
+    costruisci("edera", pezzi)
 
 
 # ------------------------------------------------------------------ portone e gradini (Friends, porta)
@@ -340,13 +346,13 @@ def gradini():
             y = -0.4 - 0.52 * numero
             cima = min(2.55, 2.55 - 0.32 * (-y - 1.2))
             pezzi.append(tra(x - 0.018, x + 0.018, y - 0.018, y + 0.018, 0.9, cima, FERRO))
-    crea_oggetto("gradini", pezzi)
+    costruisci("gradini", pezzi)
     vasi = []
     for x in (-4.78, 0.78):
         vasi += vaso_con_pianta(x, -3.9, 1.1, 0.24, "#C9705A")
     for x in (-4.15, 0.15):
         vasi += vaso_con_pianta(x, -0.45, 1.5, 0.27, "#4C7A8C")
-    crea_oggetto("vasi", vasi)
+    costruisci("vasi", vasi)
 
 
 def portone():
@@ -365,7 +371,7 @@ def portone():
         cornice.append(tra(x - 0.05, x + 0.05, -0.16, 0, 3.25, 3.33, FERRO))
         cornice.append(colora(ellissoide((x, -0.24, 3.42), (0.12, 0.12, 0.16), 14, 9), "#FFE3AE", luce=1.0))
         lampada_vera(x, -0.45, 3.4, 22, raggio=0.12)
-    crea_oggetto("cornice", cornice)
+    costruisci("cornice", cornice)
     # disegnato chiuso, nel suo posto: il sito lo gira attorno al cardine di sinistra
     battente = [morbida(-2.79, -1.21, -0.12, -0.04, 1.51, 3.48, "#2F6166", tondo=0.03)]
     for basso, alto in ((1.7, 2.35), (2.5, 3.3)):
@@ -379,11 +385,11 @@ def portone():
 # ------------------------------------------------------------------ la bottega (Shop)
 
 def bottega():
-    parete = "#3F7A63"
+    parete = "#5E9A82"
     pezzi = [
         tra(2.6, 7.6, 4.3, 4.5, 0.1, 4.0, parete),
-        tra(2.55, 2.62, 0, 4.4, 0.1, 4.0, parete),
-        tra(7.58, 7.65, 0, 4.4, 0.1, 4.0, parete),
+        tra(2.55, 2.62, 0.03, 4.4, 0.1, 4.0, parete),
+        tra(7.58, 7.65, 0.03, 4.4, 0.1, 4.0, parete),
         tra(2.6, 7.6, 0, 4.4, 3.95, 4.05, "#EBD9B8"),
         tra(2.6, 7.6, 0, 4.4, 0, 0.09, "#6E4A35"),
         tra(2.45, 7.75, -0.12, 0.05, 4.0, 4.42, "#2F5F4E"),    # la fascia dell'insegna
@@ -395,7 +401,7 @@ def bottega():
                 x = 2.6 + 0.5 * colonna
                 y = 0.49 * riga
                 pezzi.append(tra(x, x + 0.5, y, y + 0.49, 0.09, 0.1, "#E8D3AE"))
-    crea_oggetto("bottega", pezzi)
+    costruisci("bottega", pezzi)
     scaffali()
     bancone()
     tenda_a_strisce()
@@ -406,14 +412,14 @@ def bottega():
             colora(porta(paralume, x, 2, 3.2), "#E2574C"),
             colora(ellissoide((x, 2, 3.17), (0.09, 0.09, 0.09), 12, 8), "#FFE7B8", luce=1.0),
         ]
-        crea_oggetto("lampadario", lampadario)
-        lampada_vera(x, 1.9, 2.95, 26, raggio=0.15)
+        costruisci("lampadario", lampadario)
+        lampada_vera(x, 1.7, 2.95, 55, "#FFD6A0", 0.2)
     insegna = [
         tra(7.75, 7.83, -1.05, 0, 3.98, 4.06, FERRO),
         colora(porta(gira(disco(0.42, 0.08), y=90), 7.75, -0.72, 3.45), "#FDC84B"),
         colora(porta(gira(disco(0.34, 0.03), y=90), 7.725, -0.72, 3.45), "#E2574C"),
     ]
-    crea_oggetto("insegna", insegna)
+    costruisci("insegna", insegna)
 
 
 COLORI_BOTTEGA = ["#E2574C", "#FDC84B", "#4C93CC", "#F3E7D3", "#5FB58C", "#E08A4B", "#9A6BB0", "#F2A7B5"]
@@ -453,7 +459,7 @@ def scaffali():
             largo = dadi.uniform(0.18, 0.36)
             pezzi += cosa_da_scaffale(x, z, largo, dadi.uniform(0.25, 0.62))
             x += largo + dadi.uniform(0.03, 0.1)
-    crea_oggetto("scaffali", pezzi)
+    costruisci("scaffali", pezzi)
 
 
 def bancone():
@@ -470,7 +476,8 @@ def bancone():
         pezzi.append(morbida(x, x + 0.46, 1.51, 1.56, 0.25, 0.88, "#C98A4B", tondo=0.06))
     for riga in range(3):
         for colonna in range(4):
-            tasto = ellissoide((3.22 + 0.12 * colonna, 1.68 + 0.05 * riga, 1.37 + 0.03 * riga), (0.035, 0.03, 0.02), 8, 5)
+            centro = (3.22 + 0.12 * colonna, 1.68 + 0.05 * riga, 1.37 + 0.03 * riga)
+            tasto = ellissoide(centro, (0.035, 0.03, 0.02), 8, 5)
             pezzi.append(colora(tasto, "#FFF3DC"))
     caramelle = tornio([(0, 0.34), (0.12, 0.33), (0.16, 0.24), (0.16, 0.03), (0, 0)], 16, 1, quadrato=2)
     pezzi.append(colora(porta(caramelle, 4.5, 1.85, 1.12), "#F2A7B5"))
@@ -482,7 +489,7 @@ def bancone():
             giro = math.radians(60 * numero)
             palla = ellissoide((x + 0.15 * math.cos(giro), y + 0.15 * math.sin(giro), 0.56), (0.11, 0.11, 0.11), 10, 7)
             pezzi.append(colora(palla, dadi.choice([colore, "#E2574C", "#4C93CC"])))
-    crea_oggetto("bancone", pezzi)
+    costruisci("bancone", pezzi)
 
 
 def tenda_a_strisce():
@@ -505,7 +512,7 @@ def tenda_a_strisce():
             facce.append((lato, lato + 1, lato + 3, lato + 2))
         pezzi.append(colora((vertici, facce), colore))
         pezzi.append(colora(porta(gira(disco(larga / 2, 0.03), x=90), x + larga / 2, -1.44, 3.46), colore))
-    crea_oggetto("tenda", pezzi)
+    costruisci("tenda", pezzi)
 
 
 # ------------------------------------------------------------------ il tetto (Groups)
@@ -528,10 +535,10 @@ def tenda_da_campo(x, y, colore, colore_bandiera):
         giro = math.radians(gradi)
         lembo = [(0, 0, alto * 0.98), (raggio * 1.02 * math.cos(giro), raggio * 1.02 * math.sin(giro), 0.03)]
         pezzi.append(colora(tubo(lembo, [0.04, 0.09], 8, 1), colore))
-    pezzi.append(colora(ellissoide((0, 0.15, 0.55), (0.6, 0.45, 0.5), 12, 8), "#FFD79A", luce=0.75))
+    pezzi.append(colora(ellissoide((0, 0.35, 0.2), (0.5, 0.4, 0.62), 14, 9), "#F2A04E", luce=0.85))
     pezzi.append(colora(tubo([(0, 0, alto - 0.05), (0, 0, alto + 0.75)], [0.03, 0.02], 8, 1), LEGNO))
     bandiera = [(0.02, 0, alto + 0.72), (0.62, 0, alto + 0.55), (0.02, 0, alto + 0.36)]
-    pezzi.append(colora((bandiera, [(0, 1, 2)]), colore_bandiera))
+    pezzi.append(colora((bandiera, [(0, 2, 1)]), colore_bandiera))
     metti(pezzi, x, y, TETTO + 0.09)
     lampada_vera(x, y - 0.9, TETTO + 0.7, 9, raggio=0.2)
 
@@ -551,7 +558,7 @@ def tetto():
             y = 1.0 + 1.5 * riga
             colore = dadi.choice(["#A5744A", "#9A6A43", "#AF7D51"])
             pezzi.append(tra(x, x + 1.06, y, y + 1.47, TETTO + 0.04, TETTO + 0.09, colore))
-    crea_oggetto("tetto", pezzi)
+    costruisci("tetto", pezzi)
     tenda_da_campo(-5.4, 6.3, "#E2A33A", "#C8553D")
     tenda_da_campo(-1.8, 6.3, "#C8553D", "#FDC84B")
     tenda_da_campo(1.8, 6.3, "#3F7A8C", "#F3E7D3")
@@ -559,10 +566,12 @@ def tetto():
     conca = tornio([(0, 0.3), (0.42, 0.42), (0.5, 0.38), (0.3, 0.08), (0, 0.04)], 20, 2, quadrato=2)
     braciere = [
         colora(porta(conca, 0, 3.0, TETTO + 0.12), FERRO),
-        colora(ellissoide((0, 3.0, TETTO + 0.52), (0.26, 0.26, 0.2), 12, 8), "#FF9A3D", luce=1.0),
-        colora(ellissoide((0.05, 3.0, TETTO + 0.72), (0.13, 0.13, 0.26), 12, 8), "#FFD36B", luce=1.0),
+        colora(porta(fiamma(0.2, 0.75), -0.16, 3.1, TETTO + 0.4), "#F2803A", luce=1.0),
+        colora(porta(fiamma(0.2, 0.62), 0.2, 3.1, TETTO + 0.4), "#F2803A", luce=1.0),
+        colora(porta(fiamma(0.22, 0.95), 0.03, 3.0, TETTO + 0.4), "#F79A3C", luce=1.0),
+        colora(porta(fiamma(0.13, 0.5), 0.0, 2.9, TETTO + 0.4), "#FFD76A", luce=1.0),
     ]
-    crea_oggetto("braciere", braciere)
+    costruisci("braciere", braciere)
     lampada_vera(0, 2.9, TETTO + 1.0, 60, "#FFA04D", 0.3)
     serbatoio(-6.3, 8.6)
     camino = [
@@ -570,7 +579,7 @@ def tetto():
         tra(5.5, 6.9, 8.5, 9.7, TETTO + 1.7, TETTO + 1.88, PIETRA),
         colora(porta(disco(0.2, 0.4), 6.2, 9.1, TETTO + 1.88), "#C9705A"),
     ]
-    crea_oggetto("camino", camino)
+    costruisci("camino", camino)
     fili_di_lampadine()
 
 
@@ -587,27 +596,27 @@ def serbatoio(x, y):
         pezzi.append(colora(porta(ciambella((0, 0, 0), 1.17, 1.17, 0.03, 24, 6), x, y, TETTO + 1.78 + alto), FERRO))
     cappello = tornio([(0, 1.0), (0.05, 0.98), (1.35, 0.02), (1.3, -0.04), (0, 0)], 24, 1, quadrato=2)
     pezzi.append(colora(porta(cappello, x, y, TETTO + 3.8), "#5B4A5E"))
-    crea_oggetto("serbatoio", pezzi)
+    costruisci("serbatoio", pezzi)
 
 
 def fili_di_lampadine():
     """I fili tesi sopra le tende. Stanno in un gruppo, così il sito può accenderli."""
     pali = []
-    for x in (-7.9, 0.0, 7.9):
+    for x in (-7.9, -2.9, 2.9, 7.9):    # nessuno in mezzo: lì la pagina ha il titolo
         pali.append(colora(tubo([(x, 4.6, TETTO), (x, 4.6, TETTO + 3.5)], [0.05, 0.04], 8, 1), FERRO))
-    crea_oggetto("pali", pali)
+    costruisci("pali", pali)
     pezzi = []
-    for da, a in ((-7.9, 0.0), (0.0, 7.9)):
+    for da, a in ((-7.9, -2.9), (-2.9, 2.9), (2.9, 7.9)):
         filo = []
-        passi = 13
+        passi = 9
         for numero in range(passi):
             quota = numero / (passi - 1)
-            calo = 0.75 * (1 - (2 * quota - 1) ** 2)
+            calo = 0.55 * (1 - (2 * quota - 1) ** 2)
             filo.append((da + (a - da) * quota, 4.6, TETTO + 3.45 - calo))
         pezzi.append(colora(tubo(filo, [0.015] * passi, 6, 1), FERRO))
         for x, y, z in filo[1:-1]:
             pezzi.append(colora(ellissoide((x, y, z - 0.11), (0.07, 0.07, 0.09), 10, 7), "#FFE3AE", luce=1.0))
-        aggiungi_luce("fili", ((da + a) / 2, 4.3, TETTO + 3.0), 60, 5.0, "#FFC37A", ((da + a) / 2, 4.6, 0))
+        aggiungi_luce("fili", ((da + a) / 2, 4.3, TETTO + 3.0), 45, 4.0, "#FFC37A", ((da + a) / 2, 4.6, 0))
     metti(pezzi, 0, 0, gruppo=LAMPADINE)
 
 
@@ -618,8 +627,8 @@ def stanza_aperta(z1, z2, pareti, assi, zoccolo):
     x1, x2, fondo = -13.8, -8.5, 5.2
     pezzi = [
         tra(x1, x2, fondo, fondo + 0.2, z1, z2, pareti),
-        tra(x1 - 0.05, x1 + 0.03, 0, fondo, z1, z2, pareti),
-        tra(x2 - 0.03, x2 + 0.05, 0, fondo, z1, z2, pareti),
+        tra(x1 - 0.05, x1 + 0.03, 0.03, fondo, z1, z2, pareti),
+        tra(x2 - 0.03, x2 + 0.05, 0.03, fondo, z1, z2, pareti),
         tra(x1, x2, 0, fondo, z1 - 0.1, z1 - 0.02, "#5A3825"),
         tra(x1, x2, 0, fondo, z2, z2 + 0.1, "#F1E3CC"),
         tra(x1, x2, fondo - 0.03, fondo, z1, z1 + 0.9, zoccolo),
@@ -629,7 +638,7 @@ def stanza_aperta(z1, z2, pareti, assi, zoccolo):
     for numero in range(12):
         x = x1 + larga * numero
         pezzi.append(tra(x + 0.01, x + larga - 0.01, 0, fondo, z1 - 0.02, z1 + 0.005, dadi.choice(assi)))
-    crea_oggetto("stanza", pezzi)
+    costruisci("stanza", pezzi)
 
 
 def ala():
@@ -647,23 +656,23 @@ def ala():
     for numero in range(7):
         x = -13.8 + 0.93 * numero
         pezzi.append(tra(x - 0.1, x + 0.1, -0.24, 0, 9.05, 9.4, PIETRA))
-    crea_oggetto("ala", pezzi)
+    costruisci("ala", pezzi)
     aula()
     camera()
 
 
 def aula():
     """La sala dove si preparano i materiali: una libreria larga quanto la parete. I ripiani li riempie il sito."""
-    stanza_aperta(0.1, 4.3, "#7A5568", ["#8A5A3A", "#93613F", "#815235"], "#5E3F50")
+    stanza_aperta(0.1, 4.3, "#A07A90", ["#8A5A3A", "#93613F", "#815235"], "#5E3F50")
     pezzi = [
-        tra(-13.45, -8.85, 5.1, 5.16, 0.2, 3.75, "#5E3B26"),
+        tra(-13.45, -8.85, 5.1, 5.16, 0.2, 3.75, "#8C6042"),
         morbida(-13.6, -8.7, 4.42, 5.2, 3.75, 3.92, "#A0653A", tondo=0.1),
     ]
     for x in (-13.45, -11.92, -10.38, -8.85):
         pezzi.append(tra(x - 0.05, x + 0.05, 4.5, 5.16, 0.1, 3.75, "#A0653A"))
     for z in (0.8, 1.7, 2.6, 3.5):
         pezzi.append(tra(-13.45, -8.85, 4.48, 5.16, z, z + 0.08, "#B57743"))
-    crea_oggetto("libreria", pezzi)
+    costruisci("libreria", pezzi)
     paralume = tornio([(0, 0.24), (0.1, 0.23), (0.27, 0), (0, 0.02)], 18, 1, quadrato=2)
     stelo = [(-13.1, 3.5, 0.1), (-13.1, 3.5, 2.6), (-12.85, 3.3, 3.0), (-12.5, 3.2, 2.85)]
     lume = [
@@ -672,11 +681,11 @@ def aula():
         colora(porta(paralume, -12.45, 3.2, 2.6), "#2F7D5F"),
         colora(ellissoide((-12.45, 3.2, 2.6), (0.12, 0.12, 0.08), 12, 8), "#FFE7B8", luce=1.0),
     ]
-    crea_oggetto("lume", lume)
-    lampada_vera(-12.4, 3.1, 2.4, 45, raggio=0.15)
-    lampada_vera(-10.2, 2.2, 3.7, 45, raggio=0.5)
-    metti(tappeto_tondo(1.9, 1.1, ["#C9573F", "#F0D9B8", "#C9573F"]), -11.15, 2.3, 0.105)
-    crea_oggetto("piante", vaso_con_pianta(-8.95, 3.6, 0.1, 0.28, "#4C7A8C"))
+    costruisci("lume", lume)
+    lampada_vera(-12.4, 3.1, 2.4, 60, raggio=0.4)
+    lampada_vera(-10.8, 1.2, 3.6, 260, "#FFDDB0", 0.9)
+    metti(tappeto_tondo(1.9, 1.1, ["#C9573F", "#F0D9B8", "#C9573F"], 0.014), -11.15, 2.3, 0.105)
+    costruisci("piante", vaso_con_pianta(-8.95, 3.6, 0.1, 0.28, "#4C7A8C"))
 
 
 def camera():
@@ -693,14 +702,14 @@ def camera():
         tra(-11.28, -11.22, 5.08, 5.2, z + 1.6, z + 3.2, bianco),
         morbida(-12.15, -10.35, 4.7, 5.2, z + 1.5, z + 1.6, LEGNO_CHIARO, tondo=0.15),    # la mensola
     ]
-    crea_oggetto("finestra", finestra)
+    costruisci("finestra", finestra)
     vertici = [(-11.9, 5.17, z + 1.6), (-10.6, 5.17, z + 1.6), (-10.6, 5.17, z + 3.2), (-11.9, 5.17, z + 3.2)]
-    cielo = crea_oggetto("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo_camera", TRAMONTO))])
+    cielo = costruisci("cielo", [((vertici, [(0, 1, 2, 3)]), tinta_sfumata("cielo_camera", TRAMONTO))])
     stendi_in_altezza(cielo, z + 1.6, z + 3.2)
     armadio(z)
     specchio(z)
-    metti(tappeto_tondo(1.5, 1.0, ["#E08A4B", "#F6E7CF", "#E08A4B"]), -11.0, 2.0, z + 0.005)
-    lampada_vera(-11.2, 2.0, z + 3.6, 70, "#FFDDB0", 0.6)
+    metti(tappeto_tondo(1.5, 1.0, ["#E08A4B", "#F6E7CF", "#E08A4B"], 0.014), -11.0, 2.0, z + 0.005)
+    lampada_vera(-11.2, 1.6, z + 3.6, 150, "#FFDDB0", 0.6)
 
 
 def specchio(z):
@@ -735,7 +744,7 @@ def armadio(z):
         x = x1 + 0.15 + 0.4 * numero
         cima = z + 0.5 + 0.1 * numero
         pezzi.append(morbida(x, x + 0.33, 4.3, 4.85, z + 0.2, cima, colori[numero * 2 + 1], tondo=0.2))
-    crea_oggetto("armadio", pezzi)
+    costruisci("armadio", pezzi)
     for lato, cardine, gruppo in ((1, x1, ANTA_SINISTRA), (-1, x2, ANTA_DESTRA)):
         # disegnata chiusa, dal cardine verso il centro, e poi aperta: il sito può richiuderla
         x = 0.345 * lato
@@ -762,12 +771,12 @@ def macchia(x, y, z, raggio_x, raggio_y, spessore, colore, punte, quanto):
 
 def laghetto():
     acqua = [
-        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#6F8F5E", 5, 0.05),
+        macchia(17.5, 0.5, -0.02, 7.6, 8.2, 0.1, "#7FB572", 5, 0.05),
         macchia(17.5, 0.9, 0.05, 5.2, 5.0, 0.04, "#C7AE86", 3, 0.07),
-        macchia(17.5, 0.9, 0.07, 4.9, 4.7, 0.03, "#3F7F97", 3, 0.07),
-        macchia(17.5, 0.9, 0.08, 3.6, 3.5, 0.03, "#357089", 3, 0.07),
+        macchia(17.5, 0.9, 0.07, 4.9, 4.7, 0.03, "#5FA3B8", 3, 0.07),
+        macchia(17.5, 0.9, 0.08, 3.6, 3.5, 0.03, "#4C8FA8", 3, 0.07),
     ]
-    crea_oggetto("acqua", acqua)
+    costruisci("acqua", acqua)
     pontile = []
     for numero in range(12):
         y = -6.1 + 0.4 * numero
@@ -776,7 +785,7 @@ def laghetto():
         for y in (-5.6, -3.6, -1.6):
             pontile.append(colora(tubo([(x, y, 0), (x, y, 0.75)], [0.08, 0.08], 10, 1), "#7A4A2C"))
         pontile.append(tra(x - 0.05, x + 0.05, -6.1, -1.3, 0.22, 0.32, "#7A4A2C"))
-    crea_oggetto("pontile", pontile)
+    costruisci("pontile", pontile)
     verde = []
     for x, y in ((19.4, 1.6), (18.6, 2.6), (20.3, 0.2), (14.2, 2.4)):    # le ninfee
         verde.append(colora(porta(disco(0.38, 0.03), x, y, 0.1), "#5F9A5B"))
@@ -789,24 +798,25 @@ def laghetto():
             verde.append(colora(tubo([piede, cima], [0.03, 0.012], 6, 1), "#6E8F4F"))
             if numero % 2 == 0:
                 verde.append(colora(ellissoide(cima, (0.045, 0.045, 0.14), 8, 6), "#7A4A2C"))
-    crea_oggetto("canne", verde)
+    costruisci("canne", verde)
     alberi = []
-    for x, y, alto, raggio in ((12.2, 6.4, 3.4, 1.7), (22.9, 5.4, 3.7, 1.9), (24.4, -2.6, 3.2, 1.5), (17.0, 9.6, 4.0, 2.0),
-                               (20.2, 8.8, 3.3, 1.6)):
+    misure = [(12.2, 6.4, 3.4, 1.7), (22.9, 5.4, 3.7, 1.9), (24.4, -2.6, 3.2, 1.5), (17.0, 9.6, 4.0, 2.0),
+              (20.2, 8.8, 3.3, 1.6)]
+    for x, y, alto, raggio in misure:
         alberi += albero(x, y, alto, raggio)
-    crea_oggetto("alberi", alberi)
+    costruisci("alberi", alberi)
     steccato = []
     for numero in range(27):
         x = 10.6 + 0.55 * numero
         steccato.append(tra(x - 0.09, x + 0.09, 10.4, 10.46, 0, 1.25, "#8E6A55"))
     for z in (0.35, 0.95):
         steccato.append(tra(10.4, 25.1, 10.46, 10.52, z, z + 0.1, "#7A5A48"))
-    crea_oggetto("steccato", steccato)
+    costruisci("steccato", steccato)
     lanterna = [
         colora(tubo([(17.15, -5.9, 0.3), (17.15, -5.9, 1.9)], [0.05, 0.04], 8, 1), FERRO),
         colora(ellissoide((17.15, -5.9, 2.03), (0.14, 0.14, 0.17), 12, 8), "#FFE3AE", luce=1.0),
     ]
-    crea_oggetto("lanterna", lanterna)
+    costruisci("lanterna", lanterna)
     lampada_vera(17.15, -5.7, 1.95, 30, raggio=0.15)
 
 
@@ -814,7 +824,7 @@ def laghetto():
 
 # Nelle coordinate del sito: x, y in alto, z verso chi guarda. "larga" = i metri che si devono vedere anche sul telefono
 VISTE = {
-    "home": ((3, 7.2, 34), (0.6, 7.6, 0), 19),
+    "home": ((3, 7.6, 42), (0.9, 10.8, 0), 18),    # il tetto resta sotto la barra in alto
     "rooms": ((0, 11, 14), (0, 11, 0), 7),
     "aula": ((-11.15, 2.4, 6.6), (-11.15, 2.1, -4), 4.2),
     "friends": ((-2, 3.1, 11.5), (-2, 2.3, 0), 5.4),
@@ -825,7 +835,7 @@ VISTE = {
     "porta": ((-2, 3.2, 8.5), (-2, 3, 0), 4),
 }
 # dove sta la punta del cartello di ogni posto, nella home
-ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 18.8, 0), "shop": (5.1, 4.2, 1.4),
+ETICHETTE = {"rooms": (0, 12.4, 0), "friends": (-2, 1.6, 3.6), "groups": (1.8, 17.3, 0), "shop": (5.1, 4.2, 1.4),
              "fishing": (17.4, 1.2, 2), "profile": (-11.15, 9.7, 0)}
 
 
@@ -894,7 +904,7 @@ def palazzo():
         "camere": camere, "camera": dal_sito(VISTE["home"][0]), "centro": (0, 0, 0), "sole": tuple(verso_il_sole),
         "luci": {"sfondo": "#5B3D93", "cielo": "#E3D4FF", "terra": "#A07C86", "forza_cielo": 2.0, "colore": "#FFCFA3",
                  "forza": 2.2},
-        "gruppi": GRUPPI, "togli": [],
+        "gruppi": GRUPPI, "senza_ombra": FINESTRE, "togli": [],
     }
 
 
@@ -903,7 +913,7 @@ if __name__ == "__main__":
         print("Uso: python crea_palazzo.py CARTELLA [bozza]")
     else:
         if len(sys.argv) > 2:
-            prepara_luogo.CAMPIONI = 16
+            prepara_luogo.CAMPIONI = 12
             prepara_luogo.LATO_LUCE = 1024
         prepara_luogo.MASSIMO_PESO = 2_000_000
         svuota_scena()

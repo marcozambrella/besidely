@@ -90,7 +90,8 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
 
 /** Da chiamare appena si apre il sito: il server gratuito si addormenta e ci mette circa un minuto a svegliarsi. */
 export function svegliaServer() {
-  return chiama<{ ok: boolean }>('GET', '/salute')
+  // posta = può mandare email, per esempio a chi ha dimenticato la password
+  return chiama<{ ok: boolean; posta?: boolean }>('GET', '/salute')
 }
 
 // ---------- Account ----------
@@ -130,7 +131,6 @@ export interface Utente {
   anno: Anno
   fuso: string
   codice_amico: string
-  nome_da_cambiare: boolean // vero = prima di tutto il resto il sito fa scegliere un soprannome nuovo
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
@@ -176,6 +176,18 @@ export async function registrati(dati: Iscrizione): Promise<Utente> {
 
 export async function accedi(email: string, password: string): Promise<Utente> {
   const accesso = await chiama<Accesso>('POST', '/accedi', { email, password })
+  salvaToken(accesso.token)
+  return accesso.utente
+}
+
+/** Risponde sempre bene, anche se quell'email non ha un account. Errori: troppi_tentativi, email_spenta. */
+export function chiediCollegamento(email: string) {
+  return chiama<{ ok: boolean }>('POST', '/password/dimenticata', { email })
+}
+
+/** Dal collegamento nell'email: si entra subito, e gli altri dispositivi escono. Errori: collegamento_scaduto. */
+export async function cambiaPassword(gettone: string, password: string): Promise<Utente> {
+  const accesso = await chiama<Accesso>('POST', '/password/nuova', { gettone, password })
   salvaToken(accesso.token)
   return accesso.utente
 }
@@ -250,6 +262,8 @@ export interface Amico {
   streak_insieme: number
   settimana_insieme: Settimana
   stanza_mese: StanzaMese
+  id_aula: string // la stanza di noi due
+  compleanno_oggi: boolean
   proposta: { giorni_settimana: number; mia: boolean } | null // mia = aspetto la risposta, altrimenti tocca a me
 }
 
@@ -321,10 +335,6 @@ export function bloccaAmico(id: string) {
   return chiama('POST', '/amici/' + id + '/blocca')
 }
 
-export function segnalaAmico(id: string, motivo: string) {
-  return chiama('POST', '/amici/' + id + '/segnala', { motivo })
-}
-
 /** Propone quanti giorni a settimana studiare insieme. Lo stesso numero proposto dall'altro vuol dire sì. */
 export function proponiObiettivo(idAmico: string, giorniSettimana: number) {
   return chiama<Amico>('POST', '/amici/' + idAmico + '/obiettivo', { giorni_settimana: giorniSettimana })
@@ -337,6 +347,34 @@ export function togliProposta(idAmico: string) {
 
 export function leggiProfilo(id: string) {
   return chiama<Profilo>('GET', '/profilo/' + id)
+}
+
+// ---------- Aule ----------
+
+/** La stanza che resta: una per ogni insieme di persone, con i suoi oggetti e i suoi materiali. */
+export interface Aula {
+  id: string | null // null = la mia, da solo: è così ovunque ci sia un `id_aula`
+  tipo: 'solo' | 'amici' | 'gruppo'
+  id_gruppo: string | null
+  nome: string // solo per i gruppi: le altre le chiama aule.ts
+  persone: PersonaVicina[] // ci sono anch'io
+  luogo: string // l'ultimo scelto, vuoto se non ci si è mai entrati
+  stanza_mese: StanzaMese
+  streak: number | null // null per tre o più amici senza gruppo
+  fatta_oggi: boolean | null
+  codice_stanza: string | null // la chiamata aperta adesso
+  dentro: string[] // gli id di chi è collegato in questo momento
+  ultima_volta: string | null
+}
+
+/** Prima dove c'è qualcuno, poi la mia, poi dall'ultima usata. */
+export function leggiAule() {
+  return chiama<Aula[]>('GET', '/aule')
+}
+
+/** L'aula di queste persone e me: se c'è già risponde con quella. Errore: non_amici. */
+export function apriAula(persone: string[]) {
+  return chiama<Aula>('POST', '/aule', { persone })
 }
 
 // ---------- Gruppi ----------
@@ -371,6 +409,7 @@ export interface Gruppo {
   fatta_oggi: boolean
   settimana: Settimana
   stanza_mese: StanzaMese
+  id_aula: string | null // null se non sono membro
   codice_stanza: string | null // la stanza del gruppo già aperta. Può essere vuota: chi c'è lo dice leggiStanza
 }
 
@@ -475,16 +514,10 @@ export interface NuovaSessione {
   codice_stanza?: string
 }
 
-export interface FineSessione {
-  nota?: string
-  risposte_giuste?: number
-  ha_spiegato?: boolean
-}
-
 export interface EsitoSessione {
   minuti: number
   monete: number
-  dettaglio_monete: { tempo: number; quiz: number; spiegazione: number; gruppo: number }
+  dettaglio_monete: { tempo: number; moltiplicatore: number; gruppo: number }
   streak: number
   settimana: Settimana
   pescata_gratis: boolean
@@ -492,20 +525,32 @@ export interface EsitoSessione {
 
 export type StatoGiorno = 'iniziato' | 'studiato'
 
-export interface Progressi {
+export interface MinutiMateria {
+  materia: string | null // null = senza un corso
+  minuti: number
+}
+
+/** Le monete valgono di più ogni mezz'ora studiata nella giornata. */
+export interface Moltiplicatore {
+  moltiplicatore: number // quello di adesso, es. 1.25. Zero quando per oggi le monete sono finite
+  minuti_al_prossimo: number | null // null = è già al massimo
+}
+
+export interface Progressi extends Moltiplicatore {
   streak: number
   studiato_oggi: boolean
   settimana: Settimana
   minuti_oggi: number
   obiettivo_minuti: number
-  calendario: { giorno: string; minuti: number; stato: StatoGiorno }[] // i giorni senza niente non ci sono
-  per_materia: { materia: string | null; minuti: number }[] // null = senza un corso
+  calendario: { giorno: string; minuti: number; stato: StatoGiorno; materie: MinutiMateria[] }[] // i giorni senza niente non ci sono
+  per_materia: MinutiMateria[]
   per_modalita: { modalita: Modalita; minuti: number }[]
   mascotte: Mascotte
   stanza_mese: StanzaMese
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
   pescata_gratis: boolean
+  regalo_compleanno: boolean // c'è un regalo da aprire nel negozio
 }
 
 export interface SessioneAmico {
@@ -527,11 +572,14 @@ export function iniziaSessione(sessione: NuovaSessione) {
 
 /** Va chiamata ogni 30 secondi: i minuti li conta il server. */
 export function battitoSessione(id: string) {
-  return chiama<{ minuti: number; minuti_oggi: number }>('POST', '/sessioni/' + id + '/battito')
+  return chiama<{ minuti: number; minuti_oggi: number } & Moltiplicatore>(
+    'POST',
+    '/sessioni/' + id + '/battito',
+  )
 }
 
-export function finisciSessione(id: string, fine: FineSessione) {
-  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine', fine)
+export function finisciSessione(id: string) {
+  return chiama<EsitoSessione>('POST', '/sessioni/' + id + '/fine')
 }
 
 export function leggiProgressi() {
@@ -556,7 +604,10 @@ export function mandaKudos(idSessione: string) {
 
 // ---------- Negozio e pesca ----------
 
-export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario'
+export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario' | 'segreto' | 'compleanno'
+
+/** Quello che può uscire dall'acqua e dai pacchetti: i regali di compleanno no. */
+export type Pescabile = Exclude<Rarita, 'compleanno'>
 
 // La stessa forma ha web/src/catalogo.json
 export interface Oggetto {
@@ -564,7 +615,7 @@ export interface Oggetto {
   nome: string
   posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner'
   rarita: Rarita
-  prezzo: number
+  prezzo: number | null // null = non si compra, si trova soltanto
   gratis: boolean
 }
 
@@ -575,20 +626,63 @@ export interface Negozio {
 }
 
 export interface Pesca {
-  probabilita: Record<Rarita | 'monete', number> // per cento
+  probabilita: Pacchetto['probabilita']
   prezzo: number
   gratis_disponibile: boolean
   mancano_alla_garanzia: number // 1 = la prossima è almeno rara di sicuro
 }
 
-export interface Pescata {
+/** Una cosa uscita dall'acqua o da un pacchetto. */
+export interface CosaUscita {
   tipo: 'oggetto' | 'monete'
   rarita: Rarita | null
   oggetto: Oggetto | null
   doppione: boolean
   monete: number // quelle uscite, o rese per il doppione
-  saldo: number // quante se ne hanno adesso
+}
+
+export interface Pescata extends CosaUscita {
+  saldo: number // quante monete si hanno adesso
   mancano_alla_garanzia: number
+}
+
+export type TipoPacchetto = 'piccolo' | 'grande' | 'raro' | 'missione' | 'scelta'
+
+export interface Pacchetto {
+  tipo: TipoPacchetto
+  prezzo: number | null // null = non si compra, si trova soltanto
+  quanti: number
+  si_sceglie: boolean // escono in tre, se ne tiene uno
+  probabilita: Record<Pescabile | 'monete', number> // per cento, per ogni cosa che esce
+  garantito: Rarita | null // almeno una cosa di questa rarità, o migliore
+  probabilita_scelta: number // per cento: quante volte dentro c'è anche un pacchetto "scelta"
+}
+
+/** Tre oggetti tra cui tenerne uno. Resta lì finché non si decide. */
+export interface DaScegliere {
+  id: string
+  oggetti: { oggetto: Oggetto; rarita: Rarita; posseduto: boolean }[]
+}
+
+export interface Missione {
+  ore: number // di studio, in tutto
+  tipo: TipoPacchetto
+  fatta: boolean
+  aperta: boolean
+}
+
+export interface Pacchetti {
+  pacchetti: Pacchetto[]
+  da_scegliere: DaScegliere[]
+  missioni: Missione[]
+  ore: number // studiate finora
+}
+
+export interface Apertura {
+  tipo: TipoPacchetto
+  pescate: CosaUscita[]
+  da_scegliere: DaScegliere | null
+  saldo: number
 }
 
 export function leggiNegozio() {
@@ -607,19 +701,43 @@ export function pesca(gratis: boolean) {
   return chiama<Pescata>('POST', '/pesca', { gratis })
 }
 
+export function leggiPacchetti() {
+  return chiama<Pacchetti>('GET', '/pacchetti')
+}
+
+export function compraPacchetto(tipo: TipoPacchetto) {
+  return chiama<Apertura>('POST', '/pacchetti/' + tipo + '/compra')
+}
+
+export function apriMissione(ore: number) {
+  return chiama<Apertura>('POST', '/missioni/' + ore + '/apri')
+}
+
+/** Il regalo di compleanno: uno all'anno, solo quel giorno. */
+export function apriRegalo() {
+  return chiama<{ oggetto: Oggetto }>('POST', '/compleanno')
+}
+
+export function tieniUno(idScelta: string, idOggetto: string) {
+  return chiama<CosaUscita & { saldo: number }>('POST', '/scelte/' + idScelta, { oggetto: idOggetto })
+}
+
 // ---------- Documenti e AI ----------
 
 export interface Documento {
   id: string
-  id_gruppo: string | null // null = è solo mio
+  id_aula: string | null // null = è solo mio
   id_corso: string | null
   titolo: string
   pronto: boolean // finché non lo è, i compagni non lo vedono
   creato: string
   caricato_da: string // soprannome
   pagine: number
+  materiali: TipoMateriale[] // quelli che ci sono già
   posso_toglierlo: boolean
 }
+
+export type TipoMateriale = 'mappa' | 'schema' | 'flashcard' | 'quiz'
 
 export interface Scambio {
   domanda: string
@@ -630,10 +748,11 @@ export interface RispostaDocumento {
   risposta: string
   citazioni: { pagina: number; frase: string }[]
   trovata: boolean
+  pericolo?: boolean // come in RispostaConsigliere. Manca nelle risposte salvate prima del 24/12
 }
 
 export interface Mappa {
-  nodi: { id: string; testo: string; pagina: number }[]
+  nodi: { id: string; testo: string; pagina: number | null }[] // null nelle idee scritte a mano
   archi: { da: string; a: string; relazione: string }[]
 }
 
@@ -672,9 +791,9 @@ export function leggiDocumenti() {
   return chiama<Documento[]>('GET', '/documenti')
 }
 
-/** Con un gruppo lo vedono e lo interrogano tutti i membri. */
-export function creaDocumento(titolo: string, idCorso?: string, idGruppo?: string) {
-  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_corso: idCorso, id_gruppo: idGruppo })
+/** Lo vede e lo interroga chi è di quell'aula. */
+export function creaDocumento(titolo: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/documenti', { titolo, id_aula: idAula })
 }
 
 /** Il PDF resta nel browser: al server va il testo, o l'immagine se la pagina è una scansione. */
@@ -703,7 +822,7 @@ export function chiediAlDocumento(id: string, domanda: string, precedenti: Scamb
  * Es. `const quiz = (await generaMateriale(id, 'quiz')) as Quiz`
  * Con l'errore `in_preparazione` lo sta già creando un compagno: dopo qualche secondo è in `leggiMateriali`.
  */
-export function generaMateriale(id: string, tipo: 'mappa' | 'schema' | 'flashcard' | 'quiz') {
+export function generaMateriale(id: string, tipo: TipoMateriale) {
   return chiama<Mappa | Schema | Flashcard | Quiz>('POST', '/documenti/' + id + '/genera', { tipo })
 }
 
@@ -715,12 +834,12 @@ export function leggiMateriali(id: string) {
 
 export interface Mazzo {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
   carte: number
-  da_ripassare: number // sempre le mie: nei mazzi di gruppo le carte sono uguali per tutti, i progressi no
+  da_ripassare: number // sempre le mie: in un'aula le carte sono uguali per tutti, i progressi no
   posso_cambiarlo: boolean
 }
 
@@ -734,7 +853,7 @@ export interface Carta {
 
 export interface MazzoAperto {
   id: string
-  id_gruppo: string | null
+  id_aula: string | null
   nome: string
   id_corso: string | null
   id_documento: string | null
@@ -751,8 +870,9 @@ export function leggiMazzi() {
   return chiama<Mazzo[]>('GET', '/mazzi')
 }
 
-export function creaMazzo(nome: string, idCorso?: string) {
-  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_corso: idCorso })
+/** Lo vede e lo ripassa chi è di quell'aula, ognuno con i suoi progressi. */
+export function creaMazzo(nome: string, idAula: string | null) {
+  return chiama<{ id: string }>('POST', '/mazzi', { nome, id_aula: idAula })
 }
 
 export function apriMazzo(id: string) {
@@ -782,11 +902,55 @@ export function votaCarta(id: string, voto: 'again' | 'hard' | 'good' | 'easy') 
   })
 }
 
+// ---------- Mappe fatte a mano ----------
+
+export interface MappaMia {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  creata_da: string // soprannome
+  posso_cambiarla: boolean
+}
+
+export interface MappaAperta {
+  id: string
+  id_aula: string | null
+  id_corso: string | null
+  nome: string
+  modificata: string
+  posso_cambiarla: boolean
+  mappa: Mappa
+}
+
+export function leggiMappe() {
+  return chiama<MappaMia[]>('GET', '/mappe')
+}
+
+export function creaMappa(nome: string, idAula: string | null, mappa: Mappa) {
+  return chiama<{ id: string }>('POST', '/mappe', { nome, id_aula: idAula, mappa })
+}
+
+export function apriMappa(id: string) {
+  return chiama<MappaAperta>('GET', '/mappe/' + id)
+}
+
+/** Con `mappa` si manda sempre tutto il disegno. */
+export function cambiaMappa(id: string, modifica: { nome?: string; mappa?: Mappa }) {
+  return chiama('PATCH', '/mappe/' + id, modifica)
+}
+
+export function eliminaMappa(id: string) {
+  return chiama('DELETE', '/mappe/' + id)
+}
+
 // ---------- Consigliere e prova senza account ----------
 
 export interface RispostaConsigliere {
   risposta: string
   fonti: { titolo: string; autori: string; anno: number; indirizzo: string }[]
+  modalita: Modalita | null // quella che consiglia
   pericolo: boolean // lo studente sta male: la risposta va messa in evidenza, senza animazioni di gioco
 }
 
@@ -823,9 +987,9 @@ export interface ImpostazioniStanza {
 export interface NuovaStanza {
   nome: string
   modalita: Modalita
-  luogo?: string // un id di luoghi.json. Nella stanza di un gruppo vale quello del gruppo
+  luogo?: string // un id di luoghi.json. Nell'aula di un gruppo vale quello del gruppo
   id_corso?: string
-  id_gruppo?: string // stanza del gruppo: solo lì cresce la sua streak. Non si può aggiungere dopo
+  id_aula?: string | null // null = da solo
   impostazioni?: ImpostazioniStanza
 }
 
@@ -873,7 +1037,8 @@ export interface PersonaStanza {
   mostra: CosaMostrata | null
   collegato: boolean // false = è caduto, gli si tiene il posto per qualche minuto
   in_chiamata: boolean
-  rispondi_entro: string | null // ora entro cui rispondere a "Still here?", poi si esce dalla chiamata
+  rispondi_entro: string | null // ora entro cui rispondere a "Still here?"
+  assente: boolean // non ha risposto: è fuori dalla chiamata e il suo tempo non conta, finché non manda `ci_sono`
 }
 
 export interface StatoStanza {

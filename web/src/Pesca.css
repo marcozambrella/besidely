@@ -21,6 +21,9 @@
   );
   transition: --tinta 0.9s;
 }
+.cielo > .ferma {
+  object-fit: cover;
+}
 /* gli stessi colori di TINTE in Lago3D.tsx */
 .cielo[data-esce='comune'] {
   --tinta: #c9a878;
@@ -36,6 +39,10 @@
 }
 .cielo[data-esce='leggendario'] {
   --tinta: #ffc23d;
+}
+/* per un segreto si spegne il tramonto */
+.cielo[data-esce='segreto'] {
+  --tinta: #140f33;
 }
 .cielo[data-esce='monete'] {
   --tinta: #c9dce6;

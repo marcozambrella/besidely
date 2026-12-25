@@ -1,5 +1,5 @@
 // Com'è lo schermo e cosa ha chiesto la persona: quello che i componenti devono sapere, non solo i fogli di stile.
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 const stretto = window.matchMedia('(max-width: 46rem)') // la stessa misura dei fogli di stile
 
@@ -58,4 +58,25 @@ export function useCalma(): boolean {
     ascoltaCalma,
     () => fermo.matches || document.documentElement.dataset.calma === 'si',
   )
+}
+
+/** Diventa vero quando la pagina ha finito di caricarsi e il browser non ha altro da fare. */
+export function useTranquillo(): boolean {
+  const [tranquillo, setTranquillo] = useState(false)
+  useEffect(() => {
+    let attesa = 0
+    function aspetta() {
+      attesa = window.setTimeout(() => setTranquillo(true), 600)
+    }
+    if (document.readyState === 'complete') {
+      aspetta()
+    } else {
+      window.addEventListener('load', aspetta)
+    }
+    return () => {
+      window.removeEventListener('load', aspetta)
+      clearTimeout(attesa)
+    }
+  }, [])
+  return tranquillo
 }

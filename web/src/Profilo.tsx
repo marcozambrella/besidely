@@ -16,7 +16,8 @@ import {
 import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana } from './api.ts'
 import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
-import { Codice, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
+import { Codice, FotoFermata, Icona, Riparo, Scelta, Scena } from './Pezzi.tsx'
+import { Ritratto } from './Ritratto.tsx'
 import { CAPELLI, coloreFelpa, COLORI_CAPELLI, COLORI_VESTITI, indossa, indossati, PELLI } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -57,9 +58,11 @@ function Palco(props: { profilo: DatiProfilo; avatar: Avatar; banner: string; ge
       <div className="palchetto">
         {banner !== '' && <div className={'poster ' + banner.split(':')[0]} style={sfondo} />}
         <div className="personaggi">
-          <Suspense fallback={null}>
-            <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
-          </Suspense>
+          <Riparo invece={<Ritratto soggetto={{ avatar: props.avatar }} nome={profilo.soprannome} />}>
+            <Suspense fallback={null}>
+              <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
+            </Suspense>
+          </Riparo>
         </div>
       </div>
       <dl className="numeri">
@@ -104,7 +107,7 @@ function ProfiloAmico({ id }: { id: string }) {
   const { profilo, errore } = useProfilo(id)
   return (
     <Scena
-      luogo="lofi"
+      luogo="profile"
       titolo={profilo?.soprannome ?? 'Profile'}
       classe="palco profilo"
       prima={
@@ -154,6 +157,13 @@ function MioProfilo() {
   const [gesto, setGesto] = useState<Gesto | null>(null)
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>(hash === '#settings' ? 'impostazioni' : 'aspetto')
+  const [regalo, setRegalo] = useState(false)
+
+  useEffect(() => {
+    leggiProgressi()
+      .then((progressi) => setRegalo(progressi.regalo_compleanno))
+      .catch(() => {}) // senza, manca solo l'invito ad aprirlo
+  }, [])
 
   function festeggia() {
     setGesto('festeggia')
@@ -161,7 +171,16 @@ function MioProfilo() {
   }
 
   return (
-    <Scena luogo="lofi" titolo={utente.soprannome} classe="palco profilo">
+    <Scena
+      luogo="profile"
+      titolo={utente.soprannome}
+      classe="palco profilo"
+      accanto={
+        <Link className="bottone sole" to="/stats">
+          Your stats
+        </Link>
+      }
+    >
       {errore !== '' && (
         <p className="errore avviso" role="alert">
           {errore}
@@ -169,6 +188,11 @@ function MioProfilo() {
       )}
       {profilo !== null && <Palco profilo={profilo} avatar={avatar} banner={banner} gesto={gesto} />}
       <main className="cartellino modulo">
+        {regalo && (
+          <p className="regalo">
+            Happy birthday! <Link to="/shop">Open your gift</Link>
+          </p>
+        )}
         <div className="parti">
           {PARTI.map((voce) => (
             <button key={voce.id} aria-pressed={parte === voce.id} onClick={() => setParte(voce.id)}>
@@ -578,6 +602,12 @@ function Dati() {
 
 // ---------- Impostazioni ----------
 
+const TEMI = [
+  { valore: 'chiaro', testo: 'Day' },
+  { valore: 'scuro', testo: 'Night' },
+  { valore: 'dispositivo', testo: 'Same as my device' },
+]
+
 const FILTRI = [
   { valore: 'no', testo: 'Off' },
   { valore: 'protan', testo: 'Weak red (protan)' },
@@ -620,6 +650,13 @@ function Impostazioni() {
       <PannelloLettura />
 
       <h2>Motion and color</h2>
+      <Scelta
+        titolo="Theme"
+        nome="tema"
+        voci={TEMI}
+        scelto={preferenze.tema}
+        cambia={(tema) => preferisci({ tema: tema as Preferenze['tema'] })}
+      />
       <label className="spunta">
         <input
           type="checkbox"
@@ -646,6 +683,20 @@ function Impostazioni() {
           Moves apart colors that look alike to you. You never need it to use the site: colors always come
           with words or shapes. It pauses while someone shows a video.
         </small>
+      </div>
+
+      <h2>Help</h2>
+      <div className="fila">
+        {/* il tour è aperto finché non risulta visto (App.tsx) */}
+        <button
+          className="bottone chiaro"
+          onClick={() => cambia({ ...utente, preferenze: { ...utente.preferenze, tour: false } })}
+        >
+          Take the tour
+        </button>
+        <Link className="bottone chiaro" to="/demo">
+          See the demo
+        </Link>
       </div>
 
       <h2>Account</h2>
@@ -682,7 +733,9 @@ function Impostazioni() {
       )}
       <p role="status">{risposta}</p>
 
-      <p className="aiuto">You're logged in as {utente.email}</p>
+      <p className="aiuto">
+        You're logged in as {utente.email}. <Link to="/privacy">What we save and who sees it</Link>
+      </p>
       <div className="fila">
         <button
           className="bottone chiaro"
@@ -703,13 +756,19 @@ function Impostazioni() {
       </div>
       {elimina && (
         <div className="campo">
-          <p>This deletes your account, notes, coins and streaks right away. You can't undo it.</p>
+          <p>
+            This deletes your account, your PDFs in this browser, your coins and streaks right away. You can't
+            undo it.
+          </p>
           <div className="fila">
             <button
               className="bottone rosso"
               onClick={() =>
                 prova(async () => {
                   await eliminaAccount()
+                  // il lettore di PDF pesa: si scarica solo adesso che serve
+                  const { eliminaTutto } = await import('./archivio.ts')
+                  await eliminaTutto(utente.id)
                   fuori()
                 })
               }

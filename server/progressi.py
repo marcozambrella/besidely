@@ -16,6 +16,14 @@ from pydantic import BaseModel, Field
 import aule
 from database import Database, nuovo_id
 from foto import controlla_foto
+from numeri import (
+    MINUTI_PAGATI,
+    MINUTI_SCATTO,
+    MOLTIPLICATORI,
+    PERCENTO_GRUPPO,
+    PREZZO_LUOGO,
+    SECONDI_GIORNATA,
+)
 from utenti import (
     LUOGHI,
     MASCOTTE_GRUPPI,
@@ -25,40 +33,31 @@ from utenti import (
     blocca_utente,
     controlla_nome_di,
     coppia,
+    e_compleanno,
     errore,
     immagine_banner,
     lascia_gruppo,
+    regali_possibili,
     sono_amici,
     togli_monete,
+    usciti_dai_gruppi,
     utente_corrente,
 )
 
 router = APIRouter(prefix="/api")
 
-# --- Numeri del gioco: si cambiano solo qui ---
+# --- Regole del gioco: monete, prezzi e probabilità stanno in numeri.py ---
 
 MODALITA = "^(sprint|pomodoro|flow|quiz_round|teach_it|flashcard_review|team_battle|exam_sim|libera)$"
 
 # tempo
-SECONDI_BLOCCO = 15 * 60
-SECONDI_BLOCCO_LIBERA = 5 * 60  # nella stanza vuota, che non ha un timer: chi resta meno non prende niente
-# il primo battito parte qualche secondo dopo il timer: senza tolleranza uno Sprint da 15 minuti varrebbe 14
-TOLLERANZA_BLOCCO = 30
+# il primo battito parte qualche secondo dopo il timer: senza tolleranza dieci minuti varrebbero nove
+TOLLERANZA = 30
 # una scheda in secondo piano manda un battito al minuto: i buchi più lunghi di così non si contano
 SECONDI_BUCO = 120
 MINUTI_ABBANDONO = 10
 MINUTI_STANZA_ABBANDONATA = 60  # stanze rimaste nel database dopo un riavvio in cui non è tornato nessuno
 SECONDI_ONLINE = 180
-
-# monete
-MINUTI_PIENI = 180  # al giorno: fino a qui 1 moneta al minuto
-MINUTI_A_META = 300  # al giorno: fino a qui mezza moneta al minuto, poi basta
-BONUS_QUIZ = 15
-RISPOSTE_PER_BONUS = 5
-BONUS_QUIZ_AL_GIORNO = 3
-BONUS_SPIEGAZIONE = 20
-BONUS_SPIEGAZIONE_AL_GIORNO = 1
-PERCENTO_GRUPPO = 10
 
 # streak
 OBIETTIVO_DI_PARTENZA = 3  # giorni a settimana, per chi non ha ancora scelto
@@ -72,7 +71,6 @@ AMICI_CON_STREAK = 5
 PERSONE_MINIME_GRUPPO = 3
 PERSONE_MASSIME_GRUPPO = 6
 GRUPPI_MASSIMI = 10  # creati dalla stessa persona
-PREZZO_LUOGO = 500  # monete per cambiare il luogo del gruppo. La prima scelta è gratis
 LUNGHEZZA_FOTO_GRUPPO = 100_000  # caratteri: circa 75 KB, una foto quadrata piccola
 
 # elenchi mostrati nel sito
@@ -87,7 +85,9 @@ UMORI_MASCOTTE = ["assonnato", "sereno", "contento", "allegro", "entusiasta", "r
 # --- Tabelle ---
 
 TABELLE = [
-    # stato: aperta | finita. "monete" sono quelle del solo tempo, pagate quando la sessione finisce
+    # stato: aperta | finita. "monete" sono quelle dei minuti, "monete_extra" quelle in più del moltiplicatore:
+    # si pagano quando la sessione finisce. Le colonne "certi" e "certe" sono il conto all'ultima risposta a
+    # "Still here?": chi non risponde alla prossima torna a quello, vedi `togli_tempo`
     """CREATE TABLE IF NOT EXISTS sessioni (
         id TEXT PRIMARY KEY,
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
@@ -99,16 +99,16 @@ TABELLE = [
         ultimo_battito TEXT NOT NULL,
         secondi INTEGER NOT NULL DEFAULT 0,
         monete INTEGER NOT NULL DEFAULT 0,
+        monete_extra INTEGER NOT NULL DEFAULT 0,
+        secondi_certi INTEGER NOT NULL DEFAULT 0,
+        monete_certe INTEGER NOT NULL DEFAULT 0,
+        extra_certe INTEGER NOT NULL DEFAULT 0,
         in_gruppo INTEGER NOT NULL DEFAULT 0,
         stato TEXT NOT NULL DEFAULT 'aperta',
-        giorno TEXT NOT NULL DEFAULT '',
-        bonus_quiz INTEGER NOT NULL DEFAULT 0,
-        bonus_spiegazione INTEGER NOT NULL DEFAULT 0,
-        nota TEXT NOT NULL DEFAULT '',
         riepilogo TEXT NOT NULL DEFAULT ''
     )""",
     # una riga per ogni giorno di una persona, nel suo fuso orario.
-    # stato: iniziato (meno di un blocco) | studiato. Solo i giorni studiati contano per la streak
+    # stato: iniziato (meno di dieci minuti) | studiato. Solo i giorni studiati contano per la streak
     """CREATE TABLE IF NOT EXISTS giorni (
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         giorno TEXT NOT NULL,
@@ -143,12 +143,6 @@ class NuovaSessione(BaseModel):
     id_corso: str | None = None
     minuti_previsti: int = Field(default=0, ge=0, le=600)  # 0 nella stanza vuota, che non ha una durata
     codice_stanza: str = Field(default="", max_length=20)
-
-
-class FineSessione(BaseModel):
-    nota: str = Field(default="", max_length=500)
-    risposte_giuste: int = Field(default=0, ge=0)
-    ha_spiegato: bool = False
 
 
 class Obiettivo(BaseModel):
@@ -370,20 +364,57 @@ def mascotte(streak: int) -> dict:
 
 # --- Tempo e monete di una sessione ---
 
-
-def monete_dei_minuti(minuti: int) -> int:
-    """Quante monete valgono in tutto i primi minuti di una giornata."""
-    pieni = min(minuti, MINUTI_PIENI)
-    a_meta = min(minuti, MINUTI_A_META) - pieni
-    return pieni + a_meta // 2
+# (codice della stanza, id utente) di chi non ha risposto a "Still here?": il suo tempo non conta finché non torna.
+# Lo tiene aggiornato stanze.py
+assenti: set[tuple[str, str]] = set()
 
 
-def blocchi_fatti(sessione: dict) -> int:
-    """Con almeno un blocco la sessione è valida: dà il giorno di streak, l'oggetto e i bonus."""
-    durata = SECONDI_BLOCCO
-    if sessione["modalita"] == "libera":
-        durata = SECONDI_BLOCCO_LIBERA
-    return (sessione["secondi"] + TOLLERANZA_BLOCCO) // durata
+def monete_dei_minuti(minuti: int) -> dict:
+    """Quanto valgono in tutto i primi minuti di una giornata: una moneta l'uno, più quelle del moltiplicatore."""
+    base = min(minuti, MINUTI_PAGATI)
+    extra = 0
+    for numero in range(base):
+        extra = extra + moltiplicatore(numero) - 1
+    return {"base": base, "extra": int(extra)}
+
+
+def moltiplicatore(minuti: int) -> float:
+    """Quanto vale il prossimo minuto per chi oggi ne ha già studiati questi. 0 se per oggi le monete sono finite."""
+    if minuti >= MINUTI_PAGATI:
+        return 0
+    scatti = min(minuti // MINUTI_SCATTO, len(MOLTIPLICATORI) - 1)
+    return MOLTIPLICATORI[scatti]
+
+
+def minuti_al_prossimo(minuti: int) -> int | None:
+    """Tra quanti minuti sale il moltiplicatore. None se è già al massimo."""
+    if minuti // MINUTI_SCATTO >= len(MOLTIPLICATORI) - 1:
+        return None
+    return MINUTI_SCATTO - minuti % MINUTI_SCATTO
+
+
+def secondi_di_studio(db: Database, id_utente: str) -> int:
+    """In tutto, da quando si è iscritta: di ogni giorno si contano al massimo i minuti pagati. Per le missioni."""
+    massimo = MINUTI_PAGATI * 60
+    riga = db.leggi_uno(
+        """SELECT COALESCE(SUM(CASE WHEN secondi > ? THEN ? ELSE secondi END), 0) AS secondi
+           FROM giorni WHERE id_utente = ?""",
+        (massimo, massimo, id_utente),
+    )
+    return riga["secondi"]
+
+
+def tempo_di_oggi(db: Database, utente: dict) -> dict:
+    minuti = secondi_del_giorno(db, utente["id"], oggi_di(utente)) // 60
+    return {
+        "minuti_oggi": minuti,
+        "moltiplicatore": moltiplicatore(minuti),
+        "minuti_al_prossimo": minuti_al_prossimo(minuti),
+    }
+
+
+def abbastanza(secondi: int) -> bool:
+    return secondi + TOLLERANZA >= SECONDI_GIORNATA
 
 
 def secondi_del_giorno(db: Database, id_utente: str, giorno: date) -> int:
@@ -405,19 +436,29 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
     if passati < 0 or passati > SECONDI_BUCO:
         # computer sospeso o connessione caduta: quel tempo non si conta
         passati = 0
+    if (sessione["codice_stanza"], utente["id"]) in assenti:
+        passati = 0
 
     oggi = oggi_di(utente)
     prima = secondi_del_giorno(db, utente["id"], oggi)
     dopo = prima + passati
-    monete = monete_dei_minuti(dopo // 60) - monete_dei_minuti(prima // 60)
-    blocchi_prima = blocchi_fatti(sessione)
+    pagate = monete_dei_minuti(prima // 60)
+    da_pagare = monete_dei_minuti(dopo // 60)
+    gia_valida = abbastanza(sessione["secondi"])
 
     sessione["secondi"] = sessione["secondi"] + passati
-    sessione["monete"] = sessione["monete"] + monete
+    sessione["monete"] = sessione["monete"] + da_pagare["base"] - pagate["base"]
+    sessione["monete_extra"] = sessione["monete_extra"] + da_pagare["extra"] - pagate["extra"]
     sessione["ultimo_battito"] = testo_ora()
     db.esegui(
-        "UPDATE sessioni SET secondi = ?, monete = ?, ultimo_battito = ? WHERE id = ?",
-        (sessione["secondi"], sessione["monete"], sessione["ultimo_battito"], sessione["id"]),
+        "UPDATE sessioni SET secondi = ?, monete = ?, monete_extra = ?, ultimo_battito = ? WHERE id = ?",
+        (
+            sessione["secondi"],
+            sessione["monete"],
+            sessione["monete_extra"],
+            sessione["ultimo_battito"],
+            sessione["id"],
+        ),
     )
     db.esegui(
         """INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)
@@ -425,53 +466,87 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
         (utente["id"], oggi.isoformat(), dopo),
     )
 
-    if blocchi_fatti(sessione) > blocchi_prima:
-        # blocco finito: oggi diventa un giorno studiato
+    # chi studia a cavallo della mezzanotte può non avere dieci minuti in nessuno dei due giorni:
+    # se la sessione ci arriva adesso, vale per oggi
+    appena_valida = abbastanza(sessione["secondi"]) and not gia_valida
+    if abbastanza(dopo) or appena_valida:
         db.esegui(
             "UPDATE giorni SET stato = 'studiato' WHERE id_utente = ? AND giorno = ?",
             (utente["id"], oggi.isoformat()),
         )
 
 
-def pescata_gratis(db: Database, utente: dict) -> bool:
-    """Una pescata gratis al giorno, dopo aver studiato almeno un blocco."""
-    oggi = oggi_di(utente)
-    # ">=" e non "==": chi torna indietro di un giorno cambiando fuso non deve ripescare
-    if utente["giorno_pesca_gratis"] >= oggi.isoformat():
-        return False
+def sessioni_nella_stanza(db: Database, codice_stanza: str, id_utente: str) -> list[dict]:
+    """Quelle ancora aperte: è al massimo una. Va chiamata dopo blocca_utente."""
+    return db.leggi_tutti(
+        "SELECT * FROM sessioni WHERE id_utente = ? AND codice_stanza = ? AND stato = 'aperta'",
+        (id_utente, codice_stanza),
+    )
+
+
+def conferma_tempo(codice_stanza: str, id_utente: str) -> None:
+    """Ha risposto a "Still here?": minuti e monete fino a qui restano suoi, anche se alla prossima non risponde."""
+    with Database() as db:
+        utente = blocca_utente(db, id_utente)
+        for sessione in sessioni_nella_stanza(db, codice_stanza, id_utente):
+            conta_tempo(db, utente, sessione)
+            db.esegui(
+                """UPDATE sessioni SET secondi_certi = secondi, monete_certe = monete, extra_certe = monete_extra
+                   WHERE id = ?""",
+                (sessione["id"],),
+            )
+
+
+def togli_tempo(codice_stanza: str, id_utente: str) -> None:
+    """Non ha risposto a "Still here?": via minuti e monete dall'ultima risposta.
+
+    Il giorno resta studiato, e con lui le streak. Le sessioni già finite e pagate non si toccano.
+    """
+    with Database() as db:
+        utente = blocca_utente(db, id_utente)
+        for sessione in sessioni_nella_stanza(db, codice_stanza, id_utente):
+            da_togliere = sessione["secondi"] - sessione["secondi_certi"]
+            db.esegui(
+                """UPDATE sessioni SET secondi = secondi_certi, monete = monete_certe, monete_extra = extra_certe
+                   WHERE id = ?""",
+                (sessione["id"],),
+            )
+            # a cavallo della mezzanotte una parte era stata contata ieri
+            oggi = oggi_di(utente)
+            for giorno in [oggi, oggi - timedelta(days=1)]:
+                tolti = min(da_togliere, secondi_del_giorno(db, id_utente, giorno))
+                db.esegui(
+                    "UPDATE giorni SET secondi = secondi - ? WHERE id_utente = ? AND giorno = ?",
+                    (tolti, id_utente, giorno.isoformat()),
+                )
+                da_togliere = da_togliere - tolti
+
+
+def studiato_oggi(db: Database, utente: dict) -> bool:
     giorno = db.leggi_uno(
         "SELECT giorno FROM giorni WHERE id_utente = ? AND giorno = ? AND stato = 'studiato'",
-        (utente["id"], oggi.isoformat()),
+        (utente["id"], oggi_di(utente).isoformat()),
     )
     return giorno is not None
 
 
-def bonus_gia_presi(db: Database, id_utente: str, oggi: date) -> dict:
-    """Quante volte oggi sono già stati dati i due bonus che hanno un massimo al giorno."""
-    return db.leggi_uno(
-        """SELECT COALESCE(SUM(bonus_quiz), 0) AS quiz, COALESCE(SUM(bonus_spiegazione), 0) AS spiegazione
-           FROM sessioni WHERE id_utente = ? AND giorno = ?""",
-        (id_utente, oggi.isoformat()),
-    )
+def pescata_gratis(db: Database, utente: dict) -> bool:
+    """Una pescata gratis al giorno, dopo aver studiato i minuti che fanno valere la giornata.
 
-
-def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessione) -> dict:
-    """Paga le monete e salva il riepilogo da mostrare."""
+    Il giorno resta valido anche a chi non ha risposto a "Still here?", ma i minuti tolti qui non bastano più.
+    """
     oggi = oggi_di(utente)
-    presi = bonus_gia_presi(db, utente["id"], oggi)
-    dettaglio = {"tempo": sessione["monete"], "quiz": 0, "spiegazione": 0, "gruppo": 0}
+    # ">=" e non "==": chi torna indietro di un giorno cambiando fuso non deve ripescare
+    if utente["giorno_pesca_gratis"] >= oggi.isoformat():
+        return False
+    return studiato_oggi(db, utente) and abbastanza(secondi_del_giorno(db, utente["id"], oggi))
 
-    if blocchi_fatti(sessione) > 0:
-        # i bonus valgono solo se si è studiato davvero almeno un blocco
-        if fine.risposte_giuste >= RISPOSTE_PER_BONUS and presi["quiz"] < BONUS_QUIZ_AL_GIORNO:
-            dettaglio["quiz"] = BONUS_QUIZ
-        if fine.ha_spiegato and presi["spiegazione"] < BONUS_SPIEGAZIONE_AL_GIORNO:
-            dettaglio["spiegazione"] = BONUS_SPIEGAZIONE
-        if sessione["in_gruppo"]:
-            dettaglio["gruppo"] = sessione["monete"] * PERCENTO_GRUPPO // 100
-    elif sessione["modalita"] == "libera":
-        # le altre modalità pagano ogni minuto, questa no: si potrebbe entrare e uscire solo per le monete
-        dettaglio["tempo"] = 0
+
+def chiudi_sessione(db: Database, utente: dict, sessione: dict) -> dict:
+    """Paga le monete e salva il riepilogo da mostrare."""
+    dettaglio = {"tempo": sessione["monete"], "moltiplicatore": sessione["monete_extra"], "gruppo": 0}
+    if sessione["in_gruppo"]:
+        dettaglio["gruppo"] = (sessione["monete"] + sessione["monete_extra"]) * PERCENTO_GRUPPO // 100
 
     monete = sum(dettaglio.values())
     aggiungi_monete(db, utente["id"], monete)
@@ -486,16 +561,8 @@ def chiudi_sessione(db: Database, utente: dict, sessione: dict, fine: FineSessio
         "pescata_gratis": pescata_gratis(db, utente),
     }
     db.esegui(
-        """UPDATE sessioni SET stato = 'finita', giorno = ?, bonus_quiz = ?, bonus_spiegazione = ?,
-           nota = ?, riepilogo = ? WHERE id = ?""",
-        (
-            oggi.isoformat(),
-            int(dettaglio["quiz"] > 0),
-            int(dettaglio["spiegazione"] > 0),
-            fine.nota,
-            json.dumps(riepilogo),
-            sessione["id"],
-        ),
+        "UPDATE sessioni SET stato = 'finita', riepilogo = ? WHERE id = ?",
+        (json.dumps(riepilogo), sessione["id"]),
     )
     return riepilogo
 
@@ -528,7 +595,7 @@ def inizia_sessione(dati: NuovaSessione, utente: dict = Depends(utente_corrente)
 
         # una sola sessione attiva per persona: quella di prima si chiude e viene pagata
         for vecchia in sessioni_aperte(db, utente["id"]):
-            chiudi_sessione(db, utente, vecchia, FineSessione())
+            chiudi_sessione(db, utente, vecchia)
 
         id_sessione = nuovo_id()
         adesso = testo_ora()
@@ -558,12 +625,13 @@ def battito(id_sessione: str, utente: dict = Depends(utente_corrente)) -> dict:
         if sessione["stato"] == "finita":
             raise errore(409, "sessione_finita", "This session is already over. Start a new one!")
         conta_tempo(db, utente, sessione)
-        oggi = secondi_del_giorno(db, utente["id"], oggi_di(utente))
-    return {"minuti": sessione["secondi"] // 60, "minuti_oggi": oggi // 60}
+        risposta = tempo_di_oggi(db, utente)
+    risposta["minuti"] = sessione["secondi"] // 60
+    return risposta
 
 
 @router.post("/sessioni/{id_sessione}/fine")
-def fine_sessione(id_sessione: str, dati: FineSessione, utente: dict = Depends(utente_corrente)) -> dict:
+def fine_sessione(id_sessione: str, utente: dict = Depends(utente_corrente)) -> dict:
     with Database() as db:
         utente = blocca_utente(db, utente["id"])
         sessione = trova_sessione(db, id_sessione, utente["id"])
@@ -571,7 +639,7 @@ def fine_sessione(id_sessione: str, dati: FineSessione, utente: dict = Depends(u
             # doppio clic o rete che ripete la richiesta: stesso riepilogo, nessuna moneta in più
             return json.loads(sessione["riepilogo"])
         conta_tempo(db, utente, sessione)
-        return chiudi_sessione(db, utente, sessione, dati)
+        return chiudi_sessione(db, utente, sessione)
 
 
 # --- Studiare insieme ---
@@ -682,6 +750,20 @@ def segna_giorno_aula(db: Database, aula: dict, hanno_studiato: list[str]) -> No
         aule.dai_oggetto(db, aula, oggi_in(aula["fuso"]))
 
 
+def ha_studiato_qui(db: Database, utente: dict, codice_stanza: str) -> bool:
+    """Dieci minuti in questa stanza, anche in più sessioni: cambiando modalità ne comincia un'altra.
+
+    La giornata deve già valere per lei: così chi è qui da ieri sera non fa contare subito anche oggi.
+    """
+    da_ieri = ora() - timedelta(days=1)
+    qui = db.leggi_uno(
+        """SELECT COALESCE(SUM(secondi), 0) AS secondi FROM sessioni
+           WHERE id_utente = ? AND codice_stanza = ? AND ultimo_battito > ?""",
+        (utente["id"], codice_stanza, da_ieri.isoformat(timespec="seconds")),
+    )
+    return abbastanza(qui["secondi"]) and studiato_oggi(db, utente)
+
+
 def segna_studio(codice_stanza: str, id_presenti: list[str], id_aula: str) -> None:
     """La chiama stanze.py ogni mezzo minuto mentre si studia, e quando una sessione finisce. Non conta mai doppio.
 
@@ -703,7 +785,7 @@ def segna_studio(codice_stanza: str, id_presenti: list[str], id_aula: str) -> No
             if sessione["stato"] == "aperta":
                 # aggiunge i secondi dopo l'ultimo battito, altrimenti uno Sprint sembrerebbe più corto
                 conta_tempo(db, utente, sessione)
-            if blocchi_fatti(sessione) > 0:
+            if ha_studiato_qui(db, utente, codice_stanza):
                 valide[id_utente] = sessione["id"]
 
         if len(valide) >= 2:
@@ -884,6 +966,7 @@ def fai_entrare(db: Database, id_gruppo: str, id_utente: str) -> None:
         "UPDATE membri_gruppo SET stato = 'membro', entrato = ? WHERE id_gruppo = ? AND id_utente = ?",
         (testo_ora(), id_gruppo, id_utente),
     )
+    usciti_dai_gruppi.discard((id_gruppo, id_utente))
 
 
 def invita(db: Database, id_gruppo: str, chi_invita: str, id_utente: str) -> None:
@@ -1201,6 +1284,8 @@ def scheda_amico(db: Database, amicizia: dict, mio_id: str) -> dict:
         "soprannome": amico["soprannome"],
         "avatar": json.loads(amico["avatar"]),
         "presenza": presenza(db, amico, mio_id),
+        # solo quel giorno, e senza dire quanti anni compie
+        "compleanno_oggi": e_compleanno(amico, oggi_di(amico)),
         "streak": streak_di(db, amico)["streak"],
         "streak_insieme": insieme["streak"],
         "settimana_insieme": insieme["settimana"],
@@ -1326,7 +1411,7 @@ def attivita(utente: dict = Depends(utente_corrente)) -> list[dict]:
                 (amico["id"], dal.isoformat(timespec="seconds")),
             )
             for sessione in sessioni:
-                if blocchi_fatti(sessione) == 0:
+                if not abbastanza(sessione["secondi"]):
                     # le sessioni di pochi minuti non fanno notizia
                     continue
                 kudos = chi_ha_dato_kudos(db, sessione["id"])
@@ -1538,11 +1623,11 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
         for sessione in sessioni_aperte(db, utente["id"]):
             if secondi_da(sessione["ultimo_battito"]) > MINUTI_ABBANDONO * 60:
                 # ha chiuso il browser senza finire: le monete del tempo studiato gli spettano lo stesso
-                chiudi_sessione(db, utente, sessione, FineSessione())
+                chiudi_sessione(db, utente, sessione)
 
-        oggi = oggi_di(utente)
         streak = streak_di(db, utente)
         tempo = calendario(db, utente)
+        oggi = tempo_di_oggi(db, utente)
 
         streak_amici = []
         for amicizia in leggi_amicizie(db, utente["id"]):
@@ -1564,7 +1649,9 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "streak": streak["streak"],
             "studiato_oggi": streak["fatta_oggi"],
             "settimana": streak["settimana"],
-            "minuti_oggi": secondi_del_giorno(db, utente["id"], oggi) // 60,
+            "minuti_oggi": oggi["minuti_oggi"],
+            "moltiplicatore": oggi["moltiplicatore"],
+            "minuti_al_prossimo": oggi["minuti_al_prossimo"],
             "obiettivo_minuti": utente["obiettivo_minuti"],
             "calendario": tempo["calendario"],
             "per_materia": tempo["per_materia"],
@@ -1574,4 +1661,5 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),
             "pescata_gratis": pescata_gratis(db, utente),
+            "regalo_compleanno": len(regali_possibili(db, utente, oggi_di(utente))) > 0,
         }

@@ -1,0 +1,501 @@
+/* La festa a tutto schermo per i leggendari e per i segreti */
+
+.trionfo {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden auto;
+  color: var(--inchiostro);
+  background: #120b04;
+}
+.trionfo::backdrop {
+  background: #120b04;
+}
+.trionfo .sfondo,
+.trionfo .sfondo > :is(canvas, svg) {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.premio {
+  --medaglia: min(19rem, 44dvh, 72vw);
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.1rem;
+  min-height: 100%;
+  padding: 1.5rem;
+  text-align: center;
+}
+.medaglia {
+  display: grid;
+  place-items: center;
+  width: var(--medaglia);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #4a2f0a, #1d1004 72%);
+  box-shadow:
+    0 0 0 0.45rem #fff0b8,
+    0 0 0 1rem #b0720f,
+    0 0 0 1.25rem #ffd873,
+    0 1.6rem 3rem rgb(60 28 0 / 0.55);
+  animation: sale 0.8s 1.15s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.medaglia img {
+  width: 74%;
+  height: 74%;
+  object-fit: contain;
+}
+.medaglia .quadro {
+  transform: scale(1.35);
+}
+/* un segreto è un poster: si vede grande, senza la cornice d'oro */
+.trionfo:not([data-scena='oro']) .medaglia {
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.trionfo:not([data-scena='oro']) .medaglia .quadro {
+  width: var(--medaglia);
+  height: calc(var(--medaglia) * 0.75);
+  transform: none;
+}
+.trionfo:not([data-scena='oro']) .medaglia .poster {
+  width: 135%;
+  height: 135%;
+  transform: scale(0.7407);
+}
+.trionfo .premio h2 {
+  margin-top: 1.2rem;
+  font-size: min(13vw, 15dvh, 9.5rem);
+  line-height: 0.95;
+}
+.lettere {
+  display: flex;
+}
+.lettere > span {
+  /* scritta chiara con il bordo scuro: si legge sia sull'oro in luce sia sulle pieghe in ombra */
+  color: #fff6d8;
+  -webkit-text-stroke: 0.09em #3a1d02;
+  paint-order: stroke fill;
+  text-shadow: 0 0.07em 0 #3a1d02;
+  animation: cade 0.5s calc(1.5s + var(--posto) * 0.06s) cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.premio p {
+  padding: 0.2rem 1.2rem 0.35rem;
+  border-radius: 0.8rem;
+  font: 400 1.6rem/1.3 var(--titoli);
+  color: var(--carta);
+  background: var(--inchiostro);
+  animation: compare 0.4s 2.2s both;
+}
+@keyframes sale {
+  from {
+    opacity: 0;
+    transform: translateY(45dvh) scale(0.6) rotate(-14deg);
+  }
+}
+@keyframes cade {
+  from {
+    opacity: 0;
+    transform: translateY(-0.7em) rotate(9deg);
+  }
+}
+@keyframes compare {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Oro ---------- */
+
+/* sotto alla tela c'è comunque dell'oro fermo, per chi non ha la grafica: arriva dopo, quando la tela è già piena */
+.trionfo[data-scena='oro'] .sfondo {
+  background: linear-gradient(115deg, #8a5208, #e9ab2c 28%, #ffe28a 42%, #d4901a 60%, #f6c94f 78%, #8f560a);
+  background-size: 100% 0;
+  background-repeat: no-repeat;
+  animation: oro-fermo 0.1s 1.5s forwards;
+}
+:root[data-calma='si'] .trionfo[data-scena='oro'] .sfondo {
+  background-size: 100% 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .trionfo[data-scena='oro'] .sfondo {
+    background-size: 100% 100%;
+  }
+}
+@keyframes oro-fermo {
+  to {
+    background-size: 100% 100%;
+  }
+}
+/* foglie d'oro che cadono piano. Ogni numero dà un posto, una misura e un tempo diversi */
+.pagliuzze i {
+  position: absolute;
+  top: -2rem;
+  left: calc(mod(var(--numero) * 37, 100) * 1%);
+  width: calc(0.5rem + mod(var(--numero) * 7, 5) * 0.2rem);
+  height: calc(0.7rem + mod(var(--numero) * 3, 4) * 0.25rem);
+  border-radius: 60% 10% 60% 20%;
+  background: linear-gradient(130deg, #fff6cf, #ffd45e 55%, #c27e10);
+  opacity: 0;
+  animation: cade-foglia calc(4.5s + mod(var(--numero) * 5, 7) * 0.6s)
+    calc(1.2s + mod(var(--numero) * 11, 13) * 0.35s) linear infinite;
+}
+@keyframes cade-foglia {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  8% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-7rem, 112dvh) rotate3d(1, 0.6, 0.3, 900deg);
+  }
+}
+
+/* ---------- Segreto: l'eclissi ---------- */
+
+.trionfo[data-scena='banner_eclissi'] {
+  --disco: min(25rem, 56dvh, 86vw);
+  --alto-disco: 34%;
+  --lato-disco: 50%;
+  color: #fff4d6;
+}
+.trionfo[data-scena='banner_eclissi'] .sfondo {
+  background: #05060f;
+  animation: fa-buio 2.6s both;
+}
+@keyframes fa-buio {
+  from,
+  25% {
+    background: #7fc4ea;
+  }
+  80% {
+    background: #1a1f45;
+  }
+}
+.sfondo > .stelle {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 30%, #fff 0 0.1rem, transparent 0.14rem) 0 0 / 11rem 9rem,
+    radial-gradient(circle at 70% 60%, #ffe9a8 0 0.08rem, transparent 0.12rem) 0 0 / 7rem 8rem,
+    radial-gradient(circle at 45% 80%, #bcd6ff 0 0.07rem, transparent 0.1rem) 0 0 / 5rem 6.5rem;
+  animation: compare 1.2s 2s both;
+}
+/* tutti i dischi stanno dove sta la medaglia */
+.sfondo > :is(.corona-solare, .disco-sole, .luna, .diamante) {
+  position: absolute;
+  top: var(--alto-disco);
+  left: var(--lato-disco);
+  width: var(--disco);
+  height: var(--disco);
+  margin: calc(var(--disco) / -2) 0 0 calc(var(--disco) / -2);
+  border-radius: 50%;
+}
+.disco-sole {
+  background: #fff3c0;
+  box-shadow: 0 0 6rem 2rem #ffe08a;
+  animation: si-spegne 0.5s 2.1s forwards;
+}
+@keyframes si-spegne {
+  to {
+    box-shadow: 0 0 2rem 0.2rem #fff1c9;
+  }
+}
+.luna {
+  background: radial-gradient(circle at 40% 35%, #1b1e30, #07080f 70%);
+  animation: passa-la-luna 2.3s cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+@keyframes passa-la-luna {
+  from {
+    transform: translate(75vw, -30dvh);
+  }
+}
+.corona-solare {
+  background: repeating-conic-gradient(
+    from 8deg,
+    rgb(255 244 214 / 0.85) 0 2deg,
+    rgb(255 226 160 / 0.12) 9deg,
+    rgb(255 244 214 / 0.55) 17deg,
+    rgb(255 226 160 / 0.08) 31deg
+  );
+  -webkit-mask: radial-gradient(circle, #000 34%, transparent 70%);
+  mask: radial-gradient(circle, #000 34%, transparent 70%);
+  filter: blur(0.35rem);
+  scale: 2.3;
+  animation:
+    compare 1s 2.1s both,
+    gira-piano 90s linear infinite;
+}
+@keyframes gira-piano {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* l'ultimo lampo di sole prima del buio */
+.diamante {
+  border-radius: 0;
+  background: radial-gradient(circle at 78% 22%, #fff 0 2%, rgb(255 244 200 / 0.75) 5%, transparent 16%);
+  opacity: 0;
+  scale: 1.25;
+  animation: lampo 0.9s 2s;
+}
+@keyframes lampo {
+  30% {
+    opacity: 1;
+  }
+}
+[data-scena='banner_eclissi'] .premio {
+  align-content: start;
+  padding-top: calc(34dvh - var(--medaglia) / 2); /* il poster sta in mezzo alla luna */
+}
+.trionfo[data-scena='banner_eclissi'] h2 {
+  font-size: min(13vw, 11dvh, 7rem);
+}
+[data-scena='banner_eclissi'] :is(.medaglia, .premio p) {
+  animation-delay: 2.7s;
+}
+[data-scena='banner_eclissi'] .lettere > span {
+  -webkit-text-stroke-color: #05060f;
+  text-shadow: 0 0 0.35em rgb(255 226 160 / 0.7);
+  animation-delay: calc(2.8s + var(--posto) * 0.08s);
+}
+
+/* ---------- Segreto: gli scarabocchi ---------- */
+
+.trionfo[data-scena='banner_scarabocchi'] .sfondo {
+  background:
+    linear-gradient(90deg, transparent 9vw, #c8513f 9vw calc(9vw + 2px), transparent calc(9vw + 2px)),
+    repeating-linear-gradient(#fdf8ea 0 2.6rem, #a9c3d3 2.6rem calc(2.6rem + 2px));
+}
+.sfondo > svg path {
+  fill: none;
+  stroke: #22418f;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:is(.tratti, .razzo) path[pathLength] {
+  stroke-dasharray: 1;
+}
+.tratti path {
+  animation: si-disegna 0.7s calc(var(--posto) * 0.16s) both;
+}
+.razzo {
+  transform: translate(0, -760px);
+  animation: decolla 1.1s 2.5s cubic-bezier(0.6, 0, 0.9, 0.4) both;
+}
+.razzo path[pathLength] {
+  animation: si-disegna 1s 1.1s both;
+}
+.sfondo .carta-razzo {
+  fill: #fff3b8;
+  stroke: none;
+  animation: compare 0.3s 1.9s both;
+}
+.sfondo .fiamma-razzo {
+  fill: #ffb43d;
+  stroke: #c8513f;
+  animation: compare 0.15s 2.2s both;
+}
+@keyframes si-disegna {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes decolla {
+  from {
+    transform: none;
+  }
+  20% {
+    transform: translate(0, 14px);
+  }
+}
+[data-scena='banner_scarabocchi'] .medaglia {
+  rotate: -3deg;
+}
+[data-scena='banner_scarabocchi'] :is(.medaglia, .premio p) {
+  animation-delay: 3.3s;
+}
+[data-scena='banner_scarabocchi'] .lettere > span {
+  color: #22418f;
+  -webkit-text-stroke-color: #fdf8ea;
+  text-shadow: none;
+  animation-delay: calc(3.4s + var(--posto) * 0.08s);
+}
+
+/* ---------- Segreto: la balena ---------- */
+
+.trionfo[data-scena='banner_balena'] {
+  color: #dff6ff;
+}
+.trionfo[data-scena='banner_balena'] .sfondo {
+  background: linear-gradient(#2b3f70, #b9788c 38%, #ffd9a6 62%); /* il cielo del laghetto */
+}
+.abisso {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#1c7f94, #0d4468 30%, #071c3c 70%, #030b1c);
+  animation: si-allaga 1.4s cubic-bezier(0.5, 0, 0.2, 1) both;
+}
+.abisso::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 1.6rem;
+  background: radial-gradient(circle at 50% 100%, #1c7f94 70%, transparent 71%) 0 0 / 5rem 3.2rem;
+}
+@keyframes si-allaga {
+  from {
+    transform: translateY(105%);
+  }
+}
+.raggi-sommersi {
+  position: absolute;
+  inset: -20% -20% 25%;
+  background: repeating-linear-gradient(100deg, rgb(190 240 255 / 0.16) 0 3rem, transparent 6rem 11rem);
+  -webkit-mask: linear-gradient(#000, transparent);
+  mask: linear-gradient(#000, transparent);
+  animation: ondeggia 7s ease-in-out infinite alternate;
+}
+@keyframes ondeggia {
+  to {
+    transform: translateX(6rem) skewX(-5deg);
+  }
+}
+.balena {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(150vw, 90rem);
+  translate: -40% -52%;
+  animation: passa-la-balena 4.6s 0.9s cubic-bezier(0.2, 0.5, 0.3, 1) both;
+}
+@keyframes passa-la-balena {
+  from {
+    transform: translateX(115vw) rotate(3deg);
+  }
+}
+.balena path {
+  stroke: none;
+}
+.corpo-balena {
+  fill: #27577c;
+}
+.pancia-balena {
+  fill: #8fb7c6;
+}
+.pinna {
+  fill: #1d466a;
+}
+.balena :is(.pieghe, .sorriso) {
+  fill: none;
+  stroke: #5d8ba3;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.balena .sorriso {
+  stroke: #14344f;
+  stroke-width: 5;
+}
+.occhio {
+  transform-origin: 214px 214px;
+  animation: apre-gli-occhi 0.5s 2.9s both;
+}
+@keyframes apre-gli-occhi {
+  from {
+    transform: scaleY(0.06);
+  }
+}
+.bolle i {
+  position: absolute;
+  bottom: -3rem;
+  left: calc(mod(var(--numero) * 41, 100) * 1%);
+  width: calc(0.6rem + mod(var(--numero) * 5, 6) * 0.35rem);
+  aspect-ratio: 1;
+  border: 2px solid rgb(214 246 255 / 0.7);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, rgb(255 255 255 / 0.8) 0 14%, transparent 16%);
+  animation: salgono calc(3.6s + mod(var(--numero) * 7, 5) * 0.8s)
+    calc(0.8s + mod(var(--numero) * 3, 11) * 0.3s) linear infinite both;
+}
+@keyframes salgono {
+  from {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translate(2rem, -115dvh);
+  }
+}
+[data-scena='banner_balena'] .premio {
+  align-content: end;
+  padding-bottom: 3rem;
+}
+[data-scena='banner_balena'] .premio {
+  --medaglia: min(13rem, 30dvh, 50vw);
+}
+.trionfo[data-scena='banner_balena'] h2 {
+  font-size: min(13vw, 13dvh, 8rem);
+}
+[data-scena='banner_balena'] :is(.medaglia, .premio p) {
+  animation-delay: 3.5s;
+}
+[data-scena='banner_balena'] .lettere > span {
+  color: #dff6ff;
+  -webkit-text-stroke-color: #071c3c;
+  text-shadow: none;
+  animation-delay: calc(3.6s + var(--posto) * 0.08s);
+}
+
+/* sul telefono in piedi la balena è più larga dello schermo: si centra l'occhio */
+@media (max-width: 46rem) {
+  .balena {
+    translate: -24% -56%;
+  }
+}
+/* telefono girato: il premio a sinistra, le parole a destra */
+@media (max-height: 34rem) {
+  .premio,
+  [data-scena] .premio {
+    --medaglia: min(13rem, 58dvh, 38vw);
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    gap: 0.6rem 0;
+    padding: 1.5rem;
+  }
+  .medaglia {
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+  .trionfo .premio h2 {
+    align-self: end;
+    margin: 0;
+    font-size: min(8vw, 20dvh, 5rem);
+  }
+  .premio :is(p, .bottone) {
+    align-self: start;
+  }
+  .trionfo[data-scena='banner_eclissi'] {
+    --disco: min(76dvh, 44vw);
+    --alto-disco: 50%;
+    --lato-disco: calc(25% + 0.75rem);
+  }
+}

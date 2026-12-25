@@ -1,20 +1,26 @@
 // Il punto di partenza del sito: sveglia il server, guarda se la persona è già entrata e sceglie la schermata.
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ACCESSO_SCADUTO, ErroreServer, haAccesso, leggiUtente, svegliaServer } from './api.ts'
 import type { Utente } from './api.ts'
-import { Entra, Iscriviti, NomeNuovo } from './Accesso.tsx'
+import { Dimenticata, Entra, Iscriviti, NuovaPassword } from './Accesso.tsx'
 import Amici from './Amici.tsx'
+import AulaAperta from './AulaAperta.tsx'
+import Aule from './Aule.tsx'
+import Casa from './Casa.tsx'
 import { ChiamateInArrivo } from './ChiamateInArrivo.tsx'
-import Esplora from './Esplora.tsx'
 import { Filtri } from './Filtri.tsx'
 import Gruppi from './Gruppi.tsx'
 import Gruppo from './Gruppo.tsx'
 import Negozio from './Negozio.tsx'
+import { Palazzo } from './Palazzo.tsx'
 import Pesca from './Pesca.tsx'
+import Privacy from './Privacy.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
+import { Riparo } from './Pezzi.tsx'
 import { Fotografo } from './Ritratto.tsx'
+import { PalcoDeiVivi } from './RitrattoVivo.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
 import { applicaPreferenze, ContestoPreferenze, leggiPreferenze, salvaTraPoco } from './preferenze.ts'
@@ -25,18 +31,12 @@ import { messaggioDi } from './testi.ts'
 const Demo = lazy(() => import('./Demo.tsx'))
 // la stanza porta con sé LiveKit e il 3D: si scarica solo quando serve
 const PaginaStanza = lazy(() => import('./PaginaStanza.tsx'))
-const ApriStanza = lazy(async () => {
-  const pagina = await import('./PaginaStanza.tsx')
-  return { default: pagina.ApriStanza }
-})
-
-// questi due portano con sé il lettore di PDF
-const Appunti = lazy(() => import('./Appunti.tsx'))
+// questa porta con sé il lettore di PDF
 const DocumentoAperto = lazy(() => import('./DocumentoAperto.tsx'))
 
 const NIENTE = {} // le preferenze di chi non è ancora entrato
 
-const CASA = '/friends' // la home arriva dopo: per ora si parte dagli amici
+const CASA = '/'
 
 // chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
 let partenza = CASA
@@ -49,19 +49,36 @@ export default function App() {
     <BrowserRouter>
       <DaCapo />
       <Filtri />
-      <Routes>
-        {/* la demo sta fuori da tutto il resto: non deve aspettare il server */}
-        <Route
-          path="/demo"
-          element={
-            <Suspense fallback={null}>
-              <Demo />
-            </Suspense>
-          }
-        />
-        <Route path="*" element={<ConAccesso />} />
-      </Routes>
+      <Palazzo />
+      <Riparo invece={<NonArrivata />}>
+        <Routes>
+          {/* questi due stanno fuori da tutto il resto: non devono aspettare il server */}
+          <Route
+            path="/demo"
+            element={
+              <Suspense fallback={null}>
+                <Demo />
+              </Suspense>
+            }
+          />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="*" element={<ConAccesso />} />
+        </Routes>
+      </Riparo>
     </BrowserRouter>
+  )
+}
+
+/** Un pezzo del sito non si è scaricato, o una pagina si è rotta: meglio dirlo che lasciare lo schermo vuoto. */
+function NonArrivata() {
+  return (
+    <main className="risveglio">
+      <h1>Besidely</h1>
+      <p role="alert">This page didn't load. Check your connection and try again.</p>
+      <button className="bottone" onClick={() => window.location.reload()}>
+        Try again
+      </button>
+    </main>
   )
 }
 
@@ -77,6 +94,7 @@ function DaCapo() {
 function ConAccesso() {
   const { pathname } = useLocation()
   const { entra } = useStrada()
+  const vai = useNavigate()
   const [utente, setUtente] = useState<Utente | null>(null)
   const [aspetta, setAspetta] = useState(haAccesso)
   const [errore, setErrore] = useState('')
@@ -127,6 +145,16 @@ function ConAccesso() {
     salvaTraPoco(nuove, (guasto) => setErroreScelte(messaggioDi(guasto)))
   }
 
+  /** Con la password nuova si è già dentro, anche se qui era entrato un altro account. */
+  function rientra(chi: Utente) {
+    setUtente(chi)
+    setAspetta(false)
+    vai(CASA, { replace: true })
+  }
+
+  if (pathname === '/new-password') {
+    return <NuovaPassword entra={rientra} />
+  }
   if (aspetta) {
     return (
       <Risveglio
@@ -143,12 +171,10 @@ function ConAccesso() {
       <Routes>
         <Route path="/login" element={<Entra entra={setUtente} />} />
         <Route path="/join" element={<Iscriviti entra={setUtente} />} />
+        <Route path="/forgot-password" element={<Dimenticata />} />
         <Route path="*" element={<Navigate to="/join" replace />} />
       </Routes>
     )
-  }
-  if (utente.nome_da_cambiare) {
-    return <NomeNuovo fatto={setUtente} />
   }
   const scelte = { preferenze: leggiPreferenze(salvate), preferisci, errore: erroreScelte }
   return (
@@ -156,16 +182,16 @@ function ConAccesso() {
       <ContestoPreferenze value={scelte}>
         <Suspense fallback={<p className="risveglio">Opening…</p>}>
           <Routes>
+            <Route path="/" element={<Casa />} />
+            <Route path="/rooms" element={<Aule />} />
+            <Route path="/rooms/:id" element={<AulaAperta key={pathname} />} />
             <Route path="/friends" element={<Amici />} />
             <Route path="/groups" element={<Gruppi />} />
             <Route path="/groups/:id" element={<Gruppo />} />
-            <Route path="/explore" element={<Esplora />} />
             <Route path="/stats" element={<Statistiche />} />
             <Route path="/shop" element={<Negozio />} />
             <Route path="/fish" element={<Pesca />} />
-            <Route path="/notes" element={<Appunti />} />
             <Route path="/notes/:id" element={<DocumentoAperto key={pathname} />} />
-            <Route path="/room" element={<ApriStanza />} />
             <Route path="/room/:codice" element={<PaginaStanza key={pathname} />} />
             <Route path="/profile" element={<Profilo />} />
             <Route path="/profile/:id" element={<Profilo />} />
@@ -174,8 +200,9 @@ function ConAccesso() {
         </Suspense>
         <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
         {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
-        {utente.preferenze.tour !== true && !pathname.startsWith('/room') && <Tour />}
+        {utente.preferenze.tour !== true && !pathname.startsWith('/room/') && <Tour />}
         <Fotografo />
+        <PalcoDeiVivi />
       </ContestoPreferenze>
     </ContestoUtente>
   )

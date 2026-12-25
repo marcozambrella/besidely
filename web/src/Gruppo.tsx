@@ -22,6 +22,7 @@ import type { Amico, Gruppo as DatiGruppo, PersonaGruppo } from './api.ts'
 import { FotoGruppo, SceltaMascotte } from './Gruppi.tsx'
 import { Codice, Fiamma, Finestra, FotoFermata, Icona, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
+import { RitrattoVivo } from './RitrattoVivo.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -102,7 +103,11 @@ export default function Gruppo() {
     setErrore('')
     try {
       // un gruppo ha una stanza sola: se è già aperta, il server dà il codice di quella
-      const { codice } = await creaStanza({ nome: insieme.nome, modalita: 'libera', id_gruppo: insieme.id })
+      const { codice } = await creaStanza({
+        nome: insieme.nome,
+        modalita: 'libera',
+        id_aula: insieme.id_aula,
+      })
       const { persone } = await leggiStanza(codice)
       const chiama = []
       for (const altra of insieme.persone) {
@@ -195,7 +200,7 @@ export default function Gruppo() {
           <li className={altra.stato === 'membro' ? 'posto' : 'posto offline'} key={altra.id}>
             <div className="figura">
               {altra.stato === 'richiesta' && <span className="bandierina">Wants to join</span>}
-              <Ritratto soggetto={{ avatar: altra.avatar }} nome={altra.soprannome} />
+              <RitrattoVivo avatar={altra.avatar} nome={altra.soprannome} />
             </div>
             {altra.stato === 'richiesta' ? (
               <div className="etichetta">

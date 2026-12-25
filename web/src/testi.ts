@@ -30,6 +30,8 @@ export const RARITA: Record<Rarita, { nome: string; rombi: number }> = {
   raro: { nome: 'Rare', rombi: 3 },
   epico: { nome: 'Epic', rombi: 4 },
   leggendario: { nome: 'Legendary', rombi: 5 },
+  segreto: { nome: 'Secret', rombi: 6 },
+  compleanno: { nome: 'Birthday', rombi: 0 },
 }
 
 /** Quello che si dice alla persona quando qualcosa non va. */
@@ -38,4 +40,10 @@ export function messaggioDi(errore: unknown): string {
     return errore.messaggio
   }
   return 'Something went wrong. Please try again.'
+}
+
+/** Una probabilità da leggere: due cifre dopo la virgola solo sotto l'1%, dove contano. */
+export function percento(quanto: number): string {
+  const cifre = quanto < 1 ? 2 : 1
+  return Number(quanto.toFixed(cifre)) + '%'
 }

@@ -29,7 +29,7 @@ import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
-from utenti import LUOGHI  # noqa: E402
+from utenti import LUOGHI, POSTI_AVATAR, Avatar  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
 stanze.PASSO_OROLOGIO = 3600
@@ -55,6 +55,7 @@ class OrologioFinto:
 def server_acceso():
     """Accende il server prima di ogni prova e lo spegne dopo."""
     modalita.time = OrologioFinto()
+    progressi.assenti.clear()
     stanze.apertura = asyncio.Lock()  # quella di prima appartiene al server della prova precedente
     with client:
         yield
@@ -434,6 +435,52 @@ def test_codice_inesistente_e_troppi_tentativi():
     assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
 
 
+def test_dopo_troppi_codici_sbagliati_neanche_quello_giusto(monkeypatch):
+    """Altrimenti un programma continua a tirare a caso, e capisce dalla risposta quando ha trovato una stanza."""
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    codice, ana, ben, cleo = in_tre()
+    dario = Amico("Dario")
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI):
+        client.get("/api/stanze/OTTER-0000", headers=dario.intestazione)
+    risposta = client.get("/api/stanze/" + codice, headers=dario.intestazione)
+    assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
+    assert dario.entra(codice)["codice"] == "troppi_tentativi"
+    passano(601)
+    assert client.get("/api/stanze/" + codice, headers=dario.intestazione).status_code == 200
+
+    # chi ha già un posto nella stanza rientra sempre, e i codici giusti non si contano
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI):
+        client.get("/api/stanze/OTTER-0000", headers=ben.intestazione)
+    ben.cade()
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    for _ in range(stanze.MASSIMO_CODICI_SBAGLIATI + 1):
+        assert client.get("/api/stanze/" + codice, headers=dario.intestazione).status_code == 200
+
+
+def test_aprire_tanti_account_non_da_piu_codici(monkeypatch):
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    monkeypatch.setattr(stanze, "MASSIMO_CODICI_RETE", 3)
+    for numero in range(3):
+        risposta = client.get("/api/stanze/OTTER-0000", headers=Amico("Robot").intestazione)
+        assert risposta.json()["detail"]["codice"] == "stanza_non_trovata"
+    risposta = client.get("/api/stanze/OTTER-0000", headers=Amico("Robot").intestazione)
+    assert risposta.json()["detail"]["codice"] == "troppi_tentativi"
+
+
+def test_cento_codici_nello_stesso_istante(monkeypatch):
+    monkeypatch.setattr(stanze, "codici_sbagliati", {})
+    dario = Amico("Dario")
+    with ThreadPoolExecutor(20) as fili:
+        lavori = []
+        for _ in range(60):
+            lavori.append(fili.submit(client.get, "/api/stanze/OTTER-0000", headers=dario.intestazione))
+    provati = 0
+    for lavoro in lavori:
+        if lavoro.result().json()["detail"]["codice"] == "stanza_non_trovata":
+            provati = provati + 1
+    assert provati == stanze.MASSIMO_CODICI_SBAGLIATI
+
+
 def test_la_settima_persona_resta_fuori():
     host = Amico("Host")
     codice = host.crea()
@@ -654,6 +701,58 @@ def test_in_un_gruppo_non_entra_nessuno_da_fuori():
     assert [stato_di(codice)["id_aula"], stato_di(codice)["id_gruppo"]] == [prima, id_gruppo]
 
 
+def avatar_tra(persone: list[dict], id_utente: str) -> dict | None:
+    """L'avatar di questa persona in un elenco mandato dal server. None se non c'è."""
+    for persona in persone:
+        if persona["id"] == id_utente:
+            return persona["avatar"]
+    return None
+
+
+def test_il_personaggio_arriva_intero_agli_altri():
+    """Ogni voce dell'avatar deve uscire da tutti i posti dove gli amici lo vedono."""
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    avatar = {}
+    for voce in Avatar.model_fields:
+        if voce not in POSTI_AVATAR:  # quelli sono oggetti del catalogo, da possedere
+            avatar[voce] = "voce_" + voce
+    assert client.patch("/api/io", json={"avatar": avatar}, headers=ana.intestazione).status_code == 200
+
+    assert avatar_tra(client.get("/api/amici", headers=ben.intestazione).json(), ana.id) == avatar
+    gruppo = client.get("/api/gruppi", headers=ben.intestazione).json()[0]
+    assert avatar_tra(gruppo["persone"], ana.id) == avatar
+    trovati = []
+    for aula in client.get("/api/aule", headers=ben.intestazione).json():
+        trovati.append(avatar_tra(aula["persone"], ana.id))
+    assert trovati.count(avatar) == 2  # l'aula noi due e quella del gruppo: in quella da solo non c'è
+    assert client.get("/api/profilo/" + ana.id, headers=ben.intestazione).json()["avatar"] == avatar
+
+    codice = studia_insieme(ana, id_gruppo)
+    ana.entra(codice)
+    fuori = client.get("/api/stanze/" + codice, headers=ben.intestazione).json()
+    assert fuori["persone"][0]["avatar"] == avatar
+    dentro = ben.entra(codice)["stato"]
+    assert avatar_tra(dentro["persone"], ana.id) == avatar
+
+
+def test_chi_viene_tolto_dal_gruppo_esce_anche_dalla_stanza():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    codice = studia_insieme(ana, id_gruppo)
+    for amico in [ana, ben, cleo]:
+        amico.entra(codice)
+    client.delete(f"/api/gruppi/{id_gruppo}/persone/{ben.id}", headers=ana.intestazione)
+    client.post(f"/api/gruppi/{id_gruppo}/esci", headers=cleo.intestazione)
+    passano(1)
+    assert list(stanze.stanze_aperte[codice]["persone"]) == [ana.id]
+    assert ben.entra(codice)["codice"] == "solo_del_gruppo"
+    # se il gruppo lo riprende torna come gli altri, e ci resta
+    client.post(f"/api/gruppi/{id_gruppo}/invita", json={"id_utente": ben.id}, headers=ana.intestazione)
+    client.post(f"/api/gruppi/{id_gruppo}/accetta", headers=ben.intestazione)
+    assert ben.entra(codice)["tipo"] == "benvenuto"
+    passano(1)
+    assert list(stanze.stanze_aperte[codice]["persone"]) == [ana.id, ben.id]
+
+
 def test_chi_e_bloccato_entra_lo_stesso_nella_stanza_del_gruppo():
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     client.post(f"/api/amici/{ben.id}/blocca", headers=ana.intestazione)
@@ -812,6 +911,50 @@ def test_chi_ha_la_rete_lenta_risulta_caduto():
     stanze.stanze_aperte[codice]["posta"][ben.id] = posta_piena
     ana.fa("chat", testo="hi!")  # la chat non fa partire uno `stato`: deve partire per la caduta
     assert cleo.ricevuto("stato")["stato"]["persone"][1]["collegato"] is False
+
+
+def test_la_posta_di_chi_non_legge_non_riempie_la_memoria(monkeypatch):
+    monkeypatch.setattr(stanze, "MASSIMO_PESO_POSTA", 100_000)
+    codice, ana, ben, cleo = in_tre()
+    ferma = stanze.Posta()  # quella di chi ha smesso di leggere: nessuno la svuota
+    stanze.stanze_aperte[codice]["posta"][ben.id] = ferma
+    foto = "data:image/jpeg;base64," + "aaaa" * 10_000
+    for _ in range(4):
+        ana.fa("mostra", cosa="foto", immagine=foto)
+    assert ferma.qsize() < 10
+    assert cleo.ricevuto("stato")["stato"]["persone"][1]["collegato"] is False
+
+
+def test_stanza_salvata_da_una_versione_di_prima():
+    """Dopo una pubblicazione nel database possono restare stanze a cui manca qualcosa: se ne apre una nuova."""
+    ana = Amico("Ana")
+    codice = ana.crea()
+    ana.entra(codice)
+    ana.cade()
+    client.portal.call(stanze.salva, stanze.stanze_aperte[codice])
+    stanze.stanze_aperte.clear()
+    with Database() as db:
+        stato = json.loads(db.leggi_uno("SELECT stato FROM stanze WHERE codice = ?", (codice,))["stato"])
+        del stato["persone"][ana.id]["presenza"]
+        db.esegui("UPDATE stanze SET stato = ? WHERE codice = ?", (json.dumps(stato), codice))
+    assert ana.entra(codice)["codice"] == "stanza_non_trovata"
+    nuova = ana.crea()
+    assert ana.entra(nuova)["tipo"] == "benvenuto"
+
+
+def test_un_account_cancellato_non_blocca_la_porta():
+    ana = Amico("Ana")
+    codice = ana.crea()
+    ana.entra(codice)
+    ben = Amico("Ben")
+    ben.entra(codice)
+    ben.cade()  # il suo posto resta per tre minuti
+    client.delete("/api/io", headers=ben.intestazione)
+    assert Amico("Cleo").entra(codice)["tipo"] == "benvenuto"
+    # anche se il posto rimasto è quello di chi aveva aperto la stanza
+    ana.cade()
+    client.delete("/api/io", headers=ana.intestazione)
+    assert Amico("Dario").entra(codice)["tipo"] == "benvenuto"
 
 
 # --- ruoli, mani e permessi ---
@@ -984,9 +1127,18 @@ def apre_sessione(amico: Amico, codice: str, secondi: int, modalita_scelta: str 
     dati = {"modalita": modalita_scelta, "codice_stanza": codice}
     risposta = client.post("/api/sessioni", json=dati, headers=amico.intestazione)
     id_sessione = risposta.json()["id_sessione"]
+    ha_gia_studiato(amico, id_sessione, secondi)
+    return id_sessione
+
+
+def ha_gia_studiato(amico: Amico, id_sessione: str, secondi: int) -> None:
     with Database() as db:
         db.esegui("UPDATE sessioni SET secondi = ?, monete = 30 WHERE id = ?", (secondi, id_sessione))
-    return id_sessione
+        db.esegui(
+            """INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)
+               ON CONFLICT (id_utente, giorno) DO UPDATE SET secondi = excluded.secondi""",
+            (amico.id, progressi.oggi_in("America/New_York").isoformat(), secondi),
+        )
 
 
 def finiscono_insieme(host: Amico, amici: list[Amico]) -> None:
@@ -1003,8 +1155,7 @@ def test_chi_finisce_insieme_riceve_il_bonus_di_gruppo():
     """Con il vero progressi.py: dalla fine del timer alle monete."""
     codice, ana, ben, cleo = in_tre()
     sessioni = {}
-    # Ana e Ben hanno studiato un blocco intero, Cleo solo un minuto
-    for amico, secondi in [(ana, 900), (ben, 900), (cleo, 60)]:
+    for amico, secondi in [(ana, 600), (ben, 600), (cleo, 60)]:
         sessioni[amico.id] = apre_sessione(amico, codice, secondi)
     finiscono_insieme(ana, [ana, ben, cleo])
     bonus = {}
@@ -1636,19 +1787,18 @@ def streak_dopo_mezzo_minuto(ana: Amico, ben: Amico) -> list[int]:
     raise AssertionError("Ben non è tra gli amici di Ana")
 
 
-def test_open_room_vale_da_cinque_minuti_senza_aspettare_che_si_esca():
+def test_vale_da_dieci_minuti_senza_aspettare_che_si_esca():
     """Con il vero progressi.py: streak di coppia, streak del gruppo e bonus."""
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     codice = studia_insieme(ana, id_gruppo)
     sessioni = {}
-    # il server perdona mezzo minuto: chi resta cinque minuti li ha di sicuro al controllo prima di uscire
-    for amico, secondi in [(ana, 270), (ben, 200), (cleo, 60)]:
+    # il server perdona mezzo minuto: chi resta dieci minuti li ha di sicuro al controllo prima di uscire
+    for amico, secondi in [(ana, 570), (ben, 500), (cleo, 60)]:
         amico.entra(codice)
         sessioni[amico.id] = apre_sessione(amico, codice, secondi, "libera")
 
     assert streak_dopo_mezzo_minuto(ana, ben) == [0, 0]
-    with Database() as db:
-        db.esegui("UPDATE sessioni SET secondi = 270 WHERE id = ?", (sessioni[ben.id],))
+    ha_gia_studiato(ben, sessioni[ben.id], 570)
     assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]
     assert streak_dopo_mezzo_minuto(ana, ben) == [1, 1]  # rifatto: non conta doppio
 
@@ -1667,7 +1817,7 @@ def oggetti_in_scena(codice: str) -> list[str]:
 
 def studiano_abbastanza(codice: str, *amici: Amico) -> None:
     for amico in amici:
-        apre_sessione(amico, codice, 270, "libera")
+        apre_sessione(amico, codice, 570, "libera")
     passano(30)
     client.portal.call(finiscono_i_lavori)
 
@@ -1830,6 +1980,76 @@ def test_il_bonus_di_gruppo_vale_anche_dopo_il_cambio(monkeypatch):
         while messaggio["tipo"] != "sessione_finita":
             messaggio = ben.canale.receive_json()
     assert len(chiamate) == 2  # una volta per ogni sessione
+
+
+# --- "Still here?" ---
+
+
+def leggi_conto(id_sessione: str) -> list[int]:
+    client.portal.call(finiscono_i_lavori)
+    with Database() as db:
+        sessione = db.leggi_uno("SELECT secondi, monete FROM sessioni WHERE id = ?", (id_sessione,))
+    return [sessione["secondi"], sessione["monete"]]
+
+
+def test_still_here_da_soli_e_senza_voce():
+    """Il giro intero con il vero progressi.py: domanda, risposta, silenzio, ritorno."""
+    ana = Amico("Ana")
+    codice = ana.crea("libera")
+    ana.entra(codice)
+    id_sessione = apre_sessione(ana, codice, 2400, "libera")
+    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    ana.fa("ci_sono")  # nessuno gliel'ha ancora chiesto: i 45 minuti non ripartono
+    ana.leggi()
+    passano(1)
+    assert ana.ricevuto("stato") is not None
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert not scheda(codice, ana)["assente"]
+    ana.fa("ci_sono")
+    assert scheda(codice, ana)["rispondi_entro"] is None
+
+    # risponde: quello che ha fatto fin qui è suo
+    assert leggi_conto(id_sessione) == [2400, 30]
+    with Database() as db:
+        db.esegui("UPDATE sessioni SET secondi = 5400, monete = 80 WHERE id = ?", (id_sessione,))
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert scheda(codice, ana)["assente"]
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    assert leggi_conto(id_sessione) == [2400, 30]
+
+    # finché non torna non le si chiede altro, e ricaricare la pagina non basta
+    ana.cade()
+    benvenuto = ana.entra(codice)
+    assert benvenuto["stato"]["persone"][0]["assente"]
+    passano(stanze.SECONDI_TRA_DOMANDE)
+    assert scheda(codice, ana)["rispondi_entro"] is None
+    assert progressi.assenti == {(codice, ana.id)}
+    ana.fa("ci_sono")
+    assert not scheda(codice, ana)["assente"]
+    assert progressi.assenti == set()
+
+
+def test_still_here_chi_arriva_dopo_e_chi_esce():
+    codice, ana, ben, cleo = in_tre()
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    passano(60)
+    cleo.entra(codice)
+    passano(stanze.SECONDI_TRA_DOMANDE - 60)
+    assert scheda(codice, ana)["rispondi_entro"] is not None
+    assert scheda(codice, cleo)["rispondi_entro"] is None
+    passano(stanze.SECONDI_PER_RISPONDERE)
+    assert len(progressi.assenti) == 2
+    with pytest.raises(WebSocketDisconnect):
+        ana.fa("esci")
+    assert progressi.assenti == {(codice, ben.id)}
+
+    # un riavvio del server non lo fa tornare presente
+    client.portal.call(stanze.salva, stanze.stanze_aperte[codice])
+    progressi.assenti.clear()
+    assert stanze.leggi_stanza(codice)["persone"][ben.id]["presenza"]["assente"]
+    assert progressi.assenti == {(codice, ben.id)}
 
 
 # --- chiamata ---
@@ -2091,57 +2311,42 @@ def ricontrolla(finto: LiveKitFinto) -> list:
     return svuota_coda(finto)
 
 
-def test_still_here(con_livekit):
+def test_still_here_in_chiamata(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     assert scheda(codice, ben)["in_chiamata"]
-    passano(stanze.SECONDI_TRA_DOMANDE - 60)
-    assert scheda(codice, ben)["rispondi_entro"] is None
-    # cleo arriva dopo: a lei si chiederà più tardi
-    cleo.canale.send_json({"tipo": "voce"})
-    finto.collega(cleo.ricevuto("voce")["livekit"])
-    cleo.fa("voce_collegata")
-    svuota_coda(finto)
-
-    passano(60)
-    assert ana.ricevuto("stato") is not None
-    assert scheda(codice, ana)["rispondi_entro"] is not None
-    assert scheda(codice, ben)["rispondi_entro"] is not None
-    assert scheda(codice, cleo)["rispondi_entro"] is None
-
+    passano(stanze.SECONDI_TRA_DOMANDE)
     ana.fa("ci_sono")
-    assert scheda(codice, ana)["rispondi_entro"] is None
+    cleo.fa("ci_sono")
     passano(stanze.SECONDI_PER_RISPONDERE - 1)
     assert ricontrolla(finto) == []
     passano(1)
-    assert ricontrolla(finto) == [("togli", ben.id)]
-    # ben resta nella stanza, fuori dalla chiamata
+    # esce subito dalla chiamata, ma resta nella stanza
+    assert svuota_coda(finto) == [("togli", ben.id)]
     assert scheda(codice, ben)["collegato"]
     assert not scheda(codice, ben)["in_chiamata"]
+    assert scheda(codice, ben)["assente"]
     assert scheda(codice, ana)["in_chiamata"]
 
-    # torna con un tocco, e per altri 45 minuti nessuno gli chiede niente
+    # rientrare in chiamata vale come risposta, e per altri 45 minuti nessuno gli chiede niente
     ben.canale.send_json({"tipo": "voce"})
     accesso = ben.ricevuto("voce")["livekit"]
     assert apri_token(accesso)["nbf"] >= finto.revoche[ben.id]
     finto.collega(accesso)
     ben.fa("voce_collegata")
     assert svuota_coda(finto) == []
+    assert not scheda(codice, ben)["assente"]
     passano(stanze.SECONDI_TRA_DOMANDE - 1)
     assert scheda(codice, ben)["rispondi_entro"] is None
     assert scheda(codice, ana)["rispondi_entro"] is not None  # a lei invece tocca di nuovo
 
 
-def test_still_here_vale_solo_in_chiamata(con_livekit):
+def test_still_here_se_nessuno_risponde_la_chiamata_finisce(con_livekit):
     finto, codice, ana, ben, cleo = in_tre_in_chiamata()
     del finto.in_chiamata[ben.id]  # riattacca, ma resta nella stanza
     assert ricontrolla(finto) == []
     assert not scheda(codice, ben)["in_chiamata"]
-    ben.fa("ci_sono")  # nessuno glielo ha chiesto: non succede niente
-    assert not scheda(codice, ben)["in_chiamata"]
     passano(stanze.SECONDI_TRA_DOMANDE)
-    assert scheda(codice, ben)["rispondi_entro"] is None
-
-    # se non risponde nessuno la chiamata finisce, la stanza no
+    assert scheda(codice, ben)["rispondi_entro"] is not None  # anche a chi non è in chiamata
     passano(stanze.SECONDI_PER_RISPONDERE)
     assert ricontrolla(finto) == [("togli", ana.id), ("togli", cleo.id)]
     finto.codice = None  # LiveKit chiude da solo le stanze rimaste senza nessuno

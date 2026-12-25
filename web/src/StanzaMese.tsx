@@ -1,7 +1,7 @@
-// Gli oggetti che una streak ha guadagnato questo mese, su due mensole. Ogni streak ha i suoi: la mia, quella con
-// ogni amico e quella di ogni gruppo. Le immagini le fa modelli3d/crea_oggetti.py.
+// Gli oggetti arrivati questo mese in un'aula, nell'ordine in cui sono arrivati. Ogni aula ha i suoi: la mia, quella
+// con ogni amico e quella di ogni gruppo. Le immagini le fa modelli3d/crea_oggetti.py.
 import type { StanzaMese as Dati } from './api.ts'
-import { nomeMese, nomiOggetti, OGGETTI } from './oggetti.ts'
+import { nomeMese, nomiOggetti } from './oggetti.ts'
 import './StanzaMese.css'
 
 /** `come` dice quando arriva il prossimo: cambia da una streak all'altra. */
@@ -22,13 +22,13 @@ export function StanzaMese({ titolo, stanza, come }: { titolo: string; stanza: D
         </span>
       </header>
       {/* le immagini ripetono quello che dice la frase: chi ascolta la pagina sente solo quella */}
-      <div className="mensole" aria-hidden="true">
-        {OGGETTI.map((id) => (
-          <span className={stanza.oggetti.includes(id) ? '' : 'manca'} key={id}>
-            <img src={'/oggetti/' + id + '.webp'} width="112" height="112" alt="" loading="lazy" />
-          </span>
-        ))}
-      </div>
+      {quanti > 0 && (
+        <div className="mensole" aria-hidden="true">
+          {stanza.oggetti.map((id) => (
+            <img key={id} src={'/oggetti/' + id + '.webp'} width="112" height="112" alt="" loading="lazy" />
+          ))}
+        </div>
+      )}
       <p>{testo}</p>
       <p className="aiuto">Next month it starts empty again.</p>
     </section>

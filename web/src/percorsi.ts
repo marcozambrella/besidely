@@ -53,7 +53,7 @@ function costo(punto: Punto, ostacoli: Ostacolo[]): number {
 
 function costoDritto(da: Punto, a: Punto, ostacoli: Ostacolo[]): number {
   const lungo = Math.hypot(a.x - da.x, a.z - da.z)
-  const prove = Math.max(1, Math.ceil(lungo / 0.05))
+  const prove = Math.max(1, Math.ceil(lungo / 0.07))
   let somma = 0
   for (let i = 0; i < prove; i++) {
     const quota = (i + 0.5) / prove
@@ -86,13 +86,27 @@ function vicini(numero: number): number[] {
   return trovati
 }
 
+/** Il quadretto più vicino che non è sotto un mobile: i piedi di chi è seduto sono proprio sul bordo. */
+function quadrettoLibero(punto: Punto, ostacoli: Ostacolo[]): number {
+  const sotto = quadretto(punto)
+  let migliore = sotto
+  let distanza = Infinity
+  for (const numero of [sotto, ...vicini(sotto)]) {
+    const centro = centroDi(numero)
+    const lontano = Math.hypot(centro.x - punto.x, centro.z - punto.z)
+    if (lontano < distanza && !occupato(centro, ostacoli)) {
+      migliore = numero
+      distanza = lontano
+    }
+  }
+  return migliore
+}
+
 /** I quadretti da attraversare, dal primo all'ultimo: l'algoritmo di Dijkstra. */
 function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[] {
-  const costi: number[] = []
   const speso: number[] = []
   const prima: number[] = []
   for (let numero = 0; numero < COLONNE * RIGHE; numero++) {
-    costi.push(costo(centroDi(numero), ostacoli))
     speso.push(Infinity)
     prima.push(-1)
   }
@@ -110,9 +124,10 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[]
     }
     daGuardare.delete(attuale)
     for (const vicino of vicini(attuale)) {
-      const inDiagonale = attuale % COLONNE !== vicino % COLONNE && Math.abs(attuale - vicino) > 1
-      const lungo = inDiagonale ? LATO * Math.SQRT2 : LATO
-      const totale = speso[attuale] + (lungo * (costi[attuale] + costi[vicino])) / 2
+      if (speso[vicino] <= speso[attuale]) {
+        continue // da lì si è già passati spendendo meno
+      }
+      const totale = speso[attuale] + costoDritto(centroDi(attuale), centroDi(vicino), ostacoli)
       if (totale < speso[vicino] - 1e-9) {
         speso[vicino] = totale
         prima[vicino] = attuale
@@ -130,7 +145,9 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[]): number[]
 /** I punti da raggiungere uno dopo l'altro. L'ultimo è l'arrivo, la partenza non c'è. */
 export function trovaStrada(da: Punto, a: Punto, ostacoli: Ostacolo[]): Punto[] {
   const punti = [da]
-  for (const numero of cerca(quadretto(da), quadretto(a), ostacoli)) {
+  const partenza = quadrettoLibero(da, ostacoli)
+  const arrivo = quadrettoLibero(a, ostacoli)
+  for (const numero of cerca(partenza, arrivo, ostacoli)) {
     punti.push(centroDi(numero))
   }
   punti.push(a)

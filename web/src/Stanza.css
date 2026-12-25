@@ -5,7 +5,7 @@
   --testa: 6.2rem; /* insegna, tempo, uscita */
   --comandi: 5.2rem;
   --lato: 26rem; /* il pannello con i suoi margini */
-  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sotto i nomi */
+  --palco: calc(100dvh - var(--comandi)); /* dall'alto fino a sopra i comandi */
   position: fixed;
   inset: 0;
   isolation: isolate;
@@ -142,8 +142,7 @@
 }
 .stanza-luogo {
   position: fixed;
-  inset: 0 0 auto;
-  height: var(--luogo-fino-a, 100dvh);
+  inset: 0;
   overflow: hidden;
 }
 .stanza-luogo[role='img'] {
@@ -159,6 +158,32 @@
   top: 0;
   width: max-content;
   visibility: hidden;
+}
+/* senza 3D: l'immagine del luogo, e chi c'è in fila sotto */
+.stanza-ferma {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stanza-fila {
+  position: absolute;
+  inset: auto 1rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.stanza-fila > div:empty {
+  display: none;
+}
+.stanza-fila > p {
+  padding: 0.4rem 1rem 0.5rem;
+  border-radius: 1.1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
 }
 /* il nome, su una targhetta scura: dietro può esserci qualunque colore */
 .stanza-nome {
@@ -197,9 +222,24 @@
 }
 .stanza-nome .fumetto {
   position: relative;
-  left: auto;
-  bottom: auto;
-  transform: none;
+  padding: 0.3rem 0.9rem 0.45rem;
+  border-radius: 1rem;
+  font-weight: 900;
+  white-space: nowrap;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.2rem 0 rgb(0 0 0 / 0.3);
+}
+/* la punta, verso chi parla */
+.stanza-nome .fumetto::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 1px);
+  left: clamp(1.2rem, 50% + var(--punta, 0px), 100% - 1.2rem);
+  border: 0.45rem solid transparent;
+  border-top-color: var(--carta);
+  border-bottom: 0;
+  transform: translateX(-50%);
 }
 .stanza-invita {
   display: flex;
@@ -645,11 +685,6 @@
   .stanza[data-lato='chiuso'] {
     --palco: calc(100dvh - var(--comandi) - var(--schede));
   }
-  /* sopra le teste c'è aria: la scena sale fin dietro la seconda riga dell'insegna */
-  .stanza-palco {
-    top: calc(var(--testa) - 1.6rem);
-    height: calc(var(--palco) - var(--testa) + 1.6rem);
-  }
   .stanza-testata {
     flex-wrap: wrap;
     align-items: stretch;
@@ -831,12 +866,6 @@
 
 /* ---------- Il luogo in 3D ---------- */
 
-/* sul telefono il pannello sta sotto: il luogo si ferma dove comincia lui */
-@media (max-width: 60rem) and (min-height: 34.01rem) {
-  .stanza:has(.stanza-tela) {
-    --luogo-fino-a: var(--palco);
-  }
-}
 /* le persone sono vicine: dell'invito resta il disegno, altrimenti copre le facce */
 @media (max-width: 60rem) {
   .stanza-porta > .cartellino {
@@ -845,7 +874,7 @@
     transform: none;
   }
   .stanza-porta .stanza-tela {
-    inset: 0 0 50%;
+    inset: 0 0 17rem;
   }
   .stanza-nome > div {
     padding: 0.05rem 0.55rem 0.2rem;
@@ -856,6 +885,10 @@
   }
   .stanza-nome small {
     font-size: 0.8rem;
+  }
+  /* in poco spazio il fumetto prende il posto del nome, finché dura */
+  .stanza-nome:has(.fumetto) > div {
+    display: none;
   }
   .stanza-invita {
     justify-content: center;
@@ -869,5 +902,16 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+/* telefono girato: l'altezza è poca, il cartellino torna di lato */
+@media (max-height: 34rem) {
+  .stanza-porta > .cartellino {
+    inset: 50% auto auto 0.8rem;
+    width: 19rem;
+    transform: translateY(-50%);
+  }
+  .stanza-porta .stanza-tela {
+    inset: 0 0 0 20rem;
   }
 }

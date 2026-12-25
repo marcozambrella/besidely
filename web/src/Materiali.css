@@ -1,5 +1,5 @@
 /* Risposte, mappe, schemi, flashcard e quiz: stanno dentro un'AreaLettura, che sceglie colori, spazi e larghezza.
-   Sul computer la mappa va da sinistra a destra, sul telefono dall'alto in basso */
+   Dove c'è posto la mappa va da sinistra a destra, altrimenti dall'alto in basso */
 
 .pagina {
   display: inline-block;
@@ -52,6 +52,7 @@
 /* ---------- Mappa ---------- */
 
 .mappa {
+  container-type: inline-size; /* come si dispone lo decide il posto che ha, non lo schermo: vedi in fondo */
   overflow-x: auto;
   padding: 0.5rem 0.3rem 1rem;
 }
@@ -153,7 +154,7 @@
 /* ---------- Schema ---------- */
 
 .schema {
-  columns: 2;
+  columns: 24rem 2; /* due colonne solo se ci stanno */
   column-gap: 3rem;
   max-width: 70rem;
 }
@@ -283,7 +284,7 @@
   justify-items: start;
 }
 
-@media (max-width: 46rem) {
+@container (max-width: 44rem) {
   .mappa li {
     display: grid;
     justify-items: start;
@@ -328,8 +329,5 @@
   }
   .concetto + ul {
     margin-left: 1rem;
-  }
-  .schema {
-    columns: 1;
   }
 }

@@ -5,6 +5,7 @@ import { cambiaUtente } from './api.ts'
 
 export interface Preferenze {
   // su tutto il sito
+  tema: 'chiaro' | 'scuro' | 'dispositivo'
   carattere: 'normale' | 'sans' | 'serif' | 'mono' | 'dislessia'
   calma: boolean // niente movimento, anche se il sistema non lo chiede
   filtro: 'no' | 'protan' | 'deutan' | 'tritan'
@@ -21,6 +22,7 @@ export interface Preferenze {
 }
 
 export const INIZIALI: Preferenze = {
+  tema: 'chiaro',
   carattere: 'normale',
   calma: false,
   filtro: 'no',
@@ -53,6 +55,11 @@ export function leggiPreferenze(salvate: Record<string, unknown>): Preferenze {
 /** Scrive le scelte sulla pagina: da lì in poi ci pensano i fogli di stile. */
 export function applicaPreferenze(preferenze: Preferenze) {
   const radice = document.documentElement
+  let scuro = preferenze.tema === 'scuro'
+  if (preferenze.tema === 'dispositivo') {
+    scuro = window.matchMedia('(prefers-color-scheme: dark)').matches
+  }
+  radice.dataset.tema = scuro ? 'scuro' : 'chiaro'
   radice.dataset.carattere = preferenze.carattere
   radice.dataset.calma = preferenze.calma ? 'si' : 'no'
   radice.dataset.filtro = preferenze.filtro

@@ -32,9 +32,11 @@ import { useCalma } from './schermo.ts'
 
 const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
-const PROPORZIONI_STRETTE = 1.2 // sotto, il luogo intero lascerebbe le persone troppo piccole
+const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
-const MEZZA_PERSONA = 0.62 // metri: quanto spazio lasciare di lato, con le braccia alzate
+const MEZZA_PERSONA = 0.6 // metri: quanto spazio lasciare di lato, anche a chi si dondola con il cartello in mano
+const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
+const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
@@ -144,12 +146,16 @@ export interface Libero {
  * Su uno schermo largo si vede tutto il luogo, com'è stato composto. Su uno stretto si inquadrano i posti da far
  * vedere: con poche persone le figure sono grandi.
  */
-function scegliInquadratura(scena: Object3D, posti: Vector3[], libero: Libero): [number, number] {
+function scegliInquadratura(
+  scena: Object3D,
+  camera: Vector3,
+  posti: Vector3[],
+  libero: Libero,
+): [number, number] {
   const proporzioni = libero.largo / libero.alto
   if (proporzioni >= PROPORZIONI_STRETTE || posti.length === 0) {
     return [0, Math.tan(MathUtils.degToRad(APERTURA / 2)) * Math.max(1, PROPORZIONI / proporzioni)]
   }
-  const camera = trova(scena, 'camera').position
   const centro = trova(scena, 'centro').position
   const dritto = Math.atan2(centro.x - camera.x, camera.z - centro.z)
   let sinistra = Infinity
@@ -174,7 +180,11 @@ function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector
   const attuale = useRef<[number, number] | null>(null)
 
   useFrame((stato, passati) => {
-    const [giro, apertura] = scegliInquadratura(scena, posti, libero)
+    const inPiedi = libero.alto > libero.largo
+    const centro = trova(scena, 'centro').position
+    const daDove = trova(scena, 'camera').position.clone()
+    daDove.z += inPiedi ? INDIETRO : 0 // senza alzarsi: sopra c'è il soffitto
+    const [giro, apertura] = scegliInquadratura(scena, daDove, posti, libero)
     if (attuale.current === null || fermo) {
       attuale.current = [giro, apertura]
     }
@@ -184,13 +194,14 @@ function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector
     attuale.current[1] = MathUtils.damp(attuale.current[1], apertura, 4, secondi)
 
     const camera = stato.camera as PerspectiveCamera
-    camera.position.copy(trova(scena, 'camera').position)
-    const verso = trova(scena, 'centro').position.clone().sub(camera.position)
+    camera.position.copy(daDove)
+    const verso = centro.clone().sub(daDove)
     camera.lookAt(verso.applyAxisAngle(SU, -attuale.current[0]).add(camera.position))
     camera.fov = MathUtils.radToDeg(2 * Math.atan(attuale.current[1]))
     // la tela è più grande della parte libera: il luogo continua anche sotto la testata e sotto il pannello
     const { width, height } = stato.size
-    camera.setViewOffset(libero.largo, libero.alto, -libero.x, -libero.y, width, height)
+    const alto = libero.y + (inPiedi ? libero.alto * PIU_GIU : 0)
+    camera.setViewOffset(libero.largo, libero.alto, -libero.x, -alto, width, height)
     camera.updateMatrixWorld() // le scritte si posano adesso, prima del disegno
   })
   return null
@@ -548,13 +559,14 @@ interface Giretto {
  * server: ognuno vede la stessa scena senza dirsi niente. Da soli capita un minuto su tre.
  */
 function useGiretto(stanza: string, scarto: number, chi: string[]): Giretto | null {
+  const fermo = useCalma()
   const [adesso, setAdesso] = useState(() => Date.now() + scarto)
   useEffect(() => {
     const giro = setInterval(() => setAdesso(Date.now() + scarto), 2000)
     return () => clearInterval(giro)
   }, [scarto])
 
-  if (adesso % OGNI > A_SPASSO) {
+  if (fermo || adesso % OGNI > A_SPASSO) {
     return null
   }
   const caso = sorte(stanza + Math.floor(adesso / OGNI))
@@ -572,10 +584,10 @@ function versoCamera(scena: Object3D, punto: Vector3): number {
   return Math.atan2(punto.x - camera.x, camera.z - punto.z)
 }
 
-/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli seduti. */
-function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
+/** Vero se lì in piedi si vede bene e non si copre nessuno di quelli fermi. */
+function siVede(scena: Object3D, punto: Vector3, fermi: Meta[]): boolean {
   const verso = versoCamera(scena, punto)
-  for (const posto of seduti) {
+  for (const posto of fermi) {
     if (Math.abs(versoCamera(scena, posto.piedi) - verso) < 0.1) {
       return false
     }
@@ -584,11 +596,17 @@ function siVede(scena: Object3D, punto: Vector3, seduti: Meta[]): boolean {
 }
 
 /** Con qualcuno in stanza una volta su due si va da lui, altrimenti a una sosta. null se non c'è dove andare. */
-function doveVa(scena: Object3D, giretto: Giretto, altri: Meta[], ostacoli: Ostacolo[]): Meta | null {
+function doveVa(
+  scena: Object3D,
+  giretto: Giretto,
+  seduti: Meta[],
+  spiegano: Meta[], // quello alla lavagna, se c'è: non lo si va a trovare e non lo si copre
+  ostacoli: Ostacolo[],
+): Meta | null {
   const visite = []
-  for (const posto of altri) {
+  for (const posto of seduti) {
     const accanto = accantoA(posto, ostacoli)
-    if (accanto !== null && siVede(scena, accanto.piedi, altri)) {
+    if (accanto !== null && siVede(scena, accanto.piedi, [...seduti, ...spiegano])) {
       visite.push(accanto)
     }
   }
@@ -620,7 +638,7 @@ function altezzaScritta(persona: ProprietaAvatar): number {
 
 /**
  * Tiene ogni scritta della pagina sopra il suo punto della scena, dentro la parte libera. Se due si coprirebbero,
- * quella di chi sta dietro sale. `scritte` ha un figlio per posto.
+ * quella di chi sta dietro sale, e se in alto non c'è posto si sposta di lato. `scritte` ha un figlio per posto.
  */
 function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camera: Camera, tela: Size) {
   const daDavanti = [...punti]
@@ -633,17 +651,32 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const largo = elemento.offsetWidth + STACCO
     const alto = elemento.offsetHeight + STACCO
     const { x, y } = dove.clone().project(camera)
-    const aSinistra = libero.x + largo / 2
-    const centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
-    let sotto = ((1 - y) / 2) * tela.height
+    const testa = ((x + 1) / 2) * tela.width
+    const inizio = libero.x + largo / 2 // il centro sta tra questi due: più in là la scritta uscirebbe
+    const fine = libero.x + libero.largo - largo / 2
+    let centro = MathUtils.clamp(testa, inizio, fine)
+    let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
+    let verso = 0 // -1 se si sposta a sinistra, 1 a destra
     let coperta = true
-    while (coperta) {
+    for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
       for (const altra of posate) {
         const siToccano = Math.abs(altra.centro - centro) < (altra.largo + largo) / 2
         if (siToccano && sotto > altra.sopra && sotto - alto < altra.sotto) {
-          sotto = altra.sopra
           coperta = true
+          if (altra.sopra - alto >= libero.y) {
+            sotto = altra.sopra
+          } else {
+            if (verso === 0) {
+              verso = centro < altra.centro ? -1 : 1
+            }
+            const lontano = (altra.largo + largo) / 2
+            const accanto = altra.centro + verso * lontano
+            if (accanto < inizio || accanto > fine) {
+              verso = -verso // da quella parte non ci sta: si prova dall'altra
+            }
+            centro = MathUtils.clamp(altra.centro + verso * lontano, inizio, fine)
+          }
         }
       }
     }
@@ -651,6 +684,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     elemento.style.transform =
       'translate(-50%, -100%) translate(' + Math.round(centro) + 'px, ' + Math.round(sotto) + 'px)'
     elemento.style.visibility = 'visible'
+    elemento.style.setProperty('--punta', Math.round(testa - centro) + 'px') // il fumetto indica chi parla
   }
 }
 
@@ -751,6 +785,7 @@ export function Luogo3D(props: Proprieta) {
   // chi si alza per andare in giro, e i posti di chi resta seduto
   let ospite: InScena | null = null
   const occupati: Meta[] = []
+  const spiegano = spiega === null ? [] : [metaDi(scena, 'posto_lavagna', ostacoli)]
   for (let posto = 0; posto < persone.length; posto++) {
     const persona = persone[posto]
     if (persona === null || posto === spiega) {
@@ -762,7 +797,7 @@ export function Luogo3D(props: Proprieta) {
       occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
     }
   }
-  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, ostacoli)
+  const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
 
   const daVedere: Vector3[] = []
   const vuoti: Sopra[] = []

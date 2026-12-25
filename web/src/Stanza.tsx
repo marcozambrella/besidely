@@ -10,7 +10,7 @@ import type {
   ReactNode,
   RefObject,
 } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, type RootState } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
 import {
   apriMazzo,
@@ -71,11 +71,9 @@ type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
 
 const POSTI = 6
-// i luoghi con il loro modello in public/modelli/luogo_<id>.glb. Gli altri usano la camera lofi finché non arriva
-const LUOGHI_PRONTI: string[] = ['lofi']
 const DURATA_AVVISO = 7000 // millisecondi
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
-const MINUTI_OPEN_ROOM = 5 // sotto non conta: lo decide il server, qui si scrive soltanto
+const MINUTI_GIORNATA = 10 // in tutto, in una giornata: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
 const LATO_SFONDO = 1600 // pixel
 const VOLUME_VOCE = 0.02 // da qui in su qualcuno sta parlando, e non è solo il rumore della stanza
@@ -241,6 +239,7 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   const riquadro = useRef<HTMLDivElement>(null)
   const niente = useRef(null)
   const libero = useLibero(riquadro)
+  const [ferma, setFerma] = useState(false)
   const persone: InScena[] = []
   for (const avatar of dentro) {
     persone.push({ chi: String(persone.length), avatar })
@@ -248,10 +247,10 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   return (
     <div className="stanza stanza-porta" data-luogo={luogo}>
       <div className="stanza-luogo" aria-hidden="true">
-        <Tela libero={libero}>
+        <Tela luogo={luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(luogo)}
+              quale={luogo}
               stanza="porta"
               io=""
               scarto={0}
@@ -365,7 +364,7 @@ interface ProprietaStanza {
 export default function Stanza(proprieta: ProprietaStanza) {
   const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
-  const sessione = useSessione(stanza, io, idCorso)
+  const sessione = useSessione(stanza, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
   const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
@@ -581,9 +580,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
         )}
       </footer>
 
-      {ioPersona.rispondi_entro !== null && chiamata.stato === 'accesa' && (
+      {(ioPersona.rispondi_entro !== null || ioPersona.assente) && (
         <AncoraQui
           entro={ioPersona.rispondi_entro}
+          inChiamata={chiamata.stato === 'accesa'}
           scarto={stanza.scarto}
           suRisposta={() => stanza.invia('ci_sono', {})}
         />
@@ -713,23 +713,43 @@ function secondiFinoA(ora: string, scarto: number): number {
   return Math.max(0, (Date.parse(ora) - Date.now() - scarto) / 1000)
 }
 
-/** Ogni 45 minuti di chiamata il server chiede se c'è ancora qualcuno: i minuti di voce gratis sono contati. */
-function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () => void }) {
+interface ProprietaAncoraQui {
+  entro: string | null // null = non ha risposto in tempo
+  inChiamata: boolean
+  scarto: number
+  suRisposta: () => void
+}
+
+/** Ogni 45 minuti il server chiede a tutti se ci sono ancora. Senza risposta il tempo smette di contare. */
+function AncoraQui({ entro, inChiamata, scarto, suRisposta }: ProprietaAncoraQui) {
   const finestra = useRef<HTMLDialogElement>(null)
   useSecondi()
 
   useEffect(() => {
     const aperta = finestra.current!
     aperta.showModal()
-    suona(NOTE_CI_SEI)
-    const richiamo = setInterval(() => suona(NOTE_CI_SEI), PAUSA_CI_SEI)
-    return () => {
-      clearInterval(richiamo)
-      aperta.close()
-    }
+    return () => aperta.close()
   }, [])
 
-  const mancano = secondiFinoA(proprieta.entro, proprieta.scarto)
+  const chiede = entro !== null
+  useEffect(() => {
+    if (!chiede) {
+      return
+    }
+    suona(NOTE_CI_SEI)
+    const richiamo = setInterval(() => suona(NOTE_CI_SEI), PAUSA_CI_SEI)
+    return () => clearInterval(richiamo)
+  }, [chiede])
+
+  useEffect(() => {
+    // chi studia spesso ha davanti un'altra scheda: la domanda si legge anche da lì
+    const titolo = document.title
+    document.title = chiede ? 'Still here? · Besidely' : 'Time paused · Besidely'
+    return () => {
+      document.title = titolo
+    }
+  }, [chiede])
+
   return (
     <dialog
       ref={finestra}
@@ -737,16 +757,26 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
       aria-labelledby="ancora-qui"
       onCancel={(evento) => {
         evento.preventDefault() // anche chi preme Esc è qui
-        proprieta.suRisposta()
+        suRisposta()
       }}
     >
-      <h2 id="ancora-qui">Still here?</h2>
-      <p>Free call minutes are limited, so we check now and then.</p>
-      <p>
-        The call closes for you in <strong>{orologio(mancano)}</strong>. You stay in the room.
-      </p>
-      <button type="button" className="bottone sole" autoFocus onClick={proprieta.suRisposta}>
-        I'm here
+      {entro !== null ? (
+        <>
+          <h2 id="ancora-qui">Still here?</h2>
+          <p>
+            Tap in the next <strong>{orologio(secondiFinoA(entro, scarto))}</strong>, or the time since your
+            last tap won't count. Your streak is safe.
+          </p>
+          {inChiamata && <p>Without an answer the call closes for you too.</p>}
+        </>
+      ) : (
+        <>
+          <h2 id="ancora-qui">Your time is paused</h2>
+          <p>We got no answer, so the time since your last tap doesn't count. Your streak is safe.</p>
+        </>
+      )}
+      <button type="button" className="bottone sole" autoFocus onClick={suRisposta}>
+        {chiede ? "I'm here" : "I'm back"}
       </button>
     </dialog>
   )
@@ -754,37 +784,55 @@ function AncoraQui(proprieta: { entro: string; scarto: number; suRisposta: () =>
 
 // ---------- Il luogo in 3D ----------
 
-function modelloDi(luogo: string): string {
-  return LUOGHI_PRONTI.includes(luogo) ? luogo : LUOGO_ATTESA
+interface ProprietaTela {
+  luogo: string
+  libero: Libero | null // si disegna solo quando si sa quanto spazio c'è
+  ferma: boolean // il 3D non c'è: si vede l'immagine del luogo
+  suFerma: (ferma: boolean) => void
+  children: (libero: Libero) => ReactNode
 }
 
-/** La tela su cui si disegna. Aspetta di sapere quanto spazio c'è. */
-function Tela({ libero, children }: { libero: Libero | null; children: (libero: Libero) => ReactNode }) {
-  if (libero === null) {
-    return null
+/** La tela su cui si disegna il luogo. */
+function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
+  /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
+  function guardaGrafica({ gl }: RootState) {
+    gl.domElement.addEventListener('webglcontextlost', () => suFerma(true))
+    gl.domElement.addEventListener('webglcontextrestored', () => suFerma(false))
   }
+
   return (
-    <SenzaScena>
-      <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
-        <Suspense fallback={null}>{children(libero)}</Suspense>
-      </Canvas>
-    </SenzaScena>
+    <>
+      {libero !== null && (
+        <SenzaScena suRotta={() => suFerma(true)}>
+          <Canvas
+            shadows="percentage"
+            dpr={[1, 1.5]}
+            gl={{ toneMapping: NeutralToneMapping }}
+            onCreated={guardaGrafica}
+          >
+            <Suspense fallback={null}>{children(libero)}</Suspense>
+          </Canvas>
+        </SenzaScena>
+      )}
+      {ferma && <img className="stanza-ferma" src={'/luoghi/' + luogo + '.webp'} alt="" />}
+    </>
   )
 }
 
-/** Se il luogo non si carica, o il computer non sa disegnare in 3D, il resto della stanza continua. */
-class SenzaScena extends Component<{ children: ReactNode }> {
+/** Se un modello non si carica, o il computer non sa disegnare in 3D, il resto della stanza continua. */
+class SenzaScena extends Component<{ suRotta: () => void; children: ReactNode }> {
   state = { rotta: false }
 
   static getDerivedStateFromError() {
     return { rotta: true }
   }
 
+  componentDidCatch() {
+    this.props.suRotta()
+  }
+
   render() {
-    if (this.state.rotta) {
-      return <p className="stanza-vuoto">The 3D room can't be shown here. Everything else works.</p>
-    }
-    return this.props.children
+    return this.state.rotta ? null : this.props.children
   }
 }
 
@@ -863,6 +911,9 @@ function comeSta(stato: StatoStanza, persona: PersonaStanza): string {
   if (!persona.collegato) {
     return 'Reconnecting…'
   }
+  if (persona.assente) {
+    return 'Away'
+  }
   if (persona.mano_alzata) {
     return 'Hand up, ' + ORDINE[stato.coda_mani.indexOf(persona.id)]
   }
@@ -887,7 +938,7 @@ function chiSpiegaAdesso(stato: StatoStanza): string | null {
 function comeAvatar(stanza: StanzaAperta, persona: PersonaStanza): ProprietaAvatar {
   return {
     avatar: persona.avatar,
-    dorme: !persona.collegato, // gli si tiene il posto: si addormenta lì
+    dorme: !persona.collegato || persona.assente, // gli si tiene il posto: si addormenta lì
     mano: persona.mano_alzata,
     gesto: gestoDi(stanza.reazioni, persona.id),
     inMano: cosaHaInMano(stanza, persona),
@@ -932,9 +983,12 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 function Scena(proprieta: ProprietaScena) {
   const { stanza, stato, io, posti, suInvita } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
+  // un foglio bianco acceso darebbe fastidio: finché è vuoto si vede la lavagna del luogo
+  const pulita = stanza.sfondo === null && !stanza.tratti.some((tratto) => tratto.foglio === stato.foglio)
   const riquadro = useRef<HTMLDivElement>(null)
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
+  const [ferma, setFerma] = useState(false)
 
   const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
@@ -980,11 +1034,11 @@ function Scena(proprieta: ProprietaScena) {
 
   return (
     <div className="stanza-tela" ref={riquadro}>
-      <div className="stanza-luogo" role="img" aria-label={'3D room with ' + nomi.join(', ')}>
-        <Tela libero={libero}>
+      <div className="stanza-luogo" role="img" aria-label={'Room with ' + nomi.join(', ')}>
+        <Tela luogo={stato.luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
           {(libero) => (
             <Luogo3D
-              quale={modelloDi(stato.luogo)}
+              quale={stato.luogo}
               stanza={stato.codice}
               io={io}
               scarto={stanza.scarto}
@@ -993,18 +1047,27 @@ function Scena(proprieta: ProprietaScena) {
               scritte={scritte}
               libero={libero}
               spiega={spiega}
-              lavagna={lavagna}
+              lavagna={pulita ? null : lavagna}
               schermo={stanza.chiamata!.schermo}
               oggetti={stato.stanza_mese === null ? [] : stato.stanza_mese.oggetti}
             />
           )}
         </Tela>
       </div>
-      <div className="stanza-luogo stanza-scritte" ref={scritte}>
-        {sopra.map((scritta, posto) => (
-          <div key={posto}>{scritta}</div>
-        ))}
-      </div>
+      {ferma ? (
+        <div className="stanza-fila">
+          {sopra.map((scritta, posto) => (
+            <div key={posto}>{scritta}</div>
+          ))}
+          <p>The 3D room can't be shown here. Everything else works.</p>
+        </div>
+      ) : (
+        <div className="stanza-luogo stanza-scritte" ref={scritte}>
+          {sopra.map((scritta, posto) => (
+            <div key={posto}>{scritta}</div>
+          ))}
+        </div>
+      )}
       <div className="nascosto" role="log" aria-label="Reactions">
         {stanza.reazioni.map((reazione) => (
           <p key={reazione.numero}>
@@ -1719,8 +1782,8 @@ function Studio({
           {sessione.minutiOggi !== null && ', ' + sessione.minutiOggi + ' today'}
         </p>
       )}
-      {libera && sessione.minuti < MINUTI_OPEN_ROOM && (
-        <p>Stay {MINUTI_OPEN_ROOM} minutes and it counts for your streak and coins.</p>
+      {sessione.minutiOggi !== null && sessione.minutiOggi < MINUTI_GIORNATA && (
+        <p>Study {MINUTI_GIORNATA - sessione.minutiOggi} more min today and it counts for your streak.</p>
       )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}
       {inScena !== null && inScena.oggetti.length > 0 && (
@@ -1775,19 +1838,18 @@ function ComandiTimer({ stanza, stato, ioPersona }: Comune) {
 }
 
 export function Guadagno({ esito }: { esito: EsitoSessione }) {
-  // zero monete dopo tanti minuti vuol dire un'altra cosa: per oggi si è già preso il massimo
-  if (esito.monete === 0 && esito.minuti < MINUTI_OPEN_ROOM) {
+  if (esito.minuti === 0) {
     return <p role="status">That was too short to count. Next time stay a little longer!</p>
   }
   return (
     <p role="status">
-      Done! {esito.minuti} minutes, +{esito.monete} coins. Your streak: {esito.streak}.
+      Done! {esito.minuti} min, +{esito.monete} {esito.monete === 1 ? 'coin' : 'coins'}. Your streak:{' '}
+      {esito.streak}.
     </p>
   )
 }
 
 function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
-  const [nota, setNota] = useState('')
   const [niente, setNiente] = useState(false)
   const { esito, pronta } = sessione
 
@@ -1798,21 +1860,14 @@ function Riepilogo({ sessione, prova }: { sessione: Sessione; prova: Prova }) {
     return <p role="status">You joined at the very end: nothing to collect this time.</p>
   }
   return (
-    <form
-      className="stanza-studio"
-      onSubmit={(evento) => {
-        evento.preventDefault()
-        prova(async () => setNiente((await sessione.concludi(nota)) === null))
-      }}
+    <button
+      type="button"
+      className="bottone sole"
+      disabled={!pronta}
+      onClick={() => prova(async () => setNiente((await sessione.concludi()) === null))}
     >
-      <label className="campo">
-        <span>What will you remember? (optional)</span>
-        <textarea value={nota} maxLength={500} onChange={(evento) => setNota(evento.target.value)} />
-      </label>
-      <button type="submit" className="bottone sole" disabled={!pronta}>
-        {pronta ? 'Collect coins' : 'Counting…'}
-      </button>
-    </form>
+      {pronta ? 'Collect coins' : 'Counting…'}
+    </button>
   )
 }
 

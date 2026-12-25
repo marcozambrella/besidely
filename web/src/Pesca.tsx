@@ -1,21 +1,21 @@
 // La pesca: si guarda cosa può uscire, si lancia, e il server decide. Le scene in 3D stanno in Lago3D.tsx.
-// Niente fretta e niente soldi veri: quello che esce dall'acqua si trova anche nel negozio.
+// Niente fretta e niente soldi veri. Per i leggendari e i segreti c'è la festa a tutto schermo di Trionfo.tsx.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
-import type { Oggetto, Pesca as Dati, Pescata, Rarita, Utente } from './api.ts'
+import type { Oggetto, Pesca as Dati, Pescabile, Pescata, Utente } from './api.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
-import { FotoOggetto } from './Negozio.tsx'
-import { CartellinoRarita, Monete, Scena } from './Pezzi.tsx'
-import { haAddosso, indossa, modifichePer } from './aspetto.ts'
+import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
+import { haAddosso, indossa, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
-import { messaggioDi, RARITA } from './testi.ts'
+import { messaggioDi, percento } from './testi.ts'
+import { Trionfo } from './Trionfo.tsx'
 import './Pesca.css'
 
 const Lago = lazy(() => import('./Lago3D.tsx'))
 
-const GARANTITE: Rarita[] = ['raro', 'epico', 'leggendario'] // cosa può uscire nella pescata garantita
+const GARANTITE: Pescabile[] = ['raro', 'epico', 'leggendario', 'segreto'] // cosa può uscire nella pescata garantita
 
 export default function Pesca() {
   const { utente, cambia } = useUtente()
@@ -25,6 +25,8 @@ export default function Pesca() {
   const [momento, setMomento] = useState<Momento>('pronti')
   const [pescata, setPescata] = useState<Pescata | null>(null)
   const [saltata, setSaltata] = useState(false)
+  const [senzaScena, setSenzaScena] = useState(false) // il laghetto in 3D non c'è: si va dritti al risultato
+  const [festeggiata, setFesteggiata] = useState(false)
   const [durante, setDurante] = useState(0) // le monete da mostrare finché non si sa cosa è uscito
   const [errore, setErrore] = useState('')
 
@@ -50,6 +52,7 @@ export default function Pesca() {
     setStato('pesca')
     setPescata(null)
     setSaltata(calma) // con "Less motion" si vede subito il risultato
+    setFesteggiata(false)
     setDurante(utente.monete - (gratis ? 0 : dati!.prezzo))
     setErrore('')
     try {
@@ -69,7 +72,7 @@ export default function Pesca() {
   }
 
   let adesso = stato
-  if (stato === 'pesca' && saltata && pescata !== null) {
+  if (stato === 'pesca' && (saltata || senzaScena) && pescata !== null) {
     adesso = 'risultato'
   }
   const oggetto = pescata?.oggetto ?? null
@@ -77,13 +80,19 @@ export default function Pesca() {
   if (adesso === 'risultato' && oggetto !== null && oggetto.posto !== 'banner') {
     avatar = indossa(avatar, oggetto.posto, oggetto.id)
   }
+  const festa = adesso === 'risultato' && pescata !== null && meritaFesta(pescata) && !festeggiata
   const colorata = momento !== 'pronti' && momento !== 'calma' && pescata !== null
 
   return (
     <Scena
-      luogo="lofi"
+      luogo="fishing"
       titolo="Fishing"
       classe="pesca"
+      prima={
+        <Link className="chiudi" to="/shop" aria-label="Back to the shop">
+          <Icona disegno="M15 5l-7 7 7 7" />
+        </Link>
+      }
       accanto={
         <p className="borsellino">
           <span className="nascosto">You have </span>
@@ -92,16 +101,19 @@ export default function Pesca() {
       }
     >
       <div className="cielo" data-esce={colorata ? (pescata.rarita ?? 'monete') : undefined}>
-        <Suspense fallback={null}>
-          <Lago
-            avatar={avatar}
-            stato={adesso}
-            pescata={pescata}
-            momento={momento}
-            suMomento={setMomento}
-            finita={finita}
-          />
-        </Suspense>
+        <img className="ferma" src="/scene/lago.webp" alt="" />
+        <Riparo suRotto={() => setSenzaScena(true)}>
+          <Suspense fallback={null}>
+            <Lago
+              avatar={avatar}
+              stato={adesso}
+              pescata={pescata}
+              momento={momento}
+              suMomento={setMomento}
+              finita={finita}
+            />
+          </Suspense>
+        </Riparo>
       </div>
       <main className="sponda">
         {adesso === 'pronti' && (
@@ -122,7 +134,8 @@ export default function Pesca() {
             Skip
           </button>
         )}
-        {adesso === 'risultato' && pescata !== null && (
+        {festa && <Trionfo oggetto={oggetto!} chiudi={() => setFesteggiata(true)} />}
+        {adesso === 'risultato' && pescata !== null && !festa && (
           <Uscita pescata={pescata} utente={utente} cambia={cambia} ancora={() => setStato('pronti')} />
         )}
       </main>
@@ -133,21 +146,25 @@ export default function Pesca() {
 // ---------- Prima del lancio ----------
 
 /** Le probabilità di questa pescata, per cento: quando è quella garantita restano solo le rarità alte. */
-function probabilitaDi(dati: Dati): { rarita: Rarita | 'monete'; quanto: number }[] {
-  const righe: { rarita: Rarita | 'monete'; quanto: number }[] = []
-  if (dati.mancano_alla_garanzia > 1) {
-    for (const rarita of Object.keys(RARITA) as Rarita[]) {
-      righe.push({ rarita, quanto: dati.probabilita[rarita] })
+function probabilitaDi(dati: Dati): { rarita: Pescabile | 'monete'; quanto: number }[] {
+  const righe: { rarita: Pescabile | 'monete'; quanto: number }[] = []
+  let voci: Pescabile[] = ['comune', 'non_comune', ...GARANTITE]
+  let totale = 100
+  if (dati.mancano_alla_garanzia === 1) {
+    voci = GARANTITE
+    totale = 0
+    for (const rarita of voci) {
+      totale += dati.probabilita[rarita]
     }
+  }
+  for (const rarita of voci) {
+    const quanto = dati.probabilita[rarita]
+    if (quanto > 0) {
+      righe.push({ rarita, quanto: (quanto / totale) * 100 })
+    }
+  }
+  if (dati.mancano_alla_garanzia > 1) {
     righe.push({ rarita: 'monete', quanto: dati.probabilita.monete })
-    return righe
-  }
-  let totale = 0
-  for (const rarita of GARANTITE) {
-    totale += dati.probabilita[rarita]
-  }
-  for (const rarita of GARANTITE) {
-    righe.push({ rarita, quanto: Math.round((dati.probabilita[rarita] / totale) * 100) })
   }
   return righe
 }
@@ -180,12 +197,12 @@ function Prima(props: {
           <li key={riga.rarita}>
             {riga.rarita === 'monete' && <span className="rarita sacchetto">Coins</span>}
             {riga.rarita !== 'monete' && <CartellinoRarita rarita={riga.rarita} />}
-            <strong>{riga.quanto}%</strong>
+            <strong>{percento(riga.quanto)}</strong>
           </li>
         ))}
       </ul>
       {!garantita && <p>Rare or better within {dati.mancano_alla_garanzia} casts, guaranteed.</p>}
-      <p>It's all in the shop too. Catch something twice and you get coins back.</p>
+      <p>Catch something twice and you get coins back.</p>
       {dati.gratis_disponibile && (
         <button className="bottone sole" onClick={() => props.lancia(true)}>
           Cast for free
@@ -239,7 +256,7 @@ function Uscita(props: {
   if (oggetto === null) {
     frase = 'They are already in your pocket.'
   } else if (pescata.doppione) {
-    frase = 'You already had this one, so you get ' + pescata.monete + ' coins back.'
+    frase = 'You already had this one, so you get ' + pescata.monete.toLocaleString('en-US') + ' coins back.'
   } else if (haAddosso(utente, oggetto)) {
     frase = poster ? "It's on your wall." : "You're wearing it."
   } else if (poster && utente.banner === 'caricato') {

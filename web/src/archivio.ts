@@ -13,6 +13,8 @@ import {
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import indirizzoWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { RispostaDocumento } from './api.ts'
+import { CORTA, misuraACapo, separaColonne } from './colonne.ts'
+import type { Parte } from './colonne.ts'
 import { messaggioDi } from './testi.ts'
 
 // PDF.js lavora in un processo a parte: con ?url Vite pubblica il file e ci dà l'indirizzo giusto
@@ -20,6 +22,8 @@ GlobalWorkerOptions.workerSrc = indirizzoWorker
 
 export type Libro = {
   id: string
+  di: string // l'account che l'ha messo: su un computer condiviso ognuno vede solo i suoi
+  aula: string | null // dove l'ha messo, null = la sua da solo
   titolo: string
   pagine: number
   pagina: number // ultima pagina letta
@@ -102,10 +106,11 @@ function apriArchivio(): Promise<IDBDatabase> {
   return aspetta(richiesta)
 }
 
-export async function elencaLibri(): Promise<Libro[]> {
+export async function elencaLibri(idUtente: string): Promise<Libro[]> {
   const archivio = await apriArchivio()
-  const libri: Libro[] = await aspetta(archivio.transaction('libri').objectStore('libri').getAll())
+  const tutti: Libro[] = await aspetta(archivio.transaction('libri').objectStore('libri').getAll())
   archivio.close()
+  const libri = tutti.filter((libro) => libro.di === idUtente)
   libri.sort((a, b) => b.aperto - a.aperto)
   return libri
 }
@@ -142,6 +147,16 @@ export async function eliminaLibro(id: string) {
   }
   await concludi(operazione)
   archivio.close()
+}
+
+/** Quando si cancella l'account: di quella persona in questo browser non resta niente. */
+export async function eliminaTutto(idUtente: string) {
+  for (const libro of await elencaLibri(idUtente)) {
+    await eliminaLibro(libro.id)
+    if (libro.documento !== undefined) {
+      await eliminaConversazione(idUtente + libro.documento)
+    }
+  }
 }
 
 export async function elencaEvidenziazioni(id_libro: string): Promise<Evidenziazione[]> {
@@ -282,23 +297,28 @@ export async function vietaCopia(documento: PDFDocumentProxy): Promise<boolean> 
   return permessi !== null && !permessi.has(PermissionFlag.COPY)
 }
 
-/** Mette un PDF nell'archivio. `idDocumento` c'è se il suo testo è già sul server. */
+export interface NuovoLibro {
+  di: string
+  aula: string | null
+  titolo: string
+  documento?: string // c'è se il suo testo è già sul server
+}
+
+/** Mette un PDF nell'archivio. */
 export async function aggiungiLibro(
   file: Blob,
   documento: PDFDocumentProxy,
-  titolo: string,
-  idDocumento?: string,
+  nuovo: NuovoLibro,
 ): Promise<Libro> {
   const libro: Libro = {
+    ...nuovo,
     id: crypto.randomUUID(),
-    titolo,
     pagine: documento.numPages,
     pagina: 1,
     peso: file.size,
     copertina: await fotografaPagina(await documento.getPage(1), LATO_COPERTINA),
     aperto: Date.now(),
     copiaVietata: await vietaCopia(documento),
-    documento: idDocumento,
   }
   // senza, il browser può cancellare i libri quando lo spazio è poco
   navigator.storage?.persist?.()
@@ -335,26 +355,44 @@ export async function leggiTesto(documento: PDFDocumentProxy, numero: number): P
   const vista = pagina.getViewport({ scale: 1 })
   const contenuto = await pagina.getTextContent()
 
-  let testo = ''
-  const pezzi: Pezzo[] = []
-  let aCapo = false
-  let riga = { x: 0, y: 0, altezza: 0 } // inizio dell'ultima riga letta
-
+  const parti: Parte[] = []
   for (const parte of contenuto.items) {
     if (!('str' in parte)) {
       continue // segni di struttura, senza testo
     }
     const posizione = Util.transform(vista.transform, parte.transform)
-    const x = posizione[4]
-    const y = posizione[5]
-    const altezza = Math.hypot(posizione[2], posizione[3])
+    parti.push({
+      str: parte.str,
+      x: posizione[4],
+      y: posizione[5],
+      larghezza: parte.width,
+      altezza: Math.hypot(posizione[2], posizione[3]),
+      carattere: contenuto.styles[parte.fontName].fontFamily,
+      hasEOL: parte.hasEOL,
+    })
+  }
 
+  const ordinate = separaColonne(parti)
+  let testo = ''
+  const pezzi: Pezzo[] = []
+  let aCapo = false
+  let riga = { x: 0, y: 0, altezza: 0 } // inizio dell'ultima riga letta
+  let fineRiga = 0 // e dove finisce
+
+  for (const parte of ordinate) {
+    const { x, y, altezza } = parte
     if (parte.str.trim() !== '') {
       if (testo === '') {
         riga = { x, y, altezza }
       } else if (aCapo) {
         const distanza = y - riga.y
-        const rigaLontana = distanza > altezza * 1.8
+        let rigaLontana = distanza > altezza * 1.8
+        if (rigaLontana) {
+          // con l'interlinea doppia sono lontane tutte: conta se è più del solito, o se la riga sopra finiva prima
+          const solito = misuraACapo(ordinate, altezza)
+          const corta = fineRiga - riga.x < solito.larghezza * CORTA && !/^\p{Ll}/u.test(parte.str)
+          rigaLontana = distanza > solito.distanza * 1.15 || corta
+        }
         const altroCorpo = Math.abs(altezza - riga.altezza) > altezza * 0.15
         const rientro = x > riga.x + altezza * 0.8 && /[.!?:"”]\s*$/.test(testo)
         const puntoElenco = /^(•|◦|▪|\d+[.)]\s)/.test(parte.str)
@@ -369,14 +407,15 @@ export async function leggiTesto(documento: PDFDocumentProxy, numero: number): P
         riga = { x, y, altezza }
       }
       aCapo = false
+      fineRiga = x + parte.larghezza
       pezzi.push({
         inizio: testo.length,
         fine: testo.length + parte.str.length,
         x: x / vista.width,
         y: (y - altezza * 0.9) / vista.height,
-        larghezza: parte.width / vista.width,
+        larghezza: parte.larghezza / vista.width,
         altezza: (altezza * 1.15) / vista.height,
-        carattere: contenuto.styles[parte.fontName].fontFamily,
+        carattere: parte.carattere,
       })
       testo += parte.str
     } else if (parte.str !== '' && testo !== '' && !testo.endsWith(' ')) {

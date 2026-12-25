@@ -29,5 +29,9 @@
   {"id": "banner_aurora", "nome": "Northern Lights", "posto": "banner", "rarita": "epico", "prezzo": 2000, "gratis": false},
 
   {"id": "corona", "nome": "Crown", "posto": "testa", "rarita": "leggendario", "prezzo": 3000, "gratis": false},
-  {"id": "banner_alloro", "nome": "Golden Laurel", "posto": "banner", "rarita": "leggendario", "prezzo": 3000, "gratis": false}
+  {"id": "banner_alloro", "nome": "Golden Laurel", "posto": "banner", "rarita": "leggendario", "prezzo": 3000, "gratis": false},
+
+  {"id": "banner_eclissi", "nome": "Total Eclipse", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
+  {"id": "banner_scarabocchi", "nome": "Page 47", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
+  {"id": "banner_balena", "nome": "Someone Down There", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false}
 ]

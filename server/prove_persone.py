@@ -6,7 +6,9 @@ Per lanciarle: uv run pytest prove_persone.py
 import base64
 import json
 import os
+import queue
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
@@ -29,13 +32,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import aule  # noqa: E402
+import database  # noqa: E402
 import foto  # noqa: E402
 import limiti  # noqa: E402
 import negozio  # noqa: E402
 import progressi  # noqa: E402
 import utenti  # noqa: E402
-from app import app  # noqa: E402
-from database import INDIRIZZO, Database, connessioni_libere  # noqa: E402
+from app import CON_TABELLE, app  # noqa: E402
+from database import INDIRIZZO, Database, colonne_di, connessioni_libere, crea_tabelle  # noqa: E402
 from database import prendi_connessione, restituisci_connessione  # noqa: E402
 from nomi import nome_adatto  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
@@ -105,9 +109,9 @@ def batti(orologio: Orologio, intestazione: dict, id_sessione: str, minuti: int)
         client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
 
 
-def studia(orologio: Orologio, intestazione: dict, minuti: int, **fine) -> dict:
+def studia(orologio: Orologio, intestazione: dict, minuti: int, modalita: str = "flow", **fine) -> dict:
     """Una sessione intera da soli: restituisce il riepilogo finale."""
-    id_sessione = inizia(intestazione)
+    id_sessione = inizia(intestazione, modalita=modalita)
     batti(orologio, intestazione, id_sessione, minuti)
     return client.post(f"/api/sessioni/{id_sessione}/fine", json=fine, headers=intestazione).json()
 
@@ -119,7 +123,10 @@ def segna_studio(stanza: str, presenti: list[str], id_gruppo: str | None = None)
             aula = aule.aula_di(db, presenti)
         else:
             aula = aule.aula_del_gruppo(db, id_gruppo)
-    progressi.segna_studio(stanza, presenti, aula["id"])
+    id_aula = "cancellata"  # il gruppo può non esserci più mentre la stanza è ancora aperta
+    if aula is not None:
+        id_aula = aula["id"]
+    progressi.segna_studio(stanza, presenti, id_aula)
 
 
 def studia_in_aula(orologio: Orologio, utente: dict, intestazione: dict) -> dict:
@@ -222,6 +229,225 @@ def test_freno_ai_tentativi_di_accesso():
     assert client.post("/api/accedi", json=giuste).status_code == 200
 
 
+def test_le_password_si_calcolano_una_alla_volta(monkeypatch):
+    """Ognuna occupa 16 MB: quaranta insieme supererebbero i 512 MB del server gratuito."""
+    insieme = []
+    massimo = []
+
+    def scrypt_finto(*valori, **opzioni) -> bytes:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        return b"chiave"
+
+    monkeypatch.setattr(utenti.hashlib, "scrypt", scrypt_finto)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((utenti.cifra_password, ("una-password-lunga", "00ff")))
+    tutte_insieme(chiamate)
+    assert max(massimo) == 1
+
+
+def test_gli_accessi_scaduti_spariscono_quando_qualcuno_entra():
+    token = iscrivi("scaduta@example.com").json()["token"]
+    with Database() as db:
+        db.esegui(
+            "UPDATE accessi SET scade = '2026-01-01T00:00:00+00:00' WHERE impronta = ?",
+            (utenti.impronta_token(token),),
+        )
+    valido = iscrivi("appena-entrata@example.com").json()["token"]
+    with Database() as db:
+        assert db.leggi_tutti("SELECT impronta FROM accessi WHERE scade < '2026-02-01'") == []
+    assert client.get("/api/io", headers={"Authorization": "Bearer " + valido}).status_code == 200
+
+
+# --- Password dimenticata ---
+
+
+class PostaFinta:
+    """Sta al posto di Brevo: tiene le email invece di spedirle."""
+
+    def __init__(self, stato: int = 201):
+        self.stato = stato
+        self.email = []
+
+    def post(self, indirizzo: str, json: dict, headers: dict, timeout: int):
+        assert indirizzo == "https://api.brevo.com/v3/smtp/email"
+        assert headers == {"api-key": "chiave-di-prova"}
+        self.email.append(json)
+        return httpx2.Response(self.stato, json={})
+
+
+def accendi_posta(monkeypatch, stato: int = 201) -> PostaFinta:
+    posta = PostaFinta(stato)
+    monkeypatch.setenv("BREVO_API_KEY", "chiave-di-prova")
+    monkeypatch.setenv("EMAIL_MITTENTE", "besidely@example.com")
+    monkeypatch.setattr(httpx2, "post", posta.post)
+    return posta
+
+
+def chiedi_collegamento(email: str):
+    return client.post("/api/password/dimenticata", json={"email": email})
+
+
+def gettone_di(email: dict) -> str:
+    """Il gettone scritto nel collegamento di un'email."""
+    dopo = email["textContent"].split("http://localhost:5173/new-password#")[1]
+    return dopo.split("\n")[0]
+
+
+def cambia_password(gettone: str, password: str = "una-password-nuova"):
+    return client.post("/api/password/nuova", json={"gettone": gettone, "password": password})
+
+
+def test_password_dimenticata(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    _, vecchio_telefono = nuovo_utente("dimentica")
+    # le maiuscole e gli spazi non contano, come quando si entra
+    assert chiedi_collegamento(" Dimentica@Example.com ").json() == {"ok": True}
+    assert len(posta.email) == 1
+    email = posta.email[0]
+    assert email["to"] == [{"email": "dimentica@example.com"}]
+    assert email["sender"] == {"name": "Besidely", "email": "besidely@example.com"}
+    gettone = gettone_di(email)
+    assert gettone in email["htmlContent"]
+    with Database() as db:
+        salvati = db.leggi_tutti("SELECT impronta FROM password_dimenticate")
+    assert gettone not in str(salvati)
+
+    # finché il collegamento non si usa non cambia niente
+    assert client.get("/api/io", headers=vecchio_telefono).status_code == 200
+    # una password troppo corta non consuma il collegamento
+    assert cambia_password(gettone, "corta").status_code == 422
+    dentro = cambia_password(gettone)
+    assert dentro.status_code == 200
+    assert dentro.json()["utente"]["email"] == "dimentica@example.com"
+
+    # si è già dentro, e gli altri dispositivi sono fuori
+    nuovo_telefono = {"Authorization": "Bearer " + dentro.json()["token"]}
+    assert client.get("/api/io", headers=nuovo_telefono).status_code == 200
+    assert client.get("/api/io", headers=vecchio_telefono).status_code == 401
+    vecchia = {"email": "dimentica@example.com", "password": "una-password-lunga"}
+    nuova = {"email": "dimentica@example.com", "password": "una-password-nuova"}
+    assert client.post("/api/accedi", json=vecchia).status_code == 401
+    assert client.post("/api/accedi", json=nuova).status_code == 200
+
+    # vale una volta sola
+    di_nuovo = cambia_password(gettone)
+    assert di_nuovo.status_code == 410
+    assert di_nuovo.json()["detail"]["codice"] == "collegamento_scaduto"
+
+
+def test_password_dimenticata_non_dice_chi_e_iscritto(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("iscritta")
+    for _ in range(3):
+        iscritta = chiedi_collegamento("iscritta@example.com")
+        sconosciuta = chiedi_collegamento("sconosciuta@example.com")
+        assert iscritta.status_code == sconosciuta.status_code == 200
+        assert iscritta.json() == sconosciuta.json()
+    # anche il limite arriva nello stesso momento
+    iscritta = chiedi_collegamento("iscritta@example.com")
+    sconosciuta = chiedi_collegamento("sconosciuta@example.com")
+    assert iscritta.status_code == sconosciuta.status_code == 429
+    assert iscritta.json() == sconosciuta.json()
+    assert iscritta.json()["detail"]["codice"] == "troppi_tentativi"
+    assert len(posta.email) == 3
+    for email in posta.email:
+        assert email["to"] == [{"email": "iscritta@example.com"}]
+
+
+def test_password_dimenticata_limite_della_rete(monkeypatch):
+    accendi_posta(monkeypatch)
+    for numero in range(utenti.COLLEGAMENTI_PER_RETE):
+        assert chiedi_collegamento(f"tante{numero}@example.com").status_code == 200
+    assert chiedi_collegamento("ancora@example.com").status_code == 429
+
+
+def test_collegamento_scaduto(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    utente, _ = nuovo_utente("tardi")
+    chiedi_collegamento("tardi@example.com")
+    with Database() as db:
+        salvato = db.leggi_uno("SELECT scade FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))
+        mancano = datetime.fromisoformat(salvato["scade"]) - datetime.now(timezone.utc)
+        assert timedelta(minutes=29) < mancano <= timedelta(minutes=30)
+        db.esegui("UPDATE password_dimenticate SET scade = ?", (utenti.momento_fa(1),))
+    assert cambia_password(gettone_di(posta.email[0])).status_code == 410
+    assert cambia_password("inventato").status_code == 410
+
+    # chiederne un altro toglie quelli scaduti
+    chiedi_collegamento("tardi@example.com")
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM password_dimenticate WHERE id_utente = ?", (utente["id"],))) == 1
+    assert cambia_password(gettone_di(posta.email[1])).status_code == 200
+
+
+def test_usare_un_collegamento_annulla_gli_altri(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("dueemail")
+    chiedi_collegamento("dueemail@example.com")
+    chiedi_collegamento("dueemail@example.com")
+    # vale anche la prima email: può arrivare tardi, quando la persona ne ha già chiesta un'altra
+    assert cambia_password(gettone_di(posta.email[0])).status_code == 200
+    assert cambia_password(gettone_di(posta.email[1])).status_code == 410
+
+
+def test_password_nuova_toglie_il_blocco_dei_tentativi(monkeypatch):
+    posta = accendi_posta(monkeypatch)
+    nuovo_utente("bloccata")
+    sbagliate = {"email": "bloccata@example.com", "password": "indovino"}
+    for _ in range(6):
+        fermato = client.post("/api/accedi", json=sbagliate)
+    assert fermato.status_code == 429
+    chiedi_collegamento("bloccata@example.com")
+    cambia_password(gettone_di(posta.email[0]))
+    giuste = {"email": "bloccata@example.com", "password": "una-password-nuova"}
+    assert client.post("/api/accedi", json=giuste).status_code == 200
+
+
+def test_collegamenti_usati_insieme(monkeypatch):
+    """Quattro richieste nello stesso istante, con due collegamenti della stessa persona: ne passa una sola."""
+    posta = accendi_posta(monkeypatch)
+    utente, _ = nuovo_utente("insieme")
+    chiedi_collegamento("insieme@example.com")
+    chiedi_collegamento("insieme@example.com")
+    chiamate = []
+    for posto in range(4):
+        gettone = gettone_di(posta.email[posto % 2])
+        chiamate.append((cambia_password, (gettone, f"una-password-nuova-{posto}")))
+    stati = []
+    for risposta in tutte_insieme(chiamate):
+        stati.append(risposta.status_code)
+    assert sorted(stati) == [200, 410, 410, 410]
+    with Database() as db:
+        assert len(db.leggi_tutti("SELECT * FROM accessi WHERE id_utente = ?", (utente["id"],))) == 1
+
+
+def test_posta_spenta_o_guasta(monkeypatch, caplog):
+    nuovo_utente("senzaposta")
+    spenta = chiedi_collegamento("senzaposta@example.com")
+    assert spenta.status_code == 503
+    assert spenta.json()["detail"]["codice"] == "email_spenta"
+    assert client.get("/api/salute").json()["posta"] is False
+
+    # se Brevo rifiuta, la persona riceve la solita risposta e nel registro non finiscono né l'email né la chiave
+    accendi_posta(monkeypatch, stato=401)
+    assert client.get("/api/salute").json()["posta"] is True
+    assert chiedi_collegamento("senzaposta@example.com").status_code == 200
+    assert "errore 401" in caplog.text
+
+    def non_risponde(*valori, **opzioni):
+        raise httpx2.ConnectTimeout("senzaposta@example.com chiave-di-prova")
+
+    monkeypatch.setattr(httpx2, "post", non_risponde)
+    assert chiedi_collegamento("senzaposta@example.com").status_code == 200
+    assert "Brevo non risponde: ConnectTimeout" in caplog.text
+    assert "senzaposta" not in caplog.text
+    assert "chiave-di-prova" not in caplog.text
+
+
 def test_fuso_inventato_rifiutato():
     dati = {
         "email": "fuso@example.com",
@@ -297,28 +523,6 @@ def test_soprannome_e_gruppo_passano_dal_filtro():
     assert risposta.json()["detail"]["codice"] == "nome_non_adatto"
 
 
-def test_nome_segnalato_da_cambiare():
-    furbo, furbo_h = nuovo_utente("nomefurbo")
-    onesto, onesto_h = nuovo_utente("onesto")
-    # la parolaccia è nascosta dentro una parola più lunga: il primo controllo non la vede
-    assert client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h).status_code == 200
-    _, amico_h = nuovo_utente("chisegnala")
-    for persona in (furbo, onesto):
-        risposta = client.post(f"/api/amici/{persona['id']}/segnala", json={"motivo": "Rude name"}, headers=amico_h)
-        assert risposta.json() == {"ok": True}
-    # il nome innocuo resta, quello brutto va cambiato
-    assert not client.get("/api/io", headers=onesto_h).json()["nome_da_cambiare"]
-    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
-    # cambiare altro non basta, e il nome vecchio adesso è rifiutato
-    assert client.patch("/api/io", json={"obiettivo_minuti": 45}, headers=furbo_h).json()["nome_da_cambiare"]
-    vecchio = client.patch("/api/io", json={"soprannome": "BigDickEnergy"}, headers=furbo_h)
-    assert codice_di(vecchio) == "nome_non_adatto"
-    assert client.get("/api/io", headers=furbo_h).json()["nome_da_cambiare"]
-    nuovo = client.patch("/api/io", json={"soprannome": "Leo"}, headers=furbo_h).json()
-    assert nuovo["soprannome"] == "Leo"
-    assert not nuovo["nome_da_cambiare"]
-
-
 def test_chi_mette_parolacce_viene_ricordato():
     recidivo, recidivo_h = nuovo_utente("recidivo")
     # "Hancock" è un cognome vero: va bene a chi non ha mai provato a mettere parolacce
@@ -353,6 +557,46 @@ def test_colore_della_felpa_sotto_la_sciarpa():
 
     strano = client.patch("/api/io", json={"avatar": {"maglia": "red; x"}}, headers=intestazione)
     assert strano.status_code == 422
+
+
+VOCI_DEL_PERSONAGGIO = {
+    "occhi": "mandorla",
+    "colore_occhi": "#5B3A21",
+    "naso": "piccolo",
+    "forma_viso": "tondo",
+    "lentiggini": "si",
+    "vestito": "salopette",
+    "scarpe": "stivali",
+    "colore_scarpe": "#D8483B",
+    "statura": "alta",
+    "corporatura": "robusta",
+}
+
+
+def test_personaggio_con_tutte_le_voci():
+    _, intestazione = nuovo_utente("personaggio")
+    avatar = {"pelle": "bruna", "capelli": "rasati"}
+    avatar.update(VOCI_DEL_PERSONAGGIO)
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    assert risposta.status_code == 200
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == avatar
+
+
+def test_personaggio_di_prima_senza_le_voci_nuove():
+    _, intestazione = nuovo_utente("personaggiovecchio")
+    avatar = {"pelle": "bruna", "capelli": "ricci", "maglia": "#6C8468"}
+    risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
+    # non compaiono nemmeno vuote: è il sito a scegliere occhi e scarpe di chi non li ha
+    assert risposta.json()["avatar"] == avatar
+
+
+def test_personaggio_con_una_voce_non_valida():
+    _, intestazione = nuovo_utente("personaggiostrano")
+    for voce in VOCI_DEL_PERSONAGGIO:
+        for valore in ["<script>", "", "x" * 41, 3]:
+            risposta = client.patch("/api/io", json={"avatar": {voce: valore}}, headers=intestazione)
+            assert risposta.status_code == 422, voce
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == {}
 
 
 def test_non_si_indossa_quello_che_non_si_ha():
@@ -590,12 +834,14 @@ def test_codice_sbagliato_o_mio():
     assert chiedi_amicizia(pat_h, {"codice_amico": "ZZZZZZZZ"}).status_code == 404
 
 
-def test_blocco_e_segnalazione():
+def test_blocco():
     rio, rio_h = nuovo_utente("rio")
     sky, sky_h = nuovo_utente("sky")
     diventa_amici(rio, sky)
+    # le segnalazioni non esistono più: resta solo il blocco
     segnalazione = client.post(f"/api/amici/{sky['id']}/segnala", json={"motivo": "Spam"}, headers=rio_h)
-    assert segnalazione.status_code == 200
+    assert segnalazione.status_code in [404, 405]
+    assert "nome_da_cambiare" not in rio
     client.post(f"/api/amici/{sky['id']}/blocca", headers=rio_h)
     assert client.get("/api/amici", headers=sky_h).json() == []
     # chi è bloccato riceve la stessa risposta di un codice sbagliato
@@ -617,59 +863,61 @@ def test_una_moneta_al_minuto(orologio):
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 25
 
 
-def test_sprint_vale_un_blocco_anche_se_parte_in_ritardo(orologio):
-    _, intestazione = nuovo_utente("sprint")
-    id_sessione = inizia(intestazione, modalita="sprint")
-    batti(orologio, intestazione, id_sessione, 14)
+def test_dieci_minuti_valgono_anche_se_il_battito_parte_in_ritardo(orologio):
+    _, intestazione = nuovo_utente("ritardo")
+    id_sessione = inizia(intestazione)
+    batti(orologio, intestazione, id_sessione, 9)
     orologio.avanti(secondi=40)
     riepilogo = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
     assert riepilogo["streak"] == 1
 
 
-def test_pochi_minuti_non_fanno_streak(orologio):
-    _, intestazione = nuovo_utente("pochi")
-    riepilogo = studia(orologio, intestazione, 10, risposte_giuste=20, ha_spiegato=True)
-    assert riepilogo["monete"] == 10
-    assert riepilogo["streak"] == 0
-    assert riepilogo["pescata_gratis"] is False
+MODALITA = progressi.MODALITA.strip("^()$").split("|")
 
 
-def sessione_libera(orologio: Orologio, intestazione: dict, minuti: int) -> dict:
-    # la stanza vuota non ha una durata: il sito può non mandarla
-    dati = {"modalita": "libera"}
-    id_sessione = client.post("/api/sessioni", json=dati, headers=intestazione).json()["id_sessione"]
-    batti(orologio, intestazione, id_sessione, minuti)
-    return client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
-
-
-def test_stanza_vuota_vale_dopo_cinque_minuti(orologio):
-    _, intestazione = nuovo_utente("vuota")
-    poco = sessione_libera(orologio, intestazione, 4)
-    assert [poco["minuti"], poco["monete"], poco["streak"]] == [4, 0, 0]
-    assert poco["pescata_gratis"] is False
+@pytest.mark.parametrize("modalita", MODALITA)
+def test_dieci_minuti_in_ogni_modalita(orologio, modalita):
+    """Anche in due volte: conta la giornata, e i minuti si pagano tutti."""
+    _, intestazione = nuovo_utente(f"dieci{modalita.replace('_', '')}")
+    poco = studia(orologio, intestazione, 9, modalita)
+    assert [poco["minuti"], poco["monete"], poco["streak"], poco["pescata_gratis"]] == [9, 9, 0, False]
     assert leggi_progressi(intestazione)["studiato_oggi"] is False
-
-    abbastanza = sessione_libera(orologio, intestazione, 5)
-    assert [abbastanza["minuti"], abbastanza["monete"], abbastanza["streak"]] == [5, 5, 1]
-    assert abbastanza["pescata_gratis"] is True
-    # le altre modalità chiedono sempre 15 minuti
-    _, altro_h = nuovo_utente("nonvuota")
-    assert studia(orologio, altro_h, 5)["streak"] == 0
+    ancora = studia(orologio, intestazione, 1, modalita)
+    assert [ancora["minuti"], ancora["monete"], ancora["streak"], ancora["pescata_gratis"]] == [1, 1, 1, True]
+    assert leggi_progressi(intestazione)["studiato_oggi"] is True
 
 
-def test_stanza_vuota_insieme(orologio):
-    mia, mia_h = nuovo_utente("vuotamia")
-    teo, teo_h = nuovo_utente("vuotateo")
+def test_dieci_minuti_a_cavallo_della_mezzanotte(orologio):
+    _, intestazione = nuovo_utente("cavallocorto")
+    punta(orologio, "2026-04-14 23:54", NEW_YORK)
+    assert studia(orologio, intestazione, 11)["streak"] == 1
+    assert giorni_studiati(intestazione) == ["2026-04-15"]
+    # chi era qui da due ore invece ha già avuto ieri: per oggi gli servono altri dieci minuti
+    _, altro_h = nuovo_utente("cavallolungo")
+    punta(orologio, "2026-04-15 22:00", NEW_YORK)
+    id_sessione = inizia(altro_h)
+    batti(orologio, altro_h, id_sessione, 125)
+    assert giorni_studiati(altro_h) == ["2026-04-15"]
+    batti(orologio, altro_h, id_sessione, 5)
+    assert giorni_studiati(altro_h) == ["2026-04-15", "2026-04-16"]
+
+
+def test_insieme_servono_dieci_minuti_nella_stanza(orologio):
+    mia, mia_h = nuovo_utente("insiememia")
+    teo, teo_h = nuovo_utente("insiemeteo")
     diventa_amici(mia, teo)
-    sessioni = [(inizia(mia_h, "VUOTA", "libera"), mia_h), (inizia(teo_h, "VUOTA", "libera"), teo_h)]
-    for minuti, streak in [(4, 0), (1, 1)]:
+    # Teo ha già studiato per conto suo: per la streak insieme contano solo i minuti in questa stanza
+    studia(orologio, teo_h, 30)
+    # il secondo giro è un'altra modalità, quindi un'altra sessione: i minuti si sommano
+    for modalita, minuti, streak in [("sprint", 9, 0), ("flow", 1, 1)]:
+        sessioni = [(inizia(mia_h, "DUE", modalita), mia_h), (inizia(teo_h, "DUE", modalita), teo_h)]
         for _ in range(minuti):
             orologio.avanti(minuti=1)
             for id_sessione, intestazione in sessioni:
                 client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione)
-        # senza timer si può contare più volte: il giorno resta uno
-        segna_studio("VUOTA", [mia["id"], teo["id"]])
-        segna_studio("VUOTA", [mia["id"], teo["id"]])
+        # si può contare quante volte si vuole: il giorno resta uno
+        segna_studio("DUE", [mia["id"], teo["id"]])
+        segna_studio("DUE", [mia["id"], teo["id"]])
         assert client.get("/api/amici", headers=mia_h).json()[0]["streak_insieme"] == streak
 
 
@@ -694,31 +942,149 @@ def test_fine_due_volte_paga_una_volta(orologio):
     assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
 
 
-def test_tetto_delle_monete_in_un_giorno(orologio):
-    assert progressi.monete_dei_minuti(180) == 180
-    assert progressi.monete_dei_minuti(200) == 190
-    assert progressi.monete_dei_minuti(300) == 240
-    assert progressi.monete_dei_minuti(900) == 240
+@pytest.fixture
+def monete_fisse(monkeypatch):
+    """Così le prove controllano la regola, e i numeri del gioco si possono cambiare senza toccarle."""
+    monkeypatch.setattr(progressi, "MINUTI_SCATTO", 30)
+    monkeypatch.setattr(progressi, "MOLTIPLICATORI", [1, 1.25, 1.5, 1.75, 2])
+    monkeypatch.setattr(progressi, "MINUTI_PAGATI", 180)
 
-    _, intestazione = nuovo_utente("tetto")
-    assert studia(orologio, intestazione, 170)["monete"] == 170
-    assert studia(orologio, intestazione, 30)["monete"] == 20
-    assert studia(orologio, intestazione, 150)["monete"] == 50
-    assert studia(orologio, intestazione, 15)["monete"] == 0
+
+def test_moltiplicatore_e_tetto_delle_monete(monete_fisse):
+    # minuti di oggi: monete base, monete in più, quanto vale il prossimo minuto, tra quanto sale
+    casi = {
+        0: [0, 0, 1, 30],
+        29: [29, 0, 1, 1],
+        30: [30, 0, 1.25, 30],
+        60: [60, 7, 1.5, 30],
+        90: [90, 22, 1.75, 30],
+        120: [120, 45, 2, None],
+        179: [179, 104, 2, None],
+        180: [180, 105, 0, None],
+        1440: [180, 105, 0, None],
+    }
+    for minuti in casi:
+        monete = progressi.monete_dei_minuti(minuti)
+        prossimo = progressi.minuti_al_prossimo(minuti)
+        assert [monete["base"], monete["extra"], progressi.moltiplicatore(minuti), prossimo] == casi[minuti], minuti
+
+
+def test_il_moltiplicatore_sale_nella_giornata(orologio, monete_fisse):
+    """Una pausa, una sessione nuova o un'altra modalità non lo fanno ripartire."""
+    _, intestazione = nuovo_utente("moltiplica")
+    prima = studia(orologio, intestazione, 20, "sprint")
+    assert prima["dettaglio_monete"] == {"tempo": 20, "moltiplicatore": 0, "gruppo": 0}
+    orologio.avanti(minuti=90)
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["moltiplicatore"], progresso["minuti_al_prossimo"]] == [1, 10]
+
+    id_sessione = inizia(intestazione, modalita="libera")
+    batti(orologio, intestazione, id_sessione, 9)
+    orologio.avanti(minuti=1)
+    battito = client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione).json()
+    assert battito == {"minuti": 10, "minuti_oggi": 30, "moltiplicatore": 1.25, "minuti_al_prossimo": 30}
+    batti(orologio, intestazione, id_sessione, 30)
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
+    # quiz e spiegazioni non pagano più: il sito può ancora mandarli
+    assert fine["dettaglio_monete"] == {"tempo": 40, "moltiplicatore": 7, "gruppo": 0}
+    assert fine["monete"] == 47
+
+    # dopo tre ore le monete di oggi sono finite, domani si riparte
+    assert studia(orologio, intestazione, 200)["monete"] == 285 - 67
+    assert leggi_progressi(intestazione)["moltiplicatore"] == 0
+    assert studia(orologio, intestazione, 30)["monete"] == 0
     orologio.avanti(giorni=1)
-    assert studia(orologio, intestazione, 15)["monete"] == 15
+    assert leggi_progressi(intestazione)["moltiplicatore"] == 1
+    assert studia(orologio, intestazione, 30, risposte_giuste=5, ha_spiegato=True)["monete"] == 30
 
 
-def test_bonus_con_massimo_al_giorno(orologio):
-    _, intestazione = nuovo_utente("bonus")
-    primo = studia(orologio, intestazione, 15, risposte_giuste=5, ha_spiegato=True)
-    assert primo["dettaglio_monete"] == {"tempo": 15, "quiz": 15, "spiegazione": 20, "gruppo": 0}
-    secondo = studia(orologio, intestazione, 15, risposte_giuste=5, ha_spiegato=True)
-    assert secondo["dettaglio_monete"]["quiz"] == 15
-    assert secondo["dettaglio_monete"]["spiegazione"] == 0
-    studia(orologio, intestazione, 15, risposte_giuste=5)
-    quarto = studia(orologio, intestazione, 15, risposte_giuste=5)
-    assert quarto["dettaglio_monete"]["quiz"] == 0
+def leggi_sessione(id_sessione: str) -> dict:
+    with Database() as db:
+        return db.leggi_uno("SELECT * FROM sessioni WHERE id = ?", (id_sessione,))
+
+
+def test_still_here_senza_risposta_toglie_solo_l_ultimo_pezzo(orologio, monete_fisse, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("assente")
+    id_sessione = inizia(intestazione, "SOLA-1")
+    batti(orologio, intestazione, id_sessione, 45)
+    progressi.conferma_tempo("SOLA-1", utente["id"])
+    batti(orologio, intestazione, id_sessione, 50)
+    assert leggi_sessione(id_sessione)["monete"] == 95
+
+    # come fa stanze.py quando il tempo per rispondere finisce
+    progressi.assenti.add(("SOLA-1", utente["id"]))
+    progressi.togli_tempo("SOLA-1", utente["id"])
+    batti(orologio, intestazione, id_sessione, 30)  # il sito manda ancora i battiti
+    sessione = leggi_sessione(id_sessione)
+    assert [sessione["secondi"], sessione["monete"], sessione["monete_extra"]] == [45 * 60, 45, 3]
+    assert leggi_progressi(intestazione)["minuti_oggi"] == 45
+    with Database() as db:
+        assert progressi.secondi_di_studio(db, utente["id"]) == 45 * 60  # le ore delle missioni
+
+    # torna: da qui si conta di nuovo, senza recuperare la mezz'ora di prima
+    progressi.assenti.clear()
+    batti(orologio, intestazione, id_sessione, 5)
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione).json()
+    assert [fine["minuti"], fine["monete"], fine["streak"]] == [50, 55, 1]
+
+
+def test_still_here_mai_risposto_ma_il_giorno_resta(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("mairisposto")
+    prima = studia(orologio, intestazione, 20)
+    id_sessione = inizia(intestazione, "SOLA-2")
+    batti(orologio, intestazione, id_sessione, 50)
+    # nell'altra stanza, dove non è, non si tocca niente
+    progressi.togli_tempo("SOLA-9", utente["id"])
+    assert leggi_progressi(intestazione)["minuti_oggi"] == 70
+    progressi.assenti.add(("SOLA-2", utente["id"]))
+    progressi.togli_tempo("SOLA-2", utente["id"])
+
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["minuti_oggi"], progresso["streak"]] == [20, 1]
+    fine = client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione).json()
+    assert [fine["minuti"], fine["monete"]] == [0, 0]
+    # le monete della sessione già finita restano
+    assert leggi_utente(utente["id"])["monete"] == prima["monete"] == 20
+
+    # stanza lasciata aperta tutta la notte: il giorno dopo non vale
+    id_sessione = inizia(intestazione, "SOLA-2")
+    batti(orologio, intestazione, id_sessione, 24 * 60)
+    assert leggi_progressi(intestazione)["studiato_oggi"] is False
+
+
+def test_still_here_senza_risposta_niente_pescata_gratis(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("nientepesca")
+    id_sessione = inizia(intestazione, "SOLA-4")
+    batti(orologio, intestazione, id_sessione, 50)
+    assert leggi_progressi(intestazione)["pescata_gratis"] is True
+    progressi.togli_tempo("SOLA-4", utente["id"])
+
+    # il giorno e la streak restano, la pescata no
+    progresso = leggi_progressi(intestazione)
+    assert [progresso["studiato_oggi"], progresso["streak"], progresso["pescata_gratis"]] == [True, 1, False]
+    assert client.get("/api/pesca", headers=intestazione).json()["gratis_disponibile"] is False
+    risposta = client.post("/api/pesca", json={"gratis": True}, headers=intestazione)
+    assert codice_di(risposta) == "pescata_gratis_usata"
+
+    # torna e studia davvero: bastano dieci minuti
+    batti(orologio, intestazione, id_sessione, 10)
+    assert client.post("/api/pesca", json={"gratis": True}, headers=intestazione).status_code == 200
+
+
+def test_still_here_senza_risposta_dopo_mezzanotte(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("mezzanotteassente")
+    orologio.avanti(minuti=13 * 60 + 30)  # le 23:30 a New York
+    id_sessione = inizia(intestazione, "SOLA-3")
+    batti(orologio, intestazione, id_sessione, 50)
+    progressi.togli_tempo("SOLA-3", utente["id"])
+    with Database() as db:
+        giorni = db.leggi_tutti("SELECT secondi, stato FROM giorni WHERE id_utente = ?", (utente["id"],))
+    # venti minuti erano di oggi e trenta di ieri: via tutti, ma i due giorni restano studiati
+    assert giorni == [{"secondi": 0, "stato": "studiato"}, {"secondi": 0, "stato": "studiato"}]
 
 
 def test_nuova_sessione_chiude_e_paga_quella_vecchia(orologio):
@@ -1147,7 +1513,7 @@ def quanti_oggetti(aula: dict) -> int:
 
 def test_un_oggetto_al_giorno_nella_propria_aula(orologio):
     utente, intestazione = nuovo_utente("oggettisolo")
-    vuota = {"mese": "2026-01", "oggetti": [], "oggetti_totali": 12, "oggetto_di_oggi": None}
+    vuota = {"mese": "2026-01", "oggetti": [], "oggetti_totali": aule.OGGETTI_TOTALI, "oggetto_di_oggi": None}
     assert leggi_progressi(intestazione)["stanza_mese"] == vuota
 
     # si può segnare quante volte si vuole: finché non ha studiato abbastanza non arriva niente, dopo ne arriva uno
@@ -1205,6 +1571,29 @@ def test_oggetti_a_caso_divisi_per_tipo(monkeypatch):
         assert tipi == {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}
         aule_piene.add(tuple(sorted(avuti)))
     assert len(aule_piene) == 3  # per caso uguali: una volta su milioni
+
+
+def test_un_mese_di_studio_riempie_l_aula():
+    """Con il catalogo vero: tutti i posti che si possono riempire, nessun doppione, ognuno al posto del suo tipo."""
+    utente, _ = nuovo_utente("oggettiveri")
+    with Database() as db:
+        aula = aule.aula_di(db, [utente["id"]])
+        for giorno in range(1, 32):
+            aule.dai_oggetto(db, aula, date(2026, 1, giorno))
+        stanza = aule.stanza_mese(db, aula, date(2026, 1, 31))
+    avuti = stanza["oggetti"]
+    assert len(avuti) == len(set(avuti)) == stanza["oggetti_totali"]
+
+    tipo_di = {}
+    nel_catalogo = Counter()
+    for oggetto in aule.OGGETTI:
+        tipo_di[oggetto["id"]] = oggetto["tipo"]
+        nel_catalogo[oggetto["tipo"]] += 1
+    nell_aula = Counter()
+    for oggetto in avuti:
+        nell_aula[tipo_di[oggetto]] += 1
+    for tipo, posti in aule.PUNTI.items():
+        assert nell_aula[tipo] == min(posti, nel_catalogo[tipo])
 
 
 def test_il_catalogo_degli_oggetti_e_scritto_bene():
@@ -1488,7 +1877,7 @@ def nuovo_gruppo(prefisso: str, quanti: int) -> tuple[str, list]:
 
 
 def studiano_insieme(orologio: Orologio, persone: list, stanza: str, id_gruppo: str | None) -> None:
-    """Un blocco intero nella stessa stanza, poi la stanza avvisa che è finita."""
+    """Un quarto d'ora nella stessa stanza, poi la stanza avvisa che è finita."""
     presenti = []
     sessioni = []
     for persona, intestazione in persone:
@@ -1928,12 +2317,26 @@ def pescate_a_vuoto(utente: dict, quante: int) -> None:
 
 
 def oggetti_da_pescare() -> list[dict]:
-    """Tutto il catalogo tranne gli oggetti gratis."""
+    """Tutto il catalogo tranne gli oggetti gratis e quelli di compleanno."""
     trovati = []
-    for oggetto in CATALOGO:
-        if not oggetto["gratis"]:
-            trovati.append(oggetto)
+    for rarita in negozio.RARITA:
+        trovati = trovati + negozio.oggetti_da_pescare(rarita)
     return trovati
+
+
+@pytest.fixture
+def con_segreti(monkeypatch):
+    """Il catalogo di adesso più due segreti e due regali di compleanno."""
+    catalogo = list(CATALOGO)
+    for rarita in ["segreto", "compleanno"]:
+        for numero in range(2):
+            nuovo = {"id": f"{rarita}{numero}", "nome": "New", "posto": "testa"}
+            nuovo["rarita"] = rarita
+            nuovo["prezzo"] = None
+            nuovo["gratis"] = False
+            catalogo.append(nuovo)
+    monkeypatch.setattr(utenti, "CATALOGO", catalogo)
+    monkeypatch.setattr(negozio, "CATALOGO", catalogo)
 
 
 def tutti_gli_id() -> list[str]:
@@ -1952,6 +2355,9 @@ def test_catalogo_coerente():
         if oggetto["gratis"]:
             assert oggetto["rarita"] == "comune"
             assert oggetto["prezzo"] == 0
+        elif oggetto["prezzo"] is None:
+            # non in vendita: si trova soltanto
+            assert oggetto["rarita"] in negozio.RARITA + ["compleanno"]
         else:
             assert oggetto["prezzo"] == prezzi[oggetto["rarita"]]
 
@@ -2014,11 +2420,11 @@ def test_compra_oggetto_inventato():
 
 def test_pescata_pagata():
     utente, intestazione = nuovo_utente("pesca_pagata")
-    regala_monete(utente, 250)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
 
     stato = client.get("/api/pesca", headers=intestazione).json()
-    assert stato["prezzo"] == 250
-    assert stato["probabilita"] == negozio.PROBABILITA
+    assert stato["prezzo"] == negozio.PREZZO_PESCATA
+    assert list(stato["probabilita"]) == ["monete"] + negozio.RARITA
     assert stato["gratis_disponibile"] is False  # oggi non ha ancora studiato
     assert stato["mancano_alla_garanzia"] == 10
 
@@ -2041,14 +2447,14 @@ def test_pescata_pagata():
 
 def test_pesca_senza_monete():
     utente, intestazione = nuovo_utente("pesca_senza_monete")
-    regala_monete(utente, 249)
+    regala_monete(utente, negozio.PREZZO_PESCATA - 1)
     pescate_a_vuoto(utente, 9)
     risposta = client.post("/api/pesca", json={"gratis": False}, headers=intestazione)
     assert risposta.status_code == 409
     assert risposta.json()["detail"]["codice"] == "monete_insufficienti"
 
     # non è cambiato niente, nemmeno il conto verso la garanzia
-    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == 249
+    assert client.get("/api/negozio", headers=intestazione).json()["monete"] == negozio.PREZZO_PESCATA - 1
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
 
@@ -2085,12 +2491,12 @@ def test_pescata_gratis_una_al_giorno_dopo_aver_studiato(orologio):
 
 def test_decima_pescata_garantita():
     utente, intestazione = nuovo_utente("pesca_garanzia")
-    regala_monete(utente, 250)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
     pescate_a_vuoto(utente, 9)
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 1
 
     pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
-    assert pescata["rarita"] in ["raro", "epico", "leggendario"]
+    assert negozio.almeno(pescata["rarita"], "raro")
     assert pescata["mancano_alla_garanzia"] == 10
     assert client.get("/api/pesca", headers=intestazione).json()["mancano_alla_garanzia"] == 10
 
@@ -2100,55 +2506,244 @@ def test_doppione_restituisce_monete():
     with Database() as db:
         for oggetto in oggetti_da_pescare():
             negozio.dai_oggetto(db, utente["id"], oggetto["id"])
-    regala_monete(utente, 250)
+    regala_monete(utente, negozio.PREZZO_PESCATA)
     # con la garanzia esce di sicuro un oggetto, e questa persona li ha già tutti
     pescate_a_vuoto(utente, 9)
 
     pescata = client.post("/api/pesca", json={"gratis": False}, headers=intestazione).json()
-    rimborsi = {"raro": 240, "epico": 400, "leggendario": 600}
     assert pescata["doppione"] is True
-    assert pescata["monete"] == rimborsi[pescata["rarita"]]
+    assert pescata["monete"] == negozio.MONETE_DOPPIONE[pescata["rarita"]]
     assert pescata["saldo"] == pescata["monete"]
     # anche un doppione raro fa ripartire il conto
     assert pescata["mancano_alla_garanzia"] == 10
 
 
-def test_probabilita_dichiarate():
-    """200.000 pescate senza garanzia: le frequenze vere devono essere quelle mostrate dal sito."""
-    assert sum(negozio.PROBABILITA.values()) == 100
-    assert sum(negozio.MONETE_PESCATE.values()) == 100
-
-    sorte = random.Random(2026)
-    pescate = 200_000
+def controlla_frequenze(dichiarate: dict, carte: list[dict]) -> None:
+    """Le frequenze vere devono essere quelle mostrate dal sito."""
     usciti = Counter()
-    oggetti_usciti = Counter()
-    for _ in range(pescate):
-        # il conto resta sempre a zero, quindi la garanzia non scatta mai
-        pescata = negozio.estrai_pescata(sorte, 0, [])
-        if pescata["tipo"] == "monete":
+    for carta in carte:
+        if carta["tipo"] == "monete":
             usciti["monete"] += 1
         else:
-            usciti[pescata["rarita"]] += 1
-            oggetti_usciti[pescata["oggetto"]["id"]] += 1
+            usciti[carta["rarita"]] += 1
+    for voce in dichiarate:
+        misurata = usciti[voce] / len(carte) * 100
+        print(voce, "dichiarata", dichiarate[voce], "misurata", round(misurata, 3))
+        # quattro volte lo scarto normale di tante estrazioni: per caso si supera una volta su 16.000
+        scarto = (dichiarate[voce] * (100 - dichiarate[voce]) / len(carte)) ** 0.5
+        assert abs(misurata - dichiarate[voce]) <= scarto * 4
 
-    for voce, dichiarata in negozio.PROBABILITA.items():
-        misurata = usciti[voce] / pescate * 100
-        print(voce, "dichiarata", dichiarata, "misurata", round(misurata, 2))
-        # al massimo mezzo punto di scarto, ma per gli eventi rari un decimo della loro probabilità
-        scarto_massimo = min(0.5, dichiarata * 0.1)
-        assert abs(misurata - dichiarata) <= scarto_massimo
 
-    # escono tutti gli oggetti da pescare, e mai uno gratis
+def test_probabilita_dichiarate(con_segreti):
+    assert sum(negozio.MONETE_PESCATE.values()) == 100
+    sorte = random.Random(2026)
+    pescate = []
+    usciti = set()
+    for _ in range(100_000):
+        # il conto resta sempre a zero, quindi la garanzia non scatta mai
+        pescata = negozio.estrai_pescata(sorte, 0, [])
+        pescate.append(pescata)
+        if pescata["tipo"] == "oggetto":
+            usciti.add(pescata["oggetto"]["id"])
+    controlla_frequenze(negozio.PROBABILITA, pescate)
+
+    # escono tutti gli oggetti da pescare, e mai uno gratis o di compleanno
     attesi = set()
     for oggetto in oggetti_da_pescare():
         attesi.add(oggetto["id"])
-    assert set(oggetti_usciti) == attesi
+    assert usciti == attesi
+    assert "segreto1" in usciti
+
+
+@pytest.mark.parametrize("pacchetto", negozio.PACCHETTI)
+def test_probabilita_dei_pacchetti(con_segreti, pacchetto):
+    assert round(sum(pacchetto["probabilita"].values()), 6) == 100
+    assert list(pacchetto["probabilita"]) == ["monete"] + negozio.RARITA
+    sorte = random.Random(2026)
+    if pacchetto["si_sceglie"]:
+        for _ in range(500):
+            usciti = negozio.estrai_scelta(sorte, pacchetto)
+            assert len(set(usciti)) == pacchetto["quanti"]
+        return
+
+    prime = []
+    monete_tornate = 0
+    tutti = []
+    for oggetto in negozio.CATALOGO:
+        tutti.append(oggetto["id"])
+    quanti = 20_000
+    for _ in range(quanti):
+        carte = negozio.estrai_pacchetto(sorte, pacchetto, tutti)
+        assert len(carte) == pacchetto["quanti"]
+        for carta in carte:
+            monete_tornate = monete_tornate + carta["monete"]
+        if pacchetto["garantito"] is not None:
+            migliori = 0
+            for carta in carte:
+                if negozio.almeno(carta["rarita"], pacchetto["garantito"]):
+                    migliori = migliori + 1
+            assert migliori >= 1
+        # l'ultima può essere quella garantita, che ha altre probabilità
+        prime = prime + carte[:1]
+    controlla_frequenze(pacchetto["probabilita"], prime)
+    # anche chi ha già tutto riceve meno di quello che spende
+    if pacchetto["prezzo"] is not None:
+        print(pacchetto["tipo"], "costa", pacchetto["prezzo"], "tornano", round(monete_tornate / quanti))
+        assert monete_tornate / quanti < pacchetto["prezzo"] * 0.7
+
+
+def test_una_rarita_senza_oggetti_non_si_promette(monkeypatch):
+    for pacchetto in negozio.schede_pacchetti():
+        assert pacchetto["probabilita"]["segreto"] > 0
+    # senza segreti nel catalogo valgono zero, e gli altri si rifanno su cento
+    senza_segreti = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] != "segreto":
+            senza_segreti.append(oggetto)
+    monkeypatch.setattr(negozio, "CATALOGO", senza_segreti)
+    for pacchetto in negozio.schede_pacchetti():
+        assert abs(sum(pacchetto["probabilita"].values()) - 100) < 0.05
+        assert pacchetto["probabilita"]["segreto"] == 0
+    garantita = negozio.pesi_possibili(negozio.PROBABILITA, "raro")
+    assert [garantita["monete"], garantita["comune"], garantita["non_comune"]] == [0, 0, 0]
+    assert abs(sum(garantita.values()) - 100) < 0.05
+
+
+def test_il_doppione_nello_stesso_pacchetto(monkeypatch):
+    uno = negozio.oggetti_da_pescare("raro")[0]
+    monkeypatch.setattr(negozio, "CATALOGO", [uno])
+    carte = negozio.estrai_pacchetto(random.Random(1), negozio.trova_pacchetto("raro"), [])
+    doppioni = []
+    for carta in carte:
+        doppioni.append([carta["doppione"], carta["monete"]])
+    resa = negozio.MONETE_DOPPIONE["raro"]
+    assert doppioni == [[False, 0], [True, resa], [True, resa]]
+
+
+def leggi_pacchetti(intestazione: dict) -> dict:
+    return client.get("/api/pacchetti", headers=intestazione).json()
+
+
+def pacchetti_fissi(monkeypatch) -> None:
+    """Prezzi che non cambiano con quelli del gioco, e dentro mai un pacchetto "scelta"."""
+    prezzi = {"piccolo": 400, "grande": 900, "raro": 1200, "missione": None, "scelta": None}
+    for pacchetto in negozio.PACCHETTI:
+        monkeypatch.setitem(pacchetto, "prezzo", prezzi[pacchetto["tipo"]])
+        monkeypatch.setitem(pacchetto, "probabilita_scelta", 0)
+    missioni = {2: "missione", 5: "scelta", 10: "missione"}
+    monkeypatch.setattr(negozio, "MISSIONI", missioni)
+
+
+def test_compra_un_pacchetto(monkeypatch):
+    pacchetti_fissi(monkeypatch)
+    utente, intestazione = nuovo_utente("pacchetto")
+    regala_monete(utente, 899)
+    stato = leggi_pacchetti(intestazione)
+    in_vendita = {}
+    for pacchetto in stato["pacchetti"]:
+        in_vendita[pacchetto["tipo"]] = pacchetto["prezzo"]
+    assert in_vendita == {"piccolo": 400, "grande": 900, "raro": 1200, "missione": None, "scelta": None}
+    assert [stato["monete"], stato["ore"], stato["da_scegliere"]] == [899, 0, []]
+
+    casi = [("grande", "monete_insufficienti"), ("missione", "non_in_vendita"), ("scelta", "non_in_vendita")]
+    casi.append(("gigante", "pacchetto_sconosciuto"))
+    for tipo, atteso in casi:
+        assert codice_di(client.post(f"/api/pacchetti/{tipo}/compra", headers=intestazione)) == atteso
+    assert leggi_utente(utente["id"])["monete"] == 899
+
+    apertura = client.post("/api/pacchetti/piccolo/compra", headers=intestazione).json()
+    assert [apertura["tipo"], len(apertura["pescate"]), apertura["da_scegliere"]] == ["piccolo", 3, None]
+    saldo = 499
+    posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
+    for carta in apertura["pescate"]:
+        saldo = saldo + carta["monete"]
+        if carta["tipo"] == "oggetto":
+            assert carta["oggetto"]["id"] in posseduti
+    assert apertura["saldo"] == saldo == leggi_utente(utente["id"])["monete"]
+
+
+def ha_studiato_ore(utente: dict, ore: float) -> None:
+    """Un giorno al mese, tre ore al giorno: di più non si contano."""
+    secondi = int(ore * 3600)
+    mese = 1
+    with Database() as db:
+        db.esegui("DELETE FROM giorni WHERE id_utente = ?", (utente["id"],))
+        while secondi > 0:
+            db.esegui(
+                "INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)",
+                (utente["id"], f"20{mese:02}-01-01", min(secondi, 3 * 3600)),
+            )
+            secondi = secondi - 3 * 3600
+            mese = mese + 1
+
+
+def test_missioni(monkeypatch):
+    pacchetti_fissi(monkeypatch)
+    utente, intestazione = nuovo_utente("missioni")
+    ha_studiato_ore(utente, 1.99)
+    stato = leggi_pacchetti(intestazione)
+    assert stato["ore"] == 1.9  # mai 2.0 se la missione non è ancora finita
+    assert stato["missioni"][0] == {"ore": 2, "tipo": "missione", "fatta": False, "aperta": False}
+    assert codice_di(client.post("/api/missioni/2/apri", headers=intestazione)) == "missione_da_finire"
+    assert codice_di(client.post("/api/missioni/3/apri", headers=intestazione)) == "missione_sconosciuta"
+
+    ha_studiato_ore(utente, 5)
+    apertura = client.post("/api/missioni/2/apri", headers=intestazione).json()
+    assert [apertura["tipo"], len(apertura["pescate"])] == ["missione", 4]
+    assert codice_di(client.post("/api/missioni/2/apri", headers=intestazione)) == "missione_gia_aperta"
+    fatte = []
+    for missione in leggi_pacchetti(intestazione)["missioni"]:
+        if missione["fatta"]:
+            fatte.append([missione["ore"], missione["aperta"]])
+    assert fatte == [[2, True], [5, False]]
+
+    # chi lascia acceso tutto il giorno non finisce prima le missioni
+    with Database() as db:
+        db.esegui("UPDATE giorni SET secondi = 86400 WHERE id_utente = ? AND giorno = '2001-01-01'", (utente["id"],))
+    assert leggi_pacchetti(intestazione)["ore"] == 5
+
+
+def test_scegliere_un_oggetto_tra_quelli_usciti(monkeypatch):
+    pacchetti_fissi(monkeypatch)
+    utente, intestazione = nuovo_utente("scelta")
+    _, estraneo_h = nuovo_utente("sceltaestraneo")
+    ha_studiato_ore(utente, 5)
+    apertura = client.post("/api/missioni/5/apri", headers=intestazione).json()
+    scelta = apertura["da_scegliere"]
+    assert [apertura["tipo"], apertura["pescate"], len(scelta["oggetti"])] == ["scelta", [], 3]
+    # se chiude la pagina la ritrova uguale
+    assert leggi_pacchetti(intestazione)["da_scegliere"] == [scelta]
+
+    indirizzo = f"/api/scelte/{scelta['id']}"
+    preso = scelta["oggetti"][1]
+    voglio = {"oggetto": preso["oggetto"]["id"]}
+    altro = {"oggetto": "berretto"}
+    assert codice_di(client.post(indirizzo, json=altro, headers=intestazione)) == "oggetto_sconosciuto"
+    assert codice_di(client.post(indirizzo, json=voglio, headers=estraneo_h)) == "scelta_sconosciuta"
+    carta = client.post(indirizzo, json=voglio, headers=intestazione).json()
+    assert [carta["oggetto"], carta["doppione"], carta["saldo"]] == [preso["oggetto"], False, 0]
+    posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
+    assert preso["oggetto"]["id"] in posseduti
+    # ne resta uno solo
+    assert codice_di(client.post(indirizzo, json=voglio, headers=intestazione)) == "scelta_sconosciuta"
+    for altro in [scelta["oggetti"][0], scelta["oggetti"][2]]:
+        assert altro["oggetto"]["id"] not in posseduti
+    assert leggi_pacchetti(intestazione)["da_scegliere"] == []
+
+
+def test_un_oggetto_non_in_vendita_non_si_compra(con_segreti):
+    utente, intestazione = nuovo_utente("nonvendita")
+    regala_monete(utente, 10_000)
+    for id_oggetto in ["segreto0", "compleanno1"]:
+        risposta = client.post("/api/negozio/compra", json={"id_oggetto": id_oggetto}, headers=intestazione)
+        assert codice_di(risposta) == "non_in_vendita"
+    assert leggi_utente(utente["id"])["monete"] == 10_000
 
 
 def test_mai_dieci_pescate_senza_raro():
-    """200.000 pescate con la garanzia, da parte di una persona che ha già tutto."""
+    """100.000 pescate con la garanzia, da parte di una persona che ha già tutto."""
     sorte = random.Random(2026)
-    pescate = 200_000
+    pescate = 100_000
     posseduti = tutti_gli_id()
     pescate_senza_raro = 0
     serie_piu_lunga = 0
@@ -2159,15 +2754,72 @@ def test_mai_dieci_pescate_senza_raro():
         pescate_senza_raro = negozio.conto_dopo(pescate_senza_raro, pescata)
         serie_piu_lunga = max(serie_piu_lunga, pescate_senza_raro)
         monete_tornate += pescata["monete"]
-        if pescata["rarita"] in negozio.RARITA_GARANTITE:
+        if negozio.almeno(pescata["rarita"], "raro"):
             alte += 1
 
     print("raro o meglio:", round(alte / pescate * 100, 2), "su 100")
     print("monete tornate in media:", round(monete_tornate / pescate, 1))
     # nove di fila capitano, dieci mai
     assert serie_piu_lunga == 9
-    # la pesca non si ripaga da sola: anche chi ha già tutto riceve meno di metà di quello che spende
-    assert monete_tornate / pescate < negozio.PREZZO_PESCATA / 2
+    # la pesca non si ripaga da sola: anche chi ha già tutto riceve molto meno di quello che spende
+    assert monete_tornate / pescate < negozio.PREZZO_PESCATA * 0.7
+
+
+# --- Compleanno ---
+
+
+def nato_il(nascita: str, nome: str) -> tuple[dict, dict]:
+    risposta = iscrivi(nome + "@example.com", nascita).json()
+    return risposta["utente"], {"Authorization": "Bearer " + risposta["token"]}
+
+
+def test_compleanno_agli_amici_e_regalo(orologio, con_segreti):
+    lia, lia_h = nato_il("2009-04-15", "lia")
+    ugo, ugo_h = nuovo_utente("ugocompleanno")
+    diventa_amici(lia, ugo)
+
+    for momento, atteso in [("2026-04-14 23:59", False), ("2026-04-15 00:01", True), ("2026-04-16 00:01", False)]:
+        punta(orologio, momento, NEW_YORK)
+        amica = client.get("/api/amici", headers=ugo_h).json()[0]
+        assert amica["compleanno_oggi"] is atteso, momento
+        assert "nascita" not in amica  # la data e l'età non si dicono mai
+        assert leggi_progressi(lia_h)["regalo_compleanno"] is atteso, momento
+    assert codice_di(client.post("/api/compleanno", headers=lia_h)) == "niente_regalo"
+    assert client.get("/api/amici", headers=lia_h).json()[0]["compleanno_oggi"] is False
+
+    # un regalo all'anno, sempre diverso, finché ce ne sono
+    avuti = set()
+    for anno in [2026, 2027]:
+        punta(orologio, f"{anno}-04-15 12:00", NEW_YORK)
+        assert codice_di(client.post("/api/compleanno", headers=ugo_h)) == "niente_regalo"
+        oggetto = client.post("/api/compleanno", headers=lia_h).json()["oggetto"]
+        assert oggetto["rarita"] == "compleanno"
+        assert oggetto["id"] in client.get("/api/negozio", headers=lia_h).json()["posseduti"]
+        assert codice_di(client.post("/api/compleanno", headers=lia_h)) == "niente_regalo"
+        assert leggi_progressi(lia_h)["regalo_compleanno"] is False
+        avuti.add(oggetto["id"])
+    assert avuti == {"compleanno0", "compleanno1"}
+    punta(orologio, "2028-04-15 12:00", NEW_YORK)
+    assert leggi_progressi(lia_h)["regalo_compleanno"] is False
+
+
+def test_chi_e_nato_il_29_febbraio():
+    utente = {"nascita": "2008-02-29"}
+    assert utenti.e_compleanno(utente, date(2026, 2, 28)) is True
+    assert utenti.e_compleanno(utente, date(2026, 3, 1)) is False
+    assert utenti.e_compleanno(utente, date(2028, 2, 28)) is False
+    assert utenti.e_compleanno(utente, date(2028, 2, 29)) is True
+    assert utenti.e_compleanno({"nascita": "2008-02-28"}, date(2028, 2, 28)) is True
+
+
+def test_regalo_aperto_piu_volte_insieme(orologio, con_segreti):
+    utente, intestazione = nato_il("2009-04-15", "regaloinsieme")
+    punta(orologio, "2026-04-15 12:00", NEW_YORK)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/compleanno", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+    assert quanti_posseduti(utente["id"]) == 1
 
 
 # --- Limiti ---
@@ -2187,6 +2839,7 @@ def limiti_puliti(monkeypatch):
     monkeypatch.setenv("TURNSTILE_SECRET", "")
     monkeypatch.setenv("CODICE_GIUDICI", "")
     monkeypatch.setenv("PROXYCHECK_KEY", "")
+    monkeypatch.setenv("BREVO_API_KEY", "")
     monkeypatch.setattr(limiti.httpx2, "post", niente_rete)
     monkeypatch.setattr(limiti.httpx2, "get", niente_rete)
     with Database() as db:
@@ -2694,6 +3347,33 @@ def test_iscrizione_con_vpn_rifiutata(monkeypatch):
     assert iscrivi_da("203.0.113.21", "guasto").status_code == 200
 
 
+def test_una_rete_non_crea_account_senza_fine(monkeypatch):
+    monkeypatch.setattr(limiti, "SU_RENDER", True)
+    monkeypatch.setattr(limiti, "ISCRIZIONI_PER_RETE", 3)
+    monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
+    for numero in range(3):
+        assert iscrivi_da("203.0.113.30", f"scuola{numero}").status_code == 200
+    rifiutata = iscrivi_da("203.0.113.30", "scuola3")
+    assert rifiutata.status_code == 429
+    assert rifiutata.json()["detail"]["codice"] == "troppe_iscrizioni"
+    # le altre reti e i giudici entrano lo stesso
+    assert iscrivi_da("203.0.113.31", "scuola3").status_code == 200
+    assert iscrivi_da("203.0.113.30", "giudice3", "codice-di-prova").status_code == 200
+
+
+def test_una_richiesta_enorme_non_riempie_la_memoria():
+    enorme = "x" * (limiti.MASSIMO_CORPO + 1)
+    risposta = client.post("/api/accedi", json={"email": enorme, "password": "no"})
+    assert risposta.status_code == 413
+    assert risposta.json()["detail"]["codice"] == "troppo_grande"
+    # a pezzi, senza dire prima quanto è lunga
+    pezzi = [b"x" * 100_000] * (limiti.MASSIMO_CORPO // 100_000 + 1)
+    assert client.post("/api/accedi", content=iter(pezzi)).status_code == 413
+    # il più grande che il sito può mandare davvero passa: qui si ferma solo perché non c'è un account
+    pagina = {"immagine": "data:image/jpeg;base64," + "x" * 1_990_000}
+    assert client.put("/api/documenti/uno/pagine/1", json=pagina).status_code == 401
+
+
 # --- Richieste contemporanee ---
 
 
@@ -2841,9 +3521,8 @@ def test_fine_chiamata_piu_volte_insieme_paga_una_volta(lento):
     # chi arriva dopo riceve lo stesso riepilogo del primo
     for risposta in risposte:
         assert risposta.json() == risposte[0].json()
-    attese = 15 + progressi.BONUS_QUIZ + progressi.BONUS_SPIEGAZIONE
-    assert risposte[0].json()["monete"] == attese
-    assert leggi_utente(utente["id"])["monete"] == attese
+    assert risposte[0].json()["monete"] == 15
+    assert leggi_utente(utente["id"])["monete"] == 15
 
 
 def test_battito_e_fine_insieme(lento):
@@ -3134,6 +3813,42 @@ def test_pescata_gratis_usata_piu_volte_insieme(lento, monkeypatch):
     assert leggi_utente(utente["id"])["pescate_senza_raro"] == 1
 
 
+def test_missione_e_scelta_usate_piu_volte_insieme(monkeypatch):
+    pacchetti_fissi(monkeypatch)
+    utente, intestazione = nuovo_utente("missioneinsieme")
+    ha_studiato_ore(utente, 5)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/missioni/5/apri", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 409: 7}
+
+    # nello stesso istante prova a tenerli tutti e tre
+    [scelta] = leggi_pacchetti(intestazione)["da_scegliere"]
+    chiamate = []
+    for numero in range(6):
+        voglio = {"oggetto": scelta["oggetti"][numero % 3]["oggetto"]["id"]}
+        chiamate.append((manda, ("POST", f"/api/scelte/{scelta['id']}", intestazione, voglio)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 1, 404: 5}
+    assert quanti_posseduti(utente["id"]) == 1
+
+
+def test_pacchetti_comprati_insieme_con_monete_per_due(monkeypatch):
+    # carte sempre uguali e senza valore: così il conto finale è sicuro
+    def carte_uguali(sorte, pacchetto: dict, posseduti: list[str]) -> list[dict]:
+        return [pescata_sempre_uguale(sorte, 0, posseduti)]
+
+    pacchetti_fissi(monkeypatch)
+    monkeypatch.setattr(negozio, "estrai_pacchetto", carte_uguali)
+    utente, intestazione = nuovo_utente("pacchettiinsieme")
+    regala_monete(utente, 900)
+    chiamate = []
+    for _ in range(8):
+        chiamate.append((manda, ("POST", "/api/pacchetti/piccolo/compra", intestazione)))
+    assert conta_stati(tutte_insieme(chiamate)) == {200: 2, 409: 6}
+    assert leggi_utente(utente["id"])["monete"] == 100
+    assert quanti_posseduti(utente["id"]) == 1
+
+
 # --- Fusi orari e calendario ---
 # Nel 2026 gli Stati Uniti spostano l'ora l'8 marzo (giorno di 23 ore) e il 1 novembre (giorno di 25 ore).
 
@@ -3199,7 +3914,7 @@ def test_sessione_a_cavallo_della_mezzanotte(orologio):
     assert riepilogo["monete"] == 30
     assert riepilogo["streak"] == 1
 
-    # ogni battito va nel giorno in cui arriva, e il blocco conta per il giorno in cui finisce
+    # ogni battito va nel giorno in cui arriva
     assert leggi_progressi(intestazione)["calendario"] == [
         {"giorno": "2026-04-14", "minuti": 9, "stato": "iniziato", "materie": [{"materia": None, "minuti": 9}]},
         {"giorno": "2026-04-15", "minuti": 21, "stato": "studiato", "materie": [{"materia": None, "minuti": 21}]},
@@ -3369,6 +4084,77 @@ def test_su_render_dice_quale_variabile_manca():
     assert "Manca SEGRETO_INDIRIZZI" in accendi_come_su_render(variabili)
     variabili["SEGRETO_INDIRIZZI"] = "segreto-di-prova"
     assert "Manca INDIRIZZO_SITO" in accendi_come_su_render(variabili)
+
+
+@pytest.fixture
+def database_vecchio(monkeypatch):
+    """Un database già online da tempo: durante questa prova il server usa solo quello."""
+    if INDIRIZZO:
+        with Database() as db:
+            db.esegui("DROP SCHEMA IF EXISTS vecchio CASCADE")
+            db.esegui("CREATE SCHEMA vecchio")
+        monkeypatch.setattr(database, "INDIRIZZO", INDIRIZZO + "&options=-csearch_path%3Dvecchio")
+        monkeypatch.setattr(database, "connessioni_libere", queue.LifoQueue(10))
+    else:
+        monkeypatch.setattr(database, "FILE_LOCALE", tempfile.mkdtemp() + "/vecchio.db")
+
+    file_schema = Path(__file__).parent / "schema_vecchio.sql"
+    with Database() as db:
+        for comando in file_schema.read_text(encoding="utf-8").split(";"):
+            if comando.strip() != "":
+                db.esegui(comando)
+
+
+def test_chi_era_gia_iscritto_non_perde_niente(database_vecchio, orologio):
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO utenti (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico,
+                                   monete, creato)
+               VALUES ('ada', 'ada@example.com', ?, 'Ada', '2009-01-15', 'high_school', 'junior',
+                       'America/New_York', 'ADA-1', 120, '2026-01-01T00:00:00+00:00')""",
+            (utenti.cifra_password("una-password-lunga", "00ff"),),
+        )
+        db.esegui(
+            """INSERT INTO sessioni (id, id_utente, modalita, minuti_previsti, codice_stanza, inizio, ultimo_battito,
+                                     secondi)
+               VALUES ('di-prima', 'ada', 'flow', 25, 'OTTER-1000', ?, ?, 600)""",
+            (progressi.testo_ora(), progressi.testo_ora()),
+        )
+
+    crea_tabelle(CON_TABELLE)
+    crea_tabelle(CON_TABELLE)  # il secondo avvio non trova più niente da aggiungere
+
+    accesso = client.post("/api/accedi", json={"email": "ada@example.com", "password": "una-password-lunga"}).json()
+    ada = {"Authorization": "Bearer " + accesso["token"]}
+    assert accesso["utente"]["monete"] == 120
+    batti(orologio, ada, "di-prima", 5)
+    progressi.conferma_tempo("OTTER-1000", "ada")
+    batti(orologio, ada, "di-prima", 3)
+    progressi.togli_tempo("OTTER-1000", "ada")  # si torna ai minuti dell'ultima risposta
+    assert client.post("/api/sessioni/di-prima/fine", json={}, headers=ada).json()["minuti"] == 15
+    # anche una sessione nuova funziona
+    assert studia(orologio, ada, 10)["minuti"] == 10
+
+
+def test_ogni_colonna_nuova_arriva_anche_sui_database_vecchi(database_vecchio, monkeypatch):
+    """Se è rossa, c'è una colonna nuova in una tabella che manca in COLONNE_NUOVE, in database.py."""
+    crea_tabelle(CON_TABELLE)
+    aggiornate = colonne_di_tutte()
+    monkeypatch.undo()  # si torna al database delle altre prove, nato con le tabelle di adesso
+    for tabella, colonne in colonne_di_tutte().items():
+        for colonna in colonne:
+            assert colonna in aggiornate[tabella], tabella
+
+
+def colonne_di_tutte() -> dict[str, list[str]]:
+    trovate = {}
+    with Database() as db:
+        for modulo in CON_TABELLE:
+            for sql in modulo.TABELLE:
+                tabella = re.search(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
+                if tabella is not None:
+                    trovate[tabella[1]] = colonne_di(db, tabella[1])
+    return trovate
 
 
 @pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")

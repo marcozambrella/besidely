@@ -1,0 +1,194 @@
+/* Il cerchietto in basso a destra e la sua chat */
+
+.cerchietto {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 4; /* sotto la navigazione del telefono, che è a 5 */
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0;
+  border: 0;
+  font: 900 1.05rem/1.2 var(--testi);
+  color: var(--inchiostro);
+  background: none;
+  cursor: pointer;
+}
+/* in fondo alla pagina resta il posto per il cerchietto: gli ultimi PDF e le ultime finestre non gli finiscono sotto */
+.scena:has(.cerchietto) :is(.mensola, .muro) {
+  padding-bottom: 7rem;
+}
+/* la scritta è un cartellino con la punta verso la faccina */
+.cerchietto > span {
+  position: relative;
+  padding: 0.55rem 0.9rem 0.65rem;
+  border-radius: 0.8rem;
+  background: var(--carta);
+  box-shadow: 0 0.25rem 0 rgb(0 0 0 / 0.28);
+}
+.cerchietto > span::after {
+  content: '';
+  position: absolute;
+  right: -0.4rem;
+  top: calc(50% - 0.4rem);
+  width: 0.8rem;
+  height: 0.8rem;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.cerchietto svg {
+  flex: none;
+  width: 4.2rem;
+  height: 4.2rem;
+  padding: 0.55rem;
+  border-radius: 50%;
+  background: var(--sole);
+  box-shadow: 0 0.3rem 0 #b27c10;
+  transition: transform 0.18s;
+}
+.cerchietto path {
+  fill: var(--inchiostro);
+}
+.cerchietto circle {
+  fill: var(--sole);
+}
+.cerchietto .sorriso {
+  fill: none;
+  stroke: var(--sole);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.cerchietto:hover svg {
+  transform: rotate(-8deg) scale(1.06);
+}
+.cerchietto:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.cerchietto:focus-visible svg {
+  outline: 3px solid var(--sole);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--inchiostro);
+}
+
+/* ---------- La chat ---------- */
+
+.chat-consigliere {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 6; /* sopra alla navigazione del telefono, sotto alle chiamate in arrivo */
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 26rem;
+  height: min(42rem, 100dvh - 3rem);
+  padding: 1.2rem 1.3rem 0.8rem;
+  animation: chat-arriva 0.18s ease-out;
+}
+.chat-consigliere[hidden] {
+  display: none;
+}
+@keyframes chat-arriva {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+.chat-consigliere > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.detti {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 1.2rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 -0.6rem;
+  padding: 0.6rem; /* il segno del fuoco non si taglia */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
+}
+.detti .scambio {
+  font-size: 1.05rem;
+}
+.detti .scambio + .scambio {
+  margin-top: 1.6rem;
+}
+.per-cominciare {
+  display: grid;
+  justify-items: start;
+  gap: 0.7rem;
+}
+.per-cominciare .bottone {
+  justify-content: start;
+  text-align: left;
+}
+.a-capo {
+  white-space: pre-line; /* le risposte hanno passi numerati, uno per riga */
+}
+.risposta > .bottone {
+  justify-self: start;
+}
+.risposta details {
+  font-size: 0.95rem;
+}
+.risposta summary {
+  font-weight: 900;
+  cursor: pointer;
+}
+.risposta details li {
+  margin-top: 0.4rem;
+}
+.risposta.importante {
+  border-width: 4px;
+  border-color: var(--blu);
+}
+.crisi {
+  font-size: 0.9rem;
+  text-align: center;
+}
+.crisi a {
+  color: inherit;
+}
+
+/* Sul telefono la chat prende tutto lo schermo, sopra alla navigazione */
+@media (max-width: 46rem), (max-height: 34rem) {
+  .cerchietto {
+    right: 0.4rem; /* sul bordo: passa accanto a "Start studying", non sopra */
+    bottom: 5.4rem; /* sopra alla navigazione */
+  }
+  .scena:has(.cerchietto) :is(.mensola, .muro) {
+    padding-bottom: 9.4rem;
+  }
+  .cerchietto svg {
+    width: 3.2rem;
+    height: 3.2rem;
+  }
+  /* qui la scritta copre la pagina: si legge la prima volta, poi resta la faccina */
+  .cerchietto > span {
+    max-width: 14rem;
+    white-space: nowrap;
+    transition: 0.4s;
+  }
+  .cerchietto:not(.nuovo) {
+    gap: 0; /* il pulsante è grande quanto la faccina: non prende i tocchi di quello che ha accanto */
+  }
+  .cerchietto:not(.nuovo) > span {
+    max-width: 0;
+    padding-inline: 0;
+    opacity: 0;
+  }
+  .chat-consigliere {
+    inset: 0;
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    padding-bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  }
+}

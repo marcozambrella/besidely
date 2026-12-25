@@ -61,7 +61,13 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
       >
         <Riparo>
           <Suspense fallback={null}>
-            <Avatar3D avatar={JSON.parse(vivo.avatar) as Avatar} dorme={vivo.dorme} attesa={vivo.attesa} />
+            <Avatar3D
+              avatar={JSON.parse(vivo.avatar) as Avatar}
+              seduto={vivo.seduto}
+              seduta={0}
+              dorme={vivo.dorme}
+              attesa={vivo.attesa}
+            />
           </Suspense>
         </Riparo>
       </group>,

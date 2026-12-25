@@ -32,7 +32,7 @@ MASSIMO_PEZZI = 100
 MASSIMO_TRIANGOLI = 200_000
 MASSIMO_PESO = 1_500_000    # byte
 LATO_LUCE = 2048            # punti per lato dell'immagine con la luce
-CAMPIONI = 192              # raggi per punto: di più = meno grana, ma più tempo
+CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
 QUANTI_POSTI = 6
 QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}    # come in oggetti_stanza.json
 
@@ -46,6 +46,8 @@ QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2} 
 #   ingombri   (x, y, giro, largo, fondo): i mobili, che camminando non si attraversano
 #   camera, centro, sole    (x, y, z)
 #   luci       i colori che legge Luogo3D.tsx
+#   gruppi                 solo nel palazzo: i pezzi che il sito muove
+#   senza_ombra            il numero del gruppo che non fa ombra
 #   togli      inizio dei nomi dei pezzi che nel sito non servono: le persone, le scritte sulla lavagna
 LUOGHI = {}
 
@@ -278,6 +280,65 @@ def luce_del_sito(normali, luogo):
     return (terra * (1 - in_su) + cielo * in_su + colore * al_sole) / math.pi
 
 
+def togli_ombra(materia, gruppo):
+    """I pezzi del gruppo diventano invisibili per ombre e riflessi: il sito può nasconderli e il muro resta pulito.
+
+    Restituisce i nodi aggiunti, da togliere dopo.
+    """
+    nodi = materia.node_tree.nodes
+    collega = materia.node_tree.links.new
+    numero = nodi.new("ShaderNodeAttribute")
+    numero.attribute_name = "gruppo"
+    e_del_gruppo = nodi.new("ShaderNodeMath")
+    e_del_gruppo.operation = "COMPARE"
+    e_del_gruppo.inputs[1].default_value = gruppo
+    e_del_gruppo.inputs[2].default_value = 0.1
+    raggio = nodi.new("ShaderNodeLightPath")
+    di_passaggio = nodi.new("ShaderNodeMath")
+    di_passaggio.operation = "MAXIMUM"
+    insieme = nodi.new("ShaderNodeMath")
+    insieme.operation = "MULTIPLY"
+    vuoto = nodi.new("ShaderNodeBsdfTransparent")
+    scelta = nodi.new("ShaderNodeMixShader")
+    collega(numero.outputs["Fac"], e_del_gruppo.inputs[0])
+    collega(raggio.outputs["Is Shadow Ray"], di_passaggio.inputs[0])
+    collega(raggio.outputs["Is Diffuse Ray"], di_passaggio.inputs[1])
+    collega(e_del_gruppo.outputs[0], insieme.inputs[0])
+    collega(di_passaggio.outputs[0], insieme.inputs[1])
+    collega(insieme.outputs[0], scelta.inputs[0])
+    collega(nodi["Principled BSDF"].outputs[0], scelta.inputs[1])
+    collega(vuoto.outputs[0], scelta.inputs[2])
+    collega(scelta.outputs[0], nodi["Material Output"].inputs["Surface"])
+    return [numero, e_del_gruppo, raggio, di_passaggio, insieme, vuoto, scelta]
+
+
+def media_dei_vicini(luce, guida, normali, lontano):
+    """Ogni punto diventa la media dei vicini che guardano dalla sua parte e che nella guida hanno una luce simile."""
+    somma = np.zeros_like(luce)
+    pesi = np.zeros_like(guida)
+    for riga in range(-lontano, lontano + 1):
+        for colonna in range(-lontano, lontano + 1):
+            passo = (riga, colonna)
+            diversa = (np.roll(guida, passo, axis=(0, 1)) - guida) / (guida + 0.05)
+            stesso_verso = (np.roll(normali, passo, axis=(0, 1)) * normali).sum(axis=2, keepdims=True) > 0.97
+            peso = np.exp(-(diversa / 0.35) ** 2) * stesso_verso
+            somma += np.roll(luce, passo, axis=(0, 1)) * peso
+            pesi += peso
+    return np.where(pesi > 0, somma / np.maximum(pesi, 0.001), luce)
+
+
+def togli_la_grana(luce, normali):
+    """Toglie i puntini e lascia i bordi delle ombre: con quattro volte i raggi verrebbe uguale, in molto più tempo.
+
+    La guida è la luce già un po' sfocata: con quella piena di puntini, i punti più diversi resterebbero come sono.
+    """
+    luce = luce.reshape(LATO_LUCE, LATO_LUCE, 3)
+    normali = normali.reshape(LATO_LUCE, LATO_LUCE, 3).astype(np.float32)
+    quanta = luce.mean(axis=2, keepdims=True)
+    guida = media_dei_vicini(quanta, np.ones_like(quanta), normali, 2)
+    return media_dei_vicini(luce, guida, normali, 4).reshape(-1, 3)
+
+
 def cuoci_la_luce(luogo_intero, luogo):
     """Calcola la luce vera e la dà al materiale come immagine, da moltiplicare per i colori nei vertici."""
     materia = luogo_intero.data.materials[0]
@@ -291,8 +352,18 @@ def cuoci_la_luce(luogo_intero, luogo):
     lunghe = np.linalg.norm(normali, axis=1, keepdims=True)
     normali = normali / np.maximum(lunghe, 0.001)
     scena.cycles.samples = CAMPIONI
+    aggiunti = []
+    if "senza_ombra" in luogo:
+        aggiunti = togli_ombra(materia, luogo["senza_ombra"])
     vera = cuoci(materia, "DIFFUSE")
-    dipinta = vera / luce_del_sito(normali, luogo)
+    for nodo in aggiunti:
+        materia.node_tree.nodes.remove(nodo)
+    principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
+    materia.node_tree.links.new(principale, materia.node_tree.nodes["Material Output"].inputs["Surface"])
+    dipinta = togli_la_grana(vera, normali) / luce_del_sito(normali, luogo)
+    # i bordi più sottili di un punto non ricevono niente e resterebbero neri: hanno una luce qualunque, di quelle medie
+    vuoti = vera.max(axis=1) == 0
+    dipinta[vuoti] = np.median(dipinta[~vuoti], axis=0)
     print("luce: media %.2f, punti troppo chiari %.1f%%" % (dipinta.mean(), 100 * (dipinta.max(axis=1) > 1).mean()))
     colori = np.ones((len(dipinta), 4), dtype=np.float32)
     colori[:, :3] = in_srgb(np.clip(dipinta, 0, 1))
@@ -367,8 +438,9 @@ def aggiungi_punti(luogo):
 def comprimi(grezzo, finito, quota):
     """Come comprimi.sh. "quota" è la parte dei triangoli da tenere: 1 li tiene tutti."""
     # -vc 12: con i colori scuri 8 cifre non bastano. -vt 14: l'immagine della luce è grande
+    # -vp 16: il palazzo ha un cielo largo 190 metri, e con 14 cifre i vetri finivano dietro ai mattoni
     comando = ["npx", "--yes", "gltfpack@1.3.0", "-i", grezzo, "-o", finito, "-cc", "-kn", "-km", "-ke",
-               "-vc", "12", "-vt", "14"]
+               "-vc", "12", "-vt", "14", "-vp", "16"]
     if quota < 1:
         comando.extend(["-si", str(round(quota, 3))])
     subprocess.run(comando, check=True)
@@ -435,7 +507,7 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
         grezzo = os.path.join(lavoro, "grezzo.glb")
         bpy.ops.export_scene.gltf(filepath=os.path.abspath(grezzo), export_format="GLB", export_yup=True,
                                   export_animations=False, export_extras=True, export_image_format="WEBP",
-                                  export_image_quality=88, export_vertex_color="ACTIVE")
+                                  export_image_quality=75, export_vertex_color="ACTIVE")
         comprimi(grezzo, finito, quota)
     if not controlla_limiti(finito):
         sys.exit("Troppo pesante.")

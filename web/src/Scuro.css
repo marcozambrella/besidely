@@ -1,0 +1,86 @@
+/* Il tema notte. I fogli chiari diventano scuri cambiando i colori con un nome solo lì dentro: insegne, barra e
+   personaggi stanno fuori e restano uguali. Qui si aggiunge un foglio nuovo solo se è chiaro e non è un cartellino. */
+
+:root[data-tema='scuro'] body {
+  background: #131d23;
+}
+
+:root[data-tema='scuro']
+  :is(
+    .cartellino,
+    .banco,
+    .posti a,
+    .fumetto,
+    .cerchietto > span,
+    .targa,
+    .privacy,
+    .lettore,
+    .aiuto-ai,
+    .pannello-studio,
+    .stanza-foglio,
+    .stanza-avviso,
+    .stanza-vuoto,
+    .bottone.chiaro,
+    .prezzo,
+    .gira
+  ) {
+  --carta: #22313a;
+  --carta-scura: #31444f;
+  --inchiostro: #f5ead3;
+  --blu: #9ccbff; /* qui è il colore dei collegamenti: per i pulsanti c'è --fondo */
+  color-scheme: dark;
+  color: var(--inchiostro);
+  background-color: var(--carta);
+}
+
+/* quello che è colorato resta colorato, con le sue scritte */
+:root[data-tema='scuro'] .bottone:not(.chiaro, .sole, .rosso) {
+  --fondo: #2c6aa8;
+  --sotto: #17406b;
+}
+:root[data-tema='scuro']
+  :is(
+    .bottone.sole,
+    .bandierina,
+    .rarita[data-rarita='leggendario'],
+    .proposta,
+    .fermata,
+    .eta,
+    .in-breve,
+    .regalo,
+    .materie li,
+    .sacchetto,
+    .posti a:hover,
+    .giorni .oggi strong,
+    .chi-studia label:has(:checked),
+    .scaffale button:hover,
+    .cruscotto button:not(.bottone):is([aria-pressed='true'], [aria-expanded='true'])
+  ) {
+  --inchiostro: #1d2b33;
+  --blu: #1e4a7a;
+  color: var(--inchiostro);
+}
+:root[data-tema='scuro'] .posti a:hover {
+  background: var(--sole);
+}
+
+/* i campi dove si scrive e le scelte */
+:root[data-tema='scuro']
+  :is(
+    .campo input,
+    .campo select,
+    .campo textarea,
+    .scelta label:not(:has(:checked)),
+    .chi-studia label:not(:has(:checked)),
+    .da-a input,
+    .stanza-scopo textarea,
+    .stanza-chat [role='log'] p
+  ) {
+  background: #17232a;
+}
+:root[data-tema='scuro'] :is(.campo, .stanza-scopo) ::placeholder {
+  color: #a9b6ba;
+}
+:root[data-tema='scuro'] .stanza-chat [role='log'] p.mia {
+  background: #5a4310;
+}

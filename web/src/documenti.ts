@@ -1,5 +1,5 @@
 // I PDF da studiare. Di ognuno ci possono essere due parti: il file in questo browser (archivio.ts) e il suo testo sul
-// server, che serve all'AI e ai compagni di gruppo. Qui si rimettono insieme.
+// server, che serve all'AI e a chi studia nella stessa aula. Qui si rimettono insieme.
 import type { Documento } from './api.ts'
 import type { Libro } from './archivio.ts'
 
@@ -15,7 +15,7 @@ export const LIMITI = {
 export interface Appunto {
   id: string // del documento sul server o, se non c'è, del libro
   titolo: string
-  idGruppo: string | null
+  idAula: string | null // null = la mia, da solo
   quando: number // per metterli in ordine
   libro: Libro | null // null = il file non è in questo browser
   documento: Documento | null // null = si legge e basta, senza AI
@@ -34,7 +34,7 @@ export function abbina(libri: Libro[], documenti: Documento[]): Appunto[] {
     appunti.push({
       id: documento.id,
       titolo: documento.titolo,
-      idGruppo: documento.id_gruppo,
+      idAula: documento.id_aula,
       quando,
       libro,
       documento,
@@ -46,7 +46,7 @@ export function abbina(libri: Libro[], documenti: Documento[]): Appunto[] {
       appunti.push({
         id: libro.id,
         titolo: libro.titolo,
-        idGruppo: null,
+        idAula: libro.aula,
         quando: libro.aperto,
         libro,
         documento: null,

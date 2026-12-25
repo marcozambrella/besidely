@@ -1,7 +1,7 @@
 """Filtro delle parolacce per i nomi che vedono gli altri: soprannomi e nomi dei gruppi. Le chat non passano da qui.
 
 Le parole vietate stanno in parole_vietate.json, con la fonte e la licenza della lista da cui vengono.
-Nessun filtro è perfetto: per quello che sfugge ci sono le segnalazioni.
+Nessun filtro è perfetto: chi non vuole vedere una persona la può bloccare.
 """
 
 import json
@@ -114,8 +114,8 @@ def censura_vietata(pezzo: str) -> bool:
 def nome_sospetto(nome: str) -> bool:
     """Controllo più severo: le parole vietate da quattro lettere in su contano anche dentro una parola più lunga.
 
-    Prende "bigdickenergy", ma anche cognomi veri come "Hancock": per questo si usa solo sui nomi segnalati
-    e su chi ha già provato a mettere parolacce.
+    Prende "bigdickenergy", ma anche cognomi veri come "Hancock": per questo si usa solo
+    con chi ha già provato a mettere parolacce.
     """
     if not nome_adatto(nome):
         return True

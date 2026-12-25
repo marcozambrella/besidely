@@ -10,6 +10,7 @@ export interface Vivo {
   numero: number
   avatar: string // in JSON: così si capisce se è cambiato
   dorme: boolean
+  seduto: boolean
   attesa: NomeAttesa | undefined
   tela: HTMLCanvasElement
   disegnato: () => void // chiamata al primo disegno: la foto può sparire

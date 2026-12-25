@@ -31,7 +31,9 @@ export default function Studio({ chiave }: { chiave: string }) {
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Suspense fallback={null} key={chiave}>
-          {'avatar' in soggetto && <Avatar3D avatar={soggetto.avatar} calma />}
+          {'avatar' in soggetto && (
+            <Avatar3D avatar={soggetto.avatar} seduto={soggetto.seduto} seduta={0} calma />
+          )}
           {'mascotte' in soggetto && (
             <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
           )}

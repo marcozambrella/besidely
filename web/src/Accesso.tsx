@@ -1,11 +1,11 @@
-// Le pagine di chi è fuori: iscriversi ed entrare. In fondo, la scelta di un nome nuovo se il vecchio non va bene.
+// Le pagine di chi è fuori: iscriversi, entrare, e la password dimenticata.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
-import { Link } from 'react-router'
-import { accedi, cambiaUtente, registrati } from './api.ts'
+import { Link, useLocation } from 'react-router'
+import { accedi, cambiaPassword, chiediCollegamento, ErroreServer, registrati, svegliaServer } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
-import { Panorama } from './Pezzi.tsx'
 import { messaggioDi } from './testi.ts'
+import { Riparo } from './Pezzi.tsx'
 import './Accesso.css'
 
 const Benvenuto = lazy(() => import('./Scene3D.tsx'))
@@ -59,8 +59,8 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
     document.title = titolo + ' · Besidely'
   }, [titolo])
   return (
-    <div className="scena palco accesso" data-luogo="salotto">
-      <Panorama luogo="salotto" />
+    <div className="scena palco accesso" data-luogo="friends">
+      <div className="velo" />
       <header className="testata">
         <p className="insegna marchio">Besidely</p>
         <Link className="bottone sole" to="/demo">
@@ -69,9 +69,12 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
       </header>
       <div className="accoglienza">
         <div className="personaggi">
-          <Suspense fallback={null}>
-            <Benvenuto frase={frase} />
-          </Suspense>
+          <img className="ferma" src="/scene/benvenuto.webp" alt="" />
+          <Riparo>
+            <Suspense fallback={null}>
+              <Benvenuto frase={frase} />
+            </Suspense>
+          </Riparo>
         </div>
         <p className="motto">Study beside your friends, wherever they are.</p>
       </div>
@@ -91,6 +94,22 @@ function useCalmo(valore: string): string {
     return () => clearTimeout(attesa)
   }, [valore])
   return calmo
+}
+
+function CampoEmail({ valore, cambia }: { valore: string; cambia: (valore: string) => void }) {
+  return (
+    <label className="campo">
+      <span>Email</span>
+      <input
+        type="email"
+        required
+        maxLength={200}
+        autoComplete="email"
+        value={valore}
+        onChange={(evento) => cambia(evento.target.value)}
+      />
+    </label>
+  )
 }
 
 function CampoPassword(props: { valore: string; cambia: (valore: string) => void; nuova: boolean }) {
@@ -190,17 +209,7 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
           />
         </div>
 
-        <label className="campo">
-          <span>Email</span>
-          <input
-            type="email"
-            required
-            maxLength={200}
-            autoComplete="email"
-            value={email}
-            onChange={(evento) => setEmail(evento.target.value)}
-          />
-        </label>
+        <CampoEmail valore={email} cambia={setEmail} />
         <CampoPassword valore={password} cambia={setPassword} nuova />
 
         <SceltaAnno scuola={scuola} cambia={setScuola} />
@@ -230,6 +239,9 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
       <p className="altrimenti">
         Already have an account? <Link to="/login">Log in</Link>
       </p>
+      <p className="altrimenti">
+        <Link to="/privacy">What we save and who sees it</Link>
+      </p>
     </Ingresso>
   )
 }
@@ -239,6 +251,13 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   const [password, setPassword] = useState('')
   const [invio, setInvio] = useState(false)
   const [errore, setErrore] = useState('')
+  const [posta, setPosta] = useState(false)
+
+  useEffect(() => {
+    svegliaServer()
+      .then((server) => setPosta(server.posta === true))
+      .catch(() => {}) // se dorme lo dirà il modulo, quando serve
+  }, [])
 
   async function manda(evento: SubmitEvent) {
     evento.preventDefault()
@@ -255,17 +274,7 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   return (
     <Ingresso titolo="Log in" frase="Welcome back!">
       <form onSubmit={manda}>
-        <label className="campo">
-          <span>Email</span>
-          <input
-            type="email"
-            required
-            maxLength={200}
-            autoComplete="email"
-            value={email}
-            onChange={(evento) => setEmail(evento.target.value)}
-          />
-        </label>
+        <CampoEmail valore={email} cambia={setEmail} />
         <CampoPassword valore={password} cambia={setPassword} nuova={false} />
         {errore !== '' && (
           <p className="errore" role="alert">
@@ -276,6 +285,11 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
           {invio ? 'Logging in…' : 'Log in'}
         </button>
       </form>
+      {posta && (
+        <p className="altrimenti">
+          <Link to="/forgot-password">Forgot your password?</Link>
+        </p>
+      )}
       <p className="altrimenti">
         New here? <Link to="/join">Create an account</Link>
       </p>
@@ -283,10 +297,11 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   )
 }
 
-/** Il soprannome è stato segnalato e contiene una parolaccia: prima di tutto il resto se ne sceglie un altro. */
-export function NomeNuovo({ fatto }: { fatto: (utente: Utente) => void }) {
-  const [soprannome, setSoprannome] = useState('')
+/** Chi ha dimenticato la password lascia l'email e riceve un collegamento. */
+export function Dimenticata() {
+  const [email, setEmail] = useState('')
   const [invio, setInvio] = useState(false)
+  const [mandata, setMandata] = useState(false)
   const [errore, setErrore] = useState('')
 
   async function manda(evento: SubmitEvent) {
@@ -294,37 +309,86 @@ export function NomeNuovo({ fatto }: { fatto: (utente: Utente) => void }) {
     setInvio(true)
     setErrore('')
     try {
-      fatto(await cambiaUtente({ soprannome: soprannome.trim() }))
+      await chiediCollegamento(email.trim())
+      setMandata(true)
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
-      setInvio(false)
     }
+    setInvio(false)
   }
 
   return (
-    <Ingresso titolo="Pick a new nickname" frase="Let's fix your name tag">
-      <p>Your nickname was reported and it isn't allowed here. Pick a different one to keep going.</p>
+    <Ingresso titolo="Forgot your password?" frase="It happens to all of us!">
+      {/* non si dice se l'email ha un account: chiunque potrebbe provare quella di un altro */}
+      {mandata && (
+        <p role="status">
+          If that email has an account, we just sent a link. It works once, for the next 30 minutes.
+        </p>
+      )}
       <form onSubmit={manda}>
-        <label className="campo">
-          <span>Nickname</span>
-          <input
-            required
-            minLength={2}
-            maxLength={24}
-            autoComplete="nickname"
-            value={soprannome}
-            onChange={(evento) => setSoprannome(evento.target.value)}
-          />
-        </label>
+        <CampoEmail valore={email} cambia={setEmail} />
         {errore !== '' && (
           <p className="errore" role="alert">
             {errore}
           </p>
         )}
         <button className="bottone" disabled={invio}>
-          Save nickname
+          {mandata ? 'Send it again' : 'Email me a link'}
         </button>
       </form>
+      <p className="altrimenti">
+        <Link to="/login">Back to log in</Link>
+      </p>
+    </Ingresso>
+  )
+}
+
+/** Si arriva dal collegamento nell'email: il gettone sta dopo il # dell'indirizzo. */
+export function NuovaPassword({ entra }: { entra: (utente: Utente) => void }) {
+  const { hash } = useLocation()
+  const gettone = hash.slice(1)
+  const [password, setPassword] = useState('')
+  const [invio, setInvio] = useState(false)
+  const [errore, setErrore] = useState('')
+  const [scaduto, setScaduto] = useState(gettone === '')
+
+  async function manda(evento: SubmitEvent) {
+    evento.preventDefault()
+    setInvio(true)
+    setErrore('')
+    try {
+      entra(await cambiaPassword(gettone, password))
+    } catch (guasto) {
+      setErrore(messaggioDi(guasto))
+      setInvio(false)
+      setScaduto(guasto instanceof ErroreServer && guasto.codice === 'collegamento_scaduto')
+    }
+  }
+
+  return (
+    <Ingresso titolo="Choose a new password" frase={scaduto ? "Let's try again!" : 'Almost there!'}>
+      {errore !== '' && (
+        <p className="errore" role="alert">
+          {errore}
+        </p>
+      )}
+      {scaduto && (
+        <>
+          {errore === '' && <p>Open this page from the link in our email.</p>}
+          <Link className="bottone" to="/forgot-password">
+            Get a new link
+          </Link>
+        </>
+      )}
+      {!scaduto && (
+        <form onSubmit={manda}>
+          <CampoPassword valore={password} cambia={setPassword} nuova />
+          <p>You'll be logged out on your other devices.</p>
+          <button className="bottone" disabled={invio}>
+            Save and log in
+          </button>
+        </form>
+      )}
     </Ingresso>
   )
 }
