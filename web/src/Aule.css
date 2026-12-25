@@ -441,10 +441,9 @@ p.nome-luogo {
     position: sticky;
     bottom: calc(4rem + env(safe-area-inset-bottom));
     z-index: 1;
-    margin: -0.6rem -1.4rem;
-    padding: 0.6rem 1.4rem 0.8rem;
-    background: var(--carta);
-    box-shadow: 0 -0.5rem 0.5rem var(--carta);
+    margin: -1.1rem -1.4rem -0.6rem;
+    padding: 1.1rem 1.4rem 0.8rem;
+    background: linear-gradient(transparent, var(--carta) 0.9rem);
   }
   .scena:has(.cerchietto) .comincia {
     padding-right: 3.6rem; /* accanto c'è la faccina */
