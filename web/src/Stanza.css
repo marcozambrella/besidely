@@ -860,9 +860,9 @@
   .stanza-nome small {
     font-size: 0.8rem;
   }
-  .stanza-nome .fumetto {
-    padding: 0.1rem 0.6rem 0.2rem;
-    font-size: 0.85rem;
+  /* in poco spazio il fumetto prende il posto del nome, finché dura */
+  .stanza-nome:has(.fumetto) > div {
+    display: none;
   }
   .stanza-invita {
     justify-content: center;

@@ -654,6 +654,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const aSinistra = libero.x + largo / 2
     let centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
     let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
+    let verso = 0 // -1 se si sposta a sinistra, 1 a destra
     let coperta = true
     for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
@@ -664,8 +665,10 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
           if (altra.sopra - alto >= libero.y) {
             sotto = altra.sopra
           } else {
-            const lontano = (altra.largo + largo) / 2
-            centro = centro < altra.centro ? altra.centro - lontano : altra.centro + lontano
+            if (verso === 0) {
+              verso = centro < altra.centro ? -1 : 1
+            }
+            centro = altra.centro + (verso * (altra.largo + largo)) / 2
           }
         }
       }
