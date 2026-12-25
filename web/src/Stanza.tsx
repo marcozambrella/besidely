@@ -361,12 +361,21 @@ interface ProprietaStanza {
   suUscita: (esito: EsitoSessione | null) => void // con le monete guadagnate, se ha studiato
 }
 
+/** Sul telefono si parte chiusi: la stanza riempie lo schermo, e persone e invito sono a un tocco. */
+function pannelloDiPartenza(piccolo: boolean, chiama: string[]): Pannello | null {
+  if (piccolo) {
+    return null
+  }
+  return chiama.length > 0 ? 'chiama' : 'persone'
+}
+
 export default function Stanza(proprieta: ProprietaStanza) {
   const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
   const sessione = useSessione(stanza, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
-  const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
+  const piccolo = usePiccolo()
+  const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
   const [scopo, setScopo] = useState('') // la cosa sola da fare, nella vista per concentrarsi
   const [problema, setProblema] = useState('')
@@ -376,7 +385,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
-  const piccolo = usePiccolo()
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
   const musica = useMusica(qualcunoParla)
 
