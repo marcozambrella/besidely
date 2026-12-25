@@ -10,6 +10,7 @@ import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from '.
 import { Fiamma, Monete, Panorama, Riparo, Scelta } from './Pezzi.tsx'
 import { applicaPreferenze, ContestoPreferenze, INIZIALI } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
+import { ProvaTua } from './ProvaTua.tsx'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
 import { useStretto } from './schermo.ts'
@@ -402,19 +403,19 @@ function Esempi() {
   }, [])
 
   return (
-    <section className="banco" id="materials">
-      <h2>One PDF in, a whole study kit out</h2>
-      <p>
-        The app's AI made all of this from <a href={PDF}>a 10-page reading on Camus</a>. We saved the results
-        here, so nothing you tap is sent anywhere. In the app you use your own PDFs, with a small weekly limit
-        because Besidely runs on free AI.
-      </p>
-      {errore && <p role="alert">The examples didn't load. Reload the page to try again.</p>}
-      {esempi !== null && (
-        <>
-          <Scelta titolo="What to look at" nome="esempio" voci={VOCI} scelto={quale} cambia={setQuale} />
-          <div className="esempio">
-            <ContestoPreferenze value={{ preferenze, preferisci, errore: '' }}>
+    <ContestoPreferenze value={{ preferenze, preferisci, errore: '' }}>
+      <section className="banco" id="materials">
+        <h2>One PDF in, a whole study kit out</h2>
+        <p>
+          The app's AI made all of this from <a href={PDF}>a 10-page reading on Camus</a>. We saved the
+          results here, so looking at them sends nothing anywhere. In the app you use your own PDFs, with a
+          small weekly limit because Besidely runs on free AI.
+        </p>
+        {errore && <p role="alert">The examples didn't load. Reload the page to try again.</p>}
+        {esempi !== null && (
+          <>
+            <Scelta titolo="What to look at" nome="esempio" voci={VOCI} scelto={quale} cambia={setQuale} />
+            <div className="esempio">
               <AreaLettura titolo={VOCI.find((voce) => voce.valore === quale)!.testo}>
                 {quale === 'domanda' && (
                   <Risposta domanda={esempi.domanda.domanda} risposta={esempi.domanda} apri={apriPagina} />
@@ -424,15 +425,16 @@ function Esempi() {
                 {quale === 'flashcard' && <Mazzetto flashcard={esempi.flashcard} apri={apriPagina} />}
                 {quale === 'quiz' && <QuizDaFare quiz={esempi.quiz} apri={apriPagina} />}
               </AreaLettura>
-            </ContestoPreferenze>
-          </div>
-          <p className="fonte">
-            The reading is adapted from Wikipedia and available under{' '}
-            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Its last page lists
-            the articles.
-          </p>
-        </>
-      )}
-    </section>
+            </div>
+            <p className="fonte">
+              The reading is adapted from Wikipedia and available under{' '}
+              <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Its last page lists
+              the articles.
+            </p>
+          </>
+        )}
+      </section>
+      <ProvaTua voci={VOCI} />
+    </ContestoPreferenze>
   )
 }

@@ -1,0 +1,62 @@
+/* Il riquadro per provare l'AI con i propri appunti: segue gli esempi della demo e ne usa le colonne (.banco) */
+
+.prova-tua {
+  justify-items: start;
+  background: var(--carta-scura);
+  scroll-margin-top: 1rem;
+}
+.prova-tua .bandierina {
+  position: static;
+  display: inline-block;
+  font-family: var(--testi);
+  vertical-align: middle;
+}
+.prova-tua > .bottone {
+  grid-column: 1 / -1;
+}
+.modulo-prova {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  max-width: 46rem;
+}
+.modulo-prova .materiale {
+  display: grid;
+  gap: 0.7rem;
+}
+.modulo-prova textarea {
+  display: block;
+  resize: vertical;
+}
+.modulo-prova > .bottone {
+  justify-self: start;
+}
+.modulo-prova .crisi {
+  text-align: left;
+}
+.nome-pdf {
+  overflow-wrap: anywhere;
+}
+.modulo-prova .riposo {
+  background: var(--carta);
+}
+.modulo-prova .errore {
+  display: grid;
+  gap: 0.6rem;
+}
+/* il risultato torna sulla carta degli esempi */
+.prova-tua > .esempio {
+  width: 100%;
+  min-width: 0;
+  padding: 1.2rem;
+  border-radius: 1.2rem;
+  background: var(--carta);
+  scroll-margin-top: 1rem;
+  outline: 0; /* ci arriva il fuoco da solo quando è pronto */
+}
+
+@media (min-width: 64rem) {
+  .prova-tua > .esempio {
+    grid-column: 2;
+  }
+}

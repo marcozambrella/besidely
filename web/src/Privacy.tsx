@@ -21,7 +21,7 @@ const SERVIZI = [
   {
     nome: 'Cloudflare',
     testo:
-      "runs the AI. It gets the text of your study material, pictures of scanned pages and your questions. Cloudflare says it doesn't train AI on them or keep them after answering. If you try the AI without an account, it also checks that you're not a robot, using your IP address.",
+      "runs the AI. It gets the text of your study material, pictures of scanned pages and your questions. Cloudflare says it doesn't train AI on them or keep them after answering. If you try the AI without an account, it also checks that you're not a robot, using your IP address and technical details of your browser. That check loads only when you open the box to try it.",
   },
   {
     nome: 'Brevo',
@@ -77,7 +77,8 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Your study material, if you add it for the AI:</strong> the text of the pages, not the PDF
-          file, plus the maps, quizzes, flashcards, questions and answers.
+          file, plus the maps, quizzes, flashcards, questions and answers. What you try in the demo, without
+          an account, is never saved.
         </li>
         <li>
           <strong>Your network:</strong> our database never holds your IP address, only a code made from it.
