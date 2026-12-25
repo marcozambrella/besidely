@@ -1514,6 +1514,7 @@ async function leggiChiChiamare(idGruppo: string | null, io: string): Promise<Da
 function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
   const [amici, setAmici] = useState<DaChiamare[] | null>(null)
   const [chiamati, setChiamati] = useState<string[]>([])
+  const [copiato, setCopiato] = useState(false)
 
   useEffect(() => {
     let attuale = true
@@ -1539,6 +1540,16 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
     setChiamati((attuali) => [...attuali, id])
   }
 
+  /** Una frase intera: chi la riceve in chat può non aver mai sentito Besidely. Come nella pagina degli amici. */
+  async function copiaInvito() {
+    const indirizzo = window.location.origin + '/room/' + stato.codice
+    // niente punto dopo l'indirizzo: alcune chat lo attaccano al collegamento
+    const frase = 'Study with me on Besidely: ' + indirizzo + ' The room code is ' + stato.codice
+    await navigator.clipboard.writeText(frase)
+    setCopiato(true)
+    setTimeout(() => setCopiato(false), 2000)
+  }
+
   function comeVa(id: string): string {
     if (trovaPersona(stato, id) !== null) {
       return 'here'
@@ -1556,12 +1567,8 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
           <p>
             Room code: <strong>{stato.codice}</strong>
           </p>
-          <button
-            type="button"
-            className="bottone chiaro piccolo"
-            onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
-          >
-            Copy code
+          <button type="button" className="bottone chiaro piccolo" onClick={() => prova(copiaInvito)}>
+            <span aria-live="polite">{copiato ? 'Copied' : 'Copy invite'}</span>
           </button>
         </div>
       ) : (
