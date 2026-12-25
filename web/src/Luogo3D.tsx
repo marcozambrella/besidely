@@ -651,8 +651,10 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     const largo = elemento.offsetWidth + STACCO
     const alto = elemento.offsetHeight + STACCO
     const { x, y } = dove.clone().project(camera)
-    const aSinistra = libero.x + largo / 2
-    let centro = MathUtils.clamp(((x + 1) / 2) * tela.width, aSinistra, aSinistra + libero.largo - largo)
+    const testa = ((x + 1) / 2) * tela.width
+    const inizio = libero.x + largo / 2 // il centro sta tra questi due: più in là la scritta uscirebbe
+    const fine = libero.x + libero.largo - largo / 2
+    let centro = MathUtils.clamp(testa, inizio, fine)
     let sotto = Math.max(((1 - y) / 2) * tela.height, libero.y + alto) // mai sotto la testata
     let verso = 0 // -1 se si sposta a sinistra, 1 a destra
     let coperta = true
@@ -668,7 +670,12 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
             if (verso === 0) {
               verso = centro < altra.centro ? -1 : 1
             }
-            centro = altra.centro + (verso * (altra.largo + largo)) / 2
+            const lontano = (altra.largo + largo) / 2
+            const accanto = altra.centro + verso * lontano
+            if (accanto < inizio || accanto > fine) {
+              verso = -verso // da quella parte non ci sta: si prova dall'altra
+            }
+            centro = MathUtils.clamp(altra.centro + verso * lontano, inizio, fine)
           }
         }
       }
@@ -677,6 +684,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     elemento.style.transform =
       'translate(-50%, -100%) translate(' + Math.round(centro) + 'px, ' + Math.round(sotto) + 'px)'
     elemento.style.visibility = 'visible'
+    elemento.style.setProperty('--punta', Math.round(testa - centro) + 'px') // il fumetto indica chi parla
   }
 }
 
