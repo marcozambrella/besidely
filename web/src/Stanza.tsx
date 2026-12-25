@@ -547,7 +547,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </button>
       </header>
 
-      <Avvisi {...comune} problema={problema} suChiudi={() => setProblema('')} />
+      <Avvisi {...comune} sessione={sessione} problema={problema} suChiudi={() => setProblema('')} />
 
       <main>
         <section className="stanza-palco" aria-label="View">
@@ -621,14 +621,53 @@ function Orologio({ stato, scarto }: { stato: StatoStanza; scarto: number }) {
   )
 }
 
+/** La giornata ha cominciato a valere mentre eravamo qui. Una volta vero resta vero: l'avviso è uno solo. */
+function useGiornataValida({ minuti, minutiOggi }: Sessione): boolean {
+  const [valida, setValida] = useState(false)
+  const arrivataAdesso = minutiOggi !== null && minutiOggi >= MINUTI_GIORNATA
+  // tolti i minuti di questa sessione non bastava: se no valeva già da prima
+  if (!valida && arrivataAdesso && minutiOggi - minuti < MINUTI_GIORNATA) {
+    setValida(true)
+  }
+  return valida
+}
+
+/** L'ultimo oggetto arrivato nella stanza da quando siamo qui. */
+function useOggettoNuovo(stato: StatoStanza): string | null {
+  const [visti, setVisti] = useState<string[] | null>(null)
+  const [nuovo, setNuovo] = useState<string | null>(null)
+  const oggetti = stato.stanza_mese === null ? null : stato.stanza_mese.oggetti
+  if (oggetti !== null && (visti === null || oggetti.join() !== visti.join())) {
+    setVisti(oggetti)
+    // gli stessi di prima più uno: se è entrato qualcuno, invece, la stanza è un'altra e cambiano tutti
+    if (visti !== null && oggetti.slice(0, -1).join() === visti.join()) {
+      setNuovo(oggetti[oggetti.length - 1])
+    }
+  }
+  return nuovo
+}
+
+/** Una bella notizia: dopo un po' se ne va da sola. */
+function Notizia({ testo }: { testo: string }) {
+  const [passata, setPassata] = useState(false)
+  useEffect(() => {
+    const sveglia = setTimeout(() => setPassata(true), DURATA_AVVISO)
+    return () => clearTimeout(sveglia)
+  }, [])
+  return passata ? null : <p className="stanza-avviso">{testo}</p>
+}
+
 interface ProprietaAvvisi extends Comune {
+  sessione: Sessione
   problema: string
   suChiudi: () => void
 }
 
 /** Quello che va saputo subito: richieste da decidere, a chi tocca parlare, rete caduta, errori. */
-function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaAvvisi) {
+function Avvisi({ stanza, stato, io, ioPersona, sessione, problema, suChiudi }: ProprietaAvvisi) {
   const { avviso, schermoDi, chiamata } = stanza
+  const giornataValida = useGiornataValida(sessione)
+  const oggettoNuovo = useOggettoNuovo(stato)
   const [avvisoLetto, setAvvisoLetto] = useState(0)
 
   useEffect(() => {
@@ -668,6 +707,10 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
           <p className="stanza-avviso">
             You left the call because “Still here?” got no answer. You are still in the room.
           </p>
+        )}
+        {giornataValida && <Notizia testo="Today counts." />}
+        {oggettoNuovo !== null && (
+          <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
       </div>
       {stato.turno === io && (
