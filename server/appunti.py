@@ -12,6 +12,7 @@ import re
 import secrets
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Literal
@@ -36,6 +37,9 @@ MASSIMO_DOCUMENTI = 20
 MASSIMO_PAGINE = 60
 # lo stesso per le mappe fatte a mano
 MASSIMO_MAPPE = 50
+# lo stesso per i mazzi, e quante carte può avere ognuno
+MASSIMO_MAZZI = 100
+MASSIMO_CARTE = 500
 # un libro di testo fitto arriva a circa 5.000 caratteri per pagina
 MASSIMO_CARATTERI = 300_000
 PAROLE_PER_PEZZO = 180
@@ -1244,11 +1248,19 @@ STRISCE = 4
 BORDO_STRISCE = 40
 
 
+# una pagina aperta può occupare 48 MB: un thread solo le apre una alla volta, o finirebbe la memoria del server
+APRI_PAGINE = ThreadPoolExecutor(max_workers=1)
+
+
 def taglia_strisce(immagine: str) -> list[str]:
     """Il modello rimpicciolisce ogni immagine: con la sola pagina intera leggeva "600" al posto di "800".
 
     Le strisce sono orizzontali perché un taglio verticale spezza le righe.
     """
+    return APRI_PAGINE.submit(apri_e_taglia, immagine).result()
+
+
+def apri_e_taglia(immagine: str) -> list[str]:
     try:
         foto = Image.open(BytesIO(base64.b64decode(immagine.split(",")[1])))
         if max(foto.size) > 4000:
@@ -1614,6 +1626,16 @@ def crea_mazzo(dati: NuovoMazzo, utente: dict = Depends(utente_corrente)) -> dic
     id_mazzo = nuovo_id()
     with Database() as db:
         controlla_aula(db, dati.id_aula, utente)
+        if dati.id_aula is None:
+            conto = db.leggi_uno(
+                "SELECT COUNT(*) AS quanti FROM mazzi WHERE id_utente = ? AND id_aula IS NULL", (utente["id"],)
+            )
+            messaggio = f"You can keep up to {MASSIMO_MAZZI} decks. Delete one to add another."
+        else:
+            conto = db.leggi_uno("SELECT COUNT(*) AS quanti FROM mazzi WHERE id_aula = ?", (dati.id_aula,))
+            messaggio = f"This room is full: it can keep up to {MASSIMO_MAZZI} decks. Delete one to add another."
+        if conto["quanti"] >= MASSIMO_MAZZI:
+            raise errore(409, "troppi_mazzi", messaggio)
         db.esegui(
             "INSERT INTO mazzi (id, id_utente, id_aula, id_corso, nome, creato) VALUES (?, ?, ?, ?, ?, ?)",
             (id_mazzo, utente["id"], dati.id_aula, dati.id_corso, dati.nome, adesso()),
@@ -1660,6 +1682,9 @@ def crea_carta(id_mazzo: str, dati: NuovaCarta, utente: dict = Depends(utente_co
     with Database() as db:
         mazzo = mazzo_di(db, id_mazzo, utente)
         controlla_permesso(db, mazzo, utente)
+        conto = db.leggi_uno("SELECT COUNT(*) AS quante FROM carte WHERE id_mazzo = ?", (id_mazzo,))
+        if conto["quante"] >= MASSIMO_CARTE:
+            raise errore(409, "troppe_carte", f"A deck can have up to {MASSIMO_CARTE} cards. Start a new one.")
         id_carta = aggiungi_carta(db, id_mazzo, dati.fronte, dati.retro, None)
     return {"id": id_carta}
 

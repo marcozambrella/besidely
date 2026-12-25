@@ -5,6 +5,7 @@ import hmac
 import json
 import secrets
 from calendar import isleap
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from zoneinfo import available_timezones
@@ -222,6 +223,17 @@ class Avatar(BaseModel):
     viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
     mano: str | None = Field(default=None, pattern=VOCE_AVATAR)
     schiena: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    # com'è fatta la persona e com'è vestita di base: le scelte le decide il sito, non sono oggetti da possedere
+    occhi: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    colore_occhi: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    naso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    forma_viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    lentiggini: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    vestito: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    colore_scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    statura: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    corporatura: str | None = Field(default=None, pattern=VOCE_AVATAR)
 
 
 class ModificaProfilo(BaseModel):
@@ -296,10 +308,15 @@ def controlla_nome_di(utente: dict, nome: str) -> None:
     raise nome_rifiutato()
 
 
+# Ogni password occupa 16 MB mentre si calcola, e Python li tiene da parte per ogni thread che ne ha fatta una. Un
+# thread solo per tutte: con quaranta persone che entrano insieme finirebbe la memoria del server
+CIFRATORE = ThreadPoolExecutor(max_workers=1)
+
+
 def cifra_password(password: str, sale: str) -> str:
     """scrypt è lento apposta: rende difficile provare tante password."""
-    chiave = hashlib.scrypt(password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
-    return sale + "$" + chiave.hex()
+    calcolo = CIFRATORE.submit(hashlib.scrypt, password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
+    return sale + "$" + calcolo.result().hex()
 
 
 def password_giusta(password: str, salvata: str) -> bool:
@@ -313,6 +330,8 @@ def impronta_token(token: str) -> str:
 
 
 def crea_accesso(db: Database, id_utente: str) -> str:
+    # quelli scaduti non fanno più entrare nessuno: si buttano qui, così non serve un programma che giri di notte
+    db.esegui("DELETE FROM accessi WHERE scade <= ?", (adesso(),))
     token = secrets.token_urlsafe(32)
     scade = datetime.now(timezone.utc) + timedelta(days=GIORNI_ACCESSO)
     db.esegui(
@@ -883,6 +902,11 @@ def blocca_gruppo(db: Database, id_gruppo: str) -> dict | None:
     return db.leggi_uno("SELECT * FROM gruppi WHERE id = ?", (id_gruppo,))
 
 
+# (id del gruppo, id della persona) di chi ne è uscito o è stato tolto. Lo guarda stanze.py ogni secondo, per far
+# uscire queste persone anche dalla stanza in cui il gruppo sta studiando adesso
+usciti_dai_gruppi: set[tuple[str, str]] = set()
+
+
 def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
     """Toglie una persona dal gruppo. Va chiamata dopo blocca_gruppo o blocca_utente.
 
@@ -891,6 +915,7 @@ def lascia_gruppo(db: Database, id_gruppo: str, id_utente: str) -> None:
     """
     gruppo = blocca_gruppo(db, id_gruppo)
     db.esegui("DELETE FROM membri_gruppo WHERE id_gruppo = ? AND id_utente = ?", (id_gruppo, id_utente))
+    usciti_dai_gruppi.add((id_gruppo, id_utente))
     if gruppo is None or gruppo["creatore"] != id_utente:
         return
 

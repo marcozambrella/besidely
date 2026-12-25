@@ -276,16 +276,16 @@ def prova(funzione: str, dati: Prova, richiesta: Request) -> dict:
         raise errore(400, "domanda_vuota", "Type a question first.")
     if funzione == "consigliere" and e_in_pericolo(dati.domanda):
         return PERICOLO
+    # prima di pulire il testo: qui arriva anche chi non ha un account, e un testo enorme fermerebbe il server
+    if len("".join(dati.pagine)) > MASSIMO_CARATTERI_PROVA:
+        raise errore(400, "documento_lungo", "This text is too long for the demo. Try fewer pages.")
 
     pagine = []
     for numero, testo in enumerate(dati.pagine, start=1):
         pagine.append({"numero": numero, "testo": appunti.pulisci_testo(testo)})
     pezzi = appunti.dividi_in_pezzi(pagine)
-    if funzione != "consigliere":
-        if not pezzi:
-            raise errore(400, "documento_vuoto", "We couldn't find any text in this document.")
-        if len("".join(dati.pagine)) > MASSIMO_CARATTERI_PROVA:
-            raise errore(400, "documento_lungo", "This text is too long for the demo. Try fewer pages.")
+    if funzione != "consigliere" and not pezzi:
+        raise errore(400, "documento_vuoto", "We couldn't find any text in this document.")
 
     controlla_ospite(richiesta, funzione, dati.controllo_robot, dati.codice_giudici)
     try:

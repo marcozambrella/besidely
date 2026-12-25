@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -833,6 +834,30 @@ def test_testi_vuoti_o_troppo_lunghi():
     assert client.post(indirizzo, json={"fronte": "a" * 501, "retro": "a"}, headers=io).status_code == 422
 
 
+def test_mazzi_e_carte_hanno_un_massimo(monkeypatch):
+    """Lo spazio del database è poco e di tutti: nessuno deve poterlo riempire da solo."""
+    monkeypatch.setattr(appunti, "MASSIMO_MAZZI", 2)
+    monkeypatch.setattr(appunti, "MASSIMO_CARTE", 2)
+    io = iscrivi("pieno@ai.example.com")
+    id_mazzo = crea_mazzo(io)
+    crea_mazzo(io)
+    di_troppo = client.post("/api/mazzi", json={"nome": "Third"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    crea_carta(io, id_mazzo)
+    crea_carta(io, id_mazzo)
+    di_troppo = client.post(f"/api/mazzi/{id_mazzo}/carte", json={"fronte": "a", "retro": "b"}, headers=io)
+    assert di_troppo.status_code == 409
+    assert di_troppo.json()["detail"]["codice"] == "troppe_carte"
+    # i posti di un'aula e quelli personali sono separati
+    id_aula, [ann, ben, cleo] = gruppo_di_prova("mazzi-pieni", 3)
+    for numero in range(2):
+        assert client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ann).status_code == 200
+    di_troppo = client.post("/api/mazzi", json={"nome": "Shared", "id_aula": id_aula}, headers=ben)
+    assert di_troppo.json()["detail"]["codice"] == "troppi_mazzi"
+    assert client.post("/api/mazzi", json={"nome": "Mine"}, headers=ben).status_code == 200
+
+
 def test_cancellando_il_mazzo_spariscono_le_carte():
     io = iscrivi("cancella@ai.example.com")
     id_mazzo = crea_mazzo(io)
@@ -1557,6 +1582,39 @@ def test_un_errore_non_consuma_la_prova(modello):
     assert client.post("/api/prova/quiz", json={"pagine": PAGINE}).status_code == 502
     with Database() as db:
         assert db.leggi_tutti("SELECT * FROM prove_ospiti") == []
+
+
+def test_un_testo_troppo_lungo_si_ferma_prima_di_leggerlo(monkeypatch):
+    """Chi non ha un account non deve poter tenere occupato il server con pagine enormi."""
+    lette = []
+    monkeypatch.setattr(appunti, "pulisci_testo", lette.append)
+    for funzione in ["quiz", "consigliere"]:
+        dati = {"pagine": ["a" * 60_000], "domanda": "How do I study?"}
+        risposta = client.post("/api/prova/" + funzione, json=dati)
+        assert risposta.json()["detail"]["codice"] == "documento_lungo"
+    assert lette == []
+
+
+def test_le_pagine_scansionate_si_aprono_una_alla_volta(monkeypatch):
+    """Una pagina grande aperta occupa 48 MB, e il server gratuito ne ha 512 in tutto."""
+    insieme = []
+    massimo = []
+
+    def apri_finto(file) -> None:
+        insieme.append(1)
+        massimo.append(len(insieme))
+        time.sleep(0.02)
+        insieme.pop()
+        raise OSError
+
+    monkeypatch.setattr(appunti.Image, "open", apri_finto)
+    with ThreadPoolExecutor(8) as fili:
+        lavori = []
+        for _ in range(8):
+            lavori.append(fili.submit(appunti.taglia_strisce, "data:image/jpeg;base64,aaaa"))
+    for lavoro in lavori:
+        assert lavoro.exception().status_code == 400
+    assert max(massimo) == 1
 
 
 # ---------- Quota che finisce e si riapre ----------

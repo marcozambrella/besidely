@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from livekit import api
 from pydantic import BaseModel, Field, ValidationError
 
@@ -32,8 +32,9 @@ import aule
 import modalita
 import progressi
 from database import Database, adesso
+from limiti import impronta_rete
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import controlla_nome_di, errore, sono_amici, utente_corrente, utente_da_token
+from utenti import controlla_nome_di, errore, sono_amici, usciti_dai_gruppi, utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -41,6 +42,7 @@ MASSIMO_PERSONE = 6
 LUOGO_DI_PARTENZA = "gaming"  # finché nessuno sceglie: vedi web/src/luoghi.json
 MASSIMO_STANZE_A_TESTA = 5
 MASSIMO_CODICI_SBAGLIATI = 20  # in dieci minuti: impedisce di trovare stanze altrui tirando a caso
+MASSIMO_CODICI_RETE = 100  # tutti gli account della stessa rete insieme: aprirne tanti non aiuta
 
 PASSO_OROLOGIO = 1
 SECONDI_PER_PRESENTARSI = 10  # tempo per mandare `entra` dopo aver aperto il canale
@@ -70,6 +72,7 @@ MASSIMO_PUNTI_TRATTO = 3_000
 MASSIMO_TRATTI_FOGLIO = 1_500
 MASSIMO_PUNTI_STANZA = 100_000
 MASSIMO_POSTA = 500  # messaggi in attesa per una persona con la rete lenta
+MASSIMO_PESO_POSTA = 8_000_000  # caratteri in attesa: chi entra in una stanza piena ne riceve subito circa 5 milioni
 # pausa minima in secondi tra due messaggi dello stesso tipo della stessa persona
 PAUSE = {"chat": 0.5, "reazione": 0.25, "mostra": 1, "foglio": 0.3, "voce_collegata": 1}
 # Questi cambiano qualcosa che resta: chi va veloce aspetta, perché un rifiuto lascerebbe gli altri a prima
@@ -123,7 +126,7 @@ apertura = asyncio.Lock()
 # compiti partiti in sottofondo e non ancora finiti
 compiti_in_corso: set[asyncio.Task] = set()
 
-# id utente -> orari dei codici sbagliati
+# id utente, oppure impronta della rete -> orari dei codici sbagliati
 codici_sbagliati: dict[str, list[float]] = {}
 
 # (chi chiama, chi è chiamato) -> quando l'ultima volta. Vale anche tra stanze diverse
@@ -318,12 +321,20 @@ def stato_pubblico(stanza: dict) -> dict:
 # --- mandare messaggi ---
 
 
+class Posta(asyncio.Queue):
+    """I messaggi che aspettano di partire verso una persona, e quanti caratteri sono in tutto."""
+
+    def __init__(self):
+        super().__init__(maxsize=MASSIMO_POSTA)
+        self.peso = 0
+
+
 def spedisci(stanza: dict, id_utente: str, testo: str) -> None:
     """Mette il messaggio nella posta della persona: lo consegna `consegna_posta`, senza far aspettare gli altri."""
     posta = stanza["posta"].get(id_utente)
     if posta is None:
         return
-    if posta.full():
+    if posta.full() or posta.peso + len(testo) > MASSIMO_PESO_POSTA:
         # rete troppo lenta: la stacchiamo, rientrando riceverà tutto da capo
         chiudi_canale(stanza, id_utente, CHIUSURA_RETE_LENTA)
         segna_caduta(stanza, id_utente)
@@ -331,6 +342,7 @@ def spedisci(stanza: dict, id_utente: str, testo: str) -> None:
         asyncio.get_running_loop().call_soon(cambia, stanza)
         return
     posta.put_nowait(testo)
+    posta.peso = posta.peso + len(testo)
 
 
 def manda(stanza: dict, id_utente: str, messaggio: dict) -> None:
@@ -482,7 +494,12 @@ async def porta_nell_aula(stanza: dict, id_utente: str) -> None:
 
 def sposta_nell_aula(codice: str, persone: list[str], luogo: str) -> dict:
     with Database() as db:
-        aula = aule.aula_di(db, persone)
+        iscritte = []
+        for id_utente in persone:
+            # chi ha appena cancellato l'account ha ancora il posto per tre minuti, ma non può più avere un'aula
+            if db.leggi_uno("SELECT id FROM utenti WHERE id = ?", (id_utente,)) is not None:
+                iscritte.append(id_utente)
+        aula = aule.aula_di(db, iscritte)
         aule.segna_apertura(db, aula["id"], luogo)
         db.esegui("DELETE FROM stanze_aule WHERE codice = ?", (codice,))
         apri_nell_aula(db, aula["id"], codice)
@@ -498,7 +515,7 @@ def apri_nell_aula(db: Database, id_aula: str, codice: str) -> None:
     )
 
 
-def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
+def fai_entrare(stanza: dict, utente: dict) -> Posta:
     """Fa entrare una persona nuova o fa rientrare chi era caduto. Restituisce la sua posta."""
     id_utente = utente["id"]
     controlla_posto(stanza, id_utente)
@@ -520,7 +537,7 @@ def fai_entrare(stanza: dict, utente: dict) -> asyncio.Queue:
     persona["caduta_alle"] = None
     stanza["vuota_da"] = None
 
-    posta = asyncio.Queue(maxsize=MASSIMO_POSTA)
+    posta = Posta()
     stanza["posta"][id_utente] = posta
     controlla_host(stanza)
     livekit = accesso_chiamata(stanza, persona)
@@ -1375,7 +1392,17 @@ def leggi_stanza(codice: str) -> dict | None:
         )
     if riga is None:
         return None
-    stanza = json.loads(riga["stato"])
+    try:
+        return ricostruisci_stanza(codice, riga["stato"], righe_fogli)
+    except KeyError:
+        # l'ha salvata una versione di prima del programma e le manca qualcosa: meglio aprirne una nuova
+        registro.exception("stanza %s: salvata in una forma vecchia", codice)
+        cancella_stanza(codice)
+        return None
+
+
+def ricostruisci_stanza(codice: str, stato: str, righe_fogli: list[dict]) -> dict:
+    stanza = json.loads(stato)
     # nessuno è collegato: da adesso tutti hanno il solito tempo per rientrare
     for persona in stanza["persone"].values():
         persona["caduta_alle"] = ora_adesso()
@@ -1410,6 +1437,7 @@ def leggi_stanza(codice: str) -> dict | None:
     stanza["oggetti_per"] = None
     stanza["da_salvare"] = False
     stanza["salvata_alle"] = ora_adesso()
+    stato_pubblico(stanza)  # legge tutto: se manca qualcosa si scopre adesso, non con le persone già dentro
     return stanza
 
 
@@ -1428,12 +1456,12 @@ def id_delle_aule(id_utente: str) -> list[str]:
     return [aula["id"] for aula in mie]
 
 
-async def stanza_per(codice: str, id_utente: str) -> dict:
-    """La stanza con questo codice, se questa persona può entrarci."""
+async def stanza_per(codice: str, id_utente: str, rete: str) -> dict:
+    """La stanza con questo codice, se questa persona può entrarci. "rete" è l'impronta di quella da cui chiama."""
     # si legge tutto prima: dopo `prendi_stanza` non si aspetta più niente, o la stanza potrebbe chiudersi
     bloccato_da = await asyncio.to_thread(chi_lo_ha_bloccato, id_utente)
     mie_aule = await asyncio.to_thread(id_delle_aule, id_utente)
-    stanza = await prendi_stanza(codice, id_utente)
+    stanza = await prendi_stanza(codice, id_utente, rete)
     if stanza["tipo_aula"] == "gruppo":
         # chi è nel gruppo entra sempre, anche se l'host lo ha bloccato; gli altri mai
         if stanza["id_aula"] not in mie_aule:
@@ -1444,35 +1472,36 @@ async def stanza_per(codice: str, id_utente: str) -> dict:
     return stanza
 
 
-async def prendi_stanza(codice: str, id_utente: str) -> dict:
+async def prendi_stanza(codice: str, id_utente: str, rete: str) -> dict:
     """La stanza dalla memoria, oppure dal database."""
-    if codice in stanze_aperte:
-        return stanze_aperte[codice]
-    if troppi_codici_sbagliati(id_utente):
-        raise Rifiuto("troppi_tentativi", "Too many wrong codes. Try again in a few minutes.")
-    async with apertura:
-        if codice in stanze_aperte:
-            # mentre aspettavamo l'ha già aperta un altro: deve essercene una sola
-            return stanze_aperte[codice]
-        stanza = await asyncio.to_thread(leggi_stanza, codice)
-        if stanza is None:
-            segna_codice_sbagliato(id_utente)
-            raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
-        stanze_aperte[codice] = stanza
-        return stanza
+    if codice in stanze_aperte and id_utente in stanze_aperte[codice]["persone"]:
+        return stanze_aperte[codice]  # chi ha già un posto non sta tirando a caso
+    # Il tentativo si conta prima di guardare, e si toglie se il codice è giusto: così cento richieste nello stesso
+    # istante si vedono tra loro, e dopo il limite nemmeno il codice giusto dice qualcosa
+    conta_codice(id_utente, MASSIMO_CODICI_SBAGLIATI)
+    conta_codice(rete, MASSIMO_CODICI_RETE)
+    if codice not in stanze_aperte:
+        async with apertura:
+            if codice not in stanze_aperte:  # mentre aspettavamo può averla aperta un altro: deve essercene una sola
+                stanza = await asyncio.to_thread(leggi_stanza, codice)
+                if stanza is None:
+                    raise Rifiuto("stanza_non_trovata", STANZA_NON_TROVATA)
+                stanze_aperte[codice] = stanza
+    codici_sbagliati[id_utente].pop()
+    codici_sbagliati[rete].pop()
+    return stanze_aperte[codice]
 
 
-def troppi_codici_sbagliati(id_utente: str) -> bool:
+def conta_codice(chi: str, massimo: int) -> None:
+    """Segna un tentativo di questa persona o di questa rete. Rifiuta se ne ha già sbagliati troppi."""
     recenti = []
-    for orario in codici_sbagliati.get(id_utente, []):
+    for orario in codici_sbagliati.get(chi, []):
         if ora_adesso() - orario < 600:
             recenti.append(orario)
-    codici_sbagliati[id_utente] = recenti
-    return len(recenti) >= MASSIMO_CODICI_SBAGLIATI
-
-
-def segna_codice_sbagliato(id_utente: str) -> None:
-    codici_sbagliati[id_utente].append(ora_adesso())
+    codici_sbagliati[chi] = recenti
+    if len(recenti) >= massimo:
+        raise Rifiuto("troppi_tentativi", "Too many wrong codes. Try again in a few minutes.")
+    recenti.append(ora_adesso())
 
 
 def testo_da_salvare(stanza: dict) -> str:
@@ -1578,6 +1607,11 @@ def controlla_stanza(stanza: dict) -> None:
             if ora_adesso() - persona["caduta_alle"] >= SECONDI_PER_RIENTRARE:
                 togli_persona(stanza, persona["id"])
                 cambiata = True
+    for id_utente in list(stanza["persone"]):
+        if (stanza["id_gruppo"], id_utente) in usciti_dai_gruppi:
+            congeda(stanza, id_utente, "solo_del_gruppo", SOLO_DEL_GRUPPO)
+            togli_persona(stanza, id_utente)
+            cambiata = True
     for id_utente in list(stanza["inviti"]):
         if stanza["inviti"][id_utente]["scade"] <= ora_adesso():
             del stanza["inviti"][id_utente]
@@ -1705,7 +1739,12 @@ async def crea_stanza(dati: DatiStanza, utente: dict = Depends(utente_corrente))
     async with apertura:
         codice = await asyncio.to_thread(trova_o_apri, dati, utente)
         if codice not in stanze_aperte:
-            stanze_aperte[codice] = await asyncio.to_thread(leggi_stanza, codice)
+            stanza = await asyncio.to_thread(leggi_stanza, codice)
+            if stanza is None:
+                # quella che c'era è di una versione di prima, e leggendola si è cancellata: stavolta è nuova
+                codice = await asyncio.to_thread(trova_o_apri, dati, utente)
+                stanza = await asyncio.to_thread(leggi_stanza, codice)
+            stanze_aperte[codice] = stanza
         stanza = stanze_aperte[codice]
         if stanza["vuota_da"] is not None:
             stanza["vuota_da"] = ora_adesso()  # chi l'ha chiesta deve avere il tempo di entrarci
@@ -1782,10 +1821,10 @@ def nuovo_codice() -> str:
 
 
 @router.get("/stanze/{codice}")
-async def riassunto_stanza(codice: str, utente: dict = Depends(utente_corrente)) -> dict:
+async def riassunto_stanza(codice: str, richiesta: Request, utente: dict = Depends(utente_corrente)) -> dict:
     """Quello che si vede prima di entrare."""
     try:
-        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"], impronta_rete(richiesta))
     except Rifiuto as rifiuto:
         stato = 404
         if rifiuto.codice == "solo_del_gruppo":
@@ -1985,7 +2024,7 @@ async def riconosci(websocket: WebSocket) -> dict:
     return utente
 
 
-async def consegna_posta(websocket: WebSocket, posta: asyncio.Queue) -> None:
+async def consegna_posta(websocket: WebSocket, posta: Posta) -> None:
     """Un compito per ogni persona collegata: manda uno alla volta i messaggi della sua posta."""
     try:
         while True:
@@ -1994,6 +2033,7 @@ async def consegna_posta(websocket: WebSocket, posta: asyncio.Queue) -> None:
                 await websocket.close(cosa)
                 return
             await websocket.send_text(cosa)
+            posta.peso = posta.peso - len(cosa)
     except (WebSocketDisconnect, RuntimeError):
         return  # il canale si è chiuso mentre scrivevamo: se ne accorge anche `ascolta`
 
@@ -2020,7 +2060,7 @@ async def controlla_pausa(ritmo: dict, tipo: str) -> None:
     ritmo["ultimi"][tipo] = time.monotonic()
 
 
-async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: asyncio.Queue) -> None:
+async def ascolta(websocket: WebSocket, stanza: dict, id_utente: str, posta: Posta) -> None:
     """Legge ed esegue i messaggi di una persona finché resta collegata."""
     ritmo = {"inizio": time.monotonic(), "quanti": 0, "ultimi": {}}
     while True:
@@ -2044,7 +2084,7 @@ async def canale(websocket: WebSocket, codice: str) -> None:
     await websocket.accept()
     try:
         utente = await riconosci(websocket)
-        stanza = await stanza_per(pulisci_codice(codice), utente["id"])
+        stanza = await stanza_per(pulisci_codice(codice), utente["id"], impronta_rete(websocket))
         await porta_nell_aula(stanza, utente["id"])
         posta = fai_entrare(stanza, utente)
     except Rifiuto as rifiuto:

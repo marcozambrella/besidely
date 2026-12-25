@@ -17,6 +17,7 @@ import progressi
 import stanze
 import utenti
 from database import crea_tabelle
+from limiti import LimiteCorpo
 from posta import INDIRIZZO_SITO, posta_accesa
 
 MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
@@ -32,6 +33,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(LimiteCorpo)
 
 for modulo in MODULI:
     app.include_router(modulo.router)
