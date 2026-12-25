@@ -18,7 +18,6 @@ export const SEDUTA_NORMALE = ANCHE - SOPRA_LA_SEDIA // sedendosi a questa altez
 const SEDUTA_ALTA = 0.36 // da qui in su gli stinchi pendono dal bordo; più in basso i piedi stanno sul cuscino
 const PALMO = new Vector3(0, -0.062, 0.012) // dal polso al centro della mano
 const TESTA_NUDA = 0.36 // mezza larghezza della testa, orecchie comprese
-const LARGO_BRACCIO = 0.07 // quanto spazio serve tra il braccio e i capelli
 const BOCCHE = ['chiusa', 'aperta', 'tonda', 'dritta', 'triste', 'incerta', 'lingua']
 
 function gradi(quanti: number): number {
@@ -42,15 +41,11 @@ function lontananza(punto: Vector3, largo: number, alto: number, profondo: numbe
   return somma ** (1 / potenza)
 }
 
-/**
- * Quanto è larga la testa con quello che porta, perché il braccio alzato ci giri attorno: `largo` conta tutto, per la
- * mano; `largo_basso` solo quello che sta sotto le orecchie (velo, capelli lunghi, cuffie), per il gomito.
- */
+/** Quanto è larga sotto le orecchie la testa con quello che porta (velo, capelli lunghi, cuffie): la mano ci sta fuori. */
 export function misuraTesta(pezzi: Pezzi) {
   pezzi.corpo.updateMatrixWorld(true)
   const inTesta = pezzi.aggancio_testa.matrixWorld.clone().invert()
   const punto = new Vector3()
-  let largo = 0
   let largoBasso = 0
   pezzi.aggancio_testa.traverse((nodo) => {
     const maglia = nodo as Mesh
@@ -61,13 +56,11 @@ export function misuraTesta(pezzi: Pezzi) {
     for (let i = 0; i < posti.count; i++) {
       punto.fromBufferAttribute(posti, i).applyMatrix4(maglia.matrixWorld).applyMatrix4(inTesta)
       const inFuori = Math.abs(punto.x)
-      largo = Math.max(largo, inFuori)
       if (punto.y > -0.35 && punto.y < 0.05) {
         largoBasso = Math.max(largoBasso, inFuori)
       }
     }
   })
-  pezzi.testa.userData.largo = largo
   pezzi.testa.userData.largo_basso = largoBasso
 }
 
@@ -97,7 +90,7 @@ function tieniFuori(mano: Vector3, testa: Object3D, inPiu = 0) {
  */
 function trovaGomito(meta: Vector3, primo: number, secondo: number, piega: Vector3): Vector3 {
   const lontano = MathUtils.clamp(meta.length(), Math.abs(primo - secondo) + 0.01, (primo + secondo) * 0.999)
-  const verso = meta.normalize()
+  const verso = meta.clone().normalize() // una copia: meta qui sotto cambia lunghezza
   meta.copy(verso).multiplyScalar(lontano)
   const lungo = (lontano * lontano + primo * primo - secondo * secondo) / (2 * lontano)
   const sporge = Math.sqrt(Math.max(0, primo * primo - lungo * lungo))
@@ -124,26 +117,23 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre, sch
   meta.set(meta.x * misura, collo + (meta.y - collo) * misura, meta.z * misura)
   tieniFuori(meta, pezzi.testa)
   const alta = MathUtils.smoothstep(dove[1], 0.45, 0.85)
+  const accanto = alta * MathUtils.smoothstep(dove[0], 0.3, 0.42) // di fianco alla testa, non davanti al viso
   braccio.position.copy(braccio.userData.riposo)
   braccio.position.x += parte * 0.012 * alta
-  braccio.position.y = braccio.position.y * schiaccia + 0.09 * alta
-  // chi alza la mano di fianco alla testa la tiene fuori dai capelli; chi se la gratta no
-  const accanto = alta * MathUtils.smoothstep(dove[0], 0.36, 0.46)
-  const manca = pezzi.testa.userData.largo + LARGO_BRACCIO - Math.abs(meta.x)
-  meta.x += parte * Math.max(0, manca) * accanto
-  meta.z += 0.5 * Math.max(0, manca) * accanto // e un po' davanti, se no chi guarda vede solo i capelli
+  braccio.position.y =
+    braccio.position.y * schiaccia + 0.11 * accanto * MathUtils.smoothstep(dove[1], 0.6, 0.92)
   // Il gomito: in basso e in fuori con la mano davanti, tutto in fuori con la mano in alto.
   // Il braccio non si allunga: se mano e avambraccio non ci stanno, la mano va nel punto libero più vicino.
   const piega = new Vector3((0.75 + 0.6 * accanto) * parte, -0.6 + 0.3 * accanto, -0.3 + 0.55 * accanto)
-  const folti = MathUtils.clamp(pezzi.testa.userData.largo_basso - TESTA_NUDA, 0, 0.1) // velo e capelli lunghi
+  const folti = MathUtils.clamp(pezzi.testa.userData.largo_basso - TESTA_NUDA, 0, 0.08) // velo e capelli lunghi
   let gomito = new Vector3()
   for (let volta = 0; volta < 5; volta++) {
-    tieniFuori(meta, pezzi.testa)
+    tieniFuori(meta, pezzi.testa, folti)
     meta.sub(braccio.position)
     gomito = trovaGomito(meta, omero.length(), allaMano.length(), piega.clone())
     const aMeta = gomito.clone().lerp(meta, 0.35).add(braccio.position) // a metà avambraccio
     const libero = aMeta.clone()
-    tieniFuori(libero, pezzi.testa, folti)
+    tieniFuori(libero, pezzi.testa)
     if (volta < 4) {
       meta.add(braccio.position).addScaledVector(libero.sub(aMeta), 1.6)
     }

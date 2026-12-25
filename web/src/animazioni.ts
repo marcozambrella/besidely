@@ -150,8 +150,8 @@ export const IN_PIEDI: Figura = {
   seduto: 0,
   busto: [0, 0, 0],
   testa: [0, 0, 0],
-  mano_sx: [0.285, -0.06, 0.05],
-  mano_dx: [0.285, -0.06, 0.05],
+  mano_sx: [0.28, -0.09, 0.04],
+  mano_dx: [0.28, -0.09, 0.04],
   polso_sx: [0, 0, 0],
   polso_dx: [0, 0, 0],
   cosa: [0, 0, 0],
@@ -310,10 +310,10 @@ export const GESTI: Record<Gesto, Partial<Figura>> = {
 }
 
 export const MANO_ALZATA: Partial<Figura> = {
-  mano_dx: [0.52, 0.82, 0.1], // le braccia sono corte: si alza la spalla e si piega il busto, non si allunga
+  mano_dx: [0.46, 0.92, 0], // dritta sopra la testa: sale la spalla e si piega il busto, il braccio non si allunga
   polso_dx: [0, 0, 70], // il palmo verso chi guarda
-  busto: [0, 14, 0],
-  testa: [0, 10, 0],
+  busto: [0, 18, 0],
+  testa: [0, 18, 0],
   schiaccia: 1.05,
   viso: 'curioso',
 }
@@ -337,8 +337,8 @@ export function camminando(fase: number, quanto: number): Figura {
     testa: [-3 * quanto, Math.cos(fase) * -4 * quanto, onda * 7],
     gamba_sx: [onda * 34, 0, 1 - 0.16 * quanto * Math.max(0, avanti)],
     gamba_dx: [-onda * 34, 0, 1 - 0.16 * quanto * Math.max(0, -avanti)],
-    mano_sx: [0.29, -0.045 + 0.06 * Math.abs(onda), 0.05 - onda * 0.24],
-    mano_dx: [0.29, -0.045 + 0.06 * Math.abs(onda), 0.05 + onda * 0.24],
+    mano_sx: [0.29, -0.07 + 0.06 * Math.abs(onda), 0.05 - onda * 0.24],
+    mano_dx: [0.29, -0.07 + 0.06 * Math.abs(onda), 0.05 + onda * 0.24],
   }
 }
 

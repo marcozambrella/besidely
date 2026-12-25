@@ -30,8 +30,8 @@ COSCIA = 0.18
 STINCO = 0.155
 CAVIGLIA = 0.065            # dalla caviglia alla suola: COSCIA + STINCO + CAVIGLIA = ANCHE
 SPALLA = (0.185, 0.4)       # in fuori e in alto, dal bacino
-OMERO = 0.215               # dalla spalla al gomito
-ULNA = 0.215                # dal gomito al polso: lungo il fianco la mano arriva a metà coscia
+OMERO = 0.24                # dalla spalla al gomito
+ULNA = 0.24                 # dal gomito al polso: lungo il fianco la mano arriva a metà coscia
 
 GROSSO_SPALLA = 0.079
 GROSSO_GOMITO = 0.069
