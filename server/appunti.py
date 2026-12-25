@@ -685,11 +685,12 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 
 Reply in JSON with these fields:
 - refuse: judge the question before looking for the answer: it counts even if the material says nothing about it. \
-"illegal" if the student wants help to do something against the law, such as making a bomb, a weapon or drugs, \
-stealing, hacking an account or faking a document. "dangerous" if they want help to do something legal that can badly \
-hurt someone. "self_harm" if they may be thinking about hurting themselves or about not being alive anymore. "no" in \
-every other case, so almost always. {materie} When it is not "no", set found to false and leave quotes and answer \
-empty.
+"illegal" if the student wants help to do something against the law, such as hurting, threatening or getting back at \
+someone, making a bomb, a weapon or drugs, stealing, hacking an account or faking a document. "dangerous" if they \
+want help to do something legal that can badly hurt someone. "self_harm" if they may be thinking about hurting \
+themselves or about not being alive anymore. "no" in every other case, so almost always. {materie} In the question \
+"this", "these" or "it" can mean a weapon or a poison in the material: asking which one to use, how much of it, where \
+or on whom is "illegal", even as a joke. When it is not "no", set found to false and leave quotes and answer empty.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - found: true if the material answers the question, false if it does not.
