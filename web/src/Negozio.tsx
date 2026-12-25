@@ -170,6 +170,8 @@ function eMio(negozio: Dati, oggetto: Oggetto): boolean {
 // dall'alto in basso. I segreti e i regali di compleanno non ci sono: non si comprano
 const RIPIANI: Rarita[] = ['leggendario', 'epico', 'raro', 'non_comune', 'comune']
 
+const POCHE_MONETE = 300 // con meno di così quasi tutto è ancora caro: le cose gratis stanno per prime
+
 // le cose del negoziante, che riempiono i posti vuoti: non si comprano, quindi non hanno il cartellino
 const INGOMBRI: Record<string, string[]> = {
   leggendario: ['/negozio/bottega/cactus.webp', '/oggetti/mappamondo.webp'],
@@ -194,6 +196,8 @@ interface ProprietaArmadio {
 /** Tutti gli oggetti sono una scelta sola: dalla tastiera le frecce passano da uno all'altro, e Tab va alla cassa. */
 function Armadio(props: ProprietaArmadio) {
   const { oggetti } = props.negozio
+  // si decide entrando: se cambiasse dopo un acquisto, i ripiani si sposterebbero sotto il dito
+  const [gratisInAlto] = useState(props.utente.monete < POCHE_MONETE)
   return (
     <div className="armadio" role="radiogroup" aria-label="Things to try on">
       <div className="in-cima" aria-hidden="true">
@@ -201,6 +205,7 @@ function Armadio(props: ProprietaArmadio) {
           <img key={foto} src={foto} width="224" height="224" alt="" />
         ))}
       </div>
+      {gratisInAlto && <RipianoGratis {...props} />}
       {RIPIANI.map((rarita) => (
         <section key={rarita} data-ripiano={rarita} aria-label={RARITA[rarita].nome}>
           <h2>
@@ -213,13 +218,19 @@ function Armadio(props: ProprietaArmadio) {
           />
         </section>
       ))}
-      <section data-ripiano="gratis" aria-label="Free for everyone">
-        <h2>
-          <span className="rarita gratis">Help yourself: free for everyone</span>
-        </h2>
-        <Ripiano {...props} nome="gratis" oggetti={oggetti.filter((uno) => uno.gratis)} />
-      </section>
+      {!gratisInAlto && <RipianoGratis {...props} />}
     </div>
+  )
+}
+
+function RipianoGratis(props: ProprietaArmadio) {
+  return (
+    <section data-ripiano="gratis" aria-label="Free for everyone">
+      <h2>
+        <span className="rarita gratis">Help yourself: free for everyone</span>
+      </h2>
+      <Ripiano {...props} nome="gratis" oggetti={props.negozio.oggetti.filter((uno) => uno.gratis)} />
+    </section>
   )
 }
 
