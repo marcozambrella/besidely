@@ -519,4 +519,9 @@
     border-radius: 1.1rem 1.1rem 0 0;
     box-shadow: 0 -0.3rem 0 rgb(0 0 0 / 0.2);
   }
+  /* le pagine finiscono dove comincia il pannello: zoom, voce e frase trovata restano in vista */
+  .pannello + .foglietti {
+    align-self: start;
+    height: 45%;
+  }
 }
