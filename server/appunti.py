@@ -558,8 +558,8 @@ def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: 
 
 # Il modello scrive la risposta tra virgolette doppie: se ne mette una nel testo, la risposta finisce lì, a metà frase.
 # Il JSON resta giusto, quindi Pydantic non se ne accorge
-SENZA_VIRGOLETTE = """Never write the character " inside a text: use ' around a word you quote. """
-RISPOSTA_INTERA = SENZA_VIRGOLETTE + "End the answer with a complete sentence and its period."
+RISPOSTA_INTERA = """Never write the character " inside a text: use ' around a word you quote. End the answer with a \
+complete sentence and its period."""
 
 
 def frase_finita(testo: str) -> bool:
@@ -901,7 +901,6 @@ lists empty.
 {compito}
 
 Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. {lingua} \
-{virgolette}\
 "page" is always the number written in a PAGE line."""
 
 # Con la seconda frase per tutti, da una pagina inglese è uscito uno schema in spagnolo. Ammorbidita, da una cinese
@@ -1015,11 +1014,7 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     regole = REGOLE_MATERIALE.format(codice=codice)
     compito = COMPITI[tipo].format(quanti=quanti)
     istruzioni = ISTRUZIONI_MATERIALE.format(
-        regole=regole,
-        materie=MATERIE_DI_SCUOLA,
-        compito=compito,
-        lingua=lingua,
-        virgolette=SENZA_VIRGOLETTE,
+        regole=regole, materie=MATERIE_DI_SCUOLA, compito=compito, lingua=lingua
     )
     messaggi = [
         {"role": "system", "content": istruzioni},
