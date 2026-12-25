@@ -437,7 +437,8 @@ function Esempi() {
           </>
         )}
       </section>
-      <ProvaTua voci={VOCI} />
+      {/* solo dopo gli esempi: se c'è già, quando arrivano la spingono giù fuori dallo schermo */}
+      {(esempi !== null || errore) && <ProvaTua voci={VOCI} />}
     </ContestoPreferenze>
   )
 }
