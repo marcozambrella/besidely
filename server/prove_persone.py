@@ -2326,8 +2326,11 @@ def oggetti_da_pescare() -> list[dict]:
 
 @pytest.fixture
 def con_segreti(monkeypatch):
-    """Il catalogo di adesso più due segreti e due regali di compleanno."""
-    catalogo = list(CATALOGO)
+    """Il catalogo di adesso più due segreti e, al posto dei regali di compleanno veri, due di prova."""
+    catalogo = []
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] != "compleanno":
+            catalogo.append(oggetto)
     for rarita in ["segreto", "compleanno"]:
         for numero in range(2):
             nuovo = {"id": f"{rarita}{numero}", "nome": "New", "posto": "testa"}

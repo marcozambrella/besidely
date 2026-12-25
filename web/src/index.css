@@ -713,6 +713,9 @@ img {
 .posto.seduto .bandierina {
   bottom: calc(var(--alta) * 0.8);
 }
+.posto.seduto.a-punta .bandierina {
+  bottom: calc(var(--alta) * 0.9);
+}
 .posto:has(.apri:hover) .ritratto {
   transform: scale(1.05) rotate(-1.5deg);
 }
@@ -779,6 +782,10 @@ img {
 .rarita > span {
   display: inline-flex;
   gap: 0.25rem;
+}
+/* i regali di compleanno non hanno rombi: niente spazio vuoto davanti alla parola */
+.rarita > span:empty {
+  display: none;
 }
 .rarita i {
   width: 0.5rem;

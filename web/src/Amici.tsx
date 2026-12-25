@@ -27,6 +27,17 @@ const OGNI_MINUTO = 60_000
 
 const ORDINE = { studying: 0, online: 1, offline: 2 }
 
+// cappelli a punta: la nuvoletta sale, se no ne copre la cima
+const A_PUNTA = ['cappello_da_mago', 'cappello_festa']
+
+function classiDi(amico: Amico): string {
+  const classi = 'posto seduto ' + amico.presenza.stato
+  if (amico.avatar.testa !== undefined && A_PUNTA.includes(amico.avatar.testa)) {
+    return classi + ' a-punta'
+  }
+  return classi
+}
+
 function statoScritto(presenza: Presenza): string {
   if (presenza.stato === 'offline') {
     return 'Offline'
@@ -128,7 +139,7 @@ export default function Amici() {
         ))}
 
         {(amici ?? []).map((amico) => (
-          <li className={'posto seduto ' + amico.presenza.stato} key={amico.id}>
+          <li className={classiDi(amico)} key={amico.id}>
             <div className="figura">
               {amico.compleanno_oggi && <span className="bandierina">It's my birthday!</span>}
               {!amico.compleanno_oggi && amico.proposta !== null && !amico.proposta.mia && (
