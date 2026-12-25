@@ -148,6 +148,25 @@ export function scelto(
   return partenza
 }
 
+// Il camice vuole le maniche lunghe, l'altra è solo la fascia sul petto: si portano sopra la felpa
+const CON_LA_FELPA = ['camice', 'felpa_con_cappuccio']
+
+export function vestitoDi(avatar: Avatar): string {
+  if (avatar.corpo !== undefined && CON_LA_FELPA.includes(avatar.corpo)) {
+    return 'felpa'
+  }
+  return scelto(VESTITI, avatar.vestito, 'felpa')
+}
+
+/** Lo stesso avatar con un altro vestito: quello che si porta solo sulla felpa va via, se no non cambierebbe niente. */
+export function cambiaVestito(avatar: Avatar, vestito: string): Avatar {
+  const nuovo = { ...avatar, vestito, maglia: coloreFelpa(avatar) }
+  if (vestito !== 'felpa' && vestitoDi(nuovo) === 'felpa') {
+    nuovo.corpo = undefined
+  }
+  return nuovo
+}
+
 /** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */
 export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): Avatar {
   if (posto === 'corpo') {

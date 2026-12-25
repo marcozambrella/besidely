@@ -18,7 +18,25 @@ import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
 import { Codice, FotoFermata, Icona, Riparo, Scelta, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { CAPELLI, coloreFelpa, COLORI_CAPELLI, COLORI_VESTITI, indossa, indossati, PELLI } from './aspetto.ts'
+import {
+  cambiaVestito,
+  CAPELLI,
+  coloreFelpa,
+  COLORI_CAPELLI,
+  COLORI_OCCHI,
+  COLORI_VESTITI,
+  CORPORATURE,
+  FORME_VISO,
+  indossa,
+  indossati,
+  NASI,
+  OCCHI,
+  PELLI,
+  SCARPE,
+  STATURE,
+  VESTITI,
+  vestitoDi,
+} from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
@@ -222,7 +240,7 @@ function MioProfilo() {
 function Tinte(props: {
   titolo: string
   nome: string
-  tinte: { valore: string; nome: string; colore: string }[]
+  tinte: Tinta[]
   scelta: string | undefined
   cambia: (valore: string) => void
 }) {
@@ -247,29 +265,52 @@ function Tinte(props: {
   )
 }
 
-const TINTE_PELLE: { valore: string; nome: string; colore: string }[] = []
-for (const [valore, voce] of Object.entries(PELLI)) {
-  TINTE_PELLE.push({ valore, nome: voce.nome, colore: voce.colore })
+type Tinta = { valore: string; nome: string; colore: string }
+
+function tinteDi(tavola: Record<string, { nome: string; colore: string }>): Tinta[] {
+  const tinte = []
+  for (const [valore, voce] of Object.entries(tavola)) {
+    tinte.push({ valore, nome: voce.nome, colore: voce.colore })
+  }
+  return tinte
 }
-const TINTE_CAPELLI: { valore: string; nome: string; colore: string }[] = []
-for (const [valore, voce] of Object.entries(COLORI_CAPELLI)) {
-  TINTE_CAPELLI.push({ valore, nome: voce.nome, colore: voce.colore })
+
+function vociDi(tavola: Record<string, string>): { valore: string; testo: string }[] {
+  const voci = []
+  for (const [valore, testo] of Object.entries(tavola)) {
+    voci.push({ valore, testo })
+  }
+  return voci
 }
-const TINTE_VESTITI: { valore: string; nome: string; colore: string }[] = []
+
+const TINTE_PELLE = tinteDi(PELLI)
+const TINTE_CAPELLI = tinteDi(COLORI_CAPELLI)
+const TINTE_OCCHI = tinteDi(COLORI_OCCHI)
+const TINTE_VESTITI: Tinta[] = []
 for (const voce of COLORI_VESTITI) {
   TINTE_VESTITI.push({ valore: voce.colore, nome: voce.nome, colore: voce.colore })
 }
-const VOCI_CAPELLI: { valore: string; testo: string }[] = []
-for (const [valore, testo] of Object.entries(CAPELLI)) {
-  VOCI_CAPELLI.push({ valore, testo })
+const VOCI_STATURA: { valore: string; testo: string }[] = []
+for (const [valore, voce] of Object.entries(STATURE)) {
+  VOCI_STATURA.push({ valore, testo: voce.nome })
 }
+const LENTIGGINI = { no: 'No', si: 'Yes' }
+
+// Come si chiamano i colori di ogni vestito: il secondo ce l'hanno solo questi tre
+const SECONDO_COLORE: Record<string, string> = {
+  felpa: 'Sleeves color',
+  giacca_college: 'Sleeves color',
+  maglione: 'Stripes color',
+}
+const COLORE_SOTTO: Record<string, string> = { salopette: 'Overalls color', cardigan_e_gonna: 'Skirt color' }
+const CREMA = '#F3E7D3' // maniche e righe, se non si sceglie
 
 const NIENTE = 'niente' // la voce per togliere un accessorio o il poster
 
 const PARTI_DEL_CORPO = [
   { posto: 'testa', titolo: 'On your head' },
   { posto: 'viso', titolo: 'Glasses' },
-  { posto: 'corpo', titolo: 'Over your hoodie' },
+  { posto: 'corpo', titolo: 'Over your top' },
   { posto: 'mano', titolo: 'In your hand' },
   { posto: 'schiena', titolo: 'On your back' },
 ] as const
@@ -314,7 +355,8 @@ function Aspetto(props: {
   }
 
   const addosso = indossati(avatar)
-  const vestito = addosso.some((oggetto) => oggetto.posto === 'corpo')
+  const coperto = addosso.some((oggetto) => oggetto.posto === 'corpo')
+  const vestito = vestitoDi(avatar)
   const poster = vociPer('banner')
   if (miaImmagine !== '') {
     poster.push({ valore: miaImmagine, testo: 'Your picture' })
@@ -394,7 +436,7 @@ function Aspetto(props: {
   return (
     <form onSubmit={mandaModulo}>
       <details name="aspetto" open>
-        <summary>Skin and hair</summary>
+        <summary>Face</summary>
         <Tinte
           titolo="Skin"
           nome="pelle"
@@ -403,9 +445,47 @@ function Aspetto(props: {
           cambia={(pelle) => metti({ pelle })}
         />
         <Scelta
-          titolo="Hair"
+          titolo="Face shape"
+          nome="forma_viso"
+          voci={vociDi(FORME_VISO)}
+          scelto={avatar.forma_viso ?? 'tondo'}
+          cambia={(forma_viso) => metti({ forma_viso })}
+        />
+        <Scelta
+          titolo="Eyes"
+          nome="occhi"
+          voci={vociDi(OCCHI)}
+          scelto={avatar.occhi ?? 'tondi'}
+          cambia={(occhi) => metti({ occhi })}
+        />
+        <Tinte
+          titolo="Eye color"
+          nome="colore_occhi"
+          tinte={TINTE_OCCHI}
+          scelta={avatar.colore_occhi ?? 'scuri'}
+          cambia={(colore_occhi) => metti({ colore_occhi })}
+        />
+        <Scelta
+          titolo="Nose"
+          nome="naso"
+          voci={vociDi(NASI)}
+          scelto={avatar.naso ?? 'bottone'}
+          cambia={(naso) => metti({ naso })}
+        />
+        <Scelta
+          titolo="Freckles"
+          nome="lentiggini"
+          voci={vociDi(LENTIGGINI)}
+          scelto={avatar.lentiggini ?? 'no'}
+          cambia={(lentiggini) => metti({ lentiggini })}
+        />
+      </details>
+      <details name="aspetto">
+        <summary>Hair</summary>
+        <Scelta
+          titolo="Style"
           nome="capelli"
-          voci={VOCI_CAPELLI}
+          voci={vociDi(CAPELLI)}
           scelto={avatar.capelli ?? 'corti'}
           cambia={(capelli) => {
             if (capelli === 'velo') {
@@ -426,30 +506,68 @@ function Aspetto(props: {
         />
       </details>
       <details name="aspetto">
-        <summary>Clothes</summary>
+        <summary>Body</summary>
+        <Scelta
+          titolo="Height"
+          nome="statura"
+          voci={VOCI_STATURA}
+          scelto={avatar.statura ?? 'media'}
+          cambia={(statura) => metti({ statura })}
+        />
+        <Scelta
+          titolo="Build"
+          nome="corporatura"
+          voci={vociDi(CORPORATURE)}
+          scelto={avatar.corporatura ?? 'snella'}
+          cambia={(corporatura) => metti({ corporatura })}
+        />
+      </details>
+      <details name="aspetto">
+        <summary>Clothes and shoes</summary>
+        <Scelta
+          titolo="Outfit"
+          nome="vestito"
+          voci={vociDi(VESTITI)}
+          scelto={vestito}
+          cambia={(nuovo) => props.prova(cambiaVestito(avatar, nuovo))}
+        />
         <Tinte
-          titolo="Hoodie"
+          titolo="Top color"
           nome="maglia"
           tinte={TINTE_VESTITI}
           scelta={coloreFelpa(avatar)}
-          cambia={(maglia) => metti({ maglia, corpo: vestito ? avatar.corpo : undefined })}
+          cambia={(maglia) => metti({ maglia, corpo: coperto ? avatar.corpo : undefined })}
         />
         {/* il camice ha le maniche sue */}
-        {avatar.corpo !== 'camice' && (
+        {avatar.corpo !== 'camice' && SECONDO_COLORE[vestito] !== undefined && (
           <Tinte
-            titolo="Sleeves"
+            titolo={SECONDO_COLORE[vestito]}
             nome="maniche"
             tinte={TINTE_VESTITI}
-            scelta={avatar.maniche ?? coloreFelpa(avatar)}
+            scelta={avatar.maniche ?? (vestito === 'felpa' ? coloreFelpa(avatar) : CREMA)}
             cambia={(maniche) => metti({ maniche })}
           />
         )}
         <Tinte
-          titolo="Pants"
+          titolo={COLORE_SOTTO[vestito] ?? 'Pants color'}
           nome="pantaloni"
           tinte={TINTE_VESTITI}
           scelta={avatar.pantaloni ?? '#3F5573'}
           cambia={(pantaloni) => metti({ pantaloni })}
+        />
+        <Scelta
+          titolo="Shoes"
+          nome="scarpe"
+          voci={vociDi(SCARPE)}
+          scelto={avatar.scarpe ?? 'tela'}
+          cambia={(scarpe) => metti({ scarpe })}
+        />
+        <Tinte
+          titolo="Shoe color"
+          nome="colore_scarpe"
+          tinte={TINTE_VESTITI}
+          scelta={avatar.colore_scarpe ?? '#BC6350'}
+          cambia={(colore_scarpe) => metti({ colore_scarpe })}
         />
       </details>
       <details name="aspetto">

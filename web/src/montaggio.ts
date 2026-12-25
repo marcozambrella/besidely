@@ -15,7 +15,7 @@ import {
   SCARPE,
   scelto,
   STATURE,
-  VESTITI,
+  vestitoDi,
 } from './aspetto.ts'
 import { misuraTesta } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
@@ -25,7 +25,7 @@ import { indirizzoModello } from './modelli.ts'
 
 const PANTALONI = '#3F5573' // se il profilo non ha un colore
 const CREMA = '#F3E7D3'
-const SCARPE_ROSSE = '#C9573F'
+const SCARPE_ROSSE = '#BC6350'
 const CAMICE = '#FBFAF5' // le sue maniche sono quelle della felpa, tinte di bianco
 
 function coloreDi(
@@ -43,16 +43,6 @@ function coloreDi(
 }
 
 // ---------- Montaggio ----------
-
-const CON_LA_FELPA = ['camice', 'felpa_con_cappuccio'] // il camice vuole le maniche lunghe; l'altra è solo la fascia sul petto
-
-/** Che vestito ha: qualche oggetto si porta solo sopra la felpa. */
-function vestitoDi(avatar: Avatar): string {
-  if (avatar.corpo !== undefined && CON_LA_FELPA.includes(avatar.corpo)) {
-    return 'felpa'
-  }
-  return scelto(VESTITI, avatar.vestito, 'felpa')
-}
 
 /** I file che servono per questo avatar: corpo, occhi, capelli, vestito e scarpe, poi gli accessori. */
 export function modelliDi(avatar: Avatar): string[] {
