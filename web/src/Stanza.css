@@ -159,6 +159,32 @@
   width: max-content;
   visibility: hidden;
 }
+/* senza 3D: l'immagine del luogo, e chi c'è in fila sotto */
+.stanza-ferma {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stanza-fila {
+  position: absolute;
+  inset: auto 1rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.stanza-fila > div:empty {
+  display: none;
+}
+.stanza-fila > p {
+  padding: 0.4rem 1rem 0.5rem;
+  border-radius: 1.1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+}
 /* il nome, su una targhetta scura: dietro può esserci qualunque colore */
 .stanza-nome {
   display: grid;
@@ -860,9 +886,9 @@
   .stanza-nome small {
     font-size: 0.8rem;
   }
-  .stanza-nome .fumetto {
-    padding: 0.1rem 0.6rem 0.2rem;
-    font-size: 0.85rem;
+  /* in poco spazio il fumetto prende il posto del nome, finché dura */
+  .stanza-nome:has(.fumetto) > div {
+    display: none;
   }
   .stanza-invita {
     justify-content: center;

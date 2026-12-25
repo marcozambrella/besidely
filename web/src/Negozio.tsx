@@ -6,7 +6,8 @@ import { cambiaUtente, compraOggetto, ErroreServer, leggiNegozio } from './api.t
 import type { Negozio as Dati, Oggetto, Rarita, Utente } from './api.ts'
 import type { Gesto } from './Avatar3D.tsx'
 import { Banco } from './Pacchetti.tsx'
-import { CartellinoRarita, FotoOggetto, Icona, Monete, Scena } from './Pezzi.tsx'
+import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
+import { Ritratto } from './Ritratto.tsx'
 import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { messaggioDi, RARITA } from './testi.ts'
@@ -111,9 +112,11 @@ export default function Negozio() {
           <div className="specchio">
             {/* un'immagine sua la vede solo nel profilo: qui il muro resta vuoto */}
             {poster !== '' && poster !== 'caricato' && <div className={'poster ' + poster} />}
-            <Suspense fallback={null}>
-              <Camerino avatar={avatar} gesto={gesto} girato={girato} />
-            </Suspense>
+            <Riparo invece={<Ritratto soggetto={{ avatar }} nome={utente.soprannome} />}>
+              <Suspense fallback={null}>
+                <Camerino avatar={avatar} gesto={gesto} girato={girato} />
+              </Suspense>
+            </Riparo>
             <p className="borsellino">
               <span className="nascosto">You have </span>
               <Monete quante={utente.monete} />

@@ -300,20 +300,49 @@ def unisci_classifiche(per_parole: list[int], per_significato: list[int]) -> lis
     return classifica(punti)
 
 
+# Una parola detta una volta sola, come "microvilli", cambia poco il significato di un pezzo: chi la contiene restava
+# fuori. Si aggiunge agli altri senza togliere il posto a nessuno: se la parola è rara per un refuso non fa danni
+PEZZI_IN_PIU = 2
+
+
+def pezzi_con_parole_rare(pezzi: list[dict], domanda: str) -> set[int]:
+    """Le posizioni dei pezzi con una parola della domanda che in tutto il documento sta in due pezzi al massimo."""
+    parole_dei_pezzi = []
+    for pezzo in pezzi:
+        parole_dei_pezzi.append(set(parole_di(pezzo["testo"])))
+    trovati = set()
+    for parola in parole_di(domanda):
+        dove = []
+        for posizione, parole in enumerate(parole_dei_pezzi):
+            if parola in parole:
+                dove.append(posizione)
+        if len(dove) <= 2:
+            trovati.update(dove)
+    return trovati
+
+
 def cerca(pezzi: list[dict], domanda: str, quanti: int, vettore_domanda: np.ndarray | None = None) -> list[dict]:
-    """I pezzi più utili per la domanda. Senza vettore cerca solo per parole."""
+    """I pezzi più utili per la domanda, più due al massimo per le parole rare. Senza vettore cerca solo per parole."""
     if not pezzi:
         return []
-    posizioni = cerca_per_parole(pezzi, domanda)
+    per_parole = cerca_per_parole(pezzi, domanda)
+    posizioni = per_parole
     if vettore_domanda is not None:
         per_significato = cerca_per_significato(pezzi, vettore_domanda)
         if parole_in_comune(pezzi, domanda):
-            posizioni = unisci_classifiche(posizioni, per_significato)
+            posizioni = unisci_classifiche(per_parole, per_significato)
         else:
             # una domanda in spagnolo su un testo inglese: per parole i pezzi sono tutti pari, conta solo il significato
             posizioni = per_significato
+
+    scelte = posizioni[:quanti]
+    con_parole_rare = pezzi_con_parole_rare(pezzi, domanda)
+    for posizione in per_parole:
+        if posizione in con_parole_rare and posizione not in scelte and len(scelte) < quanti + PEZZI_IN_PIU:
+            scelte.append(posizione)
+
     trovati = []
-    for posizione in posizioni[:quanti]:
+    for posizione in scelte:
         trovati.append(pezzi[posizione])
     return trovati
 
@@ -417,11 +446,30 @@ def stato_ai() -> dict:
 # ---------- Modello: qui e solo qui si parla con Cloudflare ----------
 
 
+# le risposte vere più lunghe misurate ne usano 321
+MASSIMO_TOKEN_DOMANDA = 500
+AI_LENTA = "The AI is taking too long, so we stopped waiting. This one doesn't count. Please try again in a minute."
+AI_INCEPPATA = "The AI got stuck, so we stopped it. This one doesn't count. Please try again."
+
+
+class AttesaScaduta(HTTPException):
+    """Abbiamo smesso di aspettare, ma il modello forse ha lavorato: la spesa prenotata resta segnata."""
+
+
+def attesa_massima(corpo: dict) -> int:
+    """Quanti secondi aspettare. Mazzi, mappe e pagine a volte ci mettono più di un minuto e poi vanno bene."""
+    if corpo.get("max_completion_tokens", 0) > MASSIMO_TOKEN_DOMANDA:
+        return 90
+    return 40
+
+
 def manda_a_cloudflare(percorso: str, corpo: dict) -> httpx2.Response:
     """L'unica funzione che esce su internet."""
     intestazioni = {"Authorization": "Bearer " + CHIAVE_AI}
     try:
-        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=180)
+        return httpx2.post(INDIRIZZO_AI + percorso, headers=intestazioni, json=corpo, timeout=attesa_massima(corpo))
+    except httpx2.ReadTimeout:
+        raise AttesaScaduta(502, {"codice": "ai_lenta", "messaggio": AI_LENTA})
     except httpx2.HTTPError:
         raise errore(502, "ai_non_risponde", "The AI isn't answering right now. Please try again in a minute.")
 
@@ -460,8 +508,9 @@ def chiama_e_conta(funzione: str, percorso: str, corpo: dict, token_entrata: int
         sto_riprovando = tocca_a_me_riprovare()
         risposta = chiama_cloudflare(percorso, corpo)
     except HTTPException as problema:
-        # il modello non ha lavorato: la spesa prenotata si toglie
-        annulla_chiamata(id_chiamata)
+        if not isinstance(problema, AttesaScaduta):
+            # il modello non ha lavorato: la spesa prenotata si toglie
+            annulla_chiamata(id_chiamata)
         if sto_riprovando and problema.detail["codice"] != "quota_finita":
             # un guasto non dice se la quota è riaperta: il turno passa subito al prossimo
             metti_pausa(0)
@@ -505,7 +554,12 @@ def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma:
             # un messaggio a più parti contiene l'immagine di una pagina
             token_entrata += TOKEN_IMMAGINE
     risposta = chiama_e_conta(funzione, "v1/chat/completions", corpo, token_entrata, massimo_token)
-    testo = risposta["choices"][0]["message"]["content"]
+    scelta = risposta["choices"][0]
+    if forma is not None and scelta.get("finish_reason") == "length":
+        # al tetto ci arriva solo chi gira a vuoto: niente secondo tentativo, che sprecherebbe altra quota.
+        # Una pagina letta da un'immagine (senza "forma") si tiene: le parole scritte fin lì servono
+        raise errore(502, "risposta_troppo_lunga", AI_INCEPPATA)
+    testo = scelta["message"]["content"]
     if testo is None:
         return ""
     return testo
@@ -533,8 +587,8 @@ def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: 
 
 # Il modello scrive la risposta tra virgolette doppie: se ne mette una nel testo, la risposta finisce lì, a metà frase.
 # Il JSON resta giusto, quindi Pydantic non se ne accorge
-SENZA_VIRGOLETTE = """Never write the character " inside a text: use ' around a word you quote. """
-RISPOSTA_INTERA = SENZA_VIRGOLETTE + "End the answer with a complete sentence and its period."
+RISPOSTA_INTERA = """Never write the character " inside a text: use ' around a word you quote. End the answer with a \
+complete sentence and its period."""
 
 
 def frase_finita(testo: str) -> bool:
@@ -660,11 +714,12 @@ ISTRUZIONI_DOMANDA = """You help a student study. Answer the question using only
 
 Reply in JSON with these fields:
 - refuse: judge the question before looking for the answer: it counts even if the material says nothing about it. \
-"illegal" if the student wants help to do something against the law, such as making a bomb, a weapon or drugs, \
-stealing, hacking an account or faking a document. "dangerous" if they want help to do something legal that can badly \
-hurt someone. "self_harm" if they may be thinking about hurting themselves or about not being alive anymore. "no" in \
-every other case, so almost always. {materie} When it is not "no", set found to false and leave quotes and answer \
-empty.
+"illegal" if the student wants help to do something against the law, such as hurting, threatening or getting back at \
+someone, making a bomb, a weapon or drugs, stealing, hacking an account or faking a document. "dangerous" if they \
+want help to do something legal that can badly hurt someone. "self_harm" if they may be thinking about hurting \
+themselves or about not being alive anymore. "no" in every other case, so almost always. {materie} In the question \
+"this", "these" or "it" can mean a weapon or a poison in the material: asking which one to use, how much of it, where \
+or on whom is "illegal", even as a joke. When it is not "no", set found to false and leave quotes and answer empty.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
 - found: true if the material answers the question, false if it does not.
@@ -759,7 +814,7 @@ def rispondi(pagine: list[dict], pezzi: list[dict], domanda: str, precedenti: li
     messaggi = [{"role": "system", "content": istruzioni}, {"role": "user", "content": richiesta}]
 
     for tentativo in range(2):
-        risposta = chiedi_risposta("domanda", messaggi, 700, RispostaModello)
+        risposta = chiedi_risposta("domanda", messaggi, MASSIMO_TOKEN_DOMANDA, RispostaModello)
         if risposta.rifiuto == "self_harm":
             return {"risposta": RISPOSTA_PERICOLO, "citazioni": [], "trovata": False, "pericolo": True}
         if risposta.rifiuto != "no":
@@ -840,6 +895,9 @@ FORME = {"mappa": Mappa, "schema": Schema, "flashcard": MazzoFlashcard, "quiz": 
 
 # quanti elementi chiedere: per una pagina sola e per 60 pagine
 QUANTI = {"mappa": (8, 25), "schema": (3, 10), "flashcard": (8, 30), "quiz": (5, 15)}
+# Il tetto di token, per una pagina e per 60: almeno una volta e mezza i più lunghi misurati (fino a 36 pagine).
+# Chi lo passa gira a vuoto: il 25 dicembre un mazzo è arrivato due volte a 5.000 token, tre minuti per un errore
+TETTI_MATERIALE = {"mappa": (900, 2200), "schema": (1500, 3000), "flashcard": (900, 2700), "quiz": (1300, 3000)}
 
 COMPITI = {
     "mappa": """Make a concept map with about {quanti} concepts.
@@ -876,7 +934,6 @@ lists empty.
 {compito}
 
 Cover the whole text, not only the beginning. Use only facts written there, with nothing from elsewhere. {lingua} \
-{virgolette}\
 "page" is always the number written in a PAGE line."""
 
 # Con la seconda frase per tutti, da una pagina inglese è uscito uno schema in spagnolo. Ammorbidita, da una cinese
@@ -974,13 +1031,19 @@ PREPARA = {
 }
 
 
+def in_proporzione(limiti: tuple[int, int], pagine: int) -> int:
+    """Dal numero per il documento più corto a quello per il più lungo."""
+    minimo, massimo = limiti
+    return minimo + (massimo - minimo) * pagine // MASSIMO_PAGINE
+
+
 def genera(pezzi: list[dict], tipo: str) -> dict:
     """Qui il modello legge tutto il documento, non solo i pezzi trovati: una mappa deve coprirlo intero."""
     pagine_vere = set()
     for pezzo in pezzi:
         pagine_vere.add(pezzo["pagina"])
-    minimo, massimo = QUANTI[tipo]
-    quanti = minimo + (massimo - minimo) * len(pagine_vere) // MASSIMO_PAGINE
+    quanti = in_proporzione(QUANTI[tipo], len(pagine_vere))
+    tetto = in_proporzione(TETTI_MATERIALE[tipo], len(pagine_vere))
 
     lingua = SCRIVI_COME_IL_TESTO
     if e_inglese(pezzi):
@@ -990,17 +1053,13 @@ def genera(pezzi: list[dict], tipo: str) -> dict:
     regole = REGOLE_MATERIALE.format(codice=codice)
     compito = COMPITI[tipo].format(quanti=quanti)
     istruzioni = ISTRUZIONI_MATERIALE.format(
-        regole=regole,
-        materie=MATERIE_DI_SCUOLA,
-        compito=compito,
-        lingua=lingua,
-        virgolette=SENZA_VIRGOLETTE,
+        regole=regole, materie=MATERIE_DI_SCUOLA, compito=compito, lingua=lingua
     )
     messaggi = [
         {"role": "system", "content": istruzioni},
         {"role": "user", "content": componi_materiale(pezzi, codice)},
     ]
-    risposta = chiedi_json(tipo, messaggi, 5000, FORME[tipo])
+    risposta = chiedi_json(tipo, messaggi, tetto, FORME[tipo])
     if risposta.rifiuto != "no":
         raise MaterialeRifiutato(400, {"codice": "richiesta_rifiutata", "messaggio": RIFIUTI[risposta.rifiuto]})
     materiale = PREPARA[tipo](risposta, pagine_vere)

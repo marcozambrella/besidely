@@ -1,8 +1,8 @@
 // Il mondo che sta dietro a tutte le pagine: un palazzo solo, dove da una pagina all'altra si sposta la telecamera.
 // Prima si vede un'immagine ferma della stessa vista; il 3D si scarica dopo, quando la pagina si può già usare.
-import { Component, lazy, Suspense, useState } from 'react'
-import type { ReactNode } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useLocation } from 'react-router'
+import { Riparo } from './Pezzi.tsx'
 import { useCalma, useStretto, useTranquillo } from './schermo.ts'
 import './Palazzo.css'
 
@@ -81,18 +81,4 @@ function Immagine({ vista }: { vista: string }) {
       />
     </>
   )
-}
-
-/** Senza grafica 3D, o se il modello non arriva, restano le immagini ferme. */
-export class Riparo extends Component<{ children: ReactNode }, { rotto: boolean }> {
-  state = { rotto: false }
-  static getDerivedStateFromError() {
-    return { rotto: true }
-  }
-  render() {
-    if (this.state.rotto) {
-      return null
-    }
-    return this.props.children
-  }
 }

@@ -7,7 +7,7 @@ import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from '
 import catalogo from './catalogo.json'
 import { AreaLettura } from './Lettura.tsx'
 import { MappaConcettuale, Mazzetto, QuizDaFare, Risposta, SchemaPunti } from './Materiali.tsx'
-import { Fiamma, Monete, Panorama, Scelta } from './Pezzi.tsx'
+import { Fiamma, Monete, Panorama, Riparo, Scelta } from './Pezzi.tsx'
 import { applicaPreferenze, ContestoPreferenze, INIZIALI } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { Fotografo, Ritratto } from './Ritratto.tsx'
@@ -183,9 +183,16 @@ export default function Demo() {
       <main>
         <section className="aula-demo" aria-label="Study room">
           <div className="personaggi">
-            <Suspense fallback={null}>
-              <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
-            </Suspense>
+            <img
+              className="ferma"
+              src={inPosa ? '/scene/classe-stretta.webp' : '/scene/classe.webp'}
+              alt=""
+            />
+            <Riparo>
+              <Suspense fallback={null}>
+                <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
+              </Suspense>
+            </Riparo>
           </div>
           {persone.map((persona) => (
             <span

@@ -208,7 +208,7 @@ def consiglia(domanda: str, precedenti: list[dict]) -> dict:
         richiesta += f"\nEarlier question: {scambio['domanda']}\nEarlier answer: {scambio['risposta']}\n"
     richiesta += "\nStudent: " + domanda
     messaggi = [{"role": "system", "content": scrivi_istruzioni()}, {"role": "user", "content": richiesta}]
-    risposta = appunti.chiedi_risposta("consigliere", messaggi, 600, RispostaConsigliere)
+    risposta = appunti.chiedi_risposta("consigliere", messaggi, 400, RispostaConsigliere)
     if risposta.in_pericolo:
         # il modello lo segnala soltanto: le parole da dire in un momento così non le sceglie lui
         return PERICOLO
