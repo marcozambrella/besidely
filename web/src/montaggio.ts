@@ -70,20 +70,15 @@ const AGGANCI = {
 }
 
 // Quelli calzati fino alla fronte schiacciano i capelli; un fiocco o una corona ci stanno sopra
-const CALZATI = [
-  'berretto',
-  'cappellino',
-  'cilindro',
-  'cappello_da_laurea',
-  'cappello_da_mago',
-  'cappello_festa',
-]
+const CALZATI = ['berretto', 'cappellino', 'cilindro', 'cappello_da_laurea', 'cappello_da_mago']
 const MANTELLI = ['mantello', 'mantello_festa'] // da seduti si raccolgono: stesso collo e stessa lunghezza
 
 // Quello che sta sopra i capelli è fatto per i capelli lisci: su quelli più gonfi sale di qualche centimetro, o affonda
 const RIALZI: Record<string, Record<string, number>> = {
   fiocco: { ciuffo: 0.06, lunghi: 0.035, ricci: 0.05, afro: 0.03 },
   corona: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
+  corona_di_carta: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
+  cappello_festa: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
   orecchie_da_gatto: { ciuffo: 0.04, ricci: 0.08, afro: 0.05 },
 }
 const VERSO_FIOCCO = new Vector3(0.36, 0.77, 0.53) // dal centro della testa a dove sta il fiocco
