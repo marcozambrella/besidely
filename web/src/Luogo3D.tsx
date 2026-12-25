@@ -34,7 +34,7 @@ const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
 const PROPORZIONI_STRETTE = 1.3 // sotto, il luogo intero lascerebbe le persone troppo piccole
 const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di così
-const MEZZA_PERSONA = 0.6 // metri: quanto spazio lasciare di lato, anche a chi si dondola con il cartello in mano
+const MEZZA_PERSONA = 0.68 // metri: quanto spazio lasciare di lato, anche a un robusto che si dondola con il cartello
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
 const LATO_OMBRE = 1024
@@ -647,13 +647,18 @@ interface Sopra {
   dove: Vector3
 }
 
+/** Metri. Chi sta sui due posti di mezzo tiene il cartello più su: davanti può avere una persona alta, col suo. */
+function rialzoCartello(posto: number): number {
+  return posto === 2 || posto === 3 ? 0.4 : 0.07 // 0.07: niente ciuffi davanti alla scritta
+}
+
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
-function altezzaScritta(persona: ProprietaAvatar): number {
+function altezzaScritta(persona: ProprietaAvatar, posto: number): number {
   if (persona.mano) {
     return 1.85 // e il cartello, se c'è, è abbassato
   }
   if (persona.inMano?.cosa === 'cartello') {
-    return 2.45
+    return 2.45 + rialzoCartello(posto)
   }
   return 1.72
 }
@@ -728,7 +733,7 @@ function Scritte({ presenti, vuoti, cammini, scritte, libero }: ProprietaScritte
       const cammino = cammini.current.get(persona.chi)
       if (cammino !== undefined) {
         const dove = cammino.base.clone()
-        dove.y += altezzaScritta(persona)
+        dove.y += altezzaScritta(persona, posto)
         punti.push({ posto, dove })
       }
     }
@@ -856,7 +861,7 @@ export function Luogo3D(props: Proprieta) {
     seduti.push(
       <Persona
         key={persona.chi}
-        persona={{ ...persona, guarda }}
+        persona={{ ...persona, guarda, rialzo: rialzoCartello(posto) }}
         meta={meta}
         posto={seduta}
         da={arriva ? metaDi(scena, 'ingresso', ostacoli) : null}

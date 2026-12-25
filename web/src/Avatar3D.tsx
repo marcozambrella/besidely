@@ -203,6 +203,8 @@ function disegnaScritta(testo: string): CanvasTexture {
   return immagine
 }
 
+const LUNGHI_PALI = 1.41 // metri
+
 /** Uno striscione tra due pali: sta sopra la testa, così non copre mai il viso. */
 function Striscione({ testo }: { testo: string }) {
   const immagine = useMemo(() => disegnaScritta(testo), [testo])
@@ -212,7 +214,7 @@ function Striscione({ testo }: { testo: string }) {
       <group name="pali">
         {[-0.44, 0.44].map((x) => (
           <mesh key={x} position={[x, -0.5, 0]} castShadow>
-            <cylinderGeometry args={[0.016, 0.016, 1.41, 12]} />
+            <cylinderGeometry args={[0.016, 0.016, LUNGHI_PALI, 12]} />
             <meshStandardMaterial color="#A8754A" roughness={0.7} />
           </mesh>
         ))}
@@ -385,6 +387,7 @@ export interface ProprietaAvatar {
   mano?: boolean // mano alzata
   gesto?: Gesto | null
   inMano?: InMano | null
+  rialzo?: number // metri: quanto più su tiene il cartello, se davanti ha qualcuno
   posa?: 'tiene' | 'tira' | 'ammira' // con la canna da pesca
   volume?: () => number // quanto forte parla adesso, da 0 a 1
   guarda?: () => Vector3 | null // un punto del mondo da guardare; senza, guarda da solo chi parla
@@ -634,7 +637,7 @@ export function Avatar3D(props: ProprietaAvatar) {
       pezzi.tazza.visible = !inMano && !props.posa // per tenere un cartello servono due mani
     }
     if (inMano && tenuto.current !== null) {
-      sistemaOggetto(tenuto.current, inMano, da, MathUtils.smoothstep(ricorda.su, 0, 1))
+      sistemaOggetto(tenuto.current, inMano, da, MathUtils.smoothstep(ricorda.su, 0, 1), props.rialzo ?? 0)
     }
     const testa = pezzi.occhi.getWorldPosition(new Vector3())
     persona.testa = [testa.x, testa.y, testa.z]
@@ -667,7 +670,7 @@ export function Avatar3D(props: ProprietaAvatar) {
  * Dove sta, e quanto è grande, la cosa in mano. Le posizioni partono dalle anche; z è verso chi guarda.
  * `su` vale per il cartello: 1 sopra la testa, 0 davanti alle gambe, con la faccia libera e la scritta leggibile.
  */
-function sistemaOggetto(oggetto: Group, inMano: InMano, da: number, su: number) {
+function sistemaOggetto(oggetto: Group, inMano: InMano, da: number, su: number, rialzo: number) {
   const quota = salta((da - COMPARE) / 0.35)
   oggetto.visible = da >= COMPARE
   oggetto.rotation.set(MathUtils.degToRad(-8), 0, 0)
@@ -694,9 +697,11 @@ function sistemaOggetto(oggetto: Group, inMano: InMano, da: number, su: number) 
     const avanti = MathUtils.smoothstep(1 - su, 0, 0.35)
     oggetto.scale.setScalar(quota)
     oggetto.rotation.x = MathUtils.degToRad(-14 * (1 - su))
-    oggetto.position.set(0, 0.12 + 1.4 * su, 0.18 + 0.32 * avanti)
+    oggetto.position.set(0, 0.12 + (1.4 + rialzo) * su, 0.18 + 0.32 * avanti)
     const pali = oggetto.getObjectByName('pali')!
-    pali.scale.y = 0.3 + 0.7 * su // abbassandolo i pali rientrano, come un ombrello
+    const lunghi = 0.7 + rialzo / LUNGHI_PALI // più in alto, pali più lunghi: le mani restano dove sono
+    pali.scale.y = 0.3 + lunghi * su // abbassandolo i pali rientrano, come un ombrello
+    pali.position.y = rialzo * (0.5 / LUNGHI_PALI - 0.5) // si allungano solo in giù: sopra non spuntano
   }
 }
 
