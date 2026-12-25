@@ -594,7 +594,10 @@ export function mandaKudos(idSessione: string) {
 
 // ---------- Negozio e pesca ----------
 
-export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario'
+export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario' | 'segreto' | 'compleanno'
+
+/** Quello che può uscire dall'acqua e dai pacchetti: i regali di compleanno no. */
+export type Pescabile = Exclude<Rarita, 'compleanno'>
 
 // La stessa forma ha web/src/catalogo.json
 export interface Oggetto {
@@ -602,7 +605,7 @@ export interface Oggetto {
   nome: string
   posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner'
   rarita: Rarita
-  prezzo: number
+  prezzo: number | null // null = non si compra, si trova soltanto
   gratis: boolean
 }
 
@@ -613,20 +616,63 @@ export interface Negozio {
 }
 
 export interface Pesca {
-  probabilita: Record<Rarita | 'monete', number> // per cento
+  probabilita: Pacchetto['probabilita']
   prezzo: number
   gratis_disponibile: boolean
   mancano_alla_garanzia: number // 1 = la prossima è almeno rara di sicuro
 }
 
-export interface Pescata {
+/** Una cosa uscita dall'acqua o da un pacchetto. */
+export interface CosaUscita {
   tipo: 'oggetto' | 'monete'
   rarita: Rarita | null
   oggetto: Oggetto | null
   doppione: boolean
   monete: number // quelle uscite, o rese per il doppione
-  saldo: number // quante se ne hanno adesso
+}
+
+export interface Pescata extends CosaUscita {
+  saldo: number // quante monete si hanno adesso
   mancano_alla_garanzia: number
+}
+
+export type TipoPacchetto = 'piccolo' | 'grande' | 'raro' | 'missione' | 'scelta'
+
+export interface Pacchetto {
+  tipo: TipoPacchetto
+  prezzo: number | null // null = non si compra, si trova soltanto
+  quanti: number
+  si_sceglie: boolean // escono in tre, se ne tiene uno
+  probabilita: Record<Pescabile | 'monete', number> // per cento, per ogni cosa che esce
+  garantito: Rarita | null // almeno una cosa di questa rarità, o migliore
+  probabilita_scelta: number // per cento: quante volte dentro c'è anche un pacchetto "scelta"
+}
+
+/** Tre oggetti tra cui tenerne uno. Resta lì finché non si decide. */
+export interface DaScegliere {
+  id: string
+  oggetti: { oggetto: Oggetto; rarita: Rarita; posseduto: boolean }[]
+}
+
+export interface Missione {
+  ore: number // di studio, in tutto
+  tipo: TipoPacchetto
+  fatta: boolean
+  aperta: boolean
+}
+
+export interface Pacchetti {
+  pacchetti: Pacchetto[]
+  da_scegliere: DaScegliere[]
+  missioni: Missione[]
+  ore: number // studiate finora
+}
+
+export interface Apertura {
+  tipo: TipoPacchetto
+  pescate: CosaUscita[]
+  da_scegliere: DaScegliere | null
+  saldo: number
 }
 
 export function leggiNegozio() {
@@ -643,6 +689,27 @@ export function leggiPesca() {
 
 export function pesca(gratis: boolean) {
   return chiama<Pescata>('POST', '/pesca', { gratis })
+}
+
+export function leggiPacchetti() {
+  return chiama<Pacchetti>('GET', '/pacchetti')
+}
+
+export function compraPacchetto(tipo: TipoPacchetto) {
+  return chiama<Apertura>('POST', '/pacchetti/' + tipo + '/compra')
+}
+
+export function apriMissione(ore: number) {
+  return chiama<Apertura>('POST', '/missioni/' + ore + '/apri')
+}
+
+/** Il regalo di compleanno: uno all'anno, solo quel giorno. */
+export function apriRegalo() {
+  return chiama<{ oggetto: Oggetto }>('POST', '/compleanno')
+}
+
+export function tieniUno(idScelta: string, idOggetto: string) {
+  return chiama<CosaUscita & { saldo: number }>('POST', '/scelte/' + idScelta, { oggetto: idOggetto })
 }
 
 // ---------- Documenti e AI ----------

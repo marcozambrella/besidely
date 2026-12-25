@@ -58,3 +58,85 @@
     radial-gradient(circle at 50% 50%, transparent 5rem, #e2b344 5.1rem 6.2rem, transparent 6.3rem), #1f4d3f;
   border-color: #e2b344;
 }
+
+/* I segreti: i soli poster che si muovono. A tutto schermo hanno la loro scena in Trionfo.tsx */
+.banner_eclissi {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 30%, #fff 0 0.12rem, transparent 0.16rem) 0 0 / 7rem 6rem,
+    radial-gradient(circle at 70% 60%, #ffe9a8 0 0.1rem, transparent 0.14rem) 0 0 / 4.5rem 5rem,
+    #070917;
+  border-color: #17132e;
+}
+.banner_eclissi::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24rem;
+  height: 24rem;
+  margin: -12rem 0 0 -12rem;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #05060d 0 4.4rem, #fff3cf 4.5rem 4.65rem, transparent 4.8rem),
+    repeating-conic-gradient(
+      rgb(255 244 214 / 0.9) 0 2deg,
+      rgb(255 226 160 / 0.12) 9deg,
+      rgb(255 244 214 / 0.5) 17deg,
+      rgb(255 226 160 / 0.08) 31deg
+    );
+  -webkit-mask: radial-gradient(circle, #000 4.7rem, transparent 10rem);
+  mask: radial-gradient(circle, #000 4.7rem, transparent 10rem);
+  animation: gira-poster 60s linear infinite;
+}
+@keyframes gira-poster {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.banner_scarabocchi {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260' fill='none' stroke='%2322418f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg id='a'%3E%3Cpath fill='%23fff3b8' d='M200 40c30 28 36 74 27 120h-54c-9-46-3-92 27-120z'/%3E%3Ccircle cx='200' cy='96' r='14'/%3E%3Cpath d='M173 132l-24 26 3 30 22-18M227 132l24 26-3 30-22-18'/%3E%3Cpath fill='%23ffb43d' stroke='%23c8513f' d='M182 166c-6 26 7 30 4 52 11-9 12-17 14-29 3 14 5 20 15 29-3-22 9-26 3-52'/%3E%3C/g%3E%3Cpath d='M70 60l9 19 21 2-16 14 5 21-19-11-19 11 5-21-16-14 21-2zM310 62c0-22 34-22 34 0s-34 22-34 0M297 71c22 10 49 1 62-18M40 200c24-18 36 18 60 0s36 18 60 0M320 150c-16 0-16 24 0 24h42c18 0 18-26 0-25-3-20-32-22-35-3'/%3E%3C/svg%3E")
+      center / contain no-repeat,
+    linear-gradient(90deg, transparent 3rem, #c8513f 3rem 3.15rem, transparent 3.15rem),
+    repeating-linear-gradient(#fdf8ea 0 1.7rem, #a9c3d3 1.7rem 1.8rem);
+  animation: tremola 0.9s steps(2) infinite;
+}
+/* il disegno a penna che "bolle", come nei cartoni fatti a mano */
+@keyframes tremola {
+  from {
+    background-position:
+      calc(50% + 0.12rem) 50%,
+      0 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(50% - 0.12rem) calc(50% + 0.15rem),
+      0 0,
+      0 0;
+  }
+}
+.banner_balena {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 420'%3E%3Cpath fill='%233b7ba3' d='M20 232C40 130 190 62 380 60c200-2 330 70 440 130 40 22 74 10 100-34 16-28 52-40 66-24 10 14-8 44-34 66 32 6 56 28 48 44-10 18-60 14-96-10-60 60-190 112-380 118C260 358 8 340 20 232Z'/%3E%3Cpath fill='%23a5c9d5' d='M26 262c60 30 190 44 330 30 90-8 170-6 230 6-60 32-150 50-268 52C170 352 50 330 26 262Z'/%3E%3Cpath fill='%232a608a' d='M360 270c60 20 110 66 120 120-60 0-130-40-152-104Z'/%3E%3Ccircle cx='214' cy='214' r='17' fill='%23f7f0dc'/%3E%3Ccircle cx='217' cy='214' r='9' fill='%230b1626'/%3E%3C/svg%3E")
+      50% 55% / 82% no-repeat,
+    repeating-linear-gradient(100deg, rgb(190 240 255 / 0.12) 0 1.6rem, transparent 3rem 6rem),
+    linear-gradient(#1c7f94, #0d4468 35%, #071c3c 85%);
+  animation: nuota 9s ease-in-out infinite alternate;
+}
+@keyframes nuota {
+  from {
+    background-position:
+      12% 62%,
+      0 0,
+      0 0;
+  }
+  to {
+    background-position:
+      88% 44%,
+      3rem 0,
+      0 0;
+  }
+}

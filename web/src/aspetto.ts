@@ -1,6 +1,6 @@
 // Come può essere fatto un avatar: pelle, capelli e colori tra cui scegliere nel profilo.
 // I colori sono gli stessi di modelli3d/crea_modelli.py
-import type { Avatar, Oggetto, Utente } from './api.ts'
+import type { Avatar, CosaUscita, Oggetto, Utente } from './api.ts'
 import catalogo from './catalogo.json'
 
 // Le chiavi finiscono nel profilo salvato sul server: si possono aggiungere, non cambiare
@@ -108,4 +108,9 @@ export function modifichePer(utente: Utente, oggetto: Oggetto, addosso: boolean)
     return { banner: addosso ? oggetto.id : '' }
   }
   return { avatar: indossa(utente.avatar, oggetto.posto, addosso ? oggetto.id : undefined) }
+}
+
+/** La festa di Trionfo.tsx c'è solo la prima volta: un doppione torna in monete, e sembrerebbe una presa in giro. */
+export function meritaFesta(cosa: CosaUscita): boolean {
+  return !cosa.doppione && (cosa.rarita === 'leggendario' || cosa.rarita === 'segreto')
 }

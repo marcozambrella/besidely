@@ -288,10 +288,10 @@ function Negozietto(props: { monete: number; compra: (id: string, prezzo: number
                 <strong>{oggetto.nome}</strong>
                 <button
                   className="bottone sole piccolo"
-                  onClick={() => props.compra(oggetto.id, oggetto.prezzo)}
+                  onClick={() => props.compra(oggetto.id, oggetto.prezzo!)}
                 >
                   <span className="nascosto">Buy {oggetto.nome} for </span>
-                  <span className="monete">{oggetto.prezzo.toLocaleString('en-US')}</span>
+                  <span className="monete">{oggetto.prezzo!.toLocaleString('en-US')}</span>
                 </button>
               </div>
             </li>
