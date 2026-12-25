@@ -108,6 +108,16 @@ export interface Avatar {
   viso?: string
   mano?: string
   schiena?: string
+  occhi?: string
+  colore_occhi?: string
+  naso?: string
+  forma_viso?: string
+  lentiggini?: string // 'si' o niente
+  vestito?: string
+  scarpe?: string
+  colore_scarpe?: string // colore
+  statura?: string
+  corporatura?: string
 }
 
 export type Livello = 'high_school' | 'college'

@@ -16,9 +16,14 @@ export const PELLI: Record<string, { nome: string; colore: string }> = {
 export const CAPELLI: Record<string, string> = {
   corti: 'Short',
   ciuffo: 'Quiff',
+  rasati: 'Fade',
   ricci: 'Curly',
-  lunghi: 'Long',
+  afro: 'Afro',
+  treccine: 'Braids',
   codini: 'Puffs',
+  caschetto: 'Bob',
+  lunghi: 'Long',
+  coda: 'Ponytail',
   raccolti: 'Bun',
   velo: 'Hijab',
 }
@@ -31,6 +36,50 @@ export const COLORI_CAPELLI: Record<string, { nome: string; colore: string }> = 
   biondo: { nome: 'Blond', colore: '#DDAE62' },
   menta: { nome: 'Mint', colore: '#7FB8A4' },
 }
+
+// ---------- La faccia ----------
+
+export const OCCHI: Record<string, string> = {
+  tondi: 'Round',
+  dolci: 'Lashes',
+  mandorla: 'Almond',
+  calmi: 'Relaxed',
+}
+
+export const COLORI_OCCHI: Record<string, { nome: string; colore: string }> = {
+  marroni: { nome: 'Brown', colore: '#8A5A34' },
+  nocciola: { nome: 'Hazel', colore: '#A9803F' },
+  verdi: { nome: 'Green', colore: '#5E9464' },
+  azzurri: { nome: 'Blue', colore: '#5F97BE' },
+  grigi: { nome: 'Gray', colore: '#8C98A3' },
+  scuri: { nome: 'Dark', colore: '#56392B' },
+}
+
+export const NASI: Record<string, string> = { bottone: 'Button', largo: 'Wide', insu: 'Upturned' }
+
+export const FORME_VISO: Record<string, string> = { tondo: 'Round', lungo: 'Long', largo: 'Wide' }
+
+// ---------- Il corpo ----------
+
+export const STATURE: Record<string, { nome: string; alto: number }> = {
+  bassa: { nome: 'Short', alto: 0.93 },
+  media: { nome: 'Medium', alto: 1 },
+  alta: { nome: 'Tall', alto: 1.07 },
+}
+
+export const CORPORATURE: Record<string, string> = { snella: 'Slim', robusta: 'Broad' }
+
+export const VESTITI: Record<string, string> = {
+  felpa: 'Hoodie',
+  maglietta: 'T-shirt',
+  maglione: 'Striped sweater',
+  giacca_college: 'Varsity jacket',
+  camicia_aperta: 'Open shirt',
+  salopette: 'Overalls',
+  cardigan_e_gonna: 'Cardigan and skirt',
+}
+
+export const SCARPE: Record<string, string> = { tela: 'High-tops', corsa: 'Runners', stivaletto: 'Boots' }
 
 // Per felpa, maniche e pantaloni
 export const COLORI_VESTITI: { nome: string; colore: string }[] = [
@@ -85,6 +134,37 @@ export function coloreFelpa(avatar: Avatar): string {
     return avatar.maniche
   }
   return FELPA
+}
+
+/** La voce scelta, se esiste ancora; se no quella di partenza. Gli avatar salvati prima non hanno occhi, naso, scarpe... */
+export function scelto(
+  tavola: Record<string, unknown>,
+  scelta: string | undefined,
+  partenza: string,
+): string {
+  if (scelta !== undefined && tavola[scelta] !== undefined) {
+    return scelta
+  }
+  return partenza
+}
+
+// Il camice vuole le maniche lunghe, l'altra è solo la fascia sul petto: si portano sopra la felpa
+const CON_LA_FELPA = ['camice', 'felpa_con_cappuccio']
+
+export function vestitoDi(avatar: Avatar): string {
+  if (avatar.corpo !== undefined && CON_LA_FELPA.includes(avatar.corpo)) {
+    return 'felpa'
+  }
+  return scelto(VESTITI, avatar.vestito, 'felpa')
+}
+
+/** Lo stesso avatar con un altro vestito: quello che si porta solo sulla felpa va via, se no non cambierebbe niente. */
+export function cambiaVestito(avatar: Avatar, vestito: string): Avatar {
+  const nuovo = { ...avatar, vestito, maglia: coloreFelpa(avatar) }
+  if (vestito !== 'felpa' && vestitoDi(nuovo) === 'felpa') {
+    nuovo.corpo = undefined
+  }
+  return nuovo
 }
 
 /** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */
