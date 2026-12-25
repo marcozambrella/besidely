@@ -460,11 +460,12 @@ def conta_tempo(db: Database, utente: dict, sessione: dict) -> None:
             sessione["id"],
         ),
     )
-    db.esegui(
-        """INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)
-           ON CONFLICT (id_utente, giorno) DO UPDATE SET secondi = excluded.secondi""",
-        (utente["id"], oggi.isoformat(), dopo),
-    )
+    if passati > 0:  # chiudere oggi una sessione di ieri non deve segnare un giorno vuoto nel calendario
+        db.esegui(
+            """INSERT INTO giorni (id_utente, giorno, secondi) VALUES (?, ?, ?)
+               ON CONFLICT (id_utente, giorno) DO UPDATE SET secondi = excluded.secondi""",
+            (utente["id"], oggi.isoformat(), dopo),
+        )
 
     # chi studia a cavallo della mezzanotte può non avere dieci minuti in nessuno dei due giorni:
     # se la sessione ci arriva adesso, vale per oggi
@@ -520,6 +521,20 @@ def togli_tempo(codice_stanza: str, id_utente: str) -> None:
                     (tolti, id_utente, giorno.isoformat()),
                 )
                 da_togliere = da_togliere - tolti
+
+
+def lascia_la_stanza(codice_stanza: str, id_utente: str) -> None:
+    """Chi non è più nella stanza ha finito: la sessione si chiude e si paga, anche se il sito non l'ha detto."""
+    uscita = testo_ora()
+    try:
+        with Database() as db:
+            utente = blocca_utente(db, id_utente)
+            for sessione in sessioni_nella_stanza(db, codice_stanza, id_utente):
+                if sessione["inizio"] <= uscita:  # altrimenti è già rientrato, e questa è quella nuova
+                    conta_tempo(db, utente, sessione)
+                    chiudi_sessione(db, utente, sessione)
+    finally:
+        assenti.discard((codice_stanza, id_utente))  # dopo: `conta_tempo` deve ancora sapere se era assente
 
 
 def studiato_oggi(db: Database, utente: dict) -> bool:
@@ -595,6 +610,7 @@ def inizia_sessione(dati: NuovaSessione, utente: dict = Depends(utente_corrente)
 
         # una sola sessione attiva per persona: quella di prima si chiude e viene pagata
         for vecchia in sessioni_aperte(db, utente["id"]):
+            conta_tempo(db, utente, vecchia)  # con due schede aperte si passano la mano: il tempo in mezzo è studiato
             chiudi_sessione(db, utente, vecchia)
 
         id_sessione = nuovo_id()

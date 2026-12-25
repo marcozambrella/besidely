@@ -361,12 +361,21 @@ interface ProprietaStanza {
   suUscita: (esito: EsitoSessione | null) => void // con le monete guadagnate, se ha studiato
 }
 
+/** Sul telefono si parte chiusi: la stanza riempie lo schermo, e persone e invito sono a un tocco. */
+function pannelloDiPartenza(piccolo: boolean, chiama: string[]): Pannello | null {
+  if (piccolo) {
+    return null
+  }
+  return chiama.length > 0 ? 'chiama' : 'persone'
+}
+
 export default function Stanza(proprieta: ProprietaStanza) {
   const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
   const sessione = useSessione(stanza, idCorso)
   const [palco, setPalco] = useState<Palco>('luogo')
-  const [pannello, setPannello] = useState<Pannello | null>(chiama.length > 0 ? 'chiama' : 'persone')
+  const piccolo = usePiccolo()
+  const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
   const [scopo, setScopo] = useState('') // la cosa sola da fare, nella vista per concentrarsi
   const [problema, setProblema] = useState('')
@@ -376,7 +385,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
-  const piccolo = usePiccolo()
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
   const musica = useMusica(qualcunoParla)
 
@@ -444,9 +452,9 @@ export default function Stanza(proprieta: ProprietaStanza) {
     evento.currentTarget.parentElement!.querySelector('button')!.focus()
   }
 
-  /** Con la tastiera si passa ad altro: il cassetto si chiude, se no coprirebbe quello che si raggiunge. */
-  function lasciaComandi(evento: FocusEvent<HTMLElement>) {
-    if (evento.relatedTarget !== null && !evento.currentTarget.contains(evento.relatedTarget)) {
+  /** Con la tastiera si arriva ad altro: il cassetto si chiude, se no coprirebbe quello che si raggiunge. */
+  function cambiaFuoco(evento: FocusEvent<HTMLElement>) {
+    if (evento.target.closest('.stanza-comandi') === null) {
       setCassetto(null)
     }
   }
@@ -521,6 +529,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
       data-luogo={stato.luogo}
       data-lato={pannello === null ? 'chiuso' : 'aperto'}
       data-video={conVideo ? '' : undefined}
+      onFocus={cambiaFuoco}
     >
       <header className="stanza-testata">
         <div className="insegna">
@@ -539,7 +548,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </button>
       </header>
 
-      <Avvisi {...comune} problema={problema} suChiudi={() => setProblema('')} />
+      <Avvisi {...comune} sessione={sessione} problema={problema} suChiudi={() => setProblema('')} />
 
       <main>
         <section className="stanza-palco" aria-label="View">
@@ -569,7 +578,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </section>
       </main>
 
-      <footer className="stanza-comandi" onBlur={lasciaComandi} onKeyDown={tastoComandi}>
+      <footer className="stanza-comandi" onKeyDown={tastoComandi}>
         <Comandi {...comune} cassetto={cassetto} suCassetto={setCassetto} prova={prova} />
         {cassetto !== null && (
           <div className="cartellino stanza-cassetto">
@@ -613,14 +622,53 @@ function Orologio({ stato, scarto }: { stato: StatoStanza; scarto: number }) {
   )
 }
 
+/** La giornata ha cominciato a valere mentre eravamo qui. Una volta vero resta vero: l'avviso è uno solo. */
+function useGiornataValida({ minuti, minutiOggi }: Sessione): boolean {
+  const [valida, setValida] = useState(false)
+  const arrivataAdesso = minutiOggi !== null && minutiOggi >= MINUTI_GIORNATA
+  // tolti i minuti di questa sessione non bastava: se no valeva già da prima
+  if (!valida && arrivataAdesso && minutiOggi - minuti < MINUTI_GIORNATA) {
+    setValida(true)
+  }
+  return valida
+}
+
+/** L'ultimo oggetto arrivato nella stanza da quando siamo qui. */
+function useOggettoNuovo(stato: StatoStanza): string | null {
+  const [visti, setVisti] = useState<string[] | null>(null)
+  const [nuovo, setNuovo] = useState<string | null>(null)
+  const oggetti = stato.stanza_mese === null ? null : stato.stanza_mese.oggetti
+  if (oggetti !== null && (visti === null || oggetti.join() !== visti.join())) {
+    setVisti(oggetti)
+    // gli stessi di prima più uno: se è entrato qualcuno, invece, la stanza è un'altra e cambiano tutti
+    if (visti !== null && oggetti.slice(0, -1).join() === visti.join()) {
+      setNuovo(oggetti[oggetti.length - 1])
+    }
+  }
+  return nuovo
+}
+
+/** Una bella notizia: dopo un po' se ne va da sola. */
+function Notizia({ testo }: { testo: string }) {
+  const [passata, setPassata] = useState(false)
+  useEffect(() => {
+    const sveglia = setTimeout(() => setPassata(true), DURATA_AVVISO)
+    return () => clearTimeout(sveglia)
+  }, [])
+  return passata ? null : <p className="stanza-avviso">{testo}</p>
+}
+
 interface ProprietaAvvisi extends Comune {
+  sessione: Sessione
   problema: string
   suChiudi: () => void
 }
 
 /** Quello che va saputo subito: richieste da decidere, a chi tocca parlare, rete caduta, errori. */
-function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaAvvisi) {
+function Avvisi({ stanza, stato, io, ioPersona, sessione, problema, suChiudi }: ProprietaAvvisi) {
   const { avviso, schermoDi, chiamata } = stanza
+  const giornataValida = useGiornataValida(sessione)
+  const oggettoNuovo = useOggettoNuovo(stato)
   const [avvisoLetto, setAvvisoLetto] = useState(0)
 
   useEffect(() => {
@@ -648,7 +696,10 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
     <div className="stanza-avvisi">
       <div role="status">
         {stanza.collegamento === 'rientro' && (
-          <p className="stanza-avviso">Connection lost. Getting you back in, your seat is saved.</p>
+          <p className="stanza-avviso">
+            Connection lost. Getting you back in, your seat is saved.
+            {chiamata!.stato === 'accesa' && ' You can keep talking.'}
+          </p>
         )}
         {stato.turno !== null && stato.turno !== io && (
           <p className="stanza-avviso">{nomeDi(stato, stato.turno)} has the floor.</p>
@@ -657,6 +708,10 @@ function Avvisi({ stanza, stato, io, ioPersona, problema, suChiudi }: ProprietaA
           <p className="stanza-avviso">
             You left the call because “Still here?” got no answer. You are still in the room.
           </p>
+        )}
+        {giornataValida && <Notizia testo="Today counts." />}
+        {oggettoNuovo !== null && (
+          <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
       </div>
       {stato.turno === io && (
@@ -1460,6 +1515,7 @@ async function leggiChiChiamare(idGruppo: string | null, io: string): Promise<Da
 function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
   const [amici, setAmici] = useState<DaChiamare[] | null>(null)
   const [chiamati, setChiamati] = useState<string[]>([])
+  const [copiato, setCopiato] = useState(false)
 
   useEffect(() => {
     let attuale = true
@@ -1485,6 +1541,16 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
     setChiamati((attuali) => [...attuali, id])
   }
 
+  /** Una frase intera: chi la riceve in chat può non aver mai sentito Besidely. Come nella pagina degli amici. */
+  async function copiaInvito() {
+    const indirizzo = window.location.origin + '/room/' + stato.codice
+    // niente punto dopo l'indirizzo: alcune chat lo attaccano al collegamento
+    const frase = 'Study with me on Besidely: ' + indirizzo + ' The room code is ' + stato.codice
+    await navigator.clipboard.writeText(frase)
+    setCopiato(true)
+    setTimeout(() => setCopiato(false), 2000)
+  }
+
   function comeVa(id: string): string {
     if (trovaPersona(stato, id) !== null) {
       return 'here'
@@ -1502,12 +1568,8 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
           <p>
             Room code: <strong>{stato.codice}</strong>
           </p>
-          <button
-            type="button"
-            className="bottone chiaro piccolo"
-            onClick={() => prova(() => navigator.clipboard.writeText(stato.codice))}
-          >
-            Copy code
+          <button type="button" className="bottone chiaro piccolo" onClick={() => prova(copiaInvito)}>
+            <span aria-live="polite">{copiato ? 'Copied' : 'Copy invite'}</span>
           </button>
         </div>
       ) : (

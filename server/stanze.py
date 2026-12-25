@@ -587,7 +587,7 @@ def segna_se_vuota(stanza: dict) -> None:
 def togli_persona(stanza: dict, id_utente: str) -> None:
     """Uscita vera: il posto si libera e di quella persona non resta niente."""
     stanza["persone"].pop(id_utente, None)
-    progressi.assenti.discard((stanza["codice"], id_utente))
+    fai_intanto(sistema_tempo(progressi.lascia_la_stanza, stanza["codice"], id_utente))
     stanza["posta"].pop(id_utente, None)
     stanza["foto"].pop(id_utente, None)
     if id_utente in stanza["coda_mani"]:
