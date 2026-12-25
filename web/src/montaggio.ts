@@ -81,7 +81,15 @@ const AGGANCI = {
 }
 
 // Quelli calzati fino alla fronte schiacciano i capelli; un fiocco o una corona ci stanno sopra
-const CALZATI = ['berretto', 'cappellino', 'cilindro', 'cappello_da_laurea', 'cappello_da_mago']
+const CALZATI = [
+  'berretto',
+  'cappellino',
+  'cilindro',
+  'cappello_da_laurea',
+  'cappello_da_mago',
+  'cappello_festa',
+]
+const MANTELLI = ['mantello', 'mantello_festa'] // da seduti si raccolgono: stesso collo e stessa lunghezza
 
 // Il fiocco è appoggiato sui capelli lisci: su quelli più gonfi sale di qualche centimetro, o ci affonda
 const RIALZO_FIOCCO: Record<string, number> = { ciuffo: 0.06, lunghi: 0.055, ricci: 0.05 }
@@ -262,7 +270,7 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
       aggiunta.position.set(0, -0.06, 0.012) // nel palmo
       pezzi.tazza = aggiunta
     }
-    if (accessorio.id === 'mantello') {
+    if (MANTELLI.includes(accessorio.id)) {
       pezzi.mantello = aggiunta
     }
     if (accessorio.id === 'fiocco') {
