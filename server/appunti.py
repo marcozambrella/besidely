@@ -10,9 +10,9 @@ import os
 import random
 import re
 import secrets
-import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Literal
@@ -1189,8 +1189,8 @@ STRISCE = 4
 BORDO_STRISCE = 40
 
 
-# una pagina aperta può occupare 48 MB: tante insieme riempirebbero la memoria del server gratuito
-UNA_PAGINA_ALLA_VOLTA = threading.Lock()
+# una pagina aperta può occupare 48 MB: un thread solo le apre una alla volta, o finirebbe la memoria del server
+APRI_PAGINE = ThreadPoolExecutor(max_workers=1)
 
 
 def taglia_strisce(immagine: str) -> list[str]:
@@ -1198,8 +1198,7 @@ def taglia_strisce(immagine: str) -> list[str]:
 
     Le strisce sono orizzontali perché un taglio verticale spezza le righe.
     """
-    with UNA_PAGINA_ALLA_VOLTA:
-        return apri_e_taglia(immagine)
+    return APRI_PAGINE.submit(apri_e_taglia, immagine).result()
 
 
 def apri_e_taglia(immagine: str) -> list[str]:

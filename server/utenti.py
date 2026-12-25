@@ -4,8 +4,8 @@ import hashlib
 import hmac
 import json
 import secrets
-import threading
 from calendar import isleap
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from zoneinfo import available_timezones
@@ -297,16 +297,15 @@ def controlla_nome_di(utente: dict, nome: str) -> None:
     raise nome_rifiutato()
 
 
-# Ogni password occupa 16 MB mentre si calcola: se quaranta persone entrano insieme si fa una alla volta, altrimenti
-# finirebbe la memoria del server. Con un processore solo non ci si mette di più
-UNA_PASSWORD_ALLA_VOLTA = threading.Lock()
+# Ogni password occupa 16 MB mentre si calcola, e Python li tiene da parte per ogni thread che ne ha fatta una. Un
+# thread solo per tutte: con quaranta persone che entrano insieme finirebbe la memoria del server
+CIFRATORE = ThreadPoolExecutor(max_workers=1)
 
 
 def cifra_password(password: str, sale: str) -> str:
     """scrypt è lento apposta: rende difficile provare tante password."""
-    with UNA_PASSWORD_ALLA_VOLTA:
-        chiave = hashlib.scrypt(password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
-    return sale + "$" + chiave.hex()
+    calcolo = CIFRATORE.submit(hashlib.scrypt, password.encode(), salt=bytes.fromhex(sale), n=2**14, r=8, p=1)
+    return sale + "$" + calcolo.result().hex()
 
 
 def password_giusta(password: str, salvata: str) -> bool:
