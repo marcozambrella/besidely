@@ -169,7 +169,7 @@
 }
 .stanza-fila {
   position: absolute;
-  inset: auto 0 1rem;
+  inset: auto 1rem 1rem;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
