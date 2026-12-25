@@ -998,6 +998,21 @@ def test_solo_host_assegna_ruoli_e_allontana():
     assert cleo.entra(codice)["codice"] == "allontanato"
 
 
+def test_chi_se_ne_va_da_solo_si_saluta_e_chi_e_mandato_via_no():
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("allontana", id_utente=ben.id)
+    assert cleo.ricevuto("uscito") is None
+    with pytest.raises(WebSocketDisconnect):
+        cleo.fa("esci")
+    assert ana.ricevuto("uscito") == {"tipo": "uscito", "id_utente": cleo.id}
+    # chi cade e non torna conta come chi esce
+    cleo.entra(codice)
+    ana.leggi()
+    cleo.cade()
+    passano(stanze.SECONDI_PER_RIENTRARE)
+    assert ana.ricevuto("uscito") == {"tipo": "uscito", "id_utente": cleo.id}
+
+
 def test_chiedere_dare_e_togliere_un_permesso():
     codice, ana, ben, cleo = in_tre()
     cleo.fa("chiedi_permesso", cosa="lavagna")

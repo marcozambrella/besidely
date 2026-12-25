@@ -362,6 +362,7 @@ function numeroNuovo(): number {
 /** Entra nella stanza e resta collegato finché la schermata è aperta. `io` è l'id di chi usa questo sito. */
 export function useStanza(codice: string, io: string) {
   const [collegamento, setCollegamento] = useState<StatoCanale>('collegamento')
+  const [usciti, setUsciti] = useState<string[]>([]) // chi se n'è andato da solo
   const [stato, setStato] = useState<StatoStanza | null>(null)
   const [scarto, setScarto] = useState(0)
   const [tratti, setTratti] = useState<Tratto[]>([])
@@ -406,6 +407,8 @@ export function useStanza(codice: string, io: string) {
 
     function riceviStato(arrivato: StatoStanza) {
       setStato(arrivato)
+      const presenti = arrivato.persone.map((persona) => persona.id)
+      setUsciti((attuali) => attuali.filter((id) => !presenti.includes(id))) // chi è rientrato non è più uscito
       setScarto(Date.parse(arrivato.ora) - Date.now())
       if (chiCondivide(arrivato) === null) {
         // il foglio sopra lo schermo sparisce insieme allo schermo
@@ -473,6 +476,7 @@ export function useStanza(codice: string, io: string) {
       }
     })
     nuovo.ascolta('sessione_finita', () => setFinita(true))
+    nuovo.ascolta('uscito', (messaggio) => setUsciti((attuali) => [...attuali, messaggio.id_utente]))
     nuovo.ascolta('errore', (messaggio) => {
       setAvviso({ numero: numeroNuovo(), codice: messaggio.codice, messaggio: messaggio.messaggio })
     })
@@ -598,6 +602,7 @@ export function useStanza(codice: string, io: string) {
   return {
     collegamento,
     stato,
+    usciti,
     scarto,
     ioPersona,
     schermoDi,

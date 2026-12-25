@@ -1274,6 +1274,7 @@ export interface MessaggiServer {
   mostra: { da: string; cosa: 'foto'; immagine: string } // solo le foto: il resto è in stato.persone
   voce: { livekit: AccessoChiamata }
   sessione_finita: { presenti: string[] } // da qui in poi si può chiamare finisciSessione
+  uscito: { id_utente: string } // se n'è andato da solo. Per chi è stato mandato via non arriva niente
   errore: { codice: string; messaggio: string }
   collegamento: { stato: StatoCanale } // questo non viene dal server: lo manda il Canale quando cambia stato
 }
