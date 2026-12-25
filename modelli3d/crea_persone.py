@@ -634,11 +634,11 @@ def ricciolo(centro, fuori, grande, verso):
 
 def ricci():
     """Una nuvola di riccioli, ognuno arrotolato su sé stesso."""
-    parti = [(fondi([guscio(0.075, davanti=42, tempia=28, orecchio=8, dietro=-32, sfuma=30)], 420), 0.5)]
+    parti = [(fondi([guscio(0.075, davanti=42, tempia=28, orecchio=8, dietro=-32, sfuma=30)], 420), 0.72)]
     for indice in range(50):
         altezza = math.degrees(math.asin(1 - 1.62 * (indice + 0.5) / 50))
         giro = (indice * 137.5) % 360 - 180
-        dal_bordo = altezza - base.altezza_attaccatura(giro, 41, 30, 12, -29)
+        dal_bordo = altezza - base.altezza_attaccatura(giro, 37, 27, 10, -29)
         if dal_bordo < 0:
             continue
         pieno = min(1, dal_bordo / 40)
@@ -692,6 +692,160 @@ def codini():
     return parti
 
 
+def corti():
+    """Corti e in ordine: scalati ai lati, una frangetta di ciocche che va di traverso."""
+    parti = [(fondi([guscio(0.024, davanti=44, tempia=27, orecchio=8, dietro=-36, sfuma=26)], 420), 0.62)]
+    for lato in (1, -1):
+        for fila, (altezza, lungo) in enumerate(((42, 26), (24, 24))):
+            for passo in range(5):
+                giro = lato * (58 + 27 * passo + 12 * fila)
+                tappe = [(giro, altezza + 14, 0.014), (giro + lato * 8, altezza - 2, 0.03),
+                         (giro + lato * 13, altezza - lungo, 0.01)]
+                parti.append((ciocca(tappe, [0.034, 0.058, 0.004], 0.022, 3, 7), varia(len(parti))))
+    # la corona di ciocche dalla cima, e la frangetta
+    for passo in range(9):
+        giro = 62 + 37 * passo
+        tappe = [(giro, 84, 0.034), (giro + 6, 62, 0.046), (giro + 14, 40, 0.02)]
+        parti.append((ciocca(tappe, [0.04, 0.074, 0.004], 0.026, 3, 7), varia(len(parti))))
+    for passo in range(6):
+        giro = 46 - 20 * passo
+        tappe = [(giro + 26, 80, 0.04), (giro + 10, 58, 0.056), (giro - 8, 40 - 3 * (passo % 2), 0.024)]
+        parti.append((ciocca(tappe, [0.04, 0.07, 0.006], 0.028, 4, 8), varia(len(parti))))
+    return parti
+
+
+def tirati(giri, verso):
+    """Ciocche larghe tirate dal bordo dei capelli verso un punto dietro la testa (una coda, una crocchia)."""
+    forme = []
+    fine = punto_testa(verso, 0.024)
+    for giro in giri:
+        altezza = base.altezza_attaccatura(giro, 45, 28, 9, -34) + 3
+        inizio = punto_testa(direzione_da_gradi(giro, altezza), 0.004)
+        in_mezzo = []
+        for quota in (0.35, 0.7):
+            in_mezzo.append(punto_testa(inizio.normalized().lerp(Vector(verso).normalized(), quota), 0.026))
+        largo = 0.05 + 0.012 * abs(math.sin(math.radians(giro)))
+        forme.append(nastro([inizio, *in_mezzo, fine], [0.03, largo, largo * 0.8, 0.02], 0.02, 4))
+    return forme
+
+
+GIRI_TIRATI = (0, 24, -24, 48, -48, 74, -74, 102, -102, 130, -130, 156, -156, 180)
+
+
+def raccolti():
+    """Tirati su in una crocchia tonda e un po' spettinata, con due ciocche sfuggite davanti alle orecchie."""
+    parti = [(fondi([guscio(0.018, davanti=45, tempia=28, orecchio=9, dietro=-34, sfuma=18)], 420), 0.62)]
+    verso = direzione_da_gradi(180, 70)
+    for forma in tirati(GIRI_TIRATI, verso):
+        parti.append((forma, varia(len(parti))))
+    for lato in (1, -1):
+        tappe = [(lato * 68, 36, 0.01), (lato * 73, 10, 0.03), (lato * 66, -14, 0.022)]
+        parti.append((ciocca(tappe, [0.016, 0.022, 0.003], 0.012, 4, 7), 1.0))
+    # la crocchia: una palla, con quattro ciocche che le si arrotolano attorno
+    centro = punto_testa(verso, 0.085)
+    girato = Matrix.Translation(centro) @ Vector(verso).to_track_quat("Z", "Y").to_matrix().to_4x4()
+    parti.append((sposta(ellissoide((0, 0, 0), (0.118, 0.118, 0.092), 16, 10), girato), 0.72))
+    parti.append((sposta(ciambella((0, 0, -0.055), 0.085, 0.085, 0.03, 16, 7), girato), 0.6))
+    for passo in range(4):
+        punti = []
+        for tratto_di_giro in range(5):
+            angolo = math.radians(90 * passo + 42 * tratto_di_giro)
+            alto = -0.05 + 0.034 * tratto_di_giro
+            largo = 0.128 * math.sqrt(max(0.05, 1 - (alto / 0.105) ** 2))
+            punti.append(girato @ Vector((largo * math.cos(angolo), largo * math.sin(angolo), alto)))
+        parti.append((nastro(punti, [0.012, 0.05, 0.056, 0.05, 0.006], 0.022, 3, 7, centro), varia(passo + 30)))
+    return parti
+
+
+def coda():
+    """Una coda alta, legata con un elastico: sale, si apre e ricade ondulata dietro la testa."""
+    parti = [(fondi([guscio(0.018, davanti=45, tempia=28, orecchio=9, dietro=-34, sfuma=18)], 420), 0.62)]
+    verso = direzione_da_gradi(180, 62)
+    for forma in tirati(GIRI_TIRATI, verso):
+        parti.append((forma, varia(len(parti))))
+    nodo = punto_testa(verso, 0.05)
+    girato = Matrix.Translation(nodo) @ Vector(verso).to_track_quat("Z", "Y").to_matrix().to_4x4()
+    parti.append((sposta(ciambella((0, 0, 0), 0.054, 0.054, 0.024, 14, 7), girato), 0.4))
+    for passo in range(8):
+        giro = 2 * math.pi * passo / 8
+        x = math.cos(giro)
+        y = math.sin(giro)
+        punti = [nodo + Vector((0.02 * x, 0, 0)), nodo + Vector((0.075 * x, 0.05 + 0.04 * y, 0.13 + 0.035 * y)),
+                 nodo + Vector((0.125 * x, 0.2 + 0.06 * y, 0.08 + 0.05 * y)), nodo + Vector((0.13 * x, 0.27 + 0.07 * y, -0.12)),
+                 nodo + Vector((0.09 * x + 0.03, 0.24 + 0.06 * y, -0.34)), nodo + Vector((0.03 * x + 0.05, 0.27, -0.52))]
+        parti.append((nastro(punti, [0.02, 0.055, 0.074, 0.074, 0.056, 0.004], 0.04, 3, 8, nodo + Vector((0, 0.14, -0.12))),
+                      varia(passo + 40)))
+    return parti
+
+
+def caschetto():
+    """Un caschetto pieno alla mandibola, con la frangia dritta."""
+    parti = [(fondi([guscio(0.04, davanti=30, tempia=4, orecchio=-24, dietro=-44)], 480), 0.58)]
+    # le ciocche partono dalla cima e girano sotto, verso il mento
+    for passo in range(17):
+        giro = 52 + 256 * passo / 16
+        fondo = -31 - 5 * math.cos(math.radians(giro))
+        tappe = [(giro, 78, 0.03), (giro, 44, 0.055), (giro, 8, 0.066), (giro, fondo + 14, 0.07), (giro, fondo, 0.03)]
+        parti.append((ciocca(tappe, [0.024, 0.07, 0.082, 0.08, 0.03], 0.026, 3, 8), varia(passo)))
+    for passo in range(7):
+        giro = -39 + 13 * passo
+        tappe = [(giro * 0.5, 82, 0.034), (giro * 0.95, 56, 0.056), (giro, 23 - 2 * (passo % 2), 0.034)]
+        parti.append((ciocca(tappe, [0.024, 0.05, 0.03], 0.024, 4, 8), varia(passo + 20)))
+    return parti
+
+
+def treccina(punti, grosso, nodi):
+    """Una treccia: un cordone che si stringe e si allarga a ogni nodo, andando un po' a zig zag."""
+    linea = base.curva_morbida(punti, 8)
+    fianchi = []
+    raggi = []
+    for passo in range(nodi * 2 + 1):
+        posto = passo / (nodi * 2) * (len(linea) - 1)
+        prima = Vector(linea[int(posto)])
+        dopo = Vector(linea[min(int(posto) + 1, len(linea) - 1)])
+        centro = prima.lerp(dopo, posto - int(posto))
+        spostato = centro.cross(Vector((0, 0, 1))).normalized() * grosso * 0.2 * math.sin(passo * math.pi / 2)
+        fianchi.append(centro + spostato)
+        raggi.append(grosso * (1.0 if passo % 2 == 1 else 0.68) * (1 - 0.25 * passo / (nodi * 2)))
+    return tubo(fianchi, raggi, 5, 1)
+
+
+def treccine():
+    """Lunghe treccine con la riga in mezzo, portate dietro le spalle, con una perlina in fondo."""
+    parti = [(fondi([guscio(0.018, davanti=43, tempia=26, orecchio=4, dietro=-38, sfuma=10)], 420), 0.6)]
+    for lato in (1, -1):
+        for passo in range(8):
+            quota = passo / 7
+            giro = lato * (38 + 136 * quota)
+            fianco = punto_testa(direzione_da_gradi(giro, -14), 0.045)
+            dietro = max(fianco.y, 0.15)
+            if passo == 0:
+                dietro = fianco.y            # la prima scende davanti e incornicia il viso
+            fondo = -0.4 - 0.05 * (passo % 2)
+            punti = [tuple(punto_testa(direzione_da_gradi(lato * (10 + 160 * quota), 76 - 10 * math.sin(quota * math.pi)), 0.024)),
+                     tuple(punto_testa(direzione_da_gradi(giro, 42), 0.036)),
+                     tuple(punto_testa(direzione_da_gradi(giro, 6), 0.045)),
+                     (fianco.x * 0.97, (fianco.y + dietro) / 2, -0.2), (fianco.x * 0.84, dietro + 0.02, fondo)]
+            parti.append((treccina(punti, 0.048, 10), varia(passo + 9)))
+    return parti
+
+
+def afro():
+    """Una nuvola tonda: tanti ricci fusi insieme, i solchi li fanno le ombre dipinte."""
+    forme = [guscio(0.1, davanti=41, tempia=26, orecchio=9, dietro=-28, sfuma=26)]
+    for indice in range(130):
+        altezza = math.degrees(math.asin(1 - 1.6 * (indice + 0.5) / 130))
+        giro = (indice * 137.5) % 360 - 180
+        dal_bordo = altezza - base.altezza_attaccatura(giro, 41, 27, 10, -28)
+        if dal_bordo < 0:
+            continue
+        pieno = min(1, dal_bordo / 30)
+        centro = punto_testa(direzione_da_gradi(giro, altezza), 0.03 + 0.088 * pieno)
+        grande = 0.056 + 0.014 * abs(math.sin(indice * 2.3))
+        forme.append(ellissoide(centro, (grande, grande, grande), 12, 8))
+    return [(fondi(forme, 3000, 0.012, 1), 1.0)]
+
+
 def velo():
     """Hijab: la stoffa fa le pieghe attorno al viso, si incrocia sotto il mento e scende su una spalla."""
     sotto = ellissoide((0, 0.01, -0.33), (0.215, 0.225, 0.13), 24, 14)
@@ -716,7 +870,8 @@ def velo():
     return parti
 
 
-CHIOME = {"ciuffo": ciuffo, "lunghi": lunghi, "ricci": ricci, "rasati": rasati, "codini": codini, "velo": velo}
+CHIOME = {"corti": corti, "ciuffo": ciuffo, "ricci": ricci, "afro": afro, "rasati": rasati, "treccine": treccine,
+          "codini": codini, "raccolti": raccolti, "coda": coda, "caschetto": caschetto, "lunghi": lunghi, "velo": velo}
 
 
 def crea_chioma(nome):

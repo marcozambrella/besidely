@@ -16,11 +16,15 @@ export const PELLI: Record<string, { nome: string; colore: string }> = {
 export const CAPELLI: Record<string, string> = {
   corti: 'Short',
   ciuffo: 'Quiff',
-  ricci: 'Curly',
-  lunghi: 'Long',
-  codini: 'Puffs',
-  raccolti: 'Bun',
   rasati: 'Fade',
+  ricci: 'Curly',
+  afro: 'Afro',
+  treccine: 'Braids',
+  codini: 'Puffs',
+  caschetto: 'Bob',
+  lunghi: 'Long',
+  coda: 'Ponytail',
+  raccolti: 'Bun',
   velo: 'Hijab',
 }
 

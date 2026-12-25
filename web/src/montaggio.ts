@@ -44,9 +44,6 @@ function coloreDi(
 
 // ---------- Montaggio ----------
 
-// Le acconciature rifatte con le ciocche; le altre sono ancora quelle di prima
-const CHIOME = ['ciuffo', 'codini', 'lunghi', 'rasati', 'ricci', 'velo']
-
 /** Che vestito ha: sotto il camice ci vogliono le maniche lunghe. */
 function vestitoDi(avatar: Avatar): string {
   if (avatar.corpo === 'camice') {
@@ -61,7 +58,7 @@ export function modelliDi(avatar: Avatar): string[] {
   const indirizzi = [
     indirizzoModello('persona'),
     indirizzoModello('occhi_' + scelto(OCCHI, avatar.occhi, 'tondi')),
-    indirizzoModello((CHIOME.includes(capelli) ? 'chioma_' : 'capelli_') + capelli),
+    indirizzoModello('chioma_' + capelli),
     indirizzoModello('vestito_' + vestitoDi(avatar)),
     indirizzoModello('scarpe_' + scelto(SCARPE, avatar.scarpe, 'tela')),
   ]
