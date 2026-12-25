@@ -406,6 +406,39 @@ def test_citazione_storpiata_si_chiede_di_nuovo(modello):
     assert tentativi_contati() == {"domanda": 1}
 
 
+def test_una_risposta_a_meta_frase_si_chiede_di_nuovo(modello):
+    io = iscrivi("meta@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    frase = "The French Revolution began in 1789 with the storming of the Bastille."
+    a_meta = risposta_ai("It began in 1789. People called it the", (3, frase))
+    modello.risposte = [a_meta, risposta_ai("It began in 1789. People called it the 'Revolution'.", (3, frase))]
+    risposta = chiedi(io, id_documento, "When did it begin?").json()
+    assert risposta["risposta"] == "It began in 1789. People called it the 'Revolution'."
+    assert "stopped in the middle" in modello.richieste[-1]["messages"][-1]["content"]
+    assert tentativi_contati() == {"domanda": 1}
+
+    # se resta a metà anche la seconda volta, la frase rotta non si mostra
+    modello.risposte = [a_meta, a_meta]
+    risposta = chiedi(io, id_documento, "When was the start?").json()
+    assert risposta["risposta"] == "It began in 1789."
+
+    # se di intero non c'è niente è un guasto nostro, e il tentativo non conta
+    niente = risposta_ai("People called it the", (3, frase))
+    modello.risposte = [niente, niente]
+    risposta = chiedi(io, id_documento, "What did they call it?")
+    assert risposta.json()["detail"]["codice"] == "risposta_illeggibile"
+    assert tentativi_contati() == {"domanda": 2}
+
+
+def test_quando_una_frase_e_finita():
+    for intera in ["It is 4.", "He said 'stop.'", "Really?", "(See page 3.)", "细胞膜控制进出。", "It ends…"]:
+        assert appunti.frase_finita(intera)
+    for rotta in ["It is called the", "It is called the '", "First, steam:", "one, two,"]:
+        assert not appunti.frase_finita(rotta)
+    assert appunti.fino_all_ultima_frase("One. Two! And then the") == "One. Two!"
+    assert appunti.fino_all_ultima_frase("And then the") == ""
+
+
 def test_frasi_lontane_cucite_insieme(modello):
     io = iscrivi("cucite@ai.example.com")
     id_documento = carica(io, PAGINE)
