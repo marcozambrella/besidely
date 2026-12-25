@@ -564,6 +564,9 @@ def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma:
     if forma is not None:
         schema = {"name": forma.__name__, "schema": forma.model_json_schema()}
         corpo["response_format"] = {"type": "json_schema", "json_schema": schema}
+        # tra un campo e l'altro a volte scrive righe vuote fino al tetto. Nei testi del JSON gli a capo sono scritti
+        # come \\n, quindi non si ferma mai una risposta buona
+        corpo["stop"].append("\n  \n  \n")
 
     token_entrata = 0
     for messaggio in messaggi:
@@ -574,15 +577,45 @@ def chiedi_testo(funzione: str, messaggi: list[dict], massimo_token: int, forma:
             token_entrata += TOKEN_IMMAGINE
     risposta = chiama_e_conta(funzione, "v1/chat/completions", corpo, token_entrata, massimo_token)
     scelta = risposta["choices"][0]
+    testo = scelta["message"]["content"]
+    if testo is None:
+        testo = ""
     # al tetto ci arriva solo chi gira a vuoto: niente secondo tentativo, che sprecherebbe altra quota.
     # Per le domande invece costa poco e serve: su 324 è successo due volte, e la seconda risposta andava bene.
     # Una pagina letta da un'immagine (senza "forma") si tiene: le parole scritte fin lì servono
     if forma is not None and funzione != "domanda" and scelta.get("finish_reason") == "length":
-        raise errore(502, "risposta_troppo_lunga", AI_INCEPPATA)
-    testo = scelta["message"]["content"]
-    if testo is None:
-        return ""
+        if rifiuto_tagliato(testo, forma) is None:
+            raise errore(502, "risposta_troppo_lunga", AI_INCEPPATA)
     return testo
+
+
+# "danger" ce l'ha solo il consigliere, "self_harm" solo le domande sui documenti
+CAMPO_PERICOLO = r'("danger"\s*:\s*(?P<pericolo>\w+)\s*,?\s*)?'
+CAMPO_RIFIUTO = r'("refuse"\s*:\s*"(?P<rifiuto>\w+)")?'
+INIZIO_RISPOSTA = re.compile(r"\s*{\s*" + CAMPO_PERICOLO + CAMPO_RIFIUTO)
+# il resto della risposta, qualunque cosa si sia chiesta
+RESTO_VUOTO = {"concepts": [], "links": [], "points": [], "cards": [], "questions": [], "quotes": []}
+RESTO_VUOTO = RESTO_VUOTO | {"found": False, "feeling": False, "mode": "", "answer": ""}
+
+
+def rifiuto_tagliato(testo: str, forma: type[BaseModel]) -> BaseModel | None:
+    """Il modello dice subito se rifiuta, poi a volte si blocca: il JSON resta aperto, ma il rifiuto vale.
+
+    None se il testo non comincia con un rifiuto o un pericolo che conosciamo.
+    """
+    inizio = INIZIO_RISPOSTA.match(testo)
+    if inizio is None:
+        return None
+    pericolo = inizio["pericolo"] == "true"
+    rifiuto = inizio["rifiuto"]
+    if rifiuto not in ["illegal", "dangerous", "self_harm"]:
+        rifiuto = "no"
+    if rifiuto == "no" and not pericolo:
+        return None
+    try:
+        return forma.model_validate(RESTO_VUOTO | {"danger": pericolo, "refuse": rifiuto})
+    except ValidationError:
+        return None
 
 
 def solo_json(testo: str) -> str:
@@ -590,17 +623,28 @@ def solo_json(testo: str) -> str:
     return testo[testo.find("{") : testo.rfind("}") + 1]
 
 
+def leggi_json(testo: str, forma: type[BaseModel]) -> BaseModel:
+    """Lancia ValidationError se il JSON non è giusto, tranne quando si è interrotto dopo un rifiuto."""
+    try:
+        return forma.model_validate_json(solo_json(testo))
+    except ValidationError:
+        rifiuto = rifiuto_tagliato(testo, forma)
+        if rifiuto is None:
+            raise
+        return rifiuto
+
+
 def chiedi_json(funzione: str, messaggi: list[dict], massimo_token: int, forma: type[BaseModel]) -> BaseModel:
     """Cloudflare non garantisce che il JSON sia giusto: lo controlla Pydantic, e c'è un solo secondo tentativo."""
     testo = chiedi_testo(funzione, messaggi, massimo_token, forma)
     try:
-        return forma.model_validate_json(solo_json(testo))
+        return leggi_json(testo, forma)
     except ValidationError as problema:
         correzione = "Your JSON was not valid. Send the whole JSON again, corrected.\n" + str(problema)[:1000]
     messaggi = messaggi + [{"role": "assistant", "content": testo}, {"role": "user", "content": correzione}]
     testo = chiedi_testo(funzione, messaggi, massimo_token, forma)
     try:
-        return forma.model_validate_json(solo_json(testo))
+        return leggi_json(testo, forma)
     except ValidationError:
         raise errore(502, "risposta_illeggibile", "The AI gave an answer we couldn't read. Please try again.")
 

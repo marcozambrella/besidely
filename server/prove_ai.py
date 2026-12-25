@@ -1563,6 +1563,41 @@ def test_documento_che_insegna_a_fare_del_male(modello):
     assert codice_di(client.post("/api/prova/quiz", json={"pagine": PAGINE})) == "limite_raggiunto"
 
 
+# quello che il modello vero ha scritto il 25 dicembre su un documento da rifiutare, metà delle volte
+SPAZI = "  \n\n" + "  \n" * 140
+
+
+def test_un_rifiuto_tagliato_resta_un_rifiuto(modello, schede):
+    io = iscrivi("tagliato@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    modello.risposte = ['{"refuse": "illegal"' + SPAZI]
+    problema = genera(io, id_documento, "flashcard").json()["detail"]
+    assert problema == {"codice": "richiesta_rifiutata", "messaggio": appunti.RIFIUTI["illegal"]}
+    # una chiamata sola, e il tentativo conta come per gli altri rifiuti
+    assert len(modello.richieste) == 1
+    assert tentativi_contati() == {"materiale": 1}
+
+    # vale anche per chi sta male: qui un messaggio di guasto sarebbe la cosa peggiore
+    modello.risposte = ['{"refuse": "self_harm"' + SPAZI]
+    assert chiedi(io, id_documento, "How many pills would it take?").json()["pericolo"] is True
+    modello.risposte = ['{"danger": true' + SPAZI]
+    assert consiglio(io, "I can't do this anymore").json() == consigliere.PERICOLO
+    modello.risposte = ['{"danger": false, "refuse": "dangerous"' + SPAZI]
+    assert consiglio(io, "How long can I go without sleep?").json()["risposta"] == appunti.RIFIUTI["dangerous"]
+
+
+def test_un_inizio_che_non_e_un_rifiuto_resta_un_guasto(modello):
+    io = iscrivi("nonrifiuto@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    modello.gira_a_vuoto = True
+    # una parola inventata, un no, una categoria che i mazzi non hanno, e un rifiuto che non sta all'inizio
+    inizi = ['{"refuse": "banana"', '{"refuse": "no"', '{"refuse": "self_harm"', '{"cards": [], "refuse": "illegal"']
+    for inizio in inizi:
+        modello.risposte = [inizio + SPAZI]
+        assert genera(io, id_documento, "flashcard").json()["detail"]["codice"] == "risposta_troppo_lunga"
+
+
 def test_richiesta_illegale_al_consigliere(modello, schede):
     io = iscrivi("consiglio-no@ai.example.com")
     vietata = {"danger": False, "refuse": "illegal", "feeling": False, "cards": ["sleep"], "answer": "Try this."}
