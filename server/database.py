@@ -127,12 +127,40 @@ def adesso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# Le tabelle si creano solo se mancano: una colonna aggiunta dopo la prima messa online va scritta anche qui, così
+# all'avvio arriva pure nei database già pieni. "NOT NULL" vuole un DEFAULT, che è il valore per le righe di prima.
+# Mai togliere o rinominare una colonna: sparirebbero i dati di chi è già iscritto.
+COLONNE_NUOVE = [
+    # tabella, colonna, tipo
+    ("sessioni", "secondi_certi", "INTEGER NOT NULL DEFAULT 0"),
+    ("sessioni", "monete_certe", "INTEGER NOT NULL DEFAULT 0"),
+    ("sessioni", "extra_certe", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
+def colonne_di(db: Database, tabella: str) -> list[str]:
+    """I nomi delle colonne nel database di adesso. Nessuno se la tabella non c'è."""
+    if INDIRIZZO:
+        sql = """SELECT column_name AS nome FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = ?"""
+    else:
+        sql = "SELECT name AS nome FROM pragma_table_info(?)"
+    nomi = []
+    for riga in db.leggi_tutti(sql, (tabella,)):
+        nomi.append(riga["nome"])
+    return nomi
+
+
 def crea_tabelle(moduli: list) -> None:
-    """Ogni modulo elenca le sue tabelle in TABELLE: qui si creano se mancano."""
+    """Ogni modulo elenca le sue tabelle in TABELLE: qui si creano se mancano, con le loro colonne nuove."""
     with Database() as db:
         for modulo in moduli:
             for sql in modulo.TABELLE:
                 db.esegui(sql)
+        for tabella, colonna, tipo in COLONNE_NUOVE:
+            gia_presenti = colonne_di(db, tabella)
+            if len(gia_presenti) > 0 and colonna not in gia_presenti:
+                db.esegui(f"ALTER TABLE {tabella} ADD COLUMN {colonna} {tipo}")
 
 
 def leggi_file_del_sito(nome_file: str) -> list | dict:

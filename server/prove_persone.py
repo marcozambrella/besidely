@@ -6,7 +6,9 @@ Per lanciarle: uv run pytest prove_persone.py
 import base64
 import json
 import os
+import queue
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ogni giro di prove parte da un database vuoto, mai da quello vero.
@@ -29,13 +32,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import aule  # noqa: E402
+import database  # noqa: E402
 import foto  # noqa: E402
 import limiti  # noqa: E402
 import negozio  # noqa: E402
 import progressi  # noqa: E402
 import utenti  # noqa: E402
-from app import app  # noqa: E402
-from database import INDIRIZZO, Database, connessioni_libere  # noqa: E402
+from app import CON_TABELLE, app  # noqa: E402
+from database import INDIRIZZO, Database, colonne_di, connessioni_libere, crea_tabelle  # noqa: E402
 from database import prendi_connessione, restituisci_connessione  # noqa: E402
 from nomi import nome_adatto  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
@@ -3980,6 +3984,77 @@ def test_su_render_dice_quale_variabile_manca():
     assert "Manca SEGRETO_INDIRIZZI" in accendi_come_su_render(variabili)
     variabili["SEGRETO_INDIRIZZI"] = "segreto-di-prova"
     assert "Manca INDIRIZZO_SITO" in accendi_come_su_render(variabili)
+
+
+@pytest.fixture
+def database_vecchio(monkeypatch):
+    """Un database già online da tempo: durante questa prova il server usa solo quello."""
+    if INDIRIZZO:
+        with Database() as db:
+            db.esegui("DROP SCHEMA IF EXISTS vecchio CASCADE")
+            db.esegui("CREATE SCHEMA vecchio")
+        monkeypatch.setattr(database, "INDIRIZZO", INDIRIZZO + "&options=-csearch_path%3Dvecchio")
+        monkeypatch.setattr(database, "connessioni_libere", queue.LifoQueue(10))
+    else:
+        monkeypatch.setattr(database, "FILE_LOCALE", tempfile.mkdtemp() + "/vecchio.db")
+
+    file_schema = Path(__file__).parent / "schema_vecchio.sql"
+    with Database() as db:
+        for comando in file_schema.read_text(encoding="utf-8").split(";"):
+            if comando.strip() != "":
+                db.esegui(comando)
+
+
+def test_chi_era_gia_iscritto_non_perde_niente(database_vecchio, orologio):
+    with Database() as db:
+        db.esegui(
+            """INSERT INTO utenti (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico,
+                                   monete, creato)
+               VALUES ('ada', 'ada@example.com', ?, 'Ada', '2009-01-15', 'high_school', 'junior',
+                       'America/New_York', 'ADA-1', 120, '2026-01-01T00:00:00+00:00')""",
+            (utenti.cifra_password("una-password-lunga", "00ff"),),
+        )
+        db.esegui(
+            """INSERT INTO sessioni (id, id_utente, modalita, minuti_previsti, codice_stanza, inizio, ultimo_battito,
+                                     secondi)
+               VALUES ('di-prima', 'ada', 'flow', 25, 'OTTER-1000', ?, ?, 600)""",
+            (progressi.testo_ora(), progressi.testo_ora()),
+        )
+
+    crea_tabelle(CON_TABELLE)
+    crea_tabelle(CON_TABELLE)  # il secondo avvio non trova più niente da aggiungere
+
+    accesso = client.post("/api/accedi", json={"email": "ada@example.com", "password": "una-password-lunga"}).json()
+    ada = {"Authorization": "Bearer " + accesso["token"]}
+    assert accesso["utente"]["monete"] == 120
+    batti(orologio, ada, "di-prima", 5)
+    progressi.conferma_tempo("OTTER-1000", "ada")
+    batti(orologio, ada, "di-prima", 3)
+    progressi.togli_tempo("OTTER-1000", "ada")  # si torna ai minuti dell'ultima risposta
+    assert client.post("/api/sessioni/di-prima/fine", json={}, headers=ada).json()["minuti"] == 15
+    # anche una sessione nuova funziona
+    assert studia(orologio, ada, 10)["minuti"] == 10
+
+
+def test_ogni_colonna_nuova_arriva_anche_sui_database_vecchi(database_vecchio, monkeypatch):
+    """Se è rossa, c'è una colonna nuova in una tabella che manca in COLONNE_NUOVE, in database.py."""
+    crea_tabelle(CON_TABELLE)
+    aggiornate = colonne_di_tutte()
+    monkeypatch.undo()  # si torna al database delle altre prove, nato con le tabelle di adesso
+    for tabella, colonne in colonne_di_tutte().items():
+        for colonna in colonne:
+            assert colonna in aggiornate[tabella], tabella
+
+
+def colonne_di_tutte() -> dict[str, list[str]]:
+    trovate = {}
+    with Database() as db:
+        for modulo in CON_TABELLE:
+            for sql in modulo.TABELLE:
+                tabella = re.search(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
+                if tabella is not None:
+                    trovate[tabella[1]] = colonne_di(db, tabella[1])
+    return trovate
 
 
 @pytest.mark.skipif(INDIRIZZO == "", reason="solo su PostgreSQL")
