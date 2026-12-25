@@ -5,9 +5,66 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Besidely</title>
+    <link rel="preload" href="/font/Caprasimo-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/font/ZenMaruGothic-700.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      /* Il cartello delle attese a tutta pagina: si vede subito, prima che arrivi il resto del sito.
+         Lo usa anche `Attesa` in Pezzi.tsx: stesse misure, così passando da questo a quello niente si muove.
+         I colori sono suoi e non quelli del tema, che prima dell'accesso non si conosce. */
+      .risveglio {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        align-content: start;
+        justify-content: center;
+        overflow: auto;
+        padding: 30vh 1rem 1rem;
+        background: linear-gradient(#5a4b8c, #c07a86 62%, #f0b27a); /* il cielo del palazzo */
+      }
+      .palazzo ~ .risveglio {
+        background: none; /* dietro c'è già lui */
+      }
+      .risveglio > div {
+        box-sizing: border-box;
+        width: min(24rem, calc(100vw - 2rem));
+        padding: 1.4rem 1.6rem 1.6rem;
+        border-radius: 1.2rem;
+        text-align: center;
+        color: #fff8e7;
+        background: #1d2b33;
+        box-shadow: 0 0.35rem 0 #0d161b;
+      }
+      .risveglio h1 {
+        margin: 0 0 0.5rem;
+        font: 400 2.6rem/1.15 var(--titoli, Caprasimo, Georgia, serif);
+      }
+      .risveglio p {
+        min-height: 4.5rem; /* tre righe: il cartello resta alto uguale anche con la frase lunga */
+        margin: 0;
+        font: 700 1rem/1.5 var(--testi, 'Zen Maru', system-ui, sans-serif);
+      }
+    </style>
+    <script>
+      // se il sito non si scarica "Opening…" non è più vero
+      function nonArriva(evento) {
+        const frase = document.getElementById('apre')
+        if (evento.target.tagName === 'SCRIPT' && frase !== null) {
+          frase.textContent = "This page didn't load. Check your connection and refresh it."
+        }
+      }
+      window.addEventListener('error', nonArriva, true)
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="risveglio">
+        <div>
+          <h1>Besidely</h1>
+          <p id="apre" role="status">Opening…</p>
+          <noscript>Besidely needs JavaScript. Turn it on in your browser and refresh this page.</noscript>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
