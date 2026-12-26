@@ -31,8 +31,8 @@ def in_testa(forma):
 
 
 def testa():
-    spicchi = 16
-    anelli = 10
+    spicchi = 14
+    anelli = 8
     vertici = [tuple(punto_testa((0, 0, 1)))]
     for anello in range(1, anelli):
         altezza = 90 - 180 * anello / anelli
@@ -44,7 +44,7 @@ def testa():
         orecchio = ellissoide((lato * 0.35, 0.01, -0.03), (0.045, 0.045, 0.06), 6, 4)
         pezzi.append(colora(in_testa(orecchio), BIANCO))
         posto = punto_testa(direzione_da_gradi(lato * 22, -6), -0.004)
-        occhio = ellissoide(posto, (0.026, 0.012, 0.03), 6, 4)
+        occhio = ellissoide(posto, (0.026, 0.012, 0.03), 5, 3)
         pezzi.append(colora(in_testa(occhio), OCCHI))
     return pezzi
 
@@ -101,12 +101,12 @@ POLSO = Vector((0, -0.035, -0.27))
 
 
 def manica():
-    return [colora(tubo([(0, 0, 0.01), GOMITO], [0.082, 0.084], 8, 1), BIANCO)]
+    return [colora(tubo([(0, 0, 0.01), GOMITO], [0.082, 0.084], 7, 1), BIANCO)]
 
 
 def mano():
-    pezzi = [colora(tubo([GOMITO, POLSO], [0.055, 0.05], 7, 1), BIANCO)]
-    pezzi.append(colora(ellissoide(POLSO + Vector((0, -0.012, -0.05)), (0.058, 0.066, 0.072), 8, 5), BIANCO))
+    pezzi = [colora(tubo([GOMITO, POLSO], [0.055, 0.05], 5, 1), BIANCO)]
+    pezzi.append(colora(ellissoide(POLSO + Vector((0, -0.012, -0.05)), (0.058, 0.066, 0.072), 7, 4), BIANCO))
     return pezzi
 
 
@@ -115,15 +115,15 @@ def telefono():
 
 
 def coscia():
-    return [colora(tubo([(0, 0, 0.02), (0, 0, -0.19)], [0.108, 0.098], 9, 1), BIANCO)]
+    return [colora(tubo([(0, 0, 0.02), (0, 0, -0.19)], [0.108, 0.098], 7, 1), BIANCO)]
 
 
 def stinco():
-    return [colora(tubo([(0, 0, 0.02), (0, 0, -0.13)], [0.097, 0.092], 9, 1), BIANCO)]
+    return [colora(tubo([(0, 0, 0.02), (0, 0, -0.13)], [0.097, 0.092], 7, 1), BIANCO)]
 
 
 def scarpa():
-    return [colora(ellissoide((0, -0.045, -0.148), (0.095, 0.145, 0.072), 10, 6), BIANCO)]
+    return [colora(ellissoide((0, -0.045, -0.148), (0.095, 0.145, 0.072), 8, 5), BIANCO)]
 
 
 PEZZI = {"testa": testa, "corti": corti, "lunghi": lunghi, "raccolti": raccolti, "ricci": ricci, "velo": velo,

@@ -1,62 +1,5 @@
-// La gente che si vede da lontano nei luoghi all'aperto: dove sta, cosa fa e com'è vestita. La disegna Folla.tsx.
-//
-// Metri, come nel file del luogo: davanti è +z, quindi lo sfondo ha la z negativa. Più sono lontani più sono piccoli:
-// anche i monumenti sono in scala ridotta. Mai più vicini di sette metri: chi studia resta il protagonista.
-
-export type Posa = 'guarda' | 'parla' | 'indica' | 'foto' | 'festeggia' | 'seduto' | 'cammina'
-
-export type Comparsa = {
-  posa: Posa
-  dove: [number, number] // x e z
-  verso: number // in gradi: 0 guarda chi studia, 180 il monumento
-  alto: number // 1 = come i nostri personaggi
-  su?: number // l'altezza del gradino, da terra
-  fino?: [number, number] // chi cammina va fin qui, si ferma e torna
-}
-
-// I primi sono quelli che si vedono anche sul telefono (vedi SUL_TELEFONO): i più in mezzo.
-// "cielo" è il colore verso cui tutti sfumano un po', come le cose lontane.
-export const FOLLE: Record<string, { cielo: string; gente: Comparsa[] }> = {
-  colosseo: {
-    cielo: '#F2B79A',
-    gente: [
-      { posa: 'foto', dove: [-3.25, -12], verso: 170, alto: 0.82 },
-      { posa: 'festeggia', dove: [-2.75, -15.3], verso: 0, alto: 0.78 },
-      { posa: 'guarda', dove: [-2.05, -15.4], verso: -10, alto: 0.72 },
-      { posa: 'guarda', dove: [-0.12, -14.4], verso: 184, alto: 0.8 },
-      { posa: 'indica', dove: [0.52, -14.5], verso: 176, alto: 0.74 },
-      { posa: 'cammina', dove: [-8.5, -16.9], fino: [4.4, -16.9], verso: 90, alto: 0.74 },
-      { posa: 'guarda', dove: [-1.35, -18.4], verso: 180, alto: 0.7 },
-      { posa: 'guarda', dove: [-0.95, -18.4], verso: 170, alto: 0.46 },
-      { posa: 'foto', dove: [2.1, -18.5], verso: 185, alto: 0.7 },
-      { posa: 'guarda', dove: [2.9, -17.6], verso: 190, alto: 0.72 },
-      { posa: 'parla', dove: [-7.3, -12.8], verso: 80, alto: 0.84 },
-      { posa: 'parla', dove: [-6.55, -13.0], verso: -75, alto: 0.78 },
-      { posa: 'foto', dove: [8.9, -12.6], verso: 165, alto: 0.82 },
-      { posa: 'guarda', dove: [9.6, -13.2], verso: 170, alto: 0.76 },
-      { posa: 'cammina', dove: [7.0, -16.2], fino: [14, -17.5], verso: 90, alto: 0.74 },
-      { posa: 'guarda', dove: [-6.2, -18.0], verso: 165, alto: 0.7 },
-      { posa: 'cammina', dove: [-9.5, -19.4], fino: [-14.5, -21], verso: -90, alto: 0.68 },
-      { posa: 'guarda', dove: [12.2, -23], verso: 160, alto: 0.64 },
-      { posa: 'indica', dove: [12.9, -23.2], verso: 175, alto: 0.66 },
-      { posa: 'foto', dove: [16.6, -22.5], verso: 200, alto: 0.66 },
-      { posa: 'parla', dove: [-15.6, -24], verso: 60, alto: 0.64 },
-      { posa: 'parla', dove: [-14.9, -24.2], verso: -90, alto: 0.6 },
-      { posa: 'cammina', dove: [4.6, -20], fino: [-7.5, -19.4], verso: -90, alto: 0.68 },
-      { posa: 'guarda', dove: [-5.85, -19.2], verso: 172, alto: 0.68 },
-      { posa: 'indica', dove: [-5.3, -19.3], verso: 180, alto: 0.7 },
-      { posa: 'parla', dove: [1.05, -19.4], verso: 60, alto: 0.66 },
-      { posa: 'parla', dove: [1.6, -19.3], verso: -80, alto: 0.68 },
-      { posa: 'guarda', dove: [3.35, -19.6], verso: 186, alto: 0.66 },
-      { posa: 'guarda', dove: [-6.5, -15.6], verso: 175, alto: 0.78 },
-      { posa: 'foto', dove: [-5.9, -15.2], verso: 182, alto: 0.72 },
-      { posa: 'guarda', dove: [10.8, -18.6], verso: 165, alto: 0.7 },
-      { posa: 'guarda', dove: [11.3, -18.5], verso: 180, alto: 0.44 },
-    ],
-  },
-}
-
-export const SUL_TELEFONO = 12 // quante comparse, delle prime
+// La gente sullo sfondo dei luoghi all'aperto: com'è vestita ognuna, e come sta in ogni momento. Dove sta è in folle.ts.
+import type { Comparsa } from './folle.ts'
 
 // ---------- Com'è fatta ognuna ----------
 
@@ -102,7 +45,7 @@ export function aspettoDi(numero: number): Aspetto {
     sotto: SOTTO[(numero * 2) % SOTTO.length],
     scarpe: numero % 2 === 0 ? '#E8DDCB' : '#6B5A50',
     zaino: numero % 3 === 0 ? ZAINI[(numero / 3) % ZAINI.length] : null,
-    gonna: conVelo || acconciatura === 'lunghi' || acconciatura === 'raccolti',
+    gonna: (conVelo || acconciatura === 'lunghi' || acconciatura === 'raccolti') && numero % 4 !== 1,
     cappello: acconciatura === 'corti' && numero % 4 === 0,
   }
 }
@@ -112,6 +55,7 @@ export function aspettoDi(numero: number): Aspetto {
 export type Figura = {
   x: number
   z: number
+  su: number
   verso: number // in gradi
   braccia: [number, number] // sinistro e destro, quanto si alzano in avanti
   largo: [number, number] // quanto si allargano
@@ -147,6 +91,9 @@ function cammina(comparsa: Comparsa, figura: Figura, ora: number) {
   const quota = andata ? fatta : 1 - fatta
   figura.x = x1 + (x2 - x1) * quota
   figura.z = z1 + (z2 - z1) * quota
+  if (comparsa.suFino !== undefined) {
+    figura.su += (comparsa.suFino - figura.su) * quota
+  }
 
   const avanti = (Math.atan2(x2 - x1, z2 - z1) * 180) / Math.PI
   const verso = andata ? avanti : avanti - 180
@@ -163,12 +110,13 @@ function cammina(comparsa: Comparsa, figura: Figura, ora: number) {
 
 /** Com'è messa una comparsa all'istante "ora", in secondi. */
 export function figuraDi(comparsa: Comparsa, numero: number, ora: number): Figura {
-  const tempo = ora + numero * 3.7 // ognuna è a un punto diverso del suo giro
+  const tempo = ora + (comparsa.fase ?? numero * 3.7) // ognuna è a un punto diverso del suo giro
   const sguardo = Math.sin(tempo * 0.35) * Math.sin(tempo * 0.13 + numero)
   const figura: Figura = {
     x: comparsa.dove[0],
     z: comparsa.dove[1],
-    verso: comparsa.verso,
+    su: comparsa.su ?? 0,
+    verso: comparsa.verso ?? 0,
     braccia: [3 * sguardo, -3 * sguardo],
     largo: [9, 9],
     cosce: [0, 0],
@@ -194,10 +142,16 @@ export function figuraDi(comparsa: Comparsa, numero: number, ora: number): Figur
     figura.braccia[1] = 55 * gesto(tempo, 6, 0.5) + 6 * Math.sin(tempo * 2)
     figura.testa = [6 * sguardo, 3 * Math.sin(tempo * 1.4)]
   } else if (comparsa.posa === 'seduto') {
-    figura.braccia = [38, 38]
+    const chiacchiera = numero % 3 === 0 ? 30 * gesto(tempo, 9, 0.4) : 0
+    figura.braccia = [38, 38 + chiacchiera]
     figura.largo = [-6, -6]
     figura.cosce = [82, 82]
     figura.ginocchia = [78, 78]
+  } else if (comparsa.posa === 'prato') {
+    figura.braccia = [-38, -38] // le mani appoggiate dietro
+    figura.largo = [16, 16]
+    figura.cosce = [88, 84]
+    figura.ginocchia = [6, 14]
   } else if (comparsa.posa === 'cammina') {
     cammina(comparsa, figura, tempo)
   }

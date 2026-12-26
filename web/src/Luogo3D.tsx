@@ -24,6 +24,7 @@ import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
+import { Folla } from './Folla.tsx'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
 import { davantiA, occupato, trovaStrada } from './percorsi.ts'
@@ -904,6 +905,7 @@ export function Luogo3D(props: Proprieta) {
   return (
     <>
       <primitive object={scena} dispose={null} />
+      <Folla quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} />
       <LuciDelLuogo scena={scena} />
       <Superficie nodo={trova(scena, 'lavagna')} immagine={props.lavagna} />
