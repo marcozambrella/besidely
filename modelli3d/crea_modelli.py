@@ -1209,6 +1209,14 @@ def siedi(oggetto, dove_va):
     aggiungi_chiave(oggetto, "seduta", posti)
 
 
+def mantello_da_seduti(x, y, z):
+    """Seduti, il mantello cade dritto lungo la schiena: largo com'è in piedi passerebbe attraverso lo schienale."""
+    schiena = 0.25
+    if y > schiena:
+        y = schiena + (y - schiena) * 0.4
+    return x, y, z
+
+
 def orlo_da_seduti(x, y, z):
     """Sedendosi, l'orlo davanti si alza e si appoggia sulle cosce: se resta dov'è, le gambe lo tagliano."""
     davanti = piano_piano(-y, 0.0, 0.13)
@@ -2860,6 +2868,8 @@ def esporta_tutto(cartella):
         oggetto = crea_oggetto(nome, ACCESSORI[nome]())
         if nome == "camice":
             siedi(oggetto, camice_da_seduti)
+        elif nome == "mantello":
+            siedi(oggetto, mantello_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
     svuota_scena()
     crea_oggetto("occhiali", occhiali_tondi())

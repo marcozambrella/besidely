@@ -14,8 +14,8 @@ import sys
 import crea_modelli    # per primo: apre Blender, e mathutils arriva insieme a lui
 from mathutils import Matrix, Vector
 
-from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, orlo_da_seduti,
-                          palla_di_ricci, punto_torace, scatola_morbida, siedi, sposta, stella, svuota_scena, tornio, tubo)
+from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, mantello_da_seduti,
+                          orlo_da_seduti, palla_di_ricci, punto_torace, scatola_morbida, siedi, sposta, stella, svuota_scena, tornio, tubo)
 from crea_oggetti import (ARANCIO, AZZURRO, CREMA, GIALLO, MENTA, ROSA, ROSSO, VIOLA, colora, gira, in_un_materiale,
                           materiali, porta)
 
@@ -355,6 +355,8 @@ def esporta_regali(cartella):
         oggetto = in_un_materiale(nome, REGALI[nome]())
         if nome == "fascia_festa":
             siedi(oggetto, orlo_da_seduti)
+        elif nome == "mantello_festa":
+            siedi(oggetto, mantello_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
 
 
