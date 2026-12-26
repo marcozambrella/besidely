@@ -117,15 +117,40 @@ export async function elencaLibri(idUtente: string): Promise<Libro[]> {
 
 export async function leggiFile(id: string): Promise<Blob> {
   const archivio = await apriArchivio()
-  const file: Blob | undefined = await aspetta(archivio.transaction('file').objectStore('file').get(id))
+  const file: Blob | ArrayBuffer | undefined = await aspetta(
+    archivio.transaction('file').objectStore('file').get(id),
+  )
   archivio.close()
   if (file === undefined) {
     throw new ErroreLibro('This PDF is no longer in this browser. Add the file again.')
   }
-  return file
+  return new Blob([file], { type: 'application/pdf' })
 }
 
-export async function salvaLibro(libro: Libro, file?: Blob) {
+// In una finestra privata Safari tiene i byte ma non i file, e dopo averne rifiutato uno il suo archivio resta
+// bloccato: si prova prima con un file finto, in un archivio a parte
+async function tieneIFile(): Promise<boolean> {
+  const nome = 'besidely-prova-' + Date.now()
+  const richiesta = indexedDB.open(nome)
+  richiesta.onupgradeneeded = () => richiesta.result.createObjectStore('file')
+  const archivio = await aspetta(richiesta)
+  try {
+    await aspetta(
+      archivio
+        .transaction('file', 'readwrite')
+        .objectStore('file')
+        .put(new Blob(['prova']), 1),
+    )
+    return true
+  } catch {
+    return false
+  } finally {
+    archivio.close()
+    indexedDB.deleteDatabase(nome)
+  }
+}
+
+export async function salvaLibro(libro: Libro, file?: Blob | ArrayBuffer) {
   const archivio = await apriArchivio()
   const operazione = archivio.transaction(['libri', 'file'], 'readwrite')
   operazione.objectStore('libri').put(libro)
@@ -322,7 +347,8 @@ export async function aggiungiLibro(
   }
   // senza, il browser può cancellare i libri quando lo spazio è poco
   navigator.storage?.persist?.()
-  await salvaLibro(libro, file)
+  const daTenere = (await tieneIFile()) ? file : await file.arrayBuffer()
+  await salvaLibro(libro, daTenere)
   return libro
 }
 
