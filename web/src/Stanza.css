@@ -781,6 +781,28 @@
   }
 }
 
+/* a sessione partita, sul telefono, il tempo e i suoi pulsanti accanto alle viste non ci stanno: vanno al posto del
+   nome. Una fase lunga, come "Reading and Writing, Module 1, 1 of 4", si taglia: la riga in più coprirebbe la lavagna */
+@media (max-width: 34rem) and (min-height: 34.01rem) {
+  .stanza-testata:has(.stanza-orologio strong:not(:empty)) .insegna {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .stanza-testata .stanza-tempo:has(.stanza-orologio strong:not(:empty)) {
+    order: 0;
+    flex: 1 0 calc(100% - 4rem);
+  }
+  .stanza-orologio {
+    min-width: 0;
+  }
+  .stanza-orologio span {
+    display: block;
+    overflow: hidden;
+    line-height: 1.4; /* più bassa taglia la coda delle "g" */
+    text-overflow: ellipsis;
+  }
+}
+
 /* il telefono girato, o la pagina molto ingrandita: tutto più basso, e il pannello di fianco */
 @media (max-height: 34rem) {
   .stanza {
