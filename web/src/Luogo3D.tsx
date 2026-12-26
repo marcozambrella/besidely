@@ -462,6 +462,8 @@ interface ProprietaPersona {
 function Persona({ persona, meta, posto, da, ostacoli, fasce, cammini, suArrivo }: ProprietaPersona) {
   const fermo = useCalma()
   const gruppo = useRef<Group>(null)
+  // insieme alla partenza, non al primo fotogramma: se tarda, `da` può essere già cambiata e si resta invisibili
+  const [giaQui] = useState(da === null)
   const [partenza] = useState(da ?? meta)
   const [seduto, setSeduto] = useState(partenza.seduta !== null)
   const cammino = useRef<Cammino>(null)
@@ -478,7 +480,7 @@ function Persona({ persona, meta, posto, da, ostacoli, fasce, cammini, suArrivo 
         aspetta: 0,
         alzata: 0,
         base: new Vector3(),
-        partito: da === null,
+        partito: giaQui,
       }
       vaiSubito(cammino.current, partenza)
     }
