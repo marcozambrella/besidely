@@ -235,6 +235,21 @@ export interface Faccia {
 
 export const FACCIA_FERMA: Faccia = { apertura: 1, sopracciglia: [0, 0, 0], grande: 1 }
 
+/**
+ * Gli occhi girano intorno al centro della testa, ma la testa non è una palla: di lato e in basso la faccia
+ * sporge di più, e gli occhi ci finivano dentro per metà. Quindi, girando, vengono anche un po' avanti.
+ */
+function posaSguardo(pezzi: Pezzi, sguardo: Figura['sguardo']) {
+  const [lato, alto] = sguardo
+  const inBasso = Math.max(0, -alto)
+  let quantoAlto = 7
+  if (alto < 0) {
+    quantoAlto = 5
+  }
+  pezzi.sguardo.rotation.set(gradi(alto * -quantoAlto), gradi(lato * 7), 0)
+  pezzi.sguardo.position.z = Math.abs(lato) * 0.008 + inBasso * 0.01
+}
+
 /** `voce` va da 0 a 1 e vince sull'espressione: se parla, la bocca segue la voce. */
 function posaFaccia(
   pezzi: Pezzi,
@@ -251,11 +266,16 @@ function posaFaccia(
     faccia.sopracciglia[i] = MathUtils.lerp(faccia.sopracciglia[i], viso.sopracciglia[i], quota)
   }
 
-  pezzi.occhi.visible = viso.occhi === 'aperti'
-  pezzi.occhi_chiusi.visible = viso.occhi === 'chiusi'
-  pezzi.occhi_felici.visible = viso.occhi === 'felici'
-  pezzi.occhi.scale.y = battito ? 0.1 : faccia.apertura
-  pezzi.sguardo.rotation.set(gradi(figura.sguardo[1] * -7), gradi(figura.sguardo[0] * 9), 0)
+  // le ciglia che battono sono occhi chiusi veri: gli occhi aperti schiacciati lasciavano una fessura bianca
+  let occhi = viso.occhi
+  if (battito && occhi === 'aperti') {
+    occhi = 'chiusi'
+  }
+  pezzi.occhi.visible = occhi === 'aperti'
+  pezzi.occhi_chiusi.visible = occhi === 'chiusi'
+  pezzi.occhi_felici.visible = occhi === 'felici'
+  pezzi.occhi.scale.y = faccia.apertura
+  posaSguardo(pezzi, figura.sguardo)
 
   const [altaSx, altaDx, piega] = faccia.sopracciglia
   const salgono = voce * 0.014
