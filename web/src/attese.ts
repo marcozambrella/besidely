@@ -690,7 +690,7 @@ export const ATTESE = {
         busto: [0, -12, 0],
         testa: [0, 16, 0],
         gamba_sx: [0, -3, 1],
-        gamba_dx: [10, 20, 1],
+        gamba_dx: [10, 13, 1],
         mano_sx: [0.31, 0.15, 0.05],
       },
       { a: 2.2, testa: [4, 16, 16], sguardo: [0.6, 0] },
@@ -699,7 +699,7 @@ export const ATTESE = {
         corpo: [-0.08, 0, 0],
         busto: [0, 12, 0],
         testa: [0, -16, 0],
-        gamba_sx: [10, 20, 1],
+        gamba_sx: [10, 13, 1],
         gamba_dx: [0, -3, 1],
         mano_dx: [0.3, 0.13, 0.05],
         sguardo: [0, 0],
@@ -959,8 +959,8 @@ export const PARLATE: Record<string, Animazione> = {
 // ---------- Tra un'attesa e l'altra ----------
 
 const BRACCIA_CONSERTE = {
-  mano_sx: [-0.09, 0.26, 0.31],
-  mano_dx: [-0.07, 0.34, 0.33],
+  mano_sx: [-0.05, 0.21, 0.31], // una sopra l'altra: alla stessa altezza i polsi si fondevano
+  mano_dx: [-0.05, 0.36, 0.34],
 } satisfies Partial<Figura>
 const MANI_IN_GREMBO = { mano_sx: [0.06, 0.18, 0.36], mano_dx: [0.06, 0.22, 0.38] } satisfies Partial<Figura>
 const MANI_AI_FIANCHI = { mano_sx: [0.3, 0.13, 0.05], mano_dx: [0.3, 0.13, 0.05] } satisfies Partial<Figura>
