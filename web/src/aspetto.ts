@@ -46,13 +46,15 @@ export const OCCHI: Record<string, string> = {
   calmi: 'Relaxed',
 }
 
-export const COLORI_OCCHI: Record<string, { nome: string; colore: string }> = {
-  marroni: { nome: 'Brown', colore: '#8A5A34' },
-  nocciola: { nome: 'Hazel', colore: '#A9803F' },
-  verdi: { nome: 'Green', colore: '#5E9464' },
-  azzurri: { nome: 'Blue', colore: '#5F97BE' },
-  grigi: { nome: 'Gray', colore: '#8C98A3' },
-  scuri: { nome: 'Dark', colore: '#56392B' },
+// `colore` è il campione da scegliere nel profilo, `occhio` la stessa tinta più scura e opaca, com'è nel seme dell'occhio:
+// i marroni quasi neri, o su una pelle dello stesso tono sparirebbero; gli altri abbastanza vivi da distinguersi
+export const COLORI_OCCHI: Record<string, { nome: string; colore: string; occhio: string }> = {
+  marroni: { nome: 'Brown', colore: '#8A5A34', occhio: '#2B1608' },
+  nocciola: { nome: 'Hazel', colore: '#A9803F', occhio: '#43310D' },
+  verdi: { nome: 'Green', colore: '#5E9464', occhio: '#27532F' },
+  azzurri: { nome: 'Blue', colore: '#5F97BE', occhio: '#295A7A' },
+  grigi: { nome: 'Gray', colore: '#8C98A3', occhio: '#58636D' },
+  scuri: { nome: 'Dark', colore: '#56392B', occhio: '#160B07' },
 }
 
 export const NASI: Record<string, string> = { bottone: 'Button', largo: 'Wide', insu: 'Upturned' }

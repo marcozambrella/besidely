@@ -97,7 +97,7 @@ function filoDiLuce(materiale: MeshStandardMaterial, quanto: number) {
   materiale.customProgramCacheKey = () => 'filo di luce ' + quanto
 }
 
-const SENZA_FILO = ['occhi', 'iride', 'bianco_occhi', 'luce_occhi']
+const SENZA_FILO = ['occhi', 'iride']
 // L'ombra di queste cose è già dentro quella della persona: disegnarla due volte costa e non si vede
 const SENZA_OMBRA = [
   ...SENZA_FILO,
@@ -204,6 +204,17 @@ function vesti(pezzi: Pezzi, vestito: Object3D, robusto: boolean) {
   }
 }
 
+/** Nel seme dell'occhio il colore scelto va più scuro, così resta opaco come il viso. */
+function coloreDegliOcchi(scelta: string | undefined): string {
+  if (scelta !== undefined && scelta.startsWith('#')) {
+    return '#' + new Color(scelta).multiplyScalar(0.3).getHexString()
+  }
+  if (scelta !== undefined && COLORI_OCCHI[scelta] !== undefined) {
+    return COLORI_OCCHI[scelta].occhio
+  }
+  return COLORI_OCCHI.scuri.occhio
+}
+
 /** I colori di questa persona, per nome del materiale. */
 function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
   let capelli = coloreDi(COLORI_CAPELLI, avatar.colore_capelli, COLORI_CAPELLI.castano.colore)
@@ -224,7 +235,7 @@ function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
     maniche,
     pantaloni: coloreDi({}, avatar.pantaloni, PANTALONI),
     scarpe: coloreDi({}, avatar.colore_scarpe, SCARPE_ROSSE),
-    iride: coloreDi(COLORI_OCCHI, avatar.colore_occhi, COLORI_OCCHI.scuri.colore),
+    iride: coloreDegliOcchi(avatar.colore_occhi),
     lentiggini: '#' + new Color(pelle).lerp(new Color('#8A4B2C'), 0.35).getHexString(),
     sopracciglia:
       avatar.capelli === 'velo' ? '#3A2620' : '#' + new Color(capelli).multiplyScalar(0.8).getHexString(),
