@@ -1,6 +1,6 @@
 // La gente sullo sfondo dei luoghi all'aperto. Un manichino smontato (modelli3d/crea_folla.py) ripetuto tante volte:
 // la scheda grafica disegna tutte le teste insieme, poi tutte le maglie... Dove stanno è in folle.ts, cosa fanno in comparse.ts.
-import { Suspense, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import {
@@ -12,7 +12,7 @@ import {
   MeshLambertMaterial,
   Object3D,
 } from 'three'
-import type { Mesh } from 'three'
+import type { Material, Mesh } from 'three'
 import { aspettoDi, figuraDi } from './comparse.ts'
 import type { Aspetto, Figura } from './comparse.ts'
 import { FOLLE } from './folle.ts'
@@ -187,6 +187,16 @@ function creaOmbre(quante: number): InstancedMesh {
   return ombre
 }
 
+/** Cambiando luogo questa gente non serve più: via dalla scheda grafica. Le forme restano, sono le stesse per tutti. */
+function libera(maglie: InstancedMesh[], ombre: InstancedMesh) {
+  for (const maglia of [ombre, ...maglie]) {
+    maglia.dispose()
+    const materiale = maglia.material as Material
+    materiale.dispose()
+  }
+  ombre.geometry.dispose()
+}
+
 // ---------- La folla ----------
 
 function Comparse({ comparse, cielo }: { comparse: Comparsa[]; cielo: string }) {
@@ -195,6 +205,7 @@ function Comparse({ comparse, cielo }: { comparse: Comparsa[]; cielo: string }) 
   const manichino = useRef<Manichino | null>(null)
   const { maglie, persone } = useMemo(() => monta(modello.scene, comparse, cielo), [modello, comparse, cielo])
   const ombre = useMemo(() => creaOmbre(comparse.length), [comparse])
+  useEffect(() => () => libera(maglie, ombre), [maglie, ombre])
 
   useFrame((stato) => {
     const ora = fermo ? 0 : stato.clock.elapsedTime

@@ -92,6 +92,16 @@ function preparaLuogo(scena: Object3D): Object3D {
   return scena
 }
 
+/** Le forme di un luogo lasciato: le immagini il browser le butta da solo, queste no. */
+function libera(scena: Object3D) {
+  scena.traverse((nodo) => {
+    const maglia = nodo as Mesh
+    if (maglia.isMesh) {
+      maglia.geometry.dispose()
+    }
+  })
+}
+
 // ---------- I pezzi della scena ----------
 
 /** Mette qualcosa nel punto e nella direzione di un nodo del file. */
@@ -749,7 +759,7 @@ function Scritte({ presenti, vuoti, cammini, scritte, libero }: ProprietaScritte
 // ---------- Il luogo ----------
 
 // resta in memoria: andando alla lavagna e tornando non si riscarica. Ce n'è sempre uno solo
-let ultimo: string | null = null
+let ultimo: { indirizzo: string; scena: Object3D } | null = null
 let ultimaStanza: string | null = null // la prima volta io entro a piedi, tornando dalla lavagna sono già seduto
 
 interface Proprieta {
@@ -777,11 +787,12 @@ export function Luogo3D(props: Proprieta) {
   const [giaQui] = useState(oggetti) // entrando non saltano fuori tutti: solo quelli che arrivano dopo
 
   useEffect(() => {
-    if (ultimo !== null && ultimo !== indirizzo) {
-      useGLTF.clear(ultimo)
+    if (ultimo !== null && ultimo.indirizzo !== indirizzo) {
+      useGLTF.clear(ultimo.indirizzo)
+      libera(ultimo.scena)
     }
-    ultimo = indirizzo
-  }, [indirizzo])
+    ultimo = { indirizzo, scena }
+  }, [indirizzo, scena])
 
   const ostacoli = useMemo(() => ostacoliDi(scena), [scena])
   const cammini = useRef(new Map<string, Cammino>())
