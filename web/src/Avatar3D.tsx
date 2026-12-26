@@ -634,7 +634,9 @@ export function Avatar3D(props: ProprietaAvatar) {
 
     if (pezzi.tazza !== undefined) {
       pezzi.tazza.quaternion.copy(dritto(pezzi, 'sx')) // il braccio si muove, la tazza no: il caffè non cade
-      pezzi.tazza.visible = !inMano && !props.posa // per tenere un cartello servono due mani
+      const { cose } = ricorda.figura
+      const legge = cose.includes('libro') || cose.includes('quaderno')
+      pezzi.tazza.visible = !inMano && !props.posa && !legge // per un cartello o un libro servono due mani
     }
     if (inMano && tenuto.current !== null) {
       sistemaOggetto(tenuto.current, inMano, da, MathUtils.smoothstep(ricorda.su, 0, 1), props.rialzo ?? 0)

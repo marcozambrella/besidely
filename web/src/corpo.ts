@@ -186,6 +186,7 @@ function accorcia([avanti, infuori, lunga]: Tre, quanto: number): Tre {
 
 // metri, dal centro della seduta: sulle poltrone le gambe sono più corte del cuscino, e i piedi ci finivano dentro
 const VERSO_IL_BORDO = 0.08
+const SUL_CUSCINO = 0.31 // fin qui si siede su un cuscino per terra, senza schienale: si resta in mezzo
 const SPAZIO_PER_LO_ZAINO = 0.14 // chi ha qualcosa sulla schiena si siede ancora più avanti, se no buca lo schienale
 
 /** Quanto si piegano i vestiti da seduti: sui cuscini bassi le ginocchia sono più su, e l'orlo ci sale sopra. */
@@ -371,7 +372,7 @@ export function posaPersona(
   let avanti = 0
   if (pezzi.corpo.userData.carico) {
     avanti = SPAZIO_PER_LO_ZAINO
-  } else if (seduta > SEDUTA_ALTA) {
+  } else if (seduta > SUL_CUSCINO) {
     avanti = VERSO_IL_BORDO
   }
   pezzi.corpo.position.set(
