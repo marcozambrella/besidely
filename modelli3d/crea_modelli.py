@@ -700,8 +700,12 @@ def sotto_il_cappello(vertice):
     punto = Vector(vertice)
     # il bordo del cappello è più alto davanti e più basso dietro
     bordo = 0.075 - 0.2 * punto.y
-    quanto = min(1, max(0, (punto.z - bordo + 0.03) / 0.05))
-    schiacciato = punto_testa(punto, min(0.014, punto.length - punto_testa(punto).length))
+    # comincia un ricciolo più sotto, o buca il bordo; di lato no, o dal velo spunta la punta dell'orecchio
+    sotto = 0.06 - 0.04 * piano_piano(abs(punto.x), 0.26, 0.34)
+    quanto = min(1, max(0, (punto.z - bordo + sotto) / 0.05))
+    # sulla fronte la frangia sparisce sotto la pelle: ne spuntavano solo dei pezzetti dalla tesa
+    resta = 0.014 - 0.03 * piano_piano(-punto.y, 0.24, 0.3)
+    schiacciato = punto_testa(punto, min(resta, punto.length - punto_testa(punto).length))
     return punto.lerp(schiacciato, quanto)
 
 
@@ -732,6 +736,24 @@ def giro_cappello(raggio, fuori):
         altezza = altezza_attaccatura(giro, 26, 22, 13, -6) + 3
         punti.append(tuple(punto_testa(direzione_da_gradi(giro, altezza), fuori)))
     return tubo(punti, [raggio] * 25, 10, 1)
+
+
+def fascia_del_cappello(cappello, posto, sotto, sopra, fuori, spessa):
+    """Un nastro che segue la stoffa giro per giro: di lato la testa la spinge in fuori, e un anello tondo ci spariva."""
+    dritto = sposta(cappello, posto.inverted())
+    albero = BVHTree.FromPolygons(dritto[0], dritto[1])
+    righe = []
+    for passo in range(4):
+        z = sotto + (sopra - sotto) * passo / 3
+        riga = []
+        for colonna in range(41):
+            giro = 2 * math.pi * colonna / 40
+            verso = Vector((math.cos(giro), math.sin(giro), 0))
+            trovato, _, _, _ = albero.ray_cast(verso * 0.9 + Vector((0, 0, z)), -verso)
+            raggio = math.hypot(trovato.x, trovato.y) + fuori
+            riga.append((raggio * verso.x, raggio * verso.y, z))
+        righe.append(riga)
+    return sposta(foglio(righe, spessa), posto)
 
 
 def berretto():
@@ -768,10 +790,8 @@ def cappello_da_mago():
     for x, y, z in cono[0]:
         piatti.append((x, y, max(z, 0.0)))
     cono = (piatti, cono[1])
-    pezzi = [(fondi([sposta(tesa, inclinato), sposta(cono, inclinato), calotta(0.05)], 1300, lisciate=4), stoffa)]
-    nastro = ciambella((0, 0, 0.07), 0.352, 0.352, 0.018, 32, 8, alto=2.0)
-    pezzi.append((sposta(nastro, inclinato), fascia))
-    return pezzi
+    cappello = fondi([sposta(tesa, inclinato), sposta(cono, inclinato), calotta(0.05)], 1300, lisciate=4)
+    return [(cappello, stoffa), (fascia_del_cappello(cappello, inclinato, 0.05, 0.11, 0.004, 0.018), fascia)]
 
 
 def cappellino():
@@ -791,7 +811,7 @@ def cappellino():
         righe.append(riga)
     pezzi.append((foglio(righe, 0.024), tela))
     pezzi.append((ellissoide((0, 0.01, 0.452), (0.03, 0.03, 0.016), 12, 8), chiara))
-    posto = punto_testa(direzione_da_gradi(0, 50), 0.093)
+    posto = punto_testa(direzione_da_gradi(0, 50), 0.068)
     girata = Matrix.Translation(posto) @ Matrix.Rotation(math.radians(-38), 4, "X")
     pezzi.append((sposta(stella(0.075, 0.022), girata), chiara))
     return pezzi
@@ -805,10 +825,8 @@ def cilindro():
                   32, 2, 2.0)
     canna = tornio([(0, 0.42), (0.25, 0.42), (0.318, 0.405), (0.322, 0.37), (0.304, 0.22), (0.325, 0.05), (0.33, 0.0),
                     (0, 0.0)], 32, 2, 2.0)
-    pezzi = [(fondi([sposta(tesa, inclinato), sposta(canna, inclinato), calotta(0.05)], 1300, lisciate=3), stoffa)]
-    nastro = tornio([(0, 0.165), (0.32, 0.165), (0.337, 0.155), (0.365, 0.062), (0.355, 0.05), (0, 0.05)], 32, 1, 2.0)
-    pezzi.append((sposta(nastro, inclinato), fascia))
-    return pezzi
+    cappello = fondi([sposta(tesa, inclinato), sposta(canna, inclinato), calotta(0.05)], 1300, lisciate=3)
+    return [(cappello, stoffa), (fascia_del_cappello(cappello, inclinato, 0.055, 0.16, 0.004, 0.018), fascia)]
 
 
 def fiocco():
@@ -1189,6 +1207,15 @@ def siedi(oggetto, dove_va):
     for vertice in oggetto.data.vertices:
         posti.append(dove_va(vertice.co.x, vertice.co.y, vertice.co.z))
     aggiungi_chiave(oggetto, "seduta", posti)
+
+
+def orlo_da_seduti(x, y, z):
+    """Sedendosi, l'orlo davanti si alza e si appoggia sulle cosce: se resta dov'è, le gambe lo tagliano."""
+    davanti = piano_piano(-y, 0.0, 0.13)
+    fianco = 0.105                                      # dal centro a ogni gamba
+    dalla_coscia = min(1, abs(abs(x) - fianco) / fianco)
+    quanto = 0.108 - 0.035 * dalla_coscia ** 2          # tra una coscia e l'altra la stoffa scende un po'
+    return x, y, z + davanti * quanto * min(1, max(0, (0.3 - z) / 0.29))
 
 
 def fascia_torace(sopra, sotto, fuori):

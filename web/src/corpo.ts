@@ -31,10 +31,11 @@ function inclina(pezzo: Object3D, angoli: Tre) {
 
 // ---------- Le braccia ----------
 
-/** Quante volte la pancia è più larga e più profonda di quella di una persona snella. */
+/** Quante volte la pancia è più larga e più profonda di quella di una persona snella, e che cosa ha sotto. */
 interface Pancia {
   largo: number
   profondo: number
+  svasato: number // metri dal centro, di fianco, di una gonna o di un camice con la mano accanto; 0 se non c'è
 }
 
 /** Quanto sta dentro (meno di 1) o fuori (più di 1) da una forma tonda un po' squadrata. */
@@ -87,6 +88,12 @@ function tieniFuori(mano: Vector3, testa: Object3D, pancia: Pancia, inPiu = 0) {
       mano.x = mano.x / Math.max(0.1, dallaPancia)
       mano.z = mano.z / Math.max(0.1, dallaPancia)
     }
+  } else if (pancia.svasato > 0 && mano.y <= -0.05) {
+    const dallaStoffa = Math.hypot(mano.x / pancia.svasato, mano.z / (pancia.svasato * 0.87))
+    if (dallaStoffa < 1) {
+      mano.x = mano.x / Math.max(0.1, dallaStoffa)
+      mano.z = mano.z / Math.max(0.1, dallaStoffa)
+    }
   }
 }
 
@@ -117,6 +124,11 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre, sch
   const allaMano = (mano.userData.riposo as Vector3).clone().add(PALMO) // dal gomito al centro della mano
 
   const meta = new Vector3(dove[0] * parte, dove[1], dove[2])
+  if (pezzi.corpo.userData.carico && dove[2] < -0.02 && dove[1] < 0.44) {
+    // con uno zaino o un mantello le mani non vanno dietro la schiena: si fermano sui fianchi
+    meta.x = Math.max(dove[0], 0.32) * parte
+    meta.z = -0.02
+  }
   const vicinoAllaTesta = MathUtils.smoothstep(dove[1], 0.44, 0.56)
   const misura = MathUtils.lerp(1, 1 / pezzi.corpo.userData.alto, vicinoAllaTesta) // la testa è grande uguale per tutti
   const collo = pezzi.testa.userData.altezza
@@ -333,7 +345,15 @@ export function posaPersona(
 ) {
   // il bacino: se una gamba va in avanti si abbassa quanto basta perché il piede tocchi terra
   const { alto: statura, modo_gambe } = pezzi.corpo.userData
-  const scende = figura.corpo[1]
+  let scende = figura.corpo[1]
+  if (pezzi.gonna !== undefined) {
+    // con la gonna ci si piega poco: le ginocchia la bucavano e l'orlo finiva nel pavimento
+    if (scende < 0) {
+      scende *= MathUtils.lerp(0.2, 1, figura.seduto)
+    }
+    // chinandosi la gonna segue un po' il busto, se no dietro resta aperta
+    pezzi.gonna.rotation.x = gradi(figura.busto[0] * 0.35 * (1 - figura.seduto))
+  }
   const angolo = Math.min(Math.abs(figura.gamba_sx[0]), Math.abs(figura.gamba_dx[0]))
   const suiPiedi = (GAMBA * Math.cos(gradi(angolo)) - GAMBA) * (1 - figura.seduto)
   const sullaSedia = figura.seduto * (seduta - SEDUTA_NORMALE * statura)

@@ -14,8 +14,8 @@ import sys
 import crea_modelli    # per primo: apre Blender, e mathutils arriva insieme a lui
 from mathutils import Matrix, Vector
 
-from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, palla_di_ricci,
-                          punto_torace, scatola_morbida, sposta, stella, svuota_scena, tornio, tubo)
+from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, orlo_da_seduti,
+                          palla_di_ricci, punto_torace, scatola_morbida, siedi, sposta, stella, svuota_scena, tornio, tubo)
 from crea_oggetti import (ARANCIO, AZZURRO, CREMA, GIALLO, MENTA, ROSA, ROSSO, VIOLA, colora, gira, in_un_materiale,
                           materiali, porta)
 
@@ -174,7 +174,7 @@ def farfallone():
             bollo = ellissoide((lato * x, -0.036, z), (0.015, 0.009, 0.015), 10, 6)
             pezzi.append(colora(sposta(bollo, dietro), GIALLO))
     pezzi.append(colora(scatola_morbida((0, -0.012, 0), (0.034, 0.04, 0.042), 0.75, 2), GIALLO))
-    return nella_misura(pezzi, Matrix.Translation((0, -0.262, 0.405)) @ Matrix.Rotation(math.radians(-8), 4, "X"))
+    return nella_misura(pezzi, Matrix.Translation((0, -0.268, 0.375)) @ Matrix.Rotation(math.radians(-8), 4, "X"))
 
 
 def sul_torace(giro, altezza, fuori):
@@ -352,7 +352,9 @@ def esporta_regali(cartella):
     for nome in REGALI:
         svuota_scena()
         materiali.clear()
-        in_un_materiale(nome, REGALI[nome]())
+        oggetto = in_un_materiale(nome, REGALI[nome]())
+        if nome == "fascia_festa":
+            siedi(oggetto, orlo_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
 
 

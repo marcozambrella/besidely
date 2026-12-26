@@ -17,7 +17,7 @@ from mathutils.bvhtree import BVHTree
 
 import crea_modelli as base
 from crea_modelli import (PROFILO_TORACE, ALTEZZA_COLLO, CENTRO_TESTA, ALTEZZA_OCCHI, aggiungi_chiave, ciambella,
-                          direzione_da_gradi, ellissoide, siedi, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
+                          direzione_da_gradi, ellissoide, orlo_da_seduti, siedi, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
                           sposta, stella, sulla_faccia, tornio, tubo)
 
 
@@ -869,14 +869,6 @@ def girocollo(colore, grosso=0.03, alto=0.482):
 
 def orlo(colore, z=0.012, grosso=0.03):
     return ciambella((0, 0, z), 0.206, 0.17, grosso, 26, 7, alto=1.2), colore
-
-
-def orlo_da_seduti(x, y, z):
-    """Sedendosi, l'orlo davanti si alza e si appoggia sulle cosce: se resta dov'è, le gambe lo tagliano."""
-    davanti = base.piano_piano(-y, 0.0, 0.13)
-    dalla_coscia = min(1, abs(abs(x) - FIANCO) / FIANCO)
-    quanto = 0.108 - 0.035 * dalla_coscia ** 2          # tra una coscia e l'altra la stoffa scende un po'
-    return x, y, z + davanti * quanto * min(1, max(0, (0.3 - z) / 0.29))
 
 
 def tratto(lungo, inizio, fine, grosso_inizio, grosso_fine, colore):
