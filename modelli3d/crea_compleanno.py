@@ -14,8 +14,8 @@ import sys
 import crea_modelli    # per primo: apre Blender, e mathutils arriva insieme a lui
 from mathutils import Matrix, Vector
 
-from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, palla_di_ricci,
-                          punto_torace, scatola_morbida, sposta, stella, svuota_scena, tornio, tubo)
+from crea_modelli import (ciambella, ellissoide, esporta, foglio, fondi, fotografa_accessorio, mantello_da_seduti,
+                          orlo_da_seduti, palla_di_ricci, punto_torace, scatola_morbida, siedi, sposta, stella, svuota_scena, tornio, tubo)
 from crea_oggetti import (ARANCIO, AZZURRO, CREMA, GIALLO, MENTA, ROSA, ROSSO, VIOLA, colora, gira, in_un_materiale,
                           materiali, porta)
 
@@ -174,7 +174,7 @@ def farfallone():
             bollo = ellissoide((lato * x, -0.036, z), (0.015, 0.009, 0.015), 10, 6)
             pezzi.append(colora(sposta(bollo, dietro), GIALLO))
     pezzi.append(colora(scatola_morbida((0, -0.012, 0), (0.034, 0.04, 0.042), 0.75, 2), GIALLO))
-    return nella_misura(pezzi, Matrix.Translation((0, -0.262, 0.405)) @ Matrix.Rotation(math.radians(-8), 4, "X"))
+    return nella_misura(pezzi, Matrix.Translation((0, -0.268, 0.375)) @ Matrix.Rotation(math.radians(-8), 4, "X"))
 
 
 def sul_torace(giro, altezza, fuori):
@@ -273,13 +273,13 @@ def mantello_festa():
 
 def palloncini_festa():
     """Un pacco regalo portato come uno zaino, e cinque palloncini che lo tirano su."""
-    pezzi = [colora(scatola_morbida((0, 0.3, 0.19), (0.135, 0.095, 0.125), 0.12, 1), ROSA)]
-    pezzi.append(colora(scatola_morbida((0, 0.3, 0.3), (0.146, 0.106, 0.028), 0.12, 1), LAMPONE))
-    pezzi.append(colora(scatola_morbida((0, 0.3, 0.197), (0.026, 0.111, 0.136), 0.12, 1), GIALLO))
+    pezzi = [colora(scatola_morbida((0, 0.27, 0.19), (0.135, 0.095, 0.125), 0.12, 1), ROSA)]
+    pezzi.append(colora(scatola_morbida((0, 0.27, 0.3), (0.146, 0.106, 0.028), 0.12, 1), LAMPONE))
+    pezzi.append(colora(scatola_morbida((0, 0.27, 0.197), (0.026, 0.111, 0.136), 0.12, 1), GIALLO))
     for lato in (1, -1):
         cappio = tubo([(0, 0, 0), (lato * 0.045, 0, 0.026), (lato * 0.085, 0, 0.03)], [0.014, 0.028, 0.03], 10, 2)
-        pezzi.append(colora(porta(sposta(cappio, Matrix.Scale(0.6, 4, (0, 1, 0))), 0, 0.3, 0.335), GIALLO))
-        bretella = [(lato * 0.1, 0.23, 0.31), (lato * 0.135, 0.17, 0.45), (lato * 0.15, 0.06, 0.515),
+        pezzi.append(colora(porta(sposta(cappio, Matrix.Scale(0.6, 4, (0, 1, 0))), 0, 0.27, 0.335), GIALLO))
+        bretella = [(lato * 0.1, 0.2, 0.31), (lato * 0.135, 0.17, 0.45), (lato * 0.15, 0.06, 0.515),
                     (lato * 0.15, -0.09, 0.47)]
         for giro, z in ((46, 0.36), (50, 0.27), (62, 0.18), (90, 0.12), (130, 0.09)):
             punto, _ = sul_torace(lato * giro, z, 0.024)
@@ -290,7 +290,7 @@ def palloncini_festa():
     for x, y, z, colore in palle:
         pezzi.append(colora(ellissoide((x, y, z), (0.125, 0.125, 0.148), 16, 11), colore))
         pezzi.append(colora(ellissoide((x, y, z - 0.152), (0.022, 0.022, 0.016), 7, 4), colore))
-        filo = [(x, y, z - 0.16), (x * 0.62, y * 0.96, z * 0.62), (0, 0.3, 0.34)]
+        filo = [(x, y, z - 0.16), (x * 0.62, y * 0.96, z * 0.62), (0, 0.27, 0.34)]
         pezzi.append(colora(tubo(filo, [0.006] * 3, 5, 3), CREMA))
     return pezzi
 
@@ -352,7 +352,11 @@ def esporta_regali(cartella):
     for nome in REGALI:
         svuota_scena()
         materiali.clear()
-        in_un_materiale(nome, REGALI[nome]())
+        oggetto = in_un_materiale(nome, REGALI[nome]())
+        if nome == "fascia_festa":
+            siedi(oggetto, orlo_da_seduti)
+        elif nome == "mantello_festa":
+            siedi(oggetto, mantello_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
 
 

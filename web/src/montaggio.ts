@@ -1,6 +1,6 @@
 // Come si costruisce una persona: quali file servono, di che colore sono e a che osso si attacca ogni pezzo.
 // Le persone le crea modelli3d/crea_persone.py, cappelli e accessori crea_modelli.py: qui si cercano gli stessi nomi.
-import { Color, Group, MeshDepthMaterial, Vector3 } from 'three'
+import { Color, Group, MathUtils, MeshDepthMaterial, Vector3 } from 'three'
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three'
 import type { Avatar } from './api.ts'
 import {
@@ -76,11 +76,19 @@ const MANTELLI = ['mantello', 'mantello_festa'] // da seduti si raccolgono: stes
 // Quello che sta sopra i capelli è fatto per i capelli lisci: su quelli più gonfi sale di qualche centimetro, o affonda
 const RIALZI: Record<string, Record<string, number>> = {
   fiocco: { ciuffo: 0.06, lunghi: 0.035, ricci: 0.05, afro: 0.03 },
-  corona: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
-  corona_di_carta: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
-  cappello_festa: { ciuffo: 0.06, rasati: 0.02, ricci: 0.08, afro: 0.08 },
+  corona: { ciuffo: 0.06, rasati: 0.035, ricci: 0.11, afro: 0.1, codini: 0.12 },
+  corona_di_carta: { ciuffo: 0.06, rasati: 0.05, ricci: 0.13, afro: 0.12, codini: 0.12 },
+  cappello_festa: { corti: 0.02, ciuffo: 0.08, rasati: 0.06, ricci: 0.14, afro: 0.13, caschetto: 0.02 },
   orecchie_da_gatto: { ciuffo: 0.04, ricci: 0.08, afro: 0.05 },
 }
+// Tra i due codini ci sta solo una corona piccola; attorno ai ricci serve un archetto più largo
+const MISURE: Record<string, Record<string, number>> = {
+  corona: { codini: 0.72 },
+  corona_di_carta: { codini: 0.66 },
+  cuffie: { ricci: 1.13, afro: 1.13 },
+}
+const GONFI = ['ricci', 'afro'] // le cuffie li premono un po', come succede davvero
+const DIETRO_I_CODINI = MathUtils.degToRad(-38) // l'archetto delle cuffie passa dietro, le coppe restano sulle orecchie
 const VERSO_FIOCCO = new Vector3(0.36, 0.77, 0.53) // dal centro della testa a dove sta il fiocco
 const IN_ALTO = new Vector3(0, 1, 0)
 
@@ -97,7 +105,7 @@ function filoDiLuce(materiale: MeshStandardMaterial, quanto: number) {
   materiale.customProgramCacheKey = () => 'filo di luce ' + quanto
 }
 
-const SENZA_FILO = ['occhi', 'iride', 'bianco_occhi', 'luce_occhi']
+const SENZA_FILO = ['occhi', 'iride']
 // L'ombra di queste cose è già dentro quella della persona: disegnarla due volte costa e non si vede
 const SENZA_OMBRA = [
   ...SENZA_FILO,
@@ -204,6 +212,17 @@ function vesti(pezzi: Pezzi, vestito: Object3D, robusto: boolean) {
   }
 }
 
+/** Nel seme dell'occhio il colore scelto va più scuro, così resta opaco come il viso. */
+function coloreDegliOcchi(scelta: string | undefined): string {
+  if (scelta !== undefined && scelta.startsWith('#')) {
+    return '#' + new Color(scelta).multiplyScalar(0.3).getHexString()
+  }
+  if (scelta !== undefined && COLORI_OCCHI[scelta] !== undefined) {
+    return COLORI_OCCHI[scelta].occhio
+  }
+  return COLORI_OCCHI.scuri.occhio
+}
+
 /** I colori di questa persona, per nome del materiale. */
 function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
   let capelli = coloreDi(COLORI_CAPELLI, avatar.colore_capelli, COLORI_CAPELLI.castano.colore)
@@ -224,7 +243,7 @@ function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
     maniche,
     pantaloni: coloreDi({}, avatar.pantaloni, PANTALONI),
     scarpe: coloreDi({}, avatar.colore_scarpe, SCARPE_ROSSE),
-    iride: coloreDi(COLORI_OCCHI, avatar.colore_occhi, COLORI_OCCHI.scuri.colore),
+    iride: coloreDegliOcchi(avatar.colore_occhi),
     lentiggini: '#' + new Color(pelle).lerp(new Color('#8A4B2C'), 0.35).getHexString(),
     sopracciglia:
       avatar.capelli === 'velo' ? '#3A2620' : '#' + new Color(capelli).multiplyScalar(0.8).getHexString(),
@@ -245,7 +264,17 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   const robusto = avatar.corporatura === 'robusta'
   const { alto } = STATURE[scelto(STATURE, avatar.statura, 'media')]
   corpo.scale.setScalar(alto)
-  corpo.userData = { alto, modo_gambe: 'dritte' }
+  const pancia = { largo: 1, profondo: 1, svasato: 0 } // le mani ci devono stare fuori
+  if (robusto) {
+    pancia.largo = ROBUSTO.largo
+    pancia.profondo = ROBUSTO.profondo
+  }
+  if (avatar.corpo === 'camice') {
+    pancia.svasato = 0.39 * pancia.largo
+  } else if (vestito === 'cardigan_e_gonna') {
+    pancia.svasato = 0.36
+  }
+  corpo.userData = { alto, modo_gambe: 'dritte', pancia, carico: avatar.schiena !== undefined }
   const busto = new Group() // il torso e quello che ci sta sopra: respira e si schiaccia da solo
   if (robusto) {
     busto.scale.set(ROBUSTO.largo, 1, ROBUSTO.profondo)
@@ -260,8 +289,12 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
 
   const capelli = copia(modelli[2], colori, FILO_STOFFA)
   pezzi.aggancio_testa.add(capelli)
+  const taglio = scelto(CAPELLI, avatar.capelli, 'corti')
   if (avatar.testa !== undefined && CALZATI.includes(avatar.testa)) {
     deforma(capelli, 'cappello', 1)
+  }
+  if (avatar.testa === 'cuffie' && GONFI.includes(taglio)) {
+    deforma(capelli, 'cappello', 0.35)
   }
   vesti(pezzi, copia(modelli[3], colori, FILO_STOFFA), robusto)
   vesti(pezzi, copia(modelli[4], colori, FILO_STOFFA), robusto)
@@ -285,7 +318,11 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
     if (MANTELLI.includes(accessorio.id)) {
       pezzi.mantello = aggiunta
     }
-    const rialzo = RIALZI[accessorio.id]?.[scelto(CAPELLI, avatar.capelli, 'corti')]
+    aggiunta.scale.setScalar(MISURE[accessorio.id]?.[taglio] ?? 1)
+    if (accessorio.id === 'cuffie' && taglio === 'codini') {
+      aggiunta.rotation.x = DIETRO_I_CODINI
+    }
+    const rialzo = RIALZI[accessorio.id]?.[taglio]
     if (rialzo !== undefined) {
       const verso = accessorio.id === 'fiocco' ? VERSO_FIOCCO : IN_ALTO
       aggiunta.position.copy(verso).multiplyScalar(rialzo)

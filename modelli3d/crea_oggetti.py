@@ -1419,6 +1419,7 @@ def in_un_materiale(nome, pezzi):
     lettore = nodi.nodes.new("ShaderNodeVertexColor")
     lettore.layer_name = "tinta"
     nodi.links.new(lettore.outputs["Color"], nodi.nodes["Principled BSDF"].inputs["Base Color"])
+    return oggetto
 
 
 def esporta_oggetti(cartella):

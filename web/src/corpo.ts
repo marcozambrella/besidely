@@ -31,6 +31,13 @@ function inclina(pezzo: Object3D, angoli: Tre) {
 
 // ---------- Le braccia ----------
 
+/** Quante volte la pancia è più larga e più profonda di quella di una persona snella, e che cosa ha sotto. */
+interface Pancia {
+  largo: number
+  profondo: number
+  svasato: number // metri dal centro, di fianco, di una gonna o di un camice con la mano accanto; 0 se non c'è
+}
+
 /** Quanto sta dentro (meno di 1) o fuori (più di 1) da una forma tonda un po' squadrata. */
 function lontananza(punto: Vector3, largo: number, alto: number, profondo: number): number {
   const potenza = 2.35 // la stessa di punto_testa in crea_modelli.py
@@ -65,7 +72,7 @@ export function misuraTesta(pezzi: Pezzi) {
 }
 
 /** Se la mano finirebbe dentro la testa o dentro la pancia, la porta sulla superficie. */
-function tieniFuori(mano: Vector3, testa: Object3D, inPiu = 0) {
+function tieniFuori(mano: Vector3, testa: Object3D, pancia: Pancia, inPiu = 0) {
   // la testa: 0.3 sopra il collo c'è il suo centro. Le misure hanno già dentro lo spessore della mano
   const grande = testa.scale.x
   const centro = new Vector3(0, 0.3 * grande, 0).applyQuaternion(testa.quaternion).add(testa.position)
@@ -76,10 +83,16 @@ function tieniFuori(mano: Vector3, testa: Object3D, inPiu = 0) {
     mano.copy(dallaTesta.add(centro))
   }
   if (mano.y > -0.05 && mano.y < 0.46) {
-    const dallaPancia = Math.hypot(mano.x / 0.29, mano.z / 0.25)
+    const dallaPancia = Math.hypot(mano.x / (0.29 * pancia.largo), mano.z / (0.25 * pancia.profondo))
     if (dallaPancia < 1) {
       mano.x = mano.x / Math.max(0.1, dallaPancia)
       mano.z = mano.z / Math.max(0.1, dallaPancia)
+    }
+  } else if (pancia.svasato > 0 && mano.y <= -0.05) {
+    const dallaStoffa = Math.hypot(mano.x / pancia.svasato, mano.z / (pancia.svasato * 0.87))
+    if (dallaStoffa < 1) {
+      mano.x = mano.x / Math.max(0.1, dallaStoffa)
+      mano.z = mano.z / Math.max(0.1, dallaStoffa)
     }
   }
 }
@@ -111,11 +124,17 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre, sch
   const allaMano = (mano.userData.riposo as Vector3).clone().add(PALMO) // dal gomito al centro della mano
 
   const meta = new Vector3(dove[0] * parte, dove[1], dove[2])
+  if (pezzi.corpo.userData.carico && dove[2] < -0.02 && dove[1] < 0.44) {
+    // con uno zaino o un mantello le mani non vanno dietro la schiena: si fermano sui fianchi
+    meta.x = Math.max(dove[0], 0.32) * parte
+    meta.z = -0.02
+  }
   const vicinoAllaTesta = MathUtils.smoothstep(dove[1], 0.44, 0.56)
   const misura = MathUtils.lerp(1, 1 / pezzi.corpo.userData.alto, vicinoAllaTesta) // la testa è grande uguale per tutti
   const collo = pezzi.testa.userData.altezza
   meta.set(meta.x * misura, collo + (meta.y - collo) * misura, meta.z * misura)
-  tieniFuori(meta, pezzi.testa)
+  const pancia = pezzi.corpo.userData.pancia as Pancia
+  tieniFuori(meta, pezzi.testa, pancia)
   const alta = MathUtils.smoothstep(dove[1], 0.45, 0.85)
   const accanto = alta * MathUtils.smoothstep(dove[0], 0.3, 0.42) // di fianco alla testa, non davanti al viso
   braccio.position.copy(braccio.userData.riposo)
@@ -128,12 +147,12 @@ function posaBraccio(pezzi: Pezzi, lato: 'sx' | 'dx', dove: Tre, polso: Tre, sch
   const folti = MathUtils.clamp(pezzi.testa.userData.largo_basso - TESTA_NUDA, 0, 0.08) // velo e capelli lunghi
   let gomito = new Vector3()
   for (let volta = 0; volta < 5; volta++) {
-    tieniFuori(meta, pezzi.testa, folti)
+    tieniFuori(meta, pezzi.testa, pancia, folti)
     meta.sub(braccio.position)
     gomito = trovaGomito(meta, omero.length(), allaMano.length(), piega.clone())
     const aMeta = gomito.clone().lerp(meta, 0.35).add(braccio.position) // a metà avambraccio
     const libero = aMeta.clone()
-    tieniFuori(libero, pezzi.testa)
+    tieniFuori(libero, pezzi.testa, pancia)
     if (volta < 4) {
       meta.add(braccio.position).addScaledVector(libero.sub(aMeta), 1.6)
     }
@@ -158,6 +177,41 @@ export function dritto(pezzi: Pezzi, lato: 'sx' | 'dx'): Quaternion {
 export type Gambe = 'dritte' | 'aperte' | 'incrociate' | 'una_avanti'
 export const MODI_GAMBE: Gambe[] = ['dritte', 'aperte', 'incrociate', 'una_avanti']
 
+const PASSO_CON_GONNA = 0.5 // a passi lunghi le ginocchia bucano la stoffa
+
+/** Lo stesso passo, più corto: la gamba va meno avanti, meno in fuori e si piega di meno. */
+function accorcia([avanti, infuori, lunga]: Tre, quanto: number): Tre {
+  return [avanti * quanto, infuori * quanto, 1 - (1 - lunga) * quanto]
+}
+
+const SUL_CUSCINO = 0.31 // fin qui è un cuscino per terra, senza schienale; da qui alle sedie, un sacco morbido
+
+/**
+ * Quanti metri ci si siede più avanti del centro. Sulle poltrone le gambe sono più corte del cuscino, e i piedi ci
+ * finivano dentro; chi ha qualcosa sulla schiena va ancora più avanti, se no buca lo schienale.
+ */
+function versoIlBordo(seduta: number, carico: boolean): number {
+  if (seduta <= SUL_CUSCINO) {
+    return 0
+  }
+  let avanti = 0.08
+  if (carico) {
+    avanti += 0.06
+  }
+  if (seduta <= SEDUTA_ALTA) {
+    avanti += 0.08 // lo schienale di un sacco viene più avanti
+  }
+  return avanti
+}
+
+/** Quanto si piegano i vestiti da seduti: sui cuscini bassi le ginocchia sono più su, e l'orlo ci sale sopra. */
+export function piegaVestiti(seduto: number, seduta: number): number {
+  if (seduta > SEDUTA_ALTA) {
+    return seduto
+  }
+  return seduto * 1.4
+}
+
 /** Dal bacino alla caviglia, per chi è seduto. `avanti` è l'angolo della figura: 84 è a riposo, di più è un calcio. */
 function cavigliaSeduta(avanti: number, parte: number, pendono: boolean, modo: Gambe): Vector3 {
   const calcio = avanti - 84
@@ -168,8 +222,9 @@ function cavigliaSeduta(avanti: number, parte: number, pendono: boolean, modo: G
     if (modo === 'aperte') fuori = 0.045
     if (modo === 'una_avanti' && parte > 0) stinco += 26
     if (modo === 'incrociate') {
-      fuori = -0.15
-      stinco += parte > 0 ? 30 : 0 // una davanti all'altra
+      // una passa davanti all'altra, che resta indietro sotto la sedia: allo stesso posto si fonderebbero
+      fuori = parte > 0 ? -0.14 : 0.03
+      stinco += parte > 0 ? 36 : -14
     }
     const coscia = gradi(88 + calcio * 0.3)
     return new Vector3(
@@ -180,7 +235,8 @@ function cavigliaSeduta(avanti: number, parte: number, pendono: boolean, modo: G
   }
   // i piedi appoggiati sul cuscino, o per terra, e le ginocchia su
   const suola = 0.065 - SOPRA_LA_SEDIA
-  if (modo === 'incrociate') return new Vector3(-parte * 0.1, suola + 0.01, parte > 0 ? 0.24 : 0.17)
+  if (modo === 'incrociate')
+    return parte > 0 ? new Vector3(-0.13, suola + 0.01, 0.27) : new Vector3(0.06, suola + 0.01, 0.16)
   if (modo === 'una_avanti' && parte > 0) return new Vector3(0.02, suola, 0.32 + calcio * 0.002)
   return new Vector3(parte * (modo === 'aperte' ? 0.05 : 0.015), suola, 0.27 + calcio * 0.002)
 }
@@ -235,6 +291,21 @@ export interface Faccia {
 
 export const FACCIA_FERMA: Faccia = { apertura: 1, sopracciglia: [0, 0, 0], grande: 1 }
 
+/**
+ * Gli occhi girano intorno al centro della testa, ma la testa non è una palla: di lato e in basso la faccia
+ * sporge di più, e gli occhi ci finivano dentro per metà. Quindi, girando, vengono anche un po' avanti.
+ */
+function posaSguardo(pezzi: Pezzi, sguardo: Figura['sguardo']) {
+  const [lato, alto] = sguardo
+  const inBasso = Math.max(0, -alto)
+  let quantoAlto = 7
+  if (alto < 0) {
+    quantoAlto = 5
+  }
+  pezzi.sguardo.rotation.set(gradi(alto * -quantoAlto), gradi(lato * 7), 0)
+  pezzi.sguardo.position.z = Math.abs(lato) * 0.008 + inBasso * 0.01
+}
+
 /** `voce` va da 0 a 1 e vince sull'espressione: se parla, la bocca segue la voce. */
 function posaFaccia(
   pezzi: Pezzi,
@@ -251,11 +322,16 @@ function posaFaccia(
     faccia.sopracciglia[i] = MathUtils.lerp(faccia.sopracciglia[i], viso.sopracciglia[i], quota)
   }
 
-  pezzi.occhi.visible = viso.occhi === 'aperti'
-  pezzi.occhi_chiusi.visible = viso.occhi === 'chiusi'
-  pezzi.occhi_felici.visible = viso.occhi === 'felici'
-  pezzi.occhi.scale.y = battito ? 0.1 : faccia.apertura
-  pezzi.sguardo.rotation.set(gradi(figura.sguardo[1] * -7), gradi(figura.sguardo[0] * 9), 0)
+  // le ciglia che battono sono occhi chiusi veri: gli occhi aperti schiacciati lasciavano una fessura bianca
+  let occhi = viso.occhi
+  if (battito && occhi === 'aperti') {
+    occhi = 'chiusi'
+  }
+  pezzi.occhi.visible = occhi === 'aperti'
+  pezzi.occhi_chiusi.visible = occhi === 'chiusi'
+  pezzi.occhi_felici.visible = occhi === 'felici'
+  pezzi.occhi.scale.y = faccia.apertura
+  posaSguardo(pezzi, figura.sguardo)
 
   const [altaSx, altaDx, piega] = faccia.sopracciglia
   const salgono = voce * 0.014
@@ -296,20 +372,35 @@ export function posaPersona(
 ) {
   // il bacino: se una gamba va in avanti si abbassa quanto basta perché il piede tocchi terra
   const { alto: statura, modo_gambe } = pezzi.corpo.userData
-  const scende = figura.corpo[1]
+  let scende = figura.corpo[1]
+  if (pezzi.gonna !== undefined) {
+    // con la gonna ci si piega poco: le ginocchia la bucavano e l'orlo finiva nel pavimento
+    if (scende < 0) {
+      scende *= MathUtils.lerp(0.2, 1, figura.seduto)
+    }
+    // chinandosi la gonna segue un po' il busto, se no dietro resta aperta
+    pezzi.gonna.rotation.x = gradi(figura.busto[0] * 0.35 * (1 - figura.seduto))
+  }
   const angolo = Math.min(Math.abs(figura.gamba_sx[0]), Math.abs(figura.gamba_dx[0]))
   const suiPiedi = (GAMBA * Math.cos(gradi(angolo)) - GAMBA) * (1 - figura.seduto)
   const sullaSedia = figura.seduto * (seduta - SEDUTA_NORMALE * statura)
+  const avanti = versoIlBordo(seduta, pezzi.corpo.userData.carico)
   pezzi.corpo.position.set(
     figura.corpo[0],
     sullaSedia + (suiPiedi + scende) * statura,
-    figura.corpo[2] - figura.seduto * dietro,
+    figura.corpo[2] - figura.seduto * (dietro - avanti),
   )
   pezzi.corpo.rotation.y = gradi(figura.giro)
   const piegate = Math.min(0, scende) * (1 - figura.seduto)
   const pendono = seduta > SEDUTA_ALTA
-  posaGamba(pezzi, 'sx', figura.gamba_sx, figura.seduto, pendono, modo_gambe, piegate)
-  posaGamba(pezzi, 'dx', figura.gamba_dx, figura.seduto, pendono, modo_gambe, piegate)
+  let passo = 1
+  if (pezzi.gonna !== undefined) {
+    passo = MathUtils.lerp(PASSO_CON_GONNA, 1, figura.seduto)
+  }
+  const gambaSx = accorcia(figura.gamba_sx, passo)
+  const gambaDx = accorcia(figura.gamba_dx, passo)
+  posaGamba(pezzi, 'sx', gambaSx, figura.seduto, pendono, modo_gambe, piegate)
+  posaGamba(pezzi, 'dx', gambaDx, figura.seduto, pendono, modo_gambe, piegate)
 
   inclina(pezzi.busto, figura.busto)
   inclina(pezzi.testa, figura.testa)

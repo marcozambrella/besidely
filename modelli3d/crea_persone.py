@@ -16,8 +16,8 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import crea_modelli as base
-from crea_modelli import (PROFILO_TORACE, ALTEZZA_COLLO, CENTRO_TESTA, ALTEZZA_OCCHI, ciambella, direzione_da_gradi,
-                          ellissoide, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
+from crea_modelli import (PROFILO_TORACE, ALTEZZA_COLLO, CENTRO_TESTA, ALTEZZA_OCCHI, aggiungi_chiave, ciambella,
+                          direzione_da_gradi, ellissoide, orlo_da_seduti, siedi, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
                           sposta, stella, sulla_faccia, tornio, tubo)
 
 
@@ -43,14 +43,14 @@ GROSSO_POLSO = 0.058        # il polso è più stretto del gomito
 
 COLORI = {
     "pelle": "#EDB796", "capelli": "#5B3828", "iride": "#6B4A2B", "maglia": "#4F7390", "maniche": "#F3E7D3",
-    "pantaloni": "#3F5573", "scarpe": "#C9573F", "occhi": "#231A1C", "bianco_occhi": "#FFFBF5", "luce_occhi": "#FFFFFF",
+    "pantaloni": "#3F5573", "scarpe": "#C9573F", "occhi": "#171112",
     "sopracciglia": "#3A2620", "bocca": "#421619", "lingua": "#E37B74", "denti": "#FFFDF7", "lentiggini": "#B06F4C",
     "gomma": "#FFF6E6", "suola": "#C98F55", "bordi": "#F3E7D3", "metallo": "#E5AE34", "calze": "#FFF6E6",
 }
 
 # quanto è lucido ogni materiale (0 = specchio, 1 = gesso). Le stoffe, che non sono qui, sono opache
 RUVIDITA = {
-    "pelle": 0.5, "capelli": 0.46, "occhi": 0.45, "iride": 0.2, "bianco_occhi": 0.25, "luce_occhi": 0.3, "gomma": 0.5,
+    "pelle": 0.5, "capelli": 0.46, "occhi": 0.85, "iride": 0.85, "gomma": 0.5,
     "suola": 0.7, "metallo": 0.28, "bocca": 0.5, "lingua": 0.4, "denti": 0.35, "scarpe": 0.62,
 }
 
@@ -192,16 +192,6 @@ def dipingi_ombre(oggetto, lontano, forza, scuro, attorno=None):
         for canale in range(3):
             nuovo.append(prima[canale] * (1 - chiuso * (1 - scuro[canale])))
         colori.data[indice].color = (nuovo[0], nuovo[1], nuovo[2], 1)
-
-
-def aggiungi_chiave(oggetto, nome, posti):
-    """Una seconda forma dello stesso pezzo: nel sito si passa dall'una all'altra con un numero da 0 a 1."""
-    if oggetto.data.shape_keys is None:
-        oggetto.shape_key_add(name="Basis")
-    chiave = oggetto.shape_key_add(name=nome)
-    for indice in range(len(posti)):
-        chiave.data[indice].co = posti[indice]
-    chiave.value = 0
 
 
 # ------------------------------------------------------------------ la mano
@@ -406,11 +396,6 @@ def disco(albero, x, z, sagoma, fuori, bombato, anelli=2):
     return vertici, base.facce_a_anelli(anelli, len(sagoma))
 
 
-def riga(albero, punti, fuori, raggi):
-    """Una linea scura appoggiata sulla faccia."""
-    return tubo(base.linea_sulla_faccia(albero, punti, fuori), raggi, 6, 2)
-
-
 def ciglio(albero, x, z, dx, dz, grosso):
     """Parte dal bordo dell'occhio e si stacca dalla faccia, curvo in su."""
     inizio, normale = sulla_faccia(albero, x, z, 0.005)
@@ -420,85 +405,52 @@ def ciglio(albero, x, z, dx, dz, grosso):
     return tubo([inizio, meta, fine], [grosso, grosso * 0.8, grosso * 0.25], 6, 2)
 
 
-def iride_e_luci(albero, x, z, largo, alto, fuori):
-    """Dal fondo: anello scuro, iride colorata, pupilla, un riflesso grande in alto e uno piccolo in basso."""
-    forme = [(disco(albero, x, z, cerchio(largo, alto), fuori, 0.006), "occhi")]
-    iride = cerchio(largo * 0.8, alto * 0.8)
-    forme.append((disco(albero, x, z - alto * 0.05, iride, fuori + 0.0035, 0.0052), "iride"))
-    pupilla = cerchio(largo * 0.46, alto * 0.5, 16)
-    forme.append((disco(albero, x, z + alto * 0.04, pupilla, fuori + 0.0068, 0.0036, 1), "occhi"))
-    grande = cerchio(largo * 0.29, alto * 0.27, 14)
-    forme.append((disco(albero, x + largo * 0.3, z + alto * 0.36, grande, fuori + 0.0085, 0.0032, 1), "luce_occhi"))
-    piccolo = cerchio(largo * 0.13, alto * 0.11, 10)
-    forme.append((disco(albero, x - largo * 0.34, z - alto * 0.42, piccolo, fuori + 0.0085, 0.002, 1), "luce_occhi"))
+def segno(albero, x, z, lato, mezzo, freccia, pende, raggi):
+    """Una riga morbida lunga due volte `mezzo`: in centro sale di `freccia`, e `pende` alza l'angolo di fuori."""
+    punti = []
+    for passo in range(7):
+        t = -1 + passo / 3
+        dal_centro = lato * mezzo * t               # dall'angolo di dentro a quello di fuori
+        punti.append((x + dal_centro, z + freccia * (1 - t * t) + pende * mezzo * t))
+    return tubo(base.linea_sulla_faccia(albero, punti, 0.0025), raggi, 6, 2)
+
+
+def seme(albero, x, z, largo, alto, taglio):
+    """L'occhio: un seme scuro e opaco con dentro il colore scelto, piatto. Sopra `taglio` lo copre la palpebra."""
+    forme = []
+    # il colore sta un po' in basso: in alto resta l'ombra della palpebra
+    for quanto, giu, fuori, colore in ((1, 0, 0, "occhi"), (0.74, 0.12, 0.004, "iride")):
+        sagoma = []
+        for dx, dz in cerchio(largo * quanto, alto * quanto, 22):
+            sagoma.append((dx, min(dz, taglio + alto * giu)))
+        forme.append((disco(albero, x, z - alto * giu, sagoma, fuori, 0.0065), colore))
     return forme
 
 
-def occhio_tondo(albero, lato):
-    """Grande e tondo, senza bianco: quello di sempre, con dentro il colore."""
-    return iride_e_luci(albero, lato * 0.137, ALTEZZA_OCCHI, 0.049, 0.064, 0.0)
+# Le quattro forme sono la stessa mano: un seme e una palpebra sottile. Cambiano quanto è aperto, la piega e le ciglia.
+#             seme: largo, alto, taglio; palpebra: altezza, mezza lunghezza, freccia, quanto pende; ciglia
+OCCHI = {
+    "tondi": {"seme": (0.03, 0.039, 1), "palpebra": (0.036, 0.043, 0.017, 0), "ciglia": []},
+    "dolci": {"seme": (0.0285, 0.04, 1), "palpebra": (0.036, 0.043, 0.019, 0),
+              "ciglia": [(0.97, 0, 0.025, 0.011), (0.68, 0.011, 0.017, 0.021)]},
+    "mandorla": {"seme": (0.034, 0.034, 0.025), "palpebra": (0.017, 0.053, 0.014, 0.2), "ciglia": [(0.96, 0, 0.026, 0.013)]},
+    "calmi": {"seme": (0.036, 0.037, 0.013), "palpebra": (0.012, 0.053, 0.007, -0.06), "ciglia": []},
+}
+PALPEBRA = [0.005, 0.0078, 0.0094, 0.0099, 0.0096, 0.0086, 0.006]     # grossa in mezzo, sottile agli angoli
 
 
-def occhio_dolce(albero, lato):
-    """Alto, con tre ciglia."""
-    x = lato * 0.137
-    forme = iride_e_luci(albero, x, ALTEZZA_OCCHI, 0.047, 0.063, 0.0)
-    for gradi, lungo in ((24, 0.026), (46, 0.026), (68, 0.02)):
-        angolo = math.radians(gradi)
-        dal_centro = lato * 0.0445 * math.cos(angolo)
-        in_alto = 0.06 * math.sin(angolo)
-        verso = angolo * 0.75
-        forme.append((ciglio(albero, x + dal_centro, ALTEZZA_OCCHI + in_alto, lato * lungo * math.cos(verso),
-                             lungo * math.sin(verso), 0.006), "occhi"))
+def occhio_aperto(albero, lato, tipo):
+    misure = OCCHI[tipo]
+    x = lato * 0.135
+    z = ALTEZZA_OCCHI - 0.006
+    largo, alto, taglio = misure["seme"]
+    forme = seme(albero, x, z, largo, alto, taglio)
+    altezza, mezzo, freccia, pende = misure["palpebra"]
+    forme.append((segno(albero, x, z + altezza, lato, mezzo, freccia, pende, PALPEBRA), "occhi"))
+    for dove, sale, dx, dz in misure["ciglia"]:
+        in_alto = z + altezza + pende * mezzo * dove + sale
+        forme.append((ciglio(albero, x + lato * mezzo * dove, in_alto, lato * dx, dz, 0.0075), "occhi"))
     return forme
-
-
-def occhio_mandorla(albero, lato):
-    """Con il bianco che si vede ai lati e la palpebra segnata, che finisce con una punta all'insù."""
-    x = lato * 0.138
-    z = ALTEZZA_OCCHI
-    sagoma = mandorla(0.063, 0.049, lato)
-    forme = [(disco(albero, x, z, sagoma, 0.0, 0.005), "bianco_occhi")]
-    forme.extend(iride_e_luci(albero, x, z + 0.001, 0.038, 0.0455, 0.0035))
-    sopra = []
-    for dx, dz in sagoma[0:13:2]:       # la metà di sopra del bordo
-        sopra.append((x + dx, z + dz))
-    if lato > 0:
-        sopra.reverse()                 # dall'angolo interno a quello esterno
-    forme.append((riga(albero, sopra, 0.006, [0.004, 0.0075, 0.009, 0.0095, 0.009, 0.0085, 0.007]), "occhi"))
-    forme.append((ciglio(albero, x + lato * 0.0605, z + 0.015, lato * 0.026, 0.017, 0.0078), "occhi"))
-    return forme
-
-
-def occhio_calmo(albero, lato):
-    """La palpebra copre la parte di sopra: tranquillo, un po' sornione."""
-    x = lato * 0.137
-    z = ALTEZZA_OCCHI - 0.004
-    forme = iride_e_luci(albero, x, z, 0.05, 0.056, 0.0)
-    palpebra = []
-    for dx, dz in cerchio(0.056, 0.063, 24):
-        palpebra.append((dx, max(dz, 0.029 + 0.071 * lato * dx)))
-    forme.append((disco(albero, x, z, palpebra, 0.009, 0.007), "pelle"))
-    bordo = []
-    for passo in range(5):
-        dx = -0.053 + 0.0265 * passo
-        bordo.append((x + dx, z + 0.029 + 0.071 * lato * dx))
-    forme.append((riga(albero, bordo, 0.013, [0.0045, 0.0065, 0.007, 0.0065, 0.0045]), "occhi"))
-    return forme
-
-
-OCCHI = {"tondi": occhio_tondo, "dolci": occhio_dolce, "mandorla": occhio_mandorla, "calmi": occhio_calmo}
-
-
-def sfuma_iride(occhi):
-    """L'iride è scura in alto, sotto la palpebra, e chiara in basso, dove prende luce."""
-    colori = colori_di(occhi)
-    for faccia in occhi.data.polygons:
-        if occhi.data.materials[faccia.material_index].name != "iride":
-            continue
-        for indice in faccia.vertices:
-            chiaro = 0.3 + 0.7 * gradino(-occhi.data.vertices[indice].co.z, -0.03, 0.035)
-            colori.data[indice].color = (chiaro, chiaro, chiaro, 1)
 
 
 def crea_occhi(tipo):
@@ -507,17 +459,18 @@ def crea_occhi(tipo):
     albero = BVHTree.FromPolygons(vertici, facce)
     perno = (0, -0.3, ALTEZZA_OCCHI)
     aperti = []
+    chiusi = []
+    felici = []
     for lato in (1, -1):
-        aperti.extend(OCCHI[tipo](albero, lato))
-    sfuma_iride(pezzo("occhi", aperti, perno))
-    scuro = {"occhi": tinta("occhi")}
-    chiusi = base.archi_occhi(albero, -0.022, scuro)
-    felici = base.archi_occhi(albero, 0.034, scuro)
-    if tipo in ("dolci", "mandorla"):
-        for lato in (1, -1):
-            x = lato * 0.186
-            chiusi.append((ciglio(albero, x, ALTEZZA_OCCHI + 0.01, lato * 0.028, 0.002, 0.0075), tinta("occhi")))
-            felici.append((ciglio(albero, x, ALTEZZA_OCCHI - 0.012, lato * 0.028, 0.008, 0.0075), tinta("occhi")))
+        aperti.extend(occhio_aperto(albero, lato, tipo))
+        x = lato * 0.135
+        chiusi.append((segno(albero, x, ALTEZZA_OCCHI - 0.004, lato, 0.047, -0.021, 0, PALPEBRA), tinta("occhi")))
+        felici.append((segno(albero, x, ALTEZZA_OCCHI - 0.014, lato, 0.045, 0.031, 0, PALPEBRA), tinta("occhi")))
+        if tipo in ("dolci", "mandorla"):
+            fuori = x + lato * 0.044
+            chiusi.append((ciglio(albero, fuori, ALTEZZA_OCCHI - 0.004, lato * 0.023, 0.001, 0.0068), tinta("occhi")))
+            felici.append((ciglio(albero, fuori, ALTEZZA_OCCHI - 0.012, lato * 0.023, 0.004, 0.0068), tinta("occhi")))
+    pezzo("occhi", aperti, perno)
     base.crea_oggetto("occhi_chiusi", chiusi, perno)
     base.crea_oggetto("occhi_felici", felici, perno)
 
@@ -1114,6 +1067,11 @@ TUBO_SEDUTA = [(0.0, 0.045, 0, 0.212, 0.185), (0.02, 0.03, 40, 0.216, 0.165), (0
                (0.212, 0.034, 58, 0.224, 0.107), (0.236, 0.012, 46, 0.222, 0.106), (0.254, -0.012, 40, 0.222, 0.106)]
 
 
+def squadrato(numero):
+    """Per seno e coseno: il giro diventa un rettangolo molto tondo, che copre anche i fianchi delle cosce."""
+    return math.copysign(abs(numero) ** 0.7, numero)
+
+
 def forma_gonna(seduta):
     """Una campana a pieghe, dal bacino. Seduta segue le cosce e ricade dalle ginocchia."""
     vertici = []
@@ -1131,8 +1089,8 @@ def forma_gonna(seduta):
                 avanti, alto, gira, largo, spesso = TUBO_SEDUTA[numero]
                 gira = math.radians(gira)
                 piega = piega * 0.55 * max(0, quota - 0.3)     # vicino alla vita, sotto il cardigan, è liscia
-                davanti = (spesso + piega) * math.cos(a)
-                x = (largo + piega) * math.sin(a)
+                davanti = (spesso + piega) * squadrato(math.cos(a))
+                x = (largo + piega) * squadrato(math.sin(a))
                 y = -(avanti + davanti * math.cos(gira))
                 z = alto + davanti * math.sin(gira)
             vertici.append((x, y, z))
@@ -1175,6 +1133,9 @@ def crea_vestito(nome):
             aggiungi_chiave(oggetto, "seduta", seduta)
         else:
             togli_nascoste(oggetto)
+        # la salopette non ha un orlo: pettorina e gambe sono la stessa stoffa
+        if osso == "busto" and nome != "salopette":
+            siedi(oggetto, orlo_da_seduti)
 
 
 # ------------------------------------------------------------------ scarpe
