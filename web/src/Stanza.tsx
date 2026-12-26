@@ -563,6 +563,11 @@ export default function Stanza(proprieta: ProprietaStanza) {
       <header className="stanza-testata">
         <div className="insegna">
           <h1>{stato.nome}</h1>
+          {stato.modalita === 'libera' && sessione.oggiVale === false && (
+            <p>
+              {sessione.minutiOggi} min, today counts at {MINUTI_GIORNATA}
+            </p>
+          )}
         </div>
         {stato.modalita !== 'libera' && (
           <div className="stanza-tempo">
@@ -651,15 +656,13 @@ function Orologio({ stato, scarto }: { stato: StatoStanza; scarto: number }) {
   )
 }
 
-/** La giornata ha cominciato a valere mentre eravamo qui. Una volta vero resta vero: l'avviso è uno solo. */
-function useGiornataValida({ minuti, minutiOggi }: Sessione): boolean {
-  const [valida, setValida] = useState(false)
-  const arrivataAdesso = minutiOggi !== null && minutiOggi >= MINUTI_GIORNATA
-  // tolti i minuti di questa sessione non bastava: se no valeva già da prima
-  if (!valida && arrivataAdesso && minutiOggi - minuti < MINUTI_GIORNATA) {
-    setValida(true)
+/** La giornata ha cominciato a valere mentre eravamo qui. A mezzanotte ne comincia un'altra, con il suo avviso. */
+function useGiornataValida({ oggiVale }: Sessione): boolean {
+  const [mancava, setMancava] = useState(false) // se no valeva già da prima
+  if (!mancava && oggiVale === false) {
+    setMancava(true)
   }
-  return valida
+  return mancava && oggiVale === true
 }
 
 /** L'ultimo oggetto arrivato nella stanza da quando siamo qui. */
@@ -1873,7 +1876,7 @@ function Studio({
           {sessione.minutiOggi !== null && ', ' + sessione.minutiOggi + ' today'}
         </p>
       )}
-      {sessione.minutiOggi !== null && sessione.minutiOggi < MINUTI_GIORNATA && (
+      {sessione.minutiOggi !== null && sessione.oggiVale === false && (
         <p>Study {MINUTI_GIORNATA - sessione.minutiOggi} more min today and it counts for your streak.</p>
       )}
       {fase === 'fine' && <Riepilogo sessione={sessione} prova={prova} />}

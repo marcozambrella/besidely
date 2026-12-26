@@ -35,6 +35,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* in Standard, quanto manca perché la giornata valga: si legge, ma il nome resta la cosa più grande */
+.stanza-testata .insegna p {
+  flex: none;
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
 /* il tempo, con i pulsanti di chi lo comanda */
 .stanza-tempo {
   display: flex;
@@ -693,6 +699,19 @@
   }
   .stanza-testata .insegna {
     flex: 1 0 calc(100% - 4rem); /* nella prima riga solo l'uscita, accanto */
+  }
+  /* quanto manca oggi sta sotto al nome, più basso perché l'insegna non cresca sopra alla scena */
+  .stanza-testata .insegna:has(p) {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    padding-block: 0.3rem 0.4rem;
+  }
+  .stanza-testata .insegna:has(p) h1 {
+    max-width: 100%;
+    font-size: 1.4rem;
+    line-height: 1.15;
   }
   .stanza-esci {
     order: 1;

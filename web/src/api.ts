@@ -572,7 +572,7 @@ export function iniziaSessione(sessione: NuovaSessione) {
 
 /** Va chiamata ogni 30 secondi: i minuti li conta il server. */
 export function battitoSessione(id: string) {
-  return chiama<{ minuti: number; minuti_oggi: number } & Moltiplicatore>(
+  return chiama<{ minuti: number; minuti_oggi: number; studiato_oggi: boolean } & Moltiplicatore>(
     'POST',
     '/sessioni/' + id + '/battito',
   )

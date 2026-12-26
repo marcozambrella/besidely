@@ -982,7 +982,13 @@ def test_il_moltiplicatore_sale_nella_giornata(orologio, monete_fisse):
     batti(orologio, intestazione, id_sessione, 9)
     orologio.avanti(minuti=1)
     battito = client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione).json()
-    assert battito == {"minuti": 10, "minuti_oggi": 30, "moltiplicatore": 1.25, "minuti_al_prossimo": 30}
+    assert battito == {
+        "minuti": 10,
+        "minuti_oggi": 30,
+        "studiato_oggi": True,
+        "moltiplicatore": 1.25,
+        "minuti_al_prossimo": 30,
+    }
     batti(orologio, intestazione, id_sessione, 30)
     fine = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
     # quiz e spiegazioni non pagano più: il sito può ancora mandarli
@@ -1085,6 +1091,49 @@ def test_still_here_senza_risposta_dopo_mezzanotte(orologio, monkeypatch):
         giorni = db.leggi_tutti("SELECT secondi, stato FROM giorni WHERE id_utente = ?", (utente["id"],))
     # venti minuti erano di oggi e trenta di ieri: via tutti, ma i due giorni restano studiati
     assert giorni == [{"secondi": 0, "stato": "studiato"}, {"secondi": 0, "stato": "studiato"}]
+
+
+def oggi_dal_battito(orologio: Orologio, intestazione: dict, id_sessione: str, minuti: int) -> list:
+    """Studia questi minuti: quello che l'ultimo battito dice di oggi, cioè i minuti e se il giorno vale già."""
+    batti(orologio, intestazione, id_sessione, minuti)
+    battito = client.post(f"/api/sessioni/{id_sessione}/battito", headers=intestazione).json()
+    return [battito["minuti_oggi"], battito["studiato_oggi"]]
+
+
+def test_battito_dice_se_oggi_vale_anche_senza_minuti(orologio, monkeypatch):
+    monkeypatch.setattr(progressi, "assenti", set())
+    utente, intestazione = nuovo_utente("valegia")
+    id_sessione = inizia(intestazione, "SOLA-5", "libera")
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 0) == [0, False]
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 9) == [9, False]
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 1) == [10, True]
+
+    # non risponde a "Still here?": via i minuti, ma il giorno resta
+    progressi.togli_tempo("SOLA-5", utente["id"])
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 3) == [3, True]
+
+    # domani si ricomincia
+    client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione)
+    orologio.avanti(giorni=1)
+    id_sessione = inizia(intestazione, "SOLA-5", "libera")
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 3) == [3, False]
+
+
+def test_battito_a_cavallo_di_mezzanotte(orologio):
+    _, intestazione = nuovo_utente("cavallo")
+    punta(orologio, "2026-04-14 23:54", NEW_YORK)
+    id_sessione = inizia(intestazione, modalita="libera")
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 5) == [5, False]
+    # dopo mezzanotte il conto riparte, ma il giorno nuovo vale appena la sessione arriva a dieci
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 4) == [4, False]
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 1) == [5, True]
+
+    # questa sessione ai dieci minuti c'era già arrivata prima: nel giorno nuovo ne servono altri dieci
+    punta(orologio, "2026-04-15 23:44", NEW_YORK)
+    id_sessione = inizia(intestazione, modalita="libera")
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 15) == [20, True]
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 9) == [9, False]
+    assert oggi_dal_battito(orologio, intestazione, id_sessione, 1) == [10, True]
 
 
 def test_nuova_sessione_chiude_e_paga_quella_vecchia(orologio):

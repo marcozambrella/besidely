@@ -649,6 +649,7 @@ function chiCondivide(stato: StatoStanza): string | null {
 export function useSessione(stanza: StanzaAperta, idCorso?: string) {
   const [minuti, setMinuti] = useState(0) // di questa sessione
   const [minutiOggi, setMinutiOggi] = useState<number | null>(null) // null = il server non l'ha ancora detto
+  const [oggiVale, setOggiVale] = useState<boolean | null>(null) // può valere anche con pochi minuti: decide il server
   const [esito, setEsito] = useState<EsitoSessione | null>(null)
   const [aspettato, setAspettato] = useState(false)
   // Una promessa, perché il server può metterci un po' a dare il numero: chi esce intanto lo aspetta
@@ -678,6 +679,12 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
       })
       return nuova.id_sessione
     }
+    async function aggiorna(mia: Promise<string>) {
+      const conto = await battitoSessione(await mia)
+      setMinuti(conto.minuti)
+      setMinutiOggi(conto.minuti_oggi)
+      setOggiVale(conto.studiato_oggi)
+    }
     async function batti() {
       if (sessione.current === null) {
         const nuova = apri()
@@ -690,14 +697,14 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
           if (sessione.current === nuova) {
             sessione.current = null // si riprova al prossimo battito
           }
+          return
         }
+        aggiorna(nuova).catch(() => {}) // i minuti di oggi servono da subito. Se non riesce, tra 30 secondi
         return
       }
       const mia = sessione.current
       try {
-        const conto = await battitoSessione(await mia)
-        setMinuti(conto.minuti)
-        setMinutiOggi(conto.minuti_oggi)
+        await aggiorna(mia)
       } catch (guasto) {
         if (
           guasto instanceof ErroreServer &&
@@ -765,5 +772,5 @@ export function useSessione(stanza: StanzaAperta, idCorso?: string) {
 
   // prima di riscuotere si aspetta che il server abbia segnato il bonus di gruppo
   const pronta = finita && (stanza.finita || aspettato)
-  return { minuti, minutiOggi, esito, pronta, concludi }
+  return { minuti, minutiOggi, oggiVale, esito, pronta, concludi }
 }

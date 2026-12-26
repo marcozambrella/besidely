@@ -642,6 +642,8 @@ def battito(id_sessione: str, utente: dict = Depends(utente_corrente)) -> dict:
             raise errore(409, "sessione_finita", "This session is already over. Start a new one!")
         conta_tempo(db, utente, sessione)
         risposta = tempo_di_oggi(db, utente)
+        # dai minuti non si capisce: a chi non risponde a "Still here?" si tolgono, ma il giorno resta
+        risposta["studiato_oggi"] = studiato_oggi(db, utente)
     risposta["minuti"] = sessione["secondi"] // 60
     return risposta
 
