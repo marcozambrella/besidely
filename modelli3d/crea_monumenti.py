@@ -1436,6 +1436,7 @@ def washington():
     costruisci("nuvole", nuvole)
 
     misure = piazzola("#A9683A", "#3F63B8", ["#E8A92F", "#D9715A", "#3E7F66", "#D9715A", "#E8A92F"])
+    misure["soste"][2] = (-3.5, -0.6, 0, 95)    # più in fuori: chi siede davanti non ne copre la testa
     luce_del_giorno("#FFF1DA", 2.7, "#CFDFF0", 0.5)
     misure["luci"] = {"sfondo": "#D5E3F1", "cielo": "#F2F8FF", "terra": "#D9D2BE", "forza_cielo": 2.2,
                       "colore": "#FFF4E2", "forza": 2.6}
