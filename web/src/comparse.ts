@@ -62,7 +62,6 @@ export type Figura = {
   cosce: [number, number] // quanto si alzano in avanti
   ginocchia: [number, number] // quanto si piegano
   testa: [number, number] // si gira a sinistra, si alza
-  telefono: boolean
 }
 
 const PASSO = 0.55 // metri al secondo, per chi è alto 1: passeggiano
@@ -122,7 +121,6 @@ export function figuraDi(comparsa: Comparsa, numero: number, ora: number): Figur
     cosce: [0, 0],
     ginocchia: [0, 0],
     testa: [22 * sguardo, 0],
-    telefono: comparsa.posa === 'foto',
   }
   if (comparsa.posa === 'guarda') {
     figura.testa = [22 * sguardo, 10]
