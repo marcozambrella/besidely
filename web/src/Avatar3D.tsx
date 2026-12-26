@@ -25,7 +25,7 @@ import type { Figura, Gesto } from './animazioni.ts'
 export type { Gesto }
 import { FERME } from './attese.ts'
 import type { NomeAttesa } from './attese.ts'
-import { dritto, FACCIA_FERMA, MODI_GAMBE, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
+import { dritto, FACCIA_FERMA, MODI_GAMBE, piegaVestiti, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
@@ -642,6 +642,7 @@ export function Avatar3D(props: ProprietaAvatar) {
     const testa = pezzi.occhi.getWorldPosition(new Vector3())
     persona.testa = [testa.x, testa.y, testa.z]
     deforma(pezzi.gonna, 'seduta', ricorda.figura.seduto)
+    deforma(pezzi.tronco, 'seduta', piegaVestiti(ricorda.figura.seduto, alta)) // l'orlo si appoggia sulle cosce
     stringi(pezzi, ricorda, inMano, props.posa !== undefined, secondi, fermo)
   })
 

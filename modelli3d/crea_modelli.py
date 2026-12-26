@@ -1167,6 +1167,30 @@ def punto_torace(giro, altezza, fuori=0.0):
     return raggio * math.sin(g) / norma, -raggio * math.cos(g) / norma * 0.84, altezza
 
 
+def piano_piano(numero, da, a):
+    """Da 0 a 1 mentre il numero va da `da` ad `a`, senza spigoli."""
+    quota = min(1, max(0, (numero - da) / (a - da)))
+    return quota * quota * (3 - 2 * quota)
+
+
+def aggiungi_chiave(oggetto, nome, posti):
+    """Una seconda forma dello stesso pezzo: nel sito si passa dall'una all'altra con un numero da 0 a 1."""
+    if oggetto.data.shape_keys is None:
+        oggetto.shape_key_add(name="Basis")
+    chiave = oggetto.shape_key_add(name=nome)
+    for indice in range(len(posti)):
+        chiave.data[indice].co = posti[indice]
+    chiave.value = 0
+
+
+def siedi(oggetto, dove_va):
+    """La forma che un vestito prende da seduti. `dove_va` dice, per ogni punto in piedi, dove finisce."""
+    posti = []
+    for vertice in oggetto.data.vertices:
+        posti.append(dove_va(vertice.co.x, vertice.co.y, vertice.co.z))
+    aggiungi_chiave(oggetto, "seduta", posti)
+
+
 def fascia_torace(sopra, sotto, fuori):
     """Una striscia di stoffa che gira tutto attorno alla felpa."""
     alto = -punto_torace(0, sopra)[1] / 0.84
@@ -1227,6 +1251,24 @@ def cravatta():
     return pezzi
 
 
+def camice_da_seduti(x, y, z):
+    """Sbottonato, da seduti si apre: i due lembi scivolano di fianco alle cosce. Dietro non scende sotto la sedia."""
+    giro = math.degrees(math.atan2(x, -y))
+    lato = math.copysign(1, giro)
+    giro = abs(giro)
+    if giro < 95:
+        si_apre = piano_piano(0.27 - z, 0, 0.17)
+        stretto = 1 - 0.58 * si_apre                    # quanto resta largo il lembo
+        felpa = punto_torace(giro, max(z, 0))
+        staccato = math.hypot(x, y) - math.hypot(felpa[0], felpa[1])
+        nuovo = 95 - (95 - giro) * stretto
+        x, y, _ = punto_torace(lato * nuovo, max(z, 0), staccato)
+        z = z + 0.05 * si_apre * (1 - giro / 95)
+    if z < 0:
+        z = z * 0.7
+    return x, y, z
+
+
 def camice():
     tela = materiale("tela_camice", "#FBFAF5")
     bottoni = materiale("bottoni", "#4F7390")
@@ -1264,13 +1306,13 @@ def zaino():
     tela = materiale("tela_zaino", "#C9573F")
     tasche = materiale("tasche_zaino", "#8E3B32")
     fibbie = materiale("fibbie", "#F0C060")
-    pezzi = [(scatola_morbida((0, 0.305, 0.2), (0.175, 0.105, 0.21), 0.5, 4), tela)]
-    pezzi.append((scatola_morbida((0, 0.4, 0.11), (0.125, 0.05, 0.085), 0.5, 3), tasche))
-    pezzi.append((scatola_morbida((0, 0.395, 0.33), (0.15, 0.035, 0.05), 0.5, 3), tasche))
-    pezzi.append((scatola_morbida((0, 0.45, 0.155), (0.022, 0.012, 0.02), 0.4, 2), fibbie))
-    pezzi.append((tubo([(-0.05, 0.3, 0.4), (-0.03, 0.31, 0.45), (0.03, 0.31, 0.45), (0.05, 0.3, 0.4)], [0.013] * 4, 8, 3), tasche))
+    pezzi = [(scatola_morbida((0, 0.275, 0.2), (0.175, 0.105, 0.21), 0.5, 4), tela)]
+    pezzi.append((scatola_morbida((0, 0.37, 0.11), (0.125, 0.05, 0.085), 0.5, 3), tasche))
+    pezzi.append((scatola_morbida((0, 0.365, 0.33), (0.15, 0.035, 0.05), 0.5, 3), tasche))
+    pezzi.append((scatola_morbida((0, 0.42, 0.155), (0.022, 0.012, 0.02), 0.4, 2), fibbie))
+    pezzi.append((tubo([(-0.05, 0.27, 0.4), (-0.03, 0.28, 0.45), (0.03, 0.28, 0.45), (0.05, 0.27, 0.4)], [0.013] * 4, 8, 3), tasche))
     for lato in (1, -1):
-        linea = [(lato * 0.12, 0.22, 0.41), (lato * 0.15, 0.12, 0.49), (lato * 0.165, 0.0, 0.505),
+        linea = [(lato * 0.12, 0.19, 0.41), (lato * 0.15, 0.12, 0.49), (lato * 0.165, 0.0, 0.505),
                  (lato * 0.15, -0.12, 0.45)]
         for giro, z in ((48, 0.36), (50, 0.27), (62, 0.18), (90, 0.11), (130, 0.08)):
             linea.append(punto_torace(lato * giro, z, 0.018))
@@ -2788,7 +2830,9 @@ def esporta_tutto(cartella):
         esporta(os.path.join(cartella, nome + ".glb"))
     for nome in ACCESSORI:
         svuota_scena()
-        crea_oggetto(nome, ACCESSORI[nome]())
+        oggetto = crea_oggetto(nome, ACCESSORI[nome]())
+        if nome == "camice":
+            siedi(oggetto, camice_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
     svuota_scena()
     crea_oggetto("occhiali", occhiali_tondi())

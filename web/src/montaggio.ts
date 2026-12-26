@@ -256,7 +256,11 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   const robusto = avatar.corporatura === 'robusta'
   const { alto } = STATURE[scelto(STATURE, avatar.statura, 'media')]
   corpo.scale.setScalar(alto)
-  corpo.userData = { alto, modo_gambe: 'dritte' }
+  let pancia = { largo: 1, profondo: 1 } // le mani ci devono stare fuori
+  if (robusto) {
+    pancia = ROBUSTO
+  }
+  corpo.userData = { alto, modo_gambe: 'dritte', pancia }
   const busto = new Group() // il torso e quello che ci sta sopra: respira e si schiaccia da solo
   if (robusto) {
     busto.scale.set(ROBUSTO.largo, 1, ROBUSTO.profondo)

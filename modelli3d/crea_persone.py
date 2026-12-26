@@ -16,8 +16,8 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import crea_modelli as base
-from crea_modelli import (PROFILO_TORACE, ALTEZZA_COLLO, CENTRO_TESTA, ALTEZZA_OCCHI, ciambella, direzione_da_gradi,
-                          ellissoide, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
+from crea_modelli import (PROFILO_TORACE, ALTEZZA_COLLO, CENTRO_TESTA, ALTEZZA_OCCHI, aggiungi_chiave, ciambella,
+                          direzione_da_gradi, ellissoide, siedi, fascia_torace, foglio, fondi, guscio, punto_testa, punto_torace, scatola_morbida,
                           sposta, stella, sulla_faccia, tornio, tubo)
 
 
@@ -192,16 +192,6 @@ def dipingi_ombre(oggetto, lontano, forza, scuro, attorno=None):
         for canale in range(3):
             nuovo.append(prima[canale] * (1 - chiuso * (1 - scuro[canale])))
         colori.data[indice].color = (nuovo[0], nuovo[1], nuovo[2], 1)
-
-
-def aggiungi_chiave(oggetto, nome, posti):
-    """Una seconda forma dello stesso pezzo: nel sito si passa dall'una all'altra con un numero da 0 a 1."""
-    if oggetto.data.shape_keys is None:
-        oggetto.shape_key_add(name="Basis")
-    chiave = oggetto.shape_key_add(name=nome)
-    for indice in range(len(posti)):
-        chiave.data[indice].co = posti[indice]
-    chiave.value = 0
 
 
 # ------------------------------------------------------------------ la mano
@@ -881,6 +871,14 @@ def orlo(colore, z=0.012, grosso=0.03):
     return ciambella((0, 0, z), 0.206, 0.17, grosso, 26, 7, alto=1.2), colore
 
 
+def orlo_da_seduti(x, y, z):
+    """Sedendosi, l'orlo davanti si alza e si appoggia sulle cosce: se resta dov'è, le gambe lo tagliano."""
+    davanti = base.piano_piano(-y, 0.0, 0.13)
+    dalla_coscia = min(1, abs(abs(x) - FIANCO) / FIANCO)
+    quanto = 0.108 - 0.035 * dalla_coscia ** 2          # tra una coscia e l'altra la stoffa scende un po'
+    return x, y, z + davanti * quanto * min(1, max(0, (0.3 - z) / 0.29))
+
+
 def tratto(lungo, inizio, fine, grosso_inizio, grosso_fine, colore):
     """Un tubo di stoffa, o di pelle, lungo un osso che va in giù. Inizio e fine vanno da 0 a 1."""
     punti = [(0, 0, -lungo * inizio), (0, 0, -lungo * (inizio + fine) / 2), (0, 0, -lungo * fine)]
@@ -1077,6 +1075,11 @@ TUBO_SEDUTA = [(0.0, 0.045, 0, 0.212, 0.185), (0.02, 0.03, 40, 0.216, 0.165), (0
                (0.212, 0.034, 58, 0.224, 0.107), (0.236, 0.012, 46, 0.222, 0.106), (0.254, -0.012, 40, 0.222, 0.106)]
 
 
+def squadrato(numero):
+    """Per seno e coseno: il giro diventa un rettangolo molto tondo, che copre anche i fianchi delle cosce."""
+    return math.copysign(abs(numero) ** 0.7, numero)
+
+
 def forma_gonna(seduta):
     """Una campana a pieghe, dal bacino. Seduta segue le cosce e ricade dalle ginocchia."""
     vertici = []
@@ -1094,8 +1097,8 @@ def forma_gonna(seduta):
                 avanti, alto, gira, largo, spesso = TUBO_SEDUTA[numero]
                 gira = math.radians(gira)
                 piega = piega * 0.55 * max(0, quota - 0.3)     # vicino alla vita, sotto il cardigan, è liscia
-                davanti = (spesso + piega) * math.cos(a)
-                x = (largo + piega) * math.sin(a)
+                davanti = (spesso + piega) * squadrato(math.cos(a))
+                x = (largo + piega) * squadrato(math.sin(a))
                 y = -(avanti + davanti * math.cos(gira))
                 z = alto + davanti * math.sin(gira)
             vertici.append((x, y, z))
@@ -1138,6 +1141,9 @@ def crea_vestito(nome):
             aggiungi_chiave(oggetto, "seduta", seduta)
         else:
             togli_nascoste(oggetto)
+        # la salopette non ha un orlo: pettorina e gambe sono la stessa stoffa
+        if osso == "busto" and nome != "salopette":
+            siedi(oggetto, orlo_da_seduti)
 
 
 # ------------------------------------------------------------------ scarpe
