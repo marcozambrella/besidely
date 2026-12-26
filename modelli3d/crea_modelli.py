@@ -1217,6 +1217,14 @@ def mantello_da_seduti(x, y, z):
     return x, y, z
 
 
+def zaino_da_seduti(x, y, z):
+    """Contro uno schienale lo zaino si schiaccia; le bretelle, davanti, restano dove sono."""
+    schiena = 0.2
+    if y > schiena:
+        y = schiena + (y - schiena) * 0.72
+    return x, y, z
+
+
 def orlo_da_seduti(x, y, z):
     """Sedendosi, l'orlo davanti si alza e si appoggia sulle cosce: se resta dov'è, le gambe lo tagliano."""
     davanti = piano_piano(-y, 0.0, 0.13)
@@ -2870,6 +2878,8 @@ def esporta_tutto(cartella):
             siedi(oggetto, camice_da_seduti)
         elif nome == "mantello":
             siedi(oggetto, mantello_da_seduti)
+        elif nome == "zaino":
+            siedi(oggetto, zaino_da_seduti)
         esporta(os.path.join(cartella, nome + ".glb"))
     svuota_scena()
     crea_oggetto("occhiali", occhiali_tondi())

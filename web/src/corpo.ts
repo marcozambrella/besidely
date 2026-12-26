@@ -184,10 +184,25 @@ function accorcia([avanti, infuori, lunga]: Tre, quanto: number): Tre {
   return [avanti * quanto, infuori * quanto, 1 - (1 - lunga) * quanto]
 }
 
-// metri, dal centro della seduta: sulle poltrone le gambe sono più corte del cuscino, e i piedi ci finivano dentro
-const VERSO_IL_BORDO = 0.08
-const SUL_CUSCINO = 0.31 // fin qui si siede su un cuscino per terra, senza schienale: si resta in mezzo
-const SPAZIO_PER_LO_ZAINO = 0.14 // chi ha qualcosa sulla schiena si siede ancora più avanti, se no buca lo schienale
+const SUL_CUSCINO = 0.31 // fin qui è un cuscino per terra, senza schienale; da qui alle sedie, un sacco morbido
+
+/**
+ * Quanti metri ci si siede più avanti del centro. Sulle poltrone le gambe sono più corte del cuscino, e i piedi ci
+ * finivano dentro; chi ha qualcosa sulla schiena va ancora più avanti, se no buca lo schienale.
+ */
+function versoIlBordo(seduta: number, carico: boolean): number {
+  if (seduta <= SUL_CUSCINO) {
+    return 0
+  }
+  let avanti = 0.08
+  if (carico) {
+    avanti += 0.06
+  }
+  if (seduta <= SEDUTA_ALTA) {
+    avanti += 0.08 // lo schienale di un sacco viene più avanti
+  }
+  return avanti
+}
 
 /** Quanto si piegano i vestiti da seduti: sui cuscini bassi le ginocchia sono più su, e l'orlo ci sale sopra. */
 export function piegaVestiti(seduto: number, seduta: number): number {
@@ -369,12 +384,7 @@ export function posaPersona(
   const angolo = Math.min(Math.abs(figura.gamba_sx[0]), Math.abs(figura.gamba_dx[0]))
   const suiPiedi = (GAMBA * Math.cos(gradi(angolo)) - GAMBA) * (1 - figura.seduto)
   const sullaSedia = figura.seduto * (seduta - SEDUTA_NORMALE * statura)
-  let avanti = 0
-  if (pezzi.corpo.userData.carico) {
-    avanti = SPAZIO_PER_LO_ZAINO
-  } else if (seduta > SUL_CUSCINO) {
-    avanti = VERSO_IL_BORDO
-  }
+  const avanti = versoIlBordo(seduta, pezzi.corpo.userData.carico)
   pezzi.corpo.position.set(
     figura.corpo[0],
     sullaSedia + (suiPiedi + scende) * statura,
