@@ -177,6 +177,13 @@ export function dritto(pezzi: Pezzi, lato: 'sx' | 'dx'): Quaternion {
 export type Gambe = 'dritte' | 'aperte' | 'incrociate' | 'una_avanti'
 export const MODI_GAMBE: Gambe[] = ['dritte', 'aperte', 'incrociate', 'una_avanti']
 
+const PASSO_CON_GONNA = 0.5 // a passi lunghi le ginocchia bucano la stoffa
+
+/** Lo stesso passo, più corto: la gamba va meno avanti, meno in fuori e si piega di meno. */
+function accorcia([avanti, infuori, lunga]: Tre, quanto: number): Tre {
+  return [avanti * quanto, infuori * quanto, 1 - (1 - lunga) * quanto]
+}
+
 /** Quanto si piegano i vestiti da seduti: sui cuscini bassi le ginocchia sono più su, e l'orlo ci sale sopra. */
 export function piegaVestiti(seduto: number, seduta: number): number {
   if (seduta > SEDUTA_ALTA) {
@@ -365,8 +372,14 @@ export function posaPersona(
   pezzi.corpo.rotation.y = gradi(figura.giro)
   const piegate = Math.min(0, scende) * (1 - figura.seduto)
   const pendono = seduta > SEDUTA_ALTA
-  posaGamba(pezzi, 'sx', figura.gamba_sx, figura.seduto, pendono, modo_gambe, piegate)
-  posaGamba(pezzi, 'dx', figura.gamba_dx, figura.seduto, pendono, modo_gambe, piegate)
+  let passo = 1
+  if (pezzi.gonna !== undefined) {
+    passo = MathUtils.lerp(PASSO_CON_GONNA, 1, figura.seduto)
+  }
+  const gambaSx = accorcia(figura.gamba_sx, passo)
+  const gambaDx = accorcia(figura.gamba_dx, passo)
+  posaGamba(pezzi, 'sx', gambaSx, figura.seduto, pendono, modo_gambe, piegate)
+  posaGamba(pezzi, 'dx', gambaDx, figura.seduto, pendono, modo_gambe, piegate)
 
   inclina(pezzi.busto, figura.busto)
   inclina(pezzi.testa, figura.testa)
