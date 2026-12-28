@@ -20,12 +20,12 @@ import type {
   Vector3,
 } from 'three'
 import { Animali } from './Animali.tsx'
-import { luceDelle } from './ore.ts'
+import { luceDelle, oraDelGioco } from './ore.ts'
 import type { Giornata, Luce } from './ore.ts'
 import { useCalma } from './schermo.ts'
 import { orologio } from './vento.ts'
 
-const SVELTA = 0.04 // quanto cammina l'ora in un secondo, se qualcuno la sposta di colpo: dal giorno alla sera 25 secondi
+const UN_PASSO = 1 / 3600 // l'ora avanza una volta al secondo: di meno non si vedrebbe
 const RIGHE = 32 // punti della sfumatura del cielo
 const STELLE = 90
 const LATO_OMBRE = 1024
@@ -122,21 +122,21 @@ function creaStelle(): BufferGeometry {
 interface Proprieta {
   scena: Object3D
   giornata: Giornata
-  ora: number | undefined // 0 giorno, 0.5 tramonto, 1 sera
+  scarto: number // l'ora del server meno la nostra, in millisecondi
   sole: Vector3
   centro: Vector3
   quale: string
 }
 
-/** Le luci, il cielo e gli animali di un luogo, all'ora che gli si dice. Se l'ora cambia, ci arriva piano. */
-export function Ambiente({ scena, giornata, ora, sole, centro, quale }: Proprieta) {
-  const richiesta = ora ?? giornata.solita
+/** Le luci, il cielo e gli animali di un luogo. L'ora cambia anche con "Less motion": va troppo piano per dare fastidio. */
+export function Ambiente({ scena, giornata, scarto, sole, centro, quale }: Proprieta) {
   const fermo = useCalma()
   const sfondo = useRef<Color>(null)
   const daSopra = useRef<HemisphereLight>(null)
   const daDavanti = useRef<DirectionalLight>(null)
   const luciDelleStelle = useRef<PointsMaterial>(null)
-  const adesso = useRef(richiesta)
+  const lampade = useRef(0) // quanto sono accese adesso: lo guardano anche gli animali
+  const mostrata = useRef(0)
   const accesi = useMemo(() => trovaAccesi(scena), [scena])
   const striscia = useMemo(() => (accesi.volta === null ? null : creaCielo(accesi.volta)), [accesi])
   const stelle = useMemo(() => creaStelle(), [])
@@ -151,6 +151,7 @@ export function Ambiente({ scena, giornata, ora, sole, centro, quale }: Propriet
     daDavanti.current!.color.copy(luce.sole)
     daDavanti.current!.intensity = luce.forzaSole
     luciDelleStelle.current!.opacity = MathUtils.smoothstep(luce.lampade, 0.5, 1)
+    lampade.current = luce.lampade
     accendi(accesi, luce.lampade)
     if (striscia !== null) {
       dipingiCielo(striscia, luce.volta)
@@ -161,23 +162,18 @@ export function Ambiente({ scena, giornata, ora, sole, centro, quale }: Propriet
   useLayoutEffect(() => {
     daDavanti.current!.target.position.copy(centro)
     daDavanti.current!.target.updateMatrixWorld()
-    mostra(luceDelle(adesso.current, giornata.momenti))
+    mostrata.current = oraDelGioco(scarto)
+    mostra(luceDelle(mostrata.current, giornata))
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [scena, giornata, striscia])
 
-  useFrame((stato, passo) => {
+  useFrame((stato) => {
     orologio.value = fermo ? 0 : stato.clock.elapsedTime
-    if (adesso.current === richiesta) {
-      return
+    const ora = oraDelGioco(scarto)
+    if (Math.abs(ora - mostrata.current) >= UN_PASSO) {
+      mostrata.current = ora
+      mostra(luceDelle(ora, giornata))
     }
-    const strada = SVELTA * passo
-    const manca = richiesta - adesso.current
-    if (Math.abs(manca) <= strada || fermo) {
-      adesso.current = richiesta
-    } else {
-      adesso.current += Math.sign(manca) * strada
-    }
-    mostra(luceDelle(adesso.current, giornata.momenti))
   })
 
   return (
@@ -205,7 +201,7 @@ export function Ambiente({ scena, giornata, ora, sole, centro, quale }: Propriet
           depthWrite={false}
         />
       </points>
-      <Animali quale={quale} ora={adesso} />
+      <Animali quale={quale} lampade={lampade} />
     </>
   )
 }

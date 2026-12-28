@@ -1,4 +1,4 @@
-// Gli animali dei luoghi: farfalle sui fiori, uccelli in cielo, piccioni in piazza, e di sera le lucciole.
+// Gli animali dei luoghi: farfalle sui fiori, uccelli in cielo, piccioni in piazza, e di notte le lucciole.
 // Fatti di pochi triangoli e ripetuti come la folla. Stanno sullo sfondo e vanno piano: qui si studia.
 import { useEffect, useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
@@ -224,7 +224,7 @@ function muoviLucciole(forma: BufferGeometry, fiori: Punto[], ora: number) {
 
 // ---------- Tutti insieme ----------
 
-function Volanti({ posti, ora }: { posti: Posti; ora: RefObject<number> }) {
+function Volanti({ posti, lampade }: { posti: Posti; lampade: RefObject<number> }) {
   const fermo = useCalma()
   const piccolo = usePiccolo()
   const lucciole = useRef<PointsMaterial>(null)
@@ -244,8 +244,8 @@ function Volanti({ posti, ora }: { posti: Posti; ora: RefObject<number> }) {
 
   useFrame((stato) => {
     const tempo = fermo ? 20 : stato.clock.elapsedTime
-    const buio = MathUtils.smoothstep(ora.current, 0.62, 0.85)
-    // di sera le farfalle e gli uccelli vanno a dormire: rimpiccioliscono fino a sparire
+    const buio = MathUtils.smoothstep(lampade.current, 0.4, 0.8)
+    // di notte le farfalle e gli uccelli vanno a dormire: rimpiccioliscono fino a sparire
     for (let numero = 0; numero < fiori.length; numero++) {
       segnaAli(farfalle, numero, voloDellaFarfalla(fiori[numero], numero, tempo, 1 - buio))
     }
@@ -293,10 +293,10 @@ function Volanti({ posti, ora }: { posti: Posti; ora: RefObject<number> }) {
   )
 }
 
-export function Animali({ quale, ora }: { quale: string; ora: RefObject<number> }) {
+export function Animali({ quale, lampade }: { quale: string; lampade: RefObject<number> }) {
   const posti = POSTI[quale]
   if (posti === undefined) {
     return null
   }
-  return <Volanti posti={posti} ora={ora} />
+  return <Volanti posti={posti} lampade={lampade} />
 }

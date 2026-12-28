@@ -779,7 +779,6 @@ interface Proprieta {
   lavagna: Texture | null
   schermo: MediaStream | null
   oggetti: string[] // gli id di quelli guadagnati, in qualunque ordine
-  ora?: number // 0 giorno, 0.5 tramonto, 1 sera, uguale per tutti nella stanza. Senza, quella solita del luogo
 }
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
@@ -929,7 +928,7 @@ export function Luogo3D(props: Proprieta) {
         <Ambiente
           scena={scena}
           giornata={GIORNATE[quale]}
-          ora={props.ora}
+          scarto={scarto}
           sole={trova(scena, 'sole').position}
           centro={trova(scena, 'centro').position}
           quale={quale}
