@@ -178,7 +178,7 @@ export function Ambiente({ scena, giornata, scarto, sole, centro, quale }: Propr
 
   return (
     <>
-      <color ref={sfondo} attach="background" />
+      <color ref={sfondo} attach="background" args={[giornata.giorno.volta[0]]} />
       <hemisphereLight ref={daSopra} />
       <directionalLight
         ref={daDavanti}
