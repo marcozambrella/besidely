@@ -32,6 +32,22 @@ type Posti = {
 
 // Sul telefono solo le prime farfalle: qui vengono prima quelle in mezzo.
 const POSTI: Record<string, Posti> = {
+  casa: {
+    farfalle: [
+      [11.6, 2.6],
+      [22, 1.4],
+      [9, 2.4],
+      [13.4, -4.6],
+      [23, 4],
+      [-17, 5],
+      [20.4, -5.4],
+      [12.6, 5],
+      [15, -6],
+      [-7, 5],
+    ],
+    stormo: { alto: 27, lontano: -34 },
+    inTondo: { x: 7, z: -16, alto: 24.5, raggio: 7 },
+  },
   colosseo: {
     farfalle: [
       [-1, -3.6],

@@ -28,7 +28,7 @@ import { SEDUTA_NORMALE } from './corpo.ts'
 import { Folla } from './Folla.tsx'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
-import { GIORNATE } from './ore.ts'
+import { GIORNATE, oraDelGioco } from './ore.ts'
 import { davantiA, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
@@ -927,8 +927,7 @@ export function Luogo3D(props: Proprieta) {
       {quale in GIORNATE ? (
         <Ambiente
           scena={scena}
-          giornata={GIORNATE[quale]}
-          scarto={scarto}
+          cheOra={() => oraDelGioco(scarto)}
           sole={trova(scena, 'sole').position}
           centro={trova(scena, 'centro').position}
           quale={quale}

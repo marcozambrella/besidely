@@ -14,10 +14,11 @@ import random
 import bpy
 from mathutils import Vector
 
-from crea_luoghi import (costruisci, lastra, lavagna, metti, mondo, pouf, salva, scatola, stendi_in_altezza, tavolino,
-                         tinta_sfumata)
-from crea_modelli import aggiungi_alla_scena, ciambella, colore_lineare, ellissoide, materiale, tornio, tubo
-from crea_oggetti import colora, disco, gira, materiali, porta
+from crea_luoghi import (costruisci, lampada_vera, lastra, lavagna, metti, mondo, pouf, prepara_finestre, salva,
+                         scatola, stendi_in_altezza, tavolino, tinta_sfumata, vetro)
+from crea_modelli import aggiungi_alla_scena, ciambella, colore_lineare, ellissoide, tornio, tubo
+from crea_oggetti import colora, disco, gira, porta
+from prepara_luogo import SOLO_DI_NOTTE
 
 # Nelle stanze si guarda dall'alto e non si vede l'orizzonte. Qui la camera è più bassa: sopra le teste ci sono il
 # monumento e il cielo.
@@ -29,8 +30,6 @@ SOLE = (-4.5, -7, 8.5)
 VENTO = 1
 # le pietre per terra sono sollevate di un dito sopra il terreno: se facessero ombra, le fughe verrebbero nere
 SENZA_OMBRA = 2
-
-FINESTRE = ["finestre_1", "finestre_2", "finestre_3"]    # la sera si accendono, un gruppo dopo l'altro
 
 dadi = random.Random(21)    # sempre gli stessi numeri a caso, a ogni giro
 
@@ -118,19 +117,8 @@ def colonna(raggio, alto, colore, scanalature=12):
     ]
 
 
-def prepara_finestre():
-    """Di giorno sono vetri scuri. Il colore della luce è già dentro: quanto è forte lo decide il sito."""
-    for nome in FINESTRE:
-        materiali[nome] = materiale(nome, BUIO, 1.0)
-        nodo = materiali[nome].node_tree.nodes["Principled BSDF"]
-        nodo.inputs["Emission Color"].default_value = colore_lineare("#FFC46B")
-
-
-def vetro():
-    """Il colore di una finestra: due su tre la sera si accendono."""
-    if dadi.random() < 0.34:
-        return BUIO
-    return dadi.choice(FINESTRE)
+def lampada_di_notte(x, y, z, potenza):
+    lampada_vera(x, y, z, potenza, "#FFC27A", 0.15, SOLO_DI_NOTTE)
 
 
 def al_vento(nome, pezzi):
@@ -406,10 +394,9 @@ def piazzola(legno, colore_coperta, colori):
     metti(cassa(1.3, 0.46, 0.5, legno, scuro), 2.55, 1.62)
     # una lanterna su ogni palo: la sera la luce sui visi viene da qui
     lanterne = []
-    lampade = []
     for x, z in ((-4.78, 2.1), (-2.02, 2.1), (1.4, 2.72), (3.7, 2.72)):
         lanterne += luce_del_lampione(x, 1.96, z, 0.11, scuro)
-        lampade.append((x, 1.75, z + 0.1, 45))
+        lampada_di_notte(x, 1.75, z + 0.1, 45)
     costruisci("lanterne", lanterne)
     return {
         "posti": [(-0.55, 0.6, 0.43, 8), (0.55, 0.6, 0.43, -8), (-1.55, -0.45, 0.4, 24), (1.6, -0.4, 0.4, -24),
@@ -434,9 +421,8 @@ def piazzola(legno, colore_coperta, colori):
                      (-2.2, -1.5, 0, 0.88, 0.88), (2.25, -1.5, 0, 0.88, 0.88), (0, -0.75, 0, 1.25, 0.55),
                      (-3.4, 2.15, 0, 2.9, 0.2), (2.55, 2.15, 0, 2.4, 0.2), (-3.2, 1.62, 0, 1.3, 0.46),
                      (2.55, 1.62, 0, 1.3, 0.46)],
-        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [], "senza_ombra": SENZA_OMBRA,
-        "lampade": lampade,
-        "gruppi": [("vento", (0, 0, 0))], "sfumati": VENTO,
+        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [], "senza_ombra": (SENZA_OMBRA, SENZA_OMBRA),
+        "gruppi": [("vento", (0, 0, 0), None)], "sfumati": VENTO,
     }
 
 
@@ -590,12 +576,10 @@ def anfiteatro(centro):
 
 def lampade_del_colosseo(centro):
     """Una dentro ogni arco dei primi due piani, tra il davanti e il fondo scuro: la sera si accende da dentro."""
-    lampade = []
     for numero in range(-9, 10):
         x, y, _ = sull_ovale(numero * 9 - 6, 10.65, 8.65, centro)
         for z in (1.0, 3.0):
-            lampade.append((x, y, z, 22))
-    return lampade
+            lampada_di_notte(x, y, z, 22)
 
 
 def arco_di_costantino():
@@ -630,7 +614,7 @@ def casa_romana(x, y, largo, alto, colore):
         for numero in range(colonne):
             mezzo = x - largo / 2 + largo * (numero + 0.5) / colonne
             z = alto * (riga + 0.35) / file
-            pezzi.append(tra(mezzo - 0.2, mezzo + 0.2, y - 0.03, y, z, z + 0.7, vetro()))
+            pezzi.append(tra(mezzo - 0.2, mezzo + 0.2, y - 0.03, y, z, z + 0.7, vetro(dadi, BUIO)))
             for lato in (-1, 1):
                 anta = mezzo + lato * 0.3
                 pezzi.append(tra(anta - 0.09, anta + 0.09, y - 0.05, y, z, z + 0.7, "#5E8A5C"))
@@ -658,10 +642,7 @@ def rovine():
 
 
 def giardino_del_colosseo():
-    """Tutto il verde nuovo: le macchie di fiori sul prato, due giardini ai lati della strada, le siepi di lavanda.
-
-    Restituisce le lampade dei lampioni.
-    """
+    """Le macchie di fiori sul prato, due giardini ai lati della strada, le siepi di lavanda, i lampioni."""
     erba = ["#7E9C46", "#8FA94F", "#6F8E3E", "#9DB45A"]
     papaveri = ["#E0503A", "#EB6A48", "#E0503A", "#FFF3DC"]
     campo = ["#F4C542", "#FFF3DC", "#F2A7B8", "#E0503A"]
@@ -706,13 +687,11 @@ def giardino_del_colosseo():
     al_vento("giardino", piante)
 
     lampioni = []
-    lampade = []
     for x, y, alto in ((-5.0, 8.7, 2.3), (-5.65, 12.3, 2.2), (1.85, 8.7, 2.3), (1.2, 12.3, 2.2), (-9.0, 16.4, 2.0),
                        (7.4, 14.6, 2.1), (-6.6, 21.2, 1.9), (3.4, 21.0, 1.9), (-13.4, 14.2, 2.0), (12.8, 15.0, 2.0)):
         lampioni += lampione(x, y, alto, 1, "#3B3A40")
-        lampade.append((x, y - 0.3, alto + 0.1, 60))
+        lampada_di_notte(x, y - 0.3, alto + 0.1, 60)
     costruisci("lampioni", lampioni)
-    return lampade
 
 
 def colosseo():
@@ -721,7 +700,7 @@ def colosseo():
     cielo(["#F7DCA6", "#F6CFA0", "#F2B79A", "#E79F98", "#C98AA0", "#A57BA6"])
     terreno(prato, "#D8AE7C")
     # la strada di pietra che porta al Colosseo, e la terra battuta attorno al prato
-    prepara_finestre()
+    prepara_finestre(BUIO)
     strada = [quadro([(-3.7, 4.9, 0.014), (1.9, 4.9, 0.014), (0.1, 14.8, 0.014), (-5.5, 14.8, 0.014)], "#8F7B72")]
     for riga in range(16):
         for colonna_numero in range(9):
@@ -753,10 +732,12 @@ def colosseo():
     nuvole += nuvola(21, 56, 12.4, 1.9, "#FFF1E6")
     costruisci("nuvole", nuvole)
     erba_e_fiori(120, 40, ["#7E9C46", "#8FA94F", "#6F8E3E"], ["#E0503A", "#EB6A48"])
-    lampioni = giardino_del_colosseo()
+    giardino_del_colosseo()
+    lampade_del_colosseo((-0.5, 32))
+    lampada_di_notte(13.5, 25.5, 0.6, 160)    # sull'arco, dal basso
+    lampada_di_notte(16.5, 25.8, 0.6, 160)
 
     misure = piazzola("#A9683A", "#CF4A34", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
-    misure["lampade"] += lampioni + lampade_del_colosseo((-0.5, 32)) + [(13.5, 25.5, 0.6, 160), (16.5, 25.8, 0.6, 160)]
     luce_del_giorno("#FFDDB6", 2.9, "#EFD3CC", 0.52)
     misure["luci"] = {"sfondo": "#F2B79A", "cielo": "#FFE9D2", "terra": "#C9A070", "forza_cielo": 2.2,
                       "colore": "#FFDEB8", "forza": 2.6}

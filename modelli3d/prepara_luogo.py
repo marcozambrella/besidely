@@ -34,7 +34,10 @@ MASSIMO_PESO = 1_500_000    # byte
 LATO_LUCE = 2048            # punti per lato dell'immagine con la luce
 LATO_SERA = 1024            # e di quella con i soli lampioni accesi: è tutta sfumature, ne bastano meno
 CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
-COLORE_LAMPADE = "#FFC27A"
+# quando sta accesa una lampada (proprietà "lampada" della luce): anche di giorno, come in una bottega, o solo la notte.
+# Quelle accese la notte vanno nell'immagine a parte (vedi cuoci_la_sera). Le luci senza la proprietà sono il giorno
+SEMPRE = 1
+SOLO_DI_NOTTE = 2
 QUANTI_POSTI = 6
 QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}    # come in oggetti_stanza.json
 
@@ -49,8 +52,8 @@ QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2} 
 #   camera, centro, sole    (x, y, z)
 #   luci       i colori che legge Luogo3D.tsx
 #   gruppi                 solo nel palazzo: i pezzi che il sito muove
-#   senza_ombra            il numero del gruppo che non fa ombra
-#   lampade    (x, y, z, forza): quelle che la sera si accendono (vedi cuoci_la_sera). Chi non le ha resta com'è
+#   interi                 i numeri dei gruppi che si vedono da tutte le parti
+#   senza_ombra            il primo e l'ultimo numero dei gruppi che non fanno ombra
 #   sfumati    il numero del gruppo a cui basta una luce meno dettagliata: foglie e petali
 #   togli      inizio dei nomi dei pezzi che nel sito non servono: le persone, le scritte sulla lavagna
 LUOGHI = {}
@@ -181,10 +184,15 @@ def separa_accesi(luogo):
 
 
 def separa_gruppi(oggetti, gruppi):
-    """Ogni gruppo diventa un nodo con il suo nome e il suo perno, e dentro i suoi pezzi: il sito può muoverlo."""
+    """Ogni gruppo diventa un nodo con il suo nome e il suo perno, e dentro i suoi pezzi: il sito può muoverlo.
+
+    Un gruppo può stare dentro un altro, che ha il perno nell'origine.
+    """
     for numero in range(len(gruppi)):
-        nome, perno = gruppi[numero]
+        nome, perno, dentro = gruppi[numero]
         nodo = aggiungi_punto(nome, perno)
+        if dentro is not None:
+            nodo.parent = bpy.data.objects[dentro]
         for oggetto in oggetti:
             valori = [0] * len(oggetto.data.polygons)
             oggetto.data.attributes["gruppo"].data.foreach_get("value", valori)
@@ -206,8 +214,11 @@ def e_nascosta(faccia, camere):
     return True
 
 
-def togli_nascoste(oggetto, da_dove):
-    """Via il dietro e il sotto dei mobili. La camera nel sito può spostarsi un po', quindi si prova da più punti."""
+def togli_nascoste(oggetto, da_dove, interi):
+    """Via il dietro e il sotto dei mobili. La camera nel sito può spostarsi un po', quindi si prova da più punti.
+
+    I gruppi "interi" girano su sé stessi: di loro si vedono tutte le parti.
+    """
     camere = []
     for camera in da_dove:
         for x in (-2, 2):
@@ -216,9 +227,10 @@ def togli_nascoste(oggetto, da_dove):
     lavoro = bmesh.new()
     lavoro.from_mesh(oggetto.data)
     lavoro.normal_update()
+    gruppo = lavoro.faces.layers.int["gruppo"]
     nascoste = []
     for faccia in lavoro.faces:
-        if e_nascosta(faccia, camere):
+        if faccia[gruppo] not in interi and e_nascosta(faccia, camere):
             nascoste.append(faccia)
     bmesh.ops.delete(lavoro, geom=nascoste, context="FACES")
     lavoro.to_mesh(oggetto.data)
@@ -292,8 +304,10 @@ def luce_del_sito(normali, luogo):
     return (terra * (1 - in_su) + cielo * in_su + colore * al_sole) / math.pi
 
 
-def togli_ombra(materia, gruppo):
-    """I pezzi del gruppo diventano invisibili per ombre e riflessi: il sito può nasconderli e il muro resta pulito.
+def togli_ombra(materia, primo, ultimo):
+    """I pezzi di quei gruppi, dal primo all'ultimo, diventano invisibili per ombre e riflessi.
+
+    Il sito può nasconderli e il muro dietro resta pulito.
 
     Restituisce i nodi aggiunti, da togliere dopo.
     """
@@ -303,8 +317,8 @@ def togli_ombra(materia, gruppo):
     numero.attribute_name = "gruppo"
     e_del_gruppo = nodi.new("ShaderNodeMath")
     e_del_gruppo.operation = "COMPARE"
-    e_del_gruppo.inputs[1].default_value = gruppo
-    e_del_gruppo.inputs[2].default_value = 0.1
+    e_del_gruppo.inputs[1].default_value = (primo + ultimo) / 2
+    e_del_gruppo.inputs[2].default_value = (ultimo - primo) / 2 + 0.1
     raggio = nodi.new("ShaderNodeLightPath")
     di_passaggio = nodi.new("ShaderNodeMath")
     di_passaggio.operation = "MAXIMUM"
@@ -366,11 +380,12 @@ def cuoci_la_luce(luogo_intero, luogo):
     scena.cycles.samples = CAMPIONI
     aggiunti = []
     if "senza_ombra" in luogo:
-        aggiunti = togli_ombra(materia, luogo["senza_ombra"])
+        aggiunti = togli_ombra(materia, luogo["senza_ombra"][0], luogo["senza_ombra"][1])
+    accendi_solo([0, SEMPRE])
     vera = cuoci(materia, "DIFFUSE", LATO_LUCE)
     sera = None
-    if "lampade" in luogo:
-        sera = cuoci_la_sera(materia, luogo["lampade"])
+    if accendi_solo([SEMPRE, SOLO_DI_NOTTE]) > 0:
+        sera = cuoci_la_sera(materia)
     for nodo in aggiunti:
         materia.node_tree.nodes.remove(nodo)
     principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
@@ -390,29 +405,23 @@ def cuoci_la_luce(luogo_intero, luogo):
         materia.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1
 
 
-def cuoci_la_sera(materia, lampade):
-    """La luce delle sole lampade, senza sole e senza cielo. Il sito l'accende quando viene sera."""
-    scena = bpy.context.scene
-    spente = []
+def accendi_solo(quali):
+    """Spegne le altre luci. Restituisce quante ne ha lasciate accese."""
+    accese = 0
     for oggetto in bpy.data.objects:
         if oggetto.type == "LIGHT":
-            oggetto.hide_render = True
-            spente.append(oggetto)
-    sfondo = scena.world.node_tree.nodes["Background"].inputs["Strength"]
+            oggetto.hide_render = oggetto.get("lampada", 0) not in quali
+            if not oggetto.hide_render:
+                accese += 1
+    return accese
+
+
+def cuoci_la_sera(materia):
+    """La luce delle sole lampade, senza sole e senza cielo. Il sito l'accende quando viene sera."""
+    sfondo = bpy.context.scene.world.node_tree.nodes["Background"].inputs["Strength"]
     forza_di_giorno = sfondo.default_value
     sfondo.default_value = 0
-    accese = []
-    for x, y, z, forza in lampade:
-        dati = bpy.data.lights.new("lampada", "POINT")
-        dati.energy = forza
-        dati.shadow_soft_size = 0.15
-        dati.color = colore_lineare(COLORE_LAMPADE)[:3]
-        accese.append(aggiungi_alla_scena("lampada", dati, (x, y, z), None))
     sera = cuoci(materia, "SERA", LATO_SERA)
-    for lampada in accese:
-        bpy.data.objects.remove(lampada)
-    for oggetto in spente:
-        oggetto.hide_render = False
     sfondo.default_value = forza_di_giorno
     print("sera: media %.3f, punti troppo chiari %.1f%%" % (sera.mean(), 100 * (sera.max(axis=1) > 1).mean()))
     return sera
@@ -537,10 +546,11 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
     accesi = separa_accesi(intero)
     # le lampadine piccole non fanno luce: riempirebbero l'immagine di puntini. La fanno le lampade vere della scena
     camere = misure.get("camere", [misure["camera"]])
+    interi = misure.get("interi", [])
     if accesi is not None:
         accesi.hide_render = True
-        togli_nascoste(accesi, camere)
-    togli_nascoste(intero, camere)
+        togli_nascoste(accesi, camere, interi)
+    togli_nascoste(intero, camere, interi)
     distendi(intero, quanto_fitto, misure.get("sfumati"))
     cuoci_la_luce(intero, misure)
     pezzi = [intero]

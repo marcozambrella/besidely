@@ -1,4 +1,4 @@
-// Dove sta la gente che si vede da lontano nei luoghi all'aperto. Come si muove e com'è vestita: comparse.ts.
+// Dove sta la gente che si vede da lontano nei luoghi all'aperto e nella home. Come si muove e com'è vestita: comparse.ts.
 //
 // Metri, come nel file del luogo: davanti è +z, quindi lo sfondo ha la z negativa. Più sono lontani più sono piccoli:
 // anche i monumenti sono in scala ridotta. Mai più vicini di sette metri: chi studia resta il protagonista.
@@ -20,6 +20,38 @@ export type Comparsa = {
 
 // "cielo" è il colore verso cui tutti sfumano un po', come le cose lontane.
 export const FOLLE: Record<string, { cielo: string; gente: Comparsa[] }> = {
+  // la home: il marciapiede davanti al palazzo. Scritta a mano, metri veri. Davanti alla bottega e al portone si passa solo
+  casa: {
+    cielo: '#C9BFD8',
+    gente: [
+      { posa: 'cammina', dove: [-15.5, 4.75], fino: [14.2, 4.75], alto: 1.36 },
+      { posa: 'cammina', dove: [14.6, 4.3], fino: [-14.5, 4.4], alto: 1.3, fase: 30 },
+      { posa: 'cammina', dove: [-13, 5], fino: [9.8, 5], alto: 1.42, fase: 12 },
+      { posa: 'cammina', dove: [1.8, 2.7], fino: [13.6, 3.4], alto: 1.34 },
+      { posa: 'cammina', dove: [1.8, 3.25], fino: [13.6, 3.95], alto: 1.16, fase: 11.1 },
+      { posa: 'guarda', dove: [4.1, 1.5], verso: 172, alto: 1.32 },
+      { posa: 'parla', dove: [7.2, 2.6], verso: 60, alto: 1.38 },
+      { posa: 'parla', dove: [8.05, 2.9], verso: -110, alto: 1.3 },
+      { posa: 'seduto', dove: [0.1, 2.05], verso: 10, alto: 1.3, su: 0.9 },
+      { posa: 'seduto', dove: [-4, 2.6], verso: 20, alto: 1.32, su: 0.6 },
+      { posa: 'parla', dove: [-6.2, 2.4], verso: 75, alto: 1.4 },
+      { posa: 'guarda', dove: [-5.4, 2.7], verso: -95, alto: 1.28 },
+      { posa: 'cammina', dove: [-15.8, 3.2], fino: [-6.4, 3.5], alto: 1.35, fase: 5 },
+      { posa: 'seduto', dove: [-10.7, 5.25], verso: 5, alto: 1.32, su: 0.48 },
+      { posa: 'seduto', dove: [-10.05, 5.25], verso: -8, alto: 1.26, su: 0.48 },
+      { posa: 'guarda', dove: [16.1, 4.9], verso: 150, alto: 1.34, su: 0.4 },
+      { posa: 'prato', dove: [12.3, 3.2], verso: 60, alto: 1.3 },
+      { posa: 'prato', dove: [13.2, 3.9], verso: 30, alto: 1.34 },
+      { posa: 'foto', dove: [20.2, 4.6], verso: 165, alto: 1.36 },
+      { posa: 'cammina', dove: [18.4, 5.4], fino: [30, 4.6], alto: 1.36 },
+      { posa: 'cammina', dove: [31, 3.6], fino: [21.6, 5], alto: 1.3 },
+      { posa: 'guarda', dove: [-20.2, 3.9], verso: 175, alto: 1.36 },
+      { posa: 'cammina', dove: [-33, 4], fino: [-17.6, 3.9], alto: 1.34 },
+      { posa: 'cammina', dove: [-18.2, 4.6], fino: [-36, 4.7], alto: 1.4, fase: 9 },
+      { posa: 'parla', dove: [-25, 2.2], verso: 80, alto: 1.36 },
+      { posa: 'parla', dove: [-24.1, 2.2], verso: -80, alto: 1.3 },
+    ],
+  },
   colosseo: {
     cielo: '#F2B79A',
     gente: [
