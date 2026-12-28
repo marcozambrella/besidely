@@ -158,6 +158,9 @@ function cerca(partenza: number, arrivo: number, ostacoli: Ostacolo[], fasce: Os
       }
     }
   }
+  if (arrivo !== partenza && prima[arrivo] === -1) {
+    return [arrivo] // non c'è strada: si va dritti, invece di cercarla all'infinito con la pagina bloccata
+  }
   const strada = [arrivo]
   while (strada[0] !== partenza) {
     strada.unshift(prima[strada[0]])
