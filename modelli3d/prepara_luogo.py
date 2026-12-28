@@ -32,7 +32,9 @@ MASSIMO_PEZZI = 100
 MASSIMO_TRIANGOLI = 200_000
 MASSIMO_PESO = 1_500_000    # byte
 LATO_LUCE = 2048            # punti per lato dell'immagine con la luce
+LATO_SERA = 1024            # e di quella con i soli lampioni accesi: è tutta sfumature, ne bastano meno
 CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
+COLORE_LAMPADE = "#FFC27A"
 QUANTI_POSTI = 6
 QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2}    # come in oggetti_stanza.json
 
@@ -48,6 +50,8 @@ QUANTI_PUNTI = {"tappeto": 1, "terra": 6, "piano": 6, "parete": 5, "appeso": 2} 
 #   luci       i colori che legge Luogo3D.tsx
 #   gruppi                 solo nel palazzo: i pezzi che il sito muove
 #   senza_ombra            il numero del gruppo che non fa ombra
+#   lampade    (x, y, z, forza): quelle che la sera si accendono (vedi cuoci_la_sera). Chi non le ha resta com'è
+#   sfumati    il numero del gruppo a cui basta una luce meno dettagliata: foglie e petali
 #   togli      inizio dei nomi dei pezzi che nel sito non servono: le persone, le scritte sulla lavagna
 LUOGHI = {}
 
@@ -226,8 +230,11 @@ def togli_nascoste(oggetto, da_dove):
 # angoli scuri e il chiarore delle lampade li calcola Blender una volta sola, e li mette in un'immagine. Il sito
 # moltiplica l'immagine per le sue due luci: qui si divide per quelle, così si rivede quello che si vede in Blender.
 
-def distendi(luogo, quanto_fitto):
-    """Apre le facce su un foglio, come una scatola di cartone. Quello che si vede poco occupa meno posto."""
+def distendi(luogo, quanto_fitto, sfumati):
+    """Apre le facce su un foglio, come una scatola di cartone. Quello che si vede poco occupa meno posto.
+
+    "sfumati" è il numero di un gruppo: anche quello ne occupa meno.
+    """
     maglia = luogo.data
     while len(maglia.uv_layers) > 0:    # quelli rimasti dai pezzi con un'immagine, già staccati
         maglia.uv_layers.remove(maglia.uv_layers[0])
@@ -240,8 +247,11 @@ def distendi(luogo, quanto_fitto):
     bpy.ops.uv.average_islands_scale()
     bpy.ops.object.mode_set(mode="OBJECT")
     foglio = maglia.uv_layers["luce"]    # si riprende: quello di prima non vale più dopo la modifica
+    gruppi = maglia.attributes["gruppo"].data
     for faccia in maglia.polygons:
         scala = quanto_fitto(faccia.center)
+        if gruppi[faccia.index].value == sfumati:
+            scala = min(scala, 0.6)
         if scala != 1:
             for angolo in faccia.loop_indices:
                 foglio.data[angolo].uv = foglio.data[angolo].uv * scala
@@ -251,17 +261,19 @@ def distendi(luogo, quanto_fitto):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def cuoci(materia, tipo):
+def cuoci(materia, tipo, lato):
     """Fa calcolare a Blender un'immagine del foglio. Restituisce i colori, una riga per punto."""
-    immagine = bpy.data.images.new("cotta_" + tipo, LATO_LUCE, LATO_LUCE, float_buffer=True)
+    immagine = bpy.data.images.new("cotta_" + tipo, lato, lato, float_buffer=True)
     nodo = materia.node_tree.nodes.new("ShaderNodeTexImage")
     nodo.image = immagine
     materia.node_tree.nodes.active = nodo
     if tipo == "DIFFUSE":
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=6)
+    elif tipo == "SERA":    # anche con i colori: nel sito questa luce si aggiunge, non si moltiplica
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"}, margin=4)
     else:
         bpy.ops.object.bake(type="NORMAL", normal_space="OBJECT", margin=6)
-    punti = np.empty(LATO_LUCE * LATO_LUCE * 4, dtype=np.float32)
+    punti = np.empty(lato * lato * 4, dtype=np.float32)
     immagine.pixels.foreach_get(punti)
     materia.node_tree.nodes.remove(nodo)
     bpy.data.images.remove(immagine)
@@ -348,14 +360,17 @@ def cuoci_la_luce(luogo_intero, luogo):
     scena.cycles.max_bounces = 4
     scegli_solo([luogo_intero])
     scena.cycles.samples = 4
-    normali = cuoci(materia, "NORMAL") * 2 - 1
+    normali = cuoci(materia, "NORMAL", LATO_LUCE) * 2 - 1
     lunghe = np.linalg.norm(normali, axis=1, keepdims=True)
     normali = normali / np.maximum(lunghe, 0.001)
     scena.cycles.samples = CAMPIONI
     aggiunti = []
     if "senza_ombra" in luogo:
         aggiunti = togli_ombra(materia, luogo["senza_ombra"])
-    vera = cuoci(materia, "DIFFUSE")
+    vera = cuoci(materia, "DIFFUSE", LATO_LUCE)
+    sera = None
+    if "lampade" in luogo:
+        sera = cuoci_la_sera(materia, luogo["lampade"])
     for nodo in aggiunti:
         materia.node_tree.nodes.remove(nodo)
     principale = materia.node_tree.nodes["Principled BSDF"].outputs[0]
@@ -365,18 +380,54 @@ def cuoci_la_luce(luogo_intero, luogo):
     vuoti = vera.max(axis=1) == 0
     dipinta[vuoti] = np.median(dipinta[~vuoti], axis=0)
     print("luce: media %.2f, punti troppo chiari %.1f%%" % (dipinta.mean(), 100 * (dipinta.max(axis=1) > 1).mean()))
-    colori = np.ones((len(dipinta), 4), dtype=np.float32)
-    colori[:, :3] = in_srgb(np.clip(dipinta, 0, 1))
-    immagine = bpy.data.images.new("luce", LATO_LUCE, LATO_LUCE)
-    immagine.pixels.foreach_set(colori.ravel())
-    immagine.pack()
     for nodo in list(materia.node_tree.nodes):
         if nodo.type == "VERTEX_COLOR":
             materia.node_tree.nodes.remove(nodo)
+    # nel file finito i colori dei vertici si moltiplicano da soli con l'immagine
+    collega_immagine(materia, "Base Color", "luce", dipinta, LATO_LUCE)
+    if sera is not None:
+        collega_immagine(materia, "Emission Color", "sera", sera, LATO_SERA)
+        materia.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1
+
+
+def cuoci_la_sera(materia, lampade):
+    """La luce delle sole lampade, senza sole e senza cielo. Il sito l'accende quando viene sera."""
+    scena = bpy.context.scene
+    spente = []
+    for oggetto in bpy.data.objects:
+        if oggetto.type == "LIGHT":
+            oggetto.hide_render = True
+            spente.append(oggetto)
+    sfondo = scena.world.node_tree.nodes["Background"].inputs["Strength"]
+    forza_di_giorno = sfondo.default_value
+    sfondo.default_value = 0
+    accese = []
+    for x, y, z, forza in lampade:
+        dati = bpy.data.lights.new("lampada", "POINT")
+        dati.energy = forza
+        dati.shadow_soft_size = 0.15
+        dati.color = colore_lineare(COLORE_LAMPADE)[:3]
+        accese.append(aggiungi_alla_scena("lampada", dati, (x, y, z), None))
+    sera = cuoci(materia, "SERA", LATO_SERA)
+    for lampada in accese:
+        bpy.data.objects.remove(lampada)
+    for oggetto in spente:
+        oggetto.hide_render = False
+    sfondo.default_value = forza_di_giorno
+    print("sera: media %.3f, punti troppo chiari %.1f%%" % (sera.mean(), 100 * (sera.max(axis=1) > 1).mean()))
+    return sera
+
+
+def collega_immagine(materia, ingresso, nome, punti, lato):
+    """I punti cotti diventano un'immagine, attaccata a quell'ingresso del materiale."""
+    colori = np.ones((len(punti), 4), dtype=np.float32)
+    colori[:, :3] = in_srgb(np.clip(punti, 0, 1))
+    immagine = bpy.data.images.new(nome, lato, lato)
+    immagine.pixels.foreach_set(colori.ravel())
+    immagine.pack()
     nodo = materia.node_tree.nodes.new("ShaderNodeTexImage")
     nodo.image = immagine
-    # nel file finito i colori dei vertici si moltiplicano da soli con l'immagine
-    materia.node_tree.links.new(nodo.outputs["Color"], materia.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    materia.node_tree.links.new(nodo.outputs["Color"], materia.node_tree.nodes["Principled BSDF"].inputs[ingresso])
 
 
 def in_srgb(colori):
@@ -490,7 +541,7 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
         accesi.hide_render = True
         togli_nascoste(accesi, camere)
     togli_nascoste(intero, camere)
-    distendi(intero, quanto_fitto)
+    distendi(intero, quanto_fitto, misure.get("sfumati"))
     cuoci_la_luce(intero, misure)
     pezzi = [intero]
     if accesi is not None:

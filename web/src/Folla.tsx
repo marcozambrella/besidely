@@ -30,7 +30,7 @@ const MEZZE_SPALLE = 0.19
 const COLLO = 0.48
 const SEDUTA = ANCA - 0.1 // da seduti il bacino sta appena sopra il gradino
 
-const SUL_TELEFONO = 24 // quanti, dei primi: in folle.ts vengono prima quelli in mezzo
+const SUL_TELEFONO = 32 // quanti, dei primi: in folle.ts vengono prima quelli in mezzo
 const LONTANANZA = 0.12 // quanto i colori vanno verso quello del cielo: chi studia resta il più acceso
 
 // ---------- Il manichino ----------
@@ -59,6 +59,7 @@ function snodo(genitore: Object3D, x: number, y: number): Object3D {
 /** Uno solo per tutti: prende la posa di uno, si segnano le posizioni dei pezzi, e passa al prossimo. */
 function creaManichino(): Manichino {
   const radice = new Object3D()
+  radice.rotation.order = 'YXZ' // prima si gira, poi si inclina: se no chi sta di spalle dondolerebbe storto
   const bacino = snodo(radice, 0, ANCA)
   const ancaSinistra = snodo(bacino, MEZZE_ANCHE, 0)
   const ancaDestra = snodo(bacino, -MEZZE_ANCHE, 0)
@@ -83,7 +84,7 @@ function mettiInPosa(manichino: Manichino, comparsa: Comparsa, figura: Figura) {
   const { radice, collo } = manichino
   const seduto = comparsa.posa === 'seduto' || comparsa.posa === 'prato'
   radice.position.set(figura.x, figura.su - (seduto ? SEDUTA * comparsa.alto : 0), figura.z)
-  radice.rotation.y = gradi(figura.verso)
+  radice.rotation.set(gradi(figura.dondola[0]), gradi(figura.verso), gradi(figura.dondola[1]))
   radice.scale.setScalar(comparsa.alto)
   collo.rotation.set(gradi(-figura.testa[1]), gradi(figura.testa[0]), 0)
   manichino.spalla_sx.rotation.set(gradi(-figura.braccia[0]), 0, gradi(figura.largo[0]))
@@ -218,7 +219,7 @@ function Comparse({ comparse, cielo }: { comparse: Comparsa[]; cielo: string }) 
         maglia.setMatrixAt(numero, manichino.current[snodo].matrixWorld)
       }
       radice.position.y = figura.su
-      radice.rotation.y = 0 // l'ombra non gira con chi la fa
+      radice.rotation.set(0, 0, 0) // l'ombra non gira e non si inclina con chi la fa
       radice.updateMatrixWorld()
       ombre.setMatrixAt(chi, radice.matrixWorld)
     }

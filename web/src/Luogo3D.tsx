@@ -22,14 +22,17 @@ import { Box3, MathUtils, Vector3 } from 'three'
 import type { Camera, DirectionalLight, Group, Mesh, Object3D, PerspectiveCamera, Texture } from 'three'
 import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
+import { Ambiente } from './Ambiente.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
 import { Folla } from './Folla.tsx'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
+import { GIORNATE } from './ore.ts'
 import { davantiA, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
+import { mettiVento } from './vento.ts'
 
 const APERTURA = 36 // gradi in verticale, sugli schermi larghi
 const PROPORZIONI = 1.6 // per queste sono composti i luoghi: 1440x900
@@ -89,6 +92,7 @@ function preparaLuogo(scena: Object3D): Object3D {
     // le ombre del luogo sono già dipinte nei colori: qui si vedono solo quelle delle persone
     nodo.receiveShadow = true
   })
+  mettiVento(scena)
   return scena
 }
 
@@ -775,6 +779,7 @@ interface Proprieta {
   lavagna: Texture | null
   schermo: MediaStream | null
   oggetti: string[] // gli id di quelli guadagnati, in qualunque ordine
+  ora?: number // 0 giorno, 0.5 tramonto, 1 sera, uguale per tutti nella stanza. Senza, quella solita del luogo
 }
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
@@ -920,7 +925,18 @@ export function Luogo3D(props: Proprieta) {
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} />
-      <LuciDelLuogo scena={scena} />
+      {quale in GIORNATE ? (
+        <Ambiente
+          scena={scena}
+          giornata={GIORNATE[quale]}
+          ora={props.ora}
+          sole={trova(scena, 'sole').position}
+          centro={trova(scena, 'centro').position}
+          quale={quale}
+        />
+      ) : (
+        <LuciDelLuogo scena={scena} />
+      )}
       <Superficie nodo={trova(scena, 'lavagna')} immagine={props.lavagna} />
       <Superficie nodo={trova(scena, 'schermo')} immagine={video} />
       {seduti}
