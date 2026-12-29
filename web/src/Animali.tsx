@@ -20,6 +20,7 @@ import {
   Vector2,
 } from 'three'
 import type { PointsMaterial } from 'three'
+import { useExtra } from './fatica.ts'
 import { useCalma, usePiccolo } from './schermo.ts'
 
 type Punto = [number, number] // x e z, in metri
@@ -353,7 +354,8 @@ function Volanti({ posti, lampade }: { posti: Posti; lampade: RefObject<number> 
 
 export function Animali({ quale, lampade }: { quale: string; lampade: RefObject<number> }) {
   const posti = POSTI[quale]
-  if (posti === undefined) {
+  const extra = useExtra()
+  if (posti === undefined || !extra) {
     return null
   }
   return <Volanti posti={posti} lampade={lampade} />

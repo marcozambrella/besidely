@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, InstancedMesh, MathUtils, MeshLambertMaterial, Object3D, SphereGeometry } from 'three'
+import { useExtra } from './fatica.ts'
 import { useCalma } from './schermo.ts'
 
 // attorno a dove passeggia ognuno: x e z, in metri. Mai dove camminano le persone della stanza
@@ -107,7 +108,8 @@ function InPiazza({ posti }: { posti: [number, number][] }) {
 
 export function Piccioni({ quale }: { quale: string }) {
   const posti = PIAZZE[quale]
-  if (posti === undefined) {
+  const extra = useExtra()
+  if (posti === undefined || !extra) {
     return null
   }
   return <InPiazza posti={posti} />
