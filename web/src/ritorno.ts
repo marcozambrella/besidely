@@ -125,6 +125,9 @@ function suIndietro(evento: PopStateEvent) {
     evento.stopImmediatePropagation()
     return
   }
+  if (window.history.state?.idx === undefined) {
+    return // non è un ritorno: è un indirizzo con # scritto a mano, e il router sa già cosa farne
+  }
   const passi = numeroPagina() - qui.numero
   if (passi !== 0 && chiediPrima(() => window.history.go(passi))) {
     // il browser si è già spostato: lo si riporta qui, senza che il router lo sappia
