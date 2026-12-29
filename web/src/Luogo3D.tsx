@@ -19,17 +19,18 @@ import { useFrame } from '@react-three/fiber'
 import type { Size } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { Box3, MathUtils, Vector3 } from 'three'
-import type { Camera, DirectionalLight, Group, Mesh, Object3D, PerspectiveCamera, Texture } from 'three'
+import type { Camera, Group, Mesh, Object3D, PerspectiveCamera, Texture } from 'three'
 import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { Ambiente } from './Ambiente.tsx'
+import { Arredi } from './Arredi.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
 import { Folla } from './Folla.tsx'
 import { FOLLE } from './folle.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
-import { GIORNATE, oraDelGioco } from './ore.ts'
+import { oraDelGioco } from './ore.ts'
 import { davantiA, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
@@ -46,7 +47,6 @@ const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più f
 const LATO_MASSIMO = Math.tan(MathUtils.degToRad(28))
 const ALTO_MASSIMO = Math.tan(MathUtils.degToRad(20))
 const VIA_AL_MASSIMO = 14 // metri che la camera può fare all'indietro, all'aperto
-const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
 
@@ -59,24 +59,6 @@ const OGNI = 60_000 // millisecondi: ogni quanto qualcuno può andare a fare due
 const A_SPASSO = 35_000 // e dopo quanti torna a sedersi
 
 // ---------- Leggere il file ----------
-
-interface Luci {
-  sfondo: string
-  cielo: string
-  terra: string
-  forza_cielo: number
-  colore: string
-  forza: number
-}
-
-const LUCI_NORMALI: Luci = {
-  sfondo: '#cdd6da',
-  cielo: '#ffffff',
-  terra: '#b8a78f',
-  forza_cielo: 1.6,
-  colore: '#fff6ea',
-  forza: 2.2,
-}
 
 function trova(scena: Object3D, nome: string): Object3D {
   const nodo = scena.getObjectByName(nome)
@@ -256,39 +238,6 @@ function Inquadratura({ scena, posti, libero, aperto }: ProprietaInquadratura) {
     camera.updateMatrixWorld() // le scritte si posano adesso, prima del disegno
   })
   return null
-}
-
-function LuciDelLuogo({ scena }: { scena: Object3D }) {
-  const sole = trova(scena, 'sole')
-  const centro = trova(scena, 'centro').position
-  const luci: Luci = { ...LUCI_NORMALI, ...sole.userData }
-
-  function punta(luce: DirectionalLight | null) {
-    if (luce !== null) {
-      luce.target.position.copy(centro)
-      luce.target.updateMatrixWorld()
-    }
-  }
-
-  return (
-    <>
-      <color attach="background" args={[luci.sfondo]} />
-      <hemisphereLight args={[luci.cielo, luci.terra, luci.forza_cielo]} />
-      <directionalLight
-        ref={punta}
-        position={sole.position}
-        color={luci.colore}
-        intensity={luci.forza}
-        castShadow
-        shadow-mapSize={[LATO_OMBRE, LATO_OMBRE]}
-        shadow-camera-left={-5}
-        shadow-camera-right={5}
-        shadow-camera-top={5}
-        shadow-camera-bottom={-5}
-        shadow-normalBias={0.03}
-      />
-    </>
-  )
 }
 
 /** Un oggetto guadagnato. Quello appena arrivato salta fuori dal punto dove si appoggia. */
@@ -960,17 +909,14 @@ export function Luogo3D(props: Proprieta) {
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
-      {quale in GIORNATE ? (
-        <Ambiente
-          scena={scena}
-          cheOra={() => oraDelGioco(scarto)}
-          sole={trova(scena, 'sole').position}
-          centro={trova(scena, 'centro').position}
-          quale={quale}
-        />
-      ) : (
-        <LuciDelLuogo scena={scena} />
-      )}
+      <Ambiente
+        scena={scena}
+        cheOra={() => oraDelGioco(scarto)}
+        sole={trova(scena, 'sole').position}
+        centro={trova(scena, 'centro').position}
+        quale={quale}
+      />
+      <Arredi scena={scena} quale={quale} />
       <Superficie nodo={trova(scena, 'lavagna')} immagine={props.lavagna} />
       <Superficie nodo={trova(scena, 'schermo')} immagine={video} />
       {seduti}

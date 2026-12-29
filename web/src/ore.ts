@@ -251,6 +251,45 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 1,
     },
   },
+  // Al chiuso il cielo è quello della finestra. Dalla camera è sempre quasi sera: i palazzi fuori sono sagome accese
+  lofi: {
+    alba: {
+      volta: ['#FFC7A6', '#F3A5A4', '#C98BB4', '#9079BC', '#6E6CB4', '#5F64AC'],
+      cielo: '#FFE8D4',
+      terra: '#CFA6A8',
+      forzaCielo: 2.3,
+      sole: '#FFE0BC',
+      forzaSole: 1.9,
+      lampade: 0.35,
+    },
+    giorno: {
+      volta: ['#FFD0A0', '#FBB391', '#E093A0', '#AA82B8', '#7C78BC', '#6A70B6'],
+      cielo: '#FFEEDC',
+      terra: '#D2ACA4',
+      forzaCielo: 2.5,
+      sole: '#FFE8C8',
+      forzaSole: 2.1,
+      lampade: 0.2,
+    },
+    tramonto: {
+      volta: ['#F29A7E', '#DD7F8C', '#A86596', '#6F4F92', '#443C80', '#34306C'],
+      cielo: '#FFE4CC',
+      terra: '#C99CA0',
+      forzaCielo: 2.2,
+      sole: '#FFDCB2',
+      forzaSole: 1.9,
+      lampade: 0.6,
+    },
+    notte: {
+      volta: ['#B0728C', '#7A5490', '#4C4482', '#30346C', '#202756', '#181D44'],
+      cielo: '#F2DCD8',
+      terra: '#A88A9C',
+      forzaCielo: 2,
+      sole: '#FFD2A6',
+      forzaSole: 1.8,
+      lampade: 1,
+    },
+  },
   // Dalla finestra del salotto si vede tutta la giornata
   salotto: {
     alba: {
