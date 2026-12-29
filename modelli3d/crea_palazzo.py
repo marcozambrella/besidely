@@ -61,6 +61,8 @@ for numero_fila in range(3):
     for numero_colonna in range(6):
         centro_del_vetro = (COLONNE[numero_colonna], -0.045, FILE[numero_fila] + 1.1)
         GRUPPI.append(("vetro_%d_%d" % (numero_fila, numero_colonna), centro_del_vetro, "finestre"))
+GRUPPI.append(("muro_pieno", (0, 0, 0), None))    # copre i vani in Study Rooms, dove il sito disegna le sue finestre
+MURO_PIENO = len(GRUPPI)
 
 
 # ------------------------------------------------------------------ aiuti
@@ -128,6 +130,14 @@ def muri():
     pezzi += mattoni_sparsi(-7.8, -3.5, 1.0, 4.3, 45)
     pezzi += mattoni_sparsi(-0.5, 2.5, 1.0, 4.3, 30)
     costruisci("muri", pezzi)
+
+
+def muro_pieno():
+    """La facciata senza finestre. Si cuoce davanti alla scala antincendio, dove niente le fa ombra: poi il sito
+    la appoggia al muro."""
+    pezzi = [tra(-8.1, 8.1, 0, 0.05, 4.72, 15.35, MATTONE)]
+    pezzi += mattoni_sparsi(-8, 8, 4.8, 15.3, 200)
+    metti(pezzi, 0, -1.15, gruppo=MURO_PIENO)
 
 
 def vetro_di_facciata(x, z):
@@ -860,6 +870,8 @@ def quanto_fitto(centro):
         return 0.04
     if y < -6.5 or z < 0:
         return 0.3
+    if y < -1.05 and z > 4.7 and abs(x) < 8.2:    # il muro pieno: non ha ombre
+        return 0.2
     if 2.4 < x < 7.8 and z < 4.2 and y > -1.5:    # la bottega
         return 1.5
     if x < -8.4 and y > -0.5 and z < 9.1:    # aula e camera
@@ -911,6 +923,7 @@ def palazzo():
     tetto()
     ala()
     laghetto()
+    muro_pieno()
     # il sole di giorno, dalla strada a sinistra. Alba, tramonto e notte li fa il sito, cambiando colore alle sue luci
     verso_il_sole = Vector((-22, -30, 30))
     dati = bpy.data.lights.new("sole", "SUN")
@@ -927,7 +940,8 @@ def palazzo():
         "camere": camere, "camera": dal_sito(VISTE["home"][0]), "centro": (0, 0, 0), "sole": tuple(verso_il_sole),
         "luci": {"sfondo": "#C4E3F4", "cielo": "#EFF6FF", "terra": "#CDBFA6", "forza_cielo": 2.3, "colore": "#FFF0D8",
                  "forza": 2.6},
-        "gruppi": GRUPPI, "interi": [PORTONE, PAPERA, AUTOMOBILE], "senza_ombra": (PRIMO_VETRO, PRIMO_VETRO + 17), "togli": [],
+        "gruppi": GRUPPI, "interi": [PORTONE, PAPERA, AUTOMOBILE], "togli": [],
+        "senza_ombra": (PRIMO_VETRO, MURO_PIENO),
     }
 
 
