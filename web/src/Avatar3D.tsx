@@ -28,8 +28,9 @@ import type { NomeAttesa } from './attese.ts'
 import { dritto, FACCIA_FERMA, MODI_GAMBE, piegaVestiti, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
+import { coloraFiamma } from './fiamma.ts'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
-import { copia, deforma, modelliDi, monta, trovaPezzi } from './montaggio.ts'
+import { copia, deforma, liberaOssa, modelliDi, monta, trovaPezzi } from './montaggio.ts'
 import { chiParla, cosaFa, entra, esce, nuovaPersona } from './regia.ts'
 import type { Persona } from './regia.ts'
 import { useCalma } from './schermo.ts'
@@ -73,6 +74,16 @@ const POSE = {
   festeggia: {
     braccio_dx: { x: -12, y: 116, allunga: 1.25 },
     braccio_sx: { x: -12, y: -116, allunga: 1.25 },
+    testa: { x: -6 },
+  },
+} satisfies Record<string, Posa>
+
+// La testa di Sid è larga: con le braccia più dritte di così le mani ci entrano
+const POSE_SID = {
+  ...POSE,
+  festeggia: {
+    braccio_dx: { x: -20, y: 103, allunga: 1.25 },
+    braccio_sx: { x: -20, y: -103, allunga: 1.25 },
     testa: { x: -6 },
   },
 } satisfies Record<string, Posa>
@@ -719,10 +730,10 @@ export function PreparaAvatar({ avatar, pronto }: { avatar: Avatar; pronto: () =
 
 // ---------- La mascotte ----------
 
-function modelloMascotte(livello: number): string {
-  if (livello === 0) return indirizzoModello('mascotte_assonnato')
-  if (livello <= 3) return indirizzoModello('mascotte_allegro')
-  return indirizzoModello('mascotte_sgargiante')
+function statoMascotte(livello: number): string {
+  if (livello === 0) return 'assonnato'
+  if (livello <= 3) return 'allegro'
+  return 'sgargiante'
 }
 
 interface ProprietaMascotte {
@@ -731,16 +742,24 @@ interface ProprietaMascotte {
   calma?: boolean
 }
 
-function usePezzi(indirizzo: string): Pezzi {
+function usePezzi(indirizzo: string, sid?: string): Pezzi {
   const { scene } = useGLTF(indirizzo, false)
-  return useMemo(() => {
+  const pezzi = useMemo(() => {
     const corpo = copia(scene, {})
+    if (sid !== undefined) {
+      coloraFiamma(corpo, sid)
+    }
     return { ...trovaPezzi(corpo), corpo } as Pezzi
-  }, [scene])
+  }, [scene, sid])
+  useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
+  return pezzi
 }
 
+const POLLICE_SU = 0.58 // quanto gira la mano di Sid per ogni grado del braccio che sale: il pollice finisce in alto
+
 export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
-  const pezzi = usePezzi(modelloMascotte(livello))
+  const stato = statoMascotte(livello)
+  const pezzi = usePezzi(indirizzoModello('mascotte_' + stato), stato)
   const fermo = useCalma() || calma === true
   const dorme = livello === 0
 
@@ -757,7 +776,7 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
         testa: { x: 8, y: 9 },
       }
     } else if (gesto) {
-      posa = { ...posa, ...POSE[gesto] }
+      posa = { ...posa, ...POSE_SID[gesto] }
     }
     if (!fermo && !dorme) {
       // più la streak è alta, più è vivace
@@ -766,6 +785,8 @@ export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
       posa = dondola(posa, 'testa', Math.sin(tempo * 2.2 + 0.8) * quanto * 1.6)
     }
     giraVerso(pezzi, posa, secondi, fermo)
+    pezzi.mano_sx.rotation.y = pezzi.braccio_sx.rotation.z * POLLICE_SU
+    pezzi.mano_dx.rotation.y = pezzi.braccio_dx.rotation.z * POLLICE_SU
     muoviBocca(pezzi, !dorme && (livello > 3 || gesto) ? 0.7 : 0)
     if (pezzi.fiamma !== undefined) {
       // due onde che non vanno mai a tempo: guizza, non dondola

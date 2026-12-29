@@ -1,7 +1,8 @@
 // Come si costruisce una persona: quali file servono, di che colore sono e a che osso si attacca ogni pezzo.
 // Le persone le crea modelli3d/crea_persone.py, cappelli e accessori crea_modelli.py: qui si cercano gli stessi nomi.
 import { Color, Group, MathUtils, MeshDepthMaterial, Vector3 } from 'three'
-import type { Mesh, MeshStandardMaterial, Object3D } from 'three'
+import type { Mesh, MeshStandardMaterial, Object3D, SkinnedMesh } from 'three'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Avatar } from './api.ts'
 import {
   CAPELLI,
@@ -126,7 +127,7 @@ const OMBRE_CON_FORME = [new MeshDepthMaterial(), new MeshDepthMaterial(), new M
 
 /** Una copia dei pezzi: il file è caricato una volta sola, ma ogni avatar ha i suoi angoli e i suoi colori. */
 export function copia(modello: Object3D, colori: Record<string, string>, filo = 0): Object3D {
-  const copiato = modello.clone(true)
+  const copiato = clone(modello) // clone(true) di three.js lascerebbe Sid attaccato alle ossa dell'originale
   const miei: Record<string, MeshStandardMaterial> = {}
   copiato.traverse((nodo) => {
     const maglia = nodo as Mesh
@@ -158,6 +159,16 @@ export function copia(modello: Object3D, colori: Record<string, string>, filo = 
     maglia.material = miei[quale]
   })
   return copiato
+}
+
+/** Le ossa di Sid hanno un'immagine loro nella scheda grafica: quando se ne va bisogna toglierla. */
+export function liberaOssa(corpo: Object3D) {
+  corpo.traverse((nodo) => {
+    const pelle = nodo as SkinnedMesh
+    if (pelle.isSkinnedMesh) {
+      pelle.skeleton.dispose()
+    }
+  })
 }
 
 export function trovaPezzi(radice: Object3D): Pezzi {
