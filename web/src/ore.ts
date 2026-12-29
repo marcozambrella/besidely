@@ -251,6 +251,45 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 1,
     },
   },
+  // Senza finestre: di giorno è solo un filo più chiara
+  gaming: {
+    alba: {
+      volta: ['#4A3E86', '#4A3E86'],
+      cielo: '#EFE6FF',
+      terra: '#B09CC8',
+      forzaCielo: 2.4,
+      sole: '#FFF1E4',
+      forzaSole: 2.3,
+      lampade: 0,
+    },
+    giorno: {
+      volta: ['#4A3E86', '#4A3E86'],
+      cielo: '#F2ECFF',
+      terra: '#B4A2CC',
+      forzaCielo: 2.5,
+      sole: '#FFF3E8',
+      forzaSole: 2.4,
+      lampade: 0,
+    },
+    tramonto: {
+      volta: ['#4A3E86', '#4A3E86'],
+      cielo: '#F0E4FA',
+      terra: '#B29AC2',
+      forzaCielo: 2.4,
+      sole: '#FFEDDC',
+      forzaSole: 2.3,
+      lampade: 0,
+    },
+    notte: {
+      volta: ['#4A3E86', '#4A3E86'],
+      cielo: '#E6DEFA',
+      terra: '#A694C4',
+      forzaCielo: 2.2,
+      sole: '#FFEBDC',
+      forzaSole: 2.2,
+      lampade: 0,
+    },
+  },
 }
 
 export type Luce = {
