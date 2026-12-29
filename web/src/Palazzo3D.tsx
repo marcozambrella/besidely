@@ -76,6 +76,10 @@ function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
 
   useEffect(() => {
     scene.getObjectByName('finestre')!.visible = vista !== 'rooms'
+    // dietro alle finestre ci sono i vani: qui li copre un muro pieno, che nel file sta più avanti di un metro
+    const muroPieno = scene.getObjectByName('muro_pieno')!
+    muroPieno.visible = vista === 'rooms'
+    muroPieno.position.z = -1.05
     invalida()
   }, [scene, vista, invalida])
 

@@ -497,10 +497,15 @@ def aggiungi_punti(luogo):
 
 def comprimi(grezzo, finito, quota):
     """Come comprimi.sh. "quota" è la parte dei triangoli da tenere: 1 li tiene tutti."""
-    # -vc 12: con i colori scuri 8 cifre non bastano. -vt 14: l'immagine della luce è grande
-    # -vp 16: il palazzo ha un cielo largo 190 metri, e con 14 cifre i vetri finivano dietro ai mattoni
+    # quante cifre tenere per la posizione dei punti e per il loro posto nell'immagine della luce
+    posizione = "14"
+    nella_luce = "12"
+    if "palazzo" in finito:    # ha un cielo largo 190 metri: con 14 cifre i vetri finivano dietro ai mattoni
+        posizione = "16"
+        nella_luce = "14"
+    # -vc 11: con i colori scuri 8 cifre non bastano
     comando = ["npx", "--yes", "gltfpack@1.3.0", "-i", grezzo, "-o", finito, "-cc", "-kn", "-km", "-ke",
-               "-vc", "12", "-vt", "14", "-vp", "16"]
+               "-vc", "11", "-vt", nella_luce, "-vp", posizione]
     if quota < 1:
         comando.extend(["-si", str(round(quota, 3))])
     subprocess.run(comando, check=True)
