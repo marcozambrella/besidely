@@ -3,7 +3,8 @@
 // Chi ha scelto di nascondersi arriva dal server come non collegato: qui dorme, come tutti quelli che non ci sono.
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { Object3D, PointLight } from 'three'
+import { CustomBlending, DstColorFactor, OneFactor } from 'three'
+import type { MeshBasicMaterial, Object3D } from 'three'
 import type { Amico, Presenza } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
 import { lampadeAdesso } from './ore.ts'
@@ -18,7 +19,8 @@ const PRIMA: Presenza['stato'][] = ['studying', 'online', 'offline']
 const MEZZO_VETRO = 1 // metri dal centro del vetro al davanzale
 const DIETRO = 0.5 // quanto stanno dietro al vetro: il vano è profondo 0,9
 const SEDUTA = 0.42
-const GRANDE = 1.2 // un po' più grandi del vero, per riconoscerli dalla strada
+const GRANDE = 1.15 // un po' più grandi del vero, per riconoscerli dalla strada
+const LAMPADA = '#FFC987'
 
 /** I primi da mostrare: prima chi studia, poi chi è collegato, poi gli altri. */
 function scegli(amici: Amico[], quanti: number): Amico[] {
@@ -43,31 +45,45 @@ function Affacciato({ amico, vetro }: { amico: Amico; vetro: Object3D }) {
     }
   }, [vetro])
 
-  // di sera hanno la luce accesa
-  const lampada = useRef<PointLight>(null)
+  // Di sera hanno la luce accesa. Sei lampade vere dimezzano i fotogrammi, perché pesano su tutta la città: al posto del
+  // vetro c'è un velo che moltiplica quello che ha dietro, fino a quasi il doppio
+  const velo = useRef<MeshBasicMaterial>(null)
   useFrame(() => {
-    lampada.current!.intensity = 5 * lampadeAdesso()
+    velo.current!.color.set(LAMPADA).multiplyScalar(lampadeAdesso())
   })
 
   const { x, y, z } = vetro.position
   const seduto = stato !== 'online'
   return (
-    <group position={[x, y - MEZZO_VETRO, z - DIETRO]} scale={GRANDE}>
-      <pointLight ref={lampada} position={[0, 1.3, 0.75]} distance={2.6} color="#FFC987" />
-      {seduto && (
-        <mesh position={[0, SEDUTA / 2, -0.12]}>
-          <boxGeometry args={[0.6, SEDUTA, 0.4]} />
-          <meshStandardMaterial color="#8E5A34" />
-        </mesh>
-      )}
-      <Avatar3D
-        avatar={amico.avatar}
-        seduto={seduto}
-        seduta={SEDUTA}
-        dorme={stato === 'offline'}
-        attesa={stato === 'studying' ? 'scrivere' : undefined}
-      />
-    </group>
+    <>
+      <mesh position={[x, y, z]}>
+        <planeGeometry args={[1.24, 2 * MEZZO_VETRO]} />
+        <meshBasicMaterial
+          ref={velo}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
+          blending={CustomBlending}
+          blendSrc={DstColorFactor}
+          blendDst={OneFactor}
+        />
+      </mesh>
+      <group position={[x, y - MEZZO_VETRO, z - DIETRO]} scale={GRANDE}>
+        {seduto && (
+          <mesh position={[0, SEDUTA / 2, -0.12]}>
+            <boxGeometry args={[0.6, SEDUTA, 0.4]} />
+            <meshStandardMaterial color="#8E5A34" />
+          </mesh>
+        )}
+        <Avatar3D
+          avatar={amico.avatar}
+          seduto={seduto}
+          seduta={SEDUTA}
+          dorme={stato === 'offline'}
+          attesa={stato === 'studying' ? 'scrivere' : undefined}
+        />
+      </group>
+    </>
   )
 }
 

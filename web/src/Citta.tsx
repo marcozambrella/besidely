@@ -141,10 +141,14 @@ const SPALANCATA = 1.75 // radianti, verso l'interno
 
 /** Si apre a chi va in Friends, perché la telecamera entra di lì, e si richiude quando esce. */
 function Portone({ scena, aperto }: { scena: Object3D; aperto: boolean }) {
-  useFrame((_, passati) => {
+  const arrivo = aperto ? SPALANCATA : 0
+  useFrame((stato, passati) => {
     const portone = scena.getObjectByName('porta_ingresso')!
     const secondi = Math.min(passati, 0.1)
-    portone.rotation.y = MathUtils.damp(portone.rotation.y, aperto ? SPALANCATA : 0, 5, secondi)
+    portone.rotation.y = MathUtils.damp(portone.rotation.y, arrivo, 5, secondi)
+    if (Math.abs(portone.rotation.y - arrivo) > 0.001) {
+      stato.invalidate() // si disegna solo quando serve: finché gira, serve
+    }
   })
   return null
 }
