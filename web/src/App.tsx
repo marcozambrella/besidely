@@ -24,8 +24,10 @@ import { Fotografo } from './Ritratto.tsx'
 import { PalcoDeiVivi } from './RitrattoVivo.tsx'
 import Tour from './Tour.tsx'
 import { ContestoUtente } from './contesto.ts'
+import { PrimaDiUscire } from './PrimaDiUscire.tsx'
 import { applicaPreferenze, ContestoPreferenze, leggiPreferenze, salvaTraPoco } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
+import { CASA } from './ritorno.ts'
 import { useStrada } from './strada.ts'
 import { messaggioDi } from './testi.ts'
 
@@ -36,8 +38,6 @@ const PaginaStanza = lazy(() => import('./PaginaStanza.tsx'))
 const DocumentoAperto = lazy(() => import('./DocumentoAperto.tsx'))
 
 const NIENTE = {} // le preferenze di chi non è ancora entrato
-
-const CASA = '/'
 
 // chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
 let partenza = CASA
@@ -215,6 +215,7 @@ function ConAccesso() {
             <Route path="*" element={<Navigate to={partenza} replace />} />
           </Routes>
         </Suspense>
+        <PrimaDiUscire />
         {!pathname.startsWith('/room/') && <GuardaRichieste />}
         <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
         {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
@@ -226,7 +227,7 @@ function ConAccesso() {
   )
 }
 
-/** I numeri accanto a Friends e Groups. Nella stanza la barra non c'è, e il server riposa. */
+/** I numeri accanto a Friends e Groups. Nella stanza non si vedono, e il server riposa. */
 function GuardaRichieste() {
   useGuardaRichieste()
   return null

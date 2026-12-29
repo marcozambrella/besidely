@@ -1,6 +1,6 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
-import { Component, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ChangeEvent,
   FocusEvent,
@@ -43,6 +43,7 @@ import type {
 } from './api.ts'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
 import Lavagna from './Lavagna.tsx'
+import { useTrattieni } from './ritorno.ts'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero } from './Luogo3D.tsx'
@@ -80,6 +81,14 @@ const VOLUME_VOCE = 0.02 // da qui in su qualcuno sta parlando, e non è solo il
 const CARATTERI_SFONDO = 400_000 // il limite del server
 
 const NOTE_CI_SEI = [659, 880] // hertz
+
+// il tasto indietro del browser chiede questo, invece di buttare fuori
+const USCITA = {
+  titolo: 'Leave the room?',
+  testo: 'Your session ends here. The time you studied counts.',
+  resta: 'Stay',
+  esci: 'Leave room',
+}
 
 const ICONE = {
   esci: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',
@@ -515,6 +524,15 @@ export default function Stanza(proprieta: ProprietaStanza) {
     )
     suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
+
+  // con il tasto indietro non si perde la sessione per sbaglio: prima si chiede, poi si esce come con "Leave room"
+  const ultimoEsci = useRef(esci)
+  useEffect(() => {
+    ultimoEsci.current = esci
+  })
+  const dentro = collegamento !== 'rifiutato' && stato !== null && !esco
+  const domanda = useMemo(() => (dentro ? { ...USCITA, suEsci: () => ultimoEsci.current() } : null), [dentro])
+  useTrattieni(domanda)
 
   if (collegamento === 'rifiutato' || stato === null || ioPersona === null || chiamata === null) {
     const fuori = collegamento === 'rifiutato'

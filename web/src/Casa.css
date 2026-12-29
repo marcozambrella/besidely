@@ -1,5 +1,22 @@
 /* La home: i cartelli sui posti del palazzo */
 
+/* I collegamenti a quello che sta dentro ai posti: si vedono solo quando ci si arriva con la tastiera */
+.scorciatoie {
+  display: flex;
+  gap: 0.4rem;
+}
+.scorciatoie:not(:focus-within) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.scorciatoie a {
+  padding: 0.6rem 1rem 0.7rem;
+  border-radius: 0.8rem;
+  font-weight: 900;
+  color: var(--inchiostro);
+  background: var(--carta);
+}
+
 .posti {
   flex: 1;
   display: grid;
@@ -49,7 +66,7 @@
   .posti li {
     position: absolute;
     left: clamp(6rem, var(--x), 100% - 6rem);
-    top: max(var(--y), 11rem); /* mai sotto la barra in alto */
+    top: max(var(--y), 9.5rem); /* mai sotto l'insegna */
     width: max-content;
     max-width: 11.5rem;
     transform: translate(-50%, calc(-100% - 0.9rem));
@@ -72,7 +89,7 @@
 @media (max-width: 46rem) {
   .posti {
     grid-template-columns: 1fr 1fr;
-    padding: 1rem 1rem 6.5rem;
+    padding: 1rem 1rem 1.5rem;
   }
   .posti strong {
     font-size: 1.15rem;
@@ -88,7 +105,7 @@
   /* la camera e il laghetto restano fuori, ai lati: lì il cartello è una freccia sul bordo che punta da quella parte */
   .posti li:is([data-posto='profile'], [data-posto='fishing']) {
     --punta: 1.1rem;
-    top: min(var(--y) + 2rem, 100dvh - 6.6rem); /* sopra alla navigazione, che sta in basso */
+    top: min(var(--y) + 2rem, 100dvh - 3rem);
     transform: translateY(-50%);
   }
   .posti li[data-posto='profile'] {
@@ -128,10 +145,5 @@
   }
   .posti .sotto {
     display: none;
-  }
-}
-@media (max-height: 33.99rem) and (max-width: 46rem) {
-  .posti {
-    padding-bottom: 6.5rem;
   }
 }

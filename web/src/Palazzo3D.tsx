@@ -11,37 +11,55 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { MathUtils, Vector3 } from 'three'
+import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
+import type { Amico } from './api.ts'
 import { Citta } from './Citta.tsx'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello } from './modelli.ts'
+import { VIAGGIO } from './viaggio.ts'
 
 const APERTURA = Math.tan(MathUtils.degToRad(18)) // la tangente di mezza altezza, sugli schermi larghi
-const PRONTEZZA = 7 // più è alto, prima arriva: così il viaggio dura circa un secondo
+const DURATA = VIAGGIO / 1000 // secondi
+const PASSO_INDIETRO = 7 // metri
 const TROPPO_LENTO = 0.07 // secondi tra un fotogramma e l'altro: sotto i 15 al secondo il viaggio dà fastidio
 const POCHI = 8 // fotogrammi: con meno non si può dire niente
 
 interface Punto {
+  vista: string
   dove: Vector3
   verso: Vector3
   apertura: number
 }
 
-export default function Palazzo3D({ vista, suLento }: { vista: string; suLento: () => void }) {
+interface Viaggio {
+  partenza: Punto
+  strada: CubicBezierCurve3
+  secondi: number
+  fotogrammi: number
+}
+
+interface ProprietaPalazzo {
+  vista: string
+  amici: Amico[] // chi si affaccia alle finestre: lo disegna la città
+  subito: boolean // chi tocca durante il viaggio vuole essere già arrivato
+  suLento: () => void
+}
+
+export default function Palazzo3D(props: ProprietaPalazzo) {
   const [pronto, setPronto] = useState(false)
   return (
     <div className={pronto ? 'vivo pronto' : 'vivo'}>
       <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ toneMapping: TONO_VIVIDO }}>
         <Suspense fallback={null}>
-          <Edificio vista={vista} suPronto={() => setPronto(true)} suLento={suLento} />
+          <Edificio {...props} suPronto={() => setPronto(true)} />
         </Suspense>
       </Canvas>
     </div>
   )
 }
 
-function Edificio(props: { vista: string; suPronto: () => void; suLento: () => void }) {
+function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
   const { scene } = useGLTF(indirizzoModello('palazzo'))
   const { vista, suPronto } = props
   const invalida = useThree((stato) => stato.invalidate)
@@ -63,9 +81,9 @@ function Edificio(props: { vista: string; suPronto: () => void; suLento: () => v
 
   return (
     <>
-      <Citta scena={scene} vista={vista} />
+      <Citta scena={scene} vista={vista} amici={props.amici} />
       <primitive object={scene} />
-      <Telecamera scena={scene} vista={vista} suLento={props.suLento} />
+      <Telecamera scena={scene} vista={vista} subito={props.subito} suLento={props.suLento} />
     </>
   )
 }
@@ -74,12 +92,16 @@ function posizione(scena: Object3D, nome: string): Vector3 {
   return scena.getObjectByName(nome)!.getWorldPosition(new Vector3())
 }
 
-function Telecamera({ scena, vista, suLento }: { scena: Object3D; vista: string; suLento: () => void }) {
+/**
+ * Il viaggio da un posto all'altro. La strada è una curva: si esce dal posto di prima camminando all'indietro e si entra
+ * in quello nuovo andando dritti, come da una porta. Il tempo è fisso, così Palazzo.tsx sa quando far comparire la pagina.
+ */
+function Telecamera(props: Omit<ProprietaPalazzo, 'amici'> & { scena: Object3D }) {
+  const { scena, vista, subito, suLento } = props
   const misure = useThree((stato) => stato.size)
   const invalida = useThree((stato) => stato.invalidate)
   const adesso = useRef<Punto | null>(null)
-  const guida = useRef<Punto | null>(null)
-  const viaggio = useRef({ secondi: 0, fotogrammi: 0 })
+  const viaggio = useRef<Viaggio | null>(null)
 
   const meta = useMemo(() => {
     const nodo = scena.getObjectByName('vista_' + vista)!
@@ -88,28 +110,45 @@ function Telecamera({ scena, vista, suLento }: { scena: Object3D; vista: string;
     // sugli schermi stretti ci si apre quanto basta per la larghezza chiesta
     const serve = nodo.userData.larga / 2 / dove.distanceTo(verso) / (misure.width / misure.height)
     const apertura = Math.max(APERTURA, serve)
-    return { dove, verso, apertura, scende: nodo.userData.scende ?? 0 }
+    return { vista, dove, verso, apertura, scende: nodo.userData.scende ?? 0 }
   }, [scena, vista, misure])
 
   useEffect(() => {
     invalida()
     window.addEventListener('scroll', invalida as () => void)
     return () => window.removeEventListener('scroll', invalida as () => void)
-  }, [meta, invalida])
+  }, [meta, subito, invalida])
 
   useFrame((stato, passato) => {
     const camera = stato.camera as PerspectiveCamera
-    if (adesso.current === null || guida.current === null) {
+    if (adesso.current === null) {
       // la prima volta si è già arrivati: dietro c'è l'immagine ferma della stessa vista
-      adesso.current = { dove: meta.dove.clone(), verso: meta.verso.clone(), apertura: meta.apertura }
-      guida.current = { dove: meta.dove.clone(), verso: meta.verso.clone(), apertura: meta.apertura }
+      adesso.current = { vista, dove: meta.dove.clone(), verso: meta.verso.clone(), apertura: meta.apertura }
     }
-    // la guida va verso la meta e la telecamera insegue la guida: parte piano, arriva piano, e può cambiare strada
-    const quota = 1 - Math.exp(-Math.min(passato, 0.05) * PRONTEZZA)
-    insegui(guida.current, meta, quota)
-    insegui(adesso.current, guida.current, quota)
+    if (adesso.current.vista !== vista) {
+      viaggio.current = parti(adesso.current, meta, viaggio.current !== null)
+      adesso.current.vista = vista
+    }
+    if (viaggio.current === null) {
+      copiaPunto(adesso.current, meta) // lo schermo può aver cambiato misura
+    } else {
+      // il primo fotogramma porta con sé tutto il tempo in cui la telecamera era ferma
+      if (viaggio.current.fotogrammi > 0) {
+        viaggio.current.secondi += passato
+      }
+      viaggio.current.fotogrammi += 1
+      avanza(adesso.current, viaggio.current, meta)
+      const { secondi, fotogrammi } = viaggio.current
+      if (secondi >= DURATA || subito) {
+        viaggio.current = null
+        copiaPunto(adesso.current, meta)
+        if (fotogrammi > POCHI && secondi / fotogrammi > TROPPO_LENTO) {
+          suLento()
+        }
+      }
+      invalida()
+    }
     const { dove, verso, apertura } = adesso.current
-    const manca = dove.distanceTo(meta.dove) + verso.distanceTo(meta.verso)
 
     // scorrendo la pagina il muro si muove insieme alle finestre che ci stanno sopra
     const metriPerPixel = (2 * apertura * dove.distanceTo(verso)) / misure.height
@@ -119,34 +158,47 @@ function Telecamera({ scena, vista, suLento }: { scena: Object3D; vista: string;
     camera.fov = MathUtils.radToDeg(Math.atan(apertura)) * 2
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    if (vista === 'home' && manca > 0.01) {
+    if (vista === 'home' && viaggio.current !== null) {
       appendiCartelli(scena, camera)
     } else {
       staccaCartelli(scena)
-    }
-
-    if (manca > 0.01) {
-      // il primo non si conta: porta con sé tutto il tempo in cui la telecamera era ferma
-      if (viaggio.current.fotogrammi > 0) {
-        viaggio.current.secondi += passato
-      }
-      viaggio.current.fotogrammi += 1
-      invalida()
-      return
-    }
-    const { secondi, fotogrammi } = viaggio.current
-    viaggio.current = { secondi: 0, fotogrammi: 0 }
-    if (fotogrammi > POCHI && secondi / fotogrammi > TROPPO_LENTO) {
-      suLento()
     }
   })
   return null
 }
 
-function insegui(chi: Punto, cosa: Punto, quota: number) {
-  chi.dove.lerp(cosa.dove, quota)
-  chi.verso.lerp(cosa.verso, quota)
-  chi.apertura += (cosa.apertura - chi.apertura) * quota
+function copiaPunto(chi: Punto, cosa: Punto) {
+  chi.dove.copy(cosa.dove)
+  chi.verso.copy(cosa.verso)
+  chi.apertura = cosa.apertura
+}
+
+/** Un passo indietro rispetto a dove si guarda: è da lì che si entra e si esce. Dalla home si parte e si arriva. */
+function soglia(punto: Punto): Vector3 {
+  const fuori = punto.dove.clone()
+  if (punto.vista !== 'home') {
+    fuori.addScaledVector(punto.dove.clone().sub(punto.verso).normalize(), PASSO_INDIETRO)
+  }
+  return fuori
+}
+
+function parti(da: Punto, a: Punto, aMeta: boolean): Viaggio {
+  const partenza = { ...da, dove: da.dove.clone(), verso: da.verso.clone() }
+  // chi cambia idea a metà strada è già fuori: va dritto verso il posto nuovo
+  const esce = aMeta ? da.dove.clone() : soglia(da)
+  return {
+    partenza,
+    strada: new CubicBezierCurve3(partenza.dove, esce, soglia(a), a.dove),
+    secondi: 0,
+    fotogrammi: 0,
+  }
+}
+
+function avanza(chi: Punto, viaggio: Viaggio, meta: Punto) {
+  const quota = MathUtils.smoothstep(viaggio.secondi, 0, DURATA)
+  viaggio.strada.getPoint(quota, chi.dove)
+  chi.verso.lerpVectors(viaggio.partenza.verso, meta.verso, quota)
+  chi.apertura = MathUtils.lerp(viaggio.partenza.apertura, meta.apertura, quota)
 }
 
 /** Mentre la telecamera viaggia i cartelli della home la seguono: in Casa.tsx leggono --x-shop e --y-shop. */

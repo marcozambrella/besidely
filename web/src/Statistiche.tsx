@@ -58,7 +58,7 @@ export default function Statistiche() {
       titolo="Stats"
       classe="statistiche"
       prima={
-        <Link className="chiudi" to="/profile" aria-label="Back to Profile">
+        <Link className="chiudi" to="/profile" replace aria-label="Back to Profile">
           <Icona disegno="M15 5l-7 7 7 7" />
         </Link>
       }

@@ -25,7 +25,7 @@ const LUOGO_INIZIALE = 'lofi'
 const LUOGO_DEI_GRUPPI = 'gaming' // finché nessuno sceglie: è lo stesso del server
 
 const INDIETRO = (
-  <Link className="chiudi" to="/rooms" aria-label="Back to Study Rooms">
+  <Link className="chiudi" to="/rooms" replace aria-label="Back to Study Rooms">
     <Icona disegno="M15 5l-7 7 7 7" />
   </Link>
 )

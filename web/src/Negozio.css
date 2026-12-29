@@ -401,10 +401,10 @@
     inset: 0.6rem 18% 2rem;
     border-width: 0.4rem;
   }
-  /* la cassa sta sopra la navigazione, sotto il pollice */
+  /* la cassa sta in basso, sotto il pollice */
   .cassa {
     position: fixed;
-    inset: auto 0.6rem 4.8rem;
+    inset: auto 0.6rem 0.8rem;
     z-index: 4;
     grid-template-columns: 1fr auto;
     align-items: center;
@@ -483,7 +483,7 @@
 @media (max-height: 34rem) and (max-width: 46rem) {
   .bottega {
     grid-template-columns: minmax(0, 1fr) 12.5rem;
-    padding-bottom: 5rem; /* la navigazione sta in basso */
+    padding-bottom: 1rem;
   }
   .camerino {
     height: calc(100dvh - 5.4rem);

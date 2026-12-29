@@ -123,7 +123,7 @@ export default function Gruppo() {
   }
 
   const indietro = (
-    <Link className="chiudi" to="/groups" aria-label="Back to groups">
+    <Link className="chiudi" to="/groups" replace aria-label="Back to groups">
       <Icona disegno="M15 5l-7 7 7 7" />
     </Link>
   )

@@ -43,6 +43,7 @@ import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
 import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
+import { NON_SALVATO, useTrattieni } from './ritorno.ts'
 import { giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
 import './Poster.css'
 import './Profilo.css'
@@ -130,7 +131,7 @@ function ProfiloAmico({ id }: { id: string }) {
       titolo={profilo?.soprannome ?? 'Profile'}
       classe="palco profilo"
       prima={
-        <Link className="chiudi" to="/friends" aria-label="Back to friends">
+        <Link className="chiudi" to="/friends" replace aria-label="Back to friends">
           <Icona disegno="M15 5l-7 7 7 7" />
         </Link>
       }
@@ -177,6 +178,9 @@ function MioProfilo() {
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>(hash === '#settings' ? 'impostazioni' : 'aspetto')
   const [regalo, setRegalo] = useState(false)
+  const [salvati, setSalvati] = useState({ avatar, banner })
+  const cambiato = JSON.stringify({ avatar, banner }) !== JSON.stringify(salvati)
+  useTrattieni(cambiato ? NON_SALVATO : null)
 
   useEffect(() => {
     leggiProgressi()
@@ -185,6 +189,7 @@ function MioProfilo() {
   }, [])
 
   function festeggia() {
+    setSalvati({ avatar, banner })
     setGesto('festeggia')
     setTimeout(() => setGesto(null), 1600)
   }
@@ -622,8 +627,10 @@ function Dati() {
   const [minuti, setMinuti] = useState(utente.obiettivo_minuti)
   const [settimana, setSettimana] = useState<Settimana | null>(null)
   const [giorni, setGiorni] = useState('')
+  const [toccato, setToccato] = useState(false) // ha cambiato qualcosa e non l'ha salvata
   const [salvato, setSalvato] = useState(false)
   const [errore, setErrore] = useState('')
+  useTrattieni(toccato ? NON_SALVATO : null)
 
   useEffect(() => {
     leggiProgressi()
@@ -652,6 +659,7 @@ function Dati() {
         const nuovo = await cambiaObiettivoStreak(Number(giorni))
         setSettimana(nuovo.settimana)
       }
+      setToccato(false)
       setSalvato(true)
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
@@ -664,7 +672,7 @@ function Dati() {
   }
 
   return (
-    <form onSubmit={salva}>
+    <form onSubmit={salva} onChange={() => setToccato(true)}>
       <label className="campo">
         <span>Nickname</span>
         <input

@@ -19,9 +19,10 @@ interface Passo {
 const PASSI: Passo[] = [
   {
     pagina: '/',
-    cerca: '.navigazione',
+    cerca: '.posti [data-posto="rooms"]',
     titolo: "Hi, I'm Sid. Welcome in",
-    testo: 'Every page is a place in this building. Tap a place, or use this bar, and we go there.',
+    testo:
+      'Every page is a place in this building. Tap a sign and we walk in. The little house, top left, always brings you back.',
   },
   {
     pagina: '/friends',
