@@ -26,6 +26,7 @@ import { Ambiente } from './Ambiente.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
 import { Folla } from './Folla.tsx'
+import { FOLLE } from './folle.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
 import { GIORNATE, oraDelGioco } from './ore.ts'
@@ -41,6 +42,10 @@ const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di c
 const MEZZA_PERSONA = 0.68 // metri: quanto spazio lasciare di lato, anche a un robusto che si dondola con il cartello
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
+// quanto si vede al massimo dal centro a un bordo della tela: la tangente di 28 e di 20 gradi. Più in là il luogo è vuoto
+const LATO_MASSIMO = Math.tan(MathUtils.degToRad(28))
+const ALTO_MASSIMO = Math.tan(MathUtils.degToRad(20))
+const VIA_AL_MASSIMO = 14 // metri che la camera può fare all'indietro, all'aperto
 const LATO_OMBRE = 1024
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
@@ -188,31 +193,62 @@ function scegliInquadratura(
   return [(sinistra + destra) / 2, apertura]
 }
 
+/**
+ * Se si vedrebbe troppo, la camera si allontana e stringe della stessa misura: le persone restano grandi uguali, e quello
+ * che hanno dietro riempie lo schermo. "resta" sono i metri liberi alle spalle della camera. Restituisce quante volte più
+ * lontano va: 1 se va bene così.
+ */
+function quantoPiuLontano(apertura: number, distanza: number, resta: number, libero: Libero, tela: Size) {
+  const perPixel = apertura / (libero.alto / 2)
+  const centroX = libero.x + libero.largo / 2
+  const centroY = libero.y + libero.alto / 2
+  const aiLati = Math.max(centroX, tela.width - centroX) * perPixel
+  const inAlto = Math.max(centroY, tela.height - centroY) * perPixel
+  const volte = Math.max(1, aiLati / LATO_MASSIMO, inAlto / ALTO_MASSIMO)
+  return Math.min(volte, 1 + resta / distanza)
+}
+
 const SU = new Vector3(0, 1, 0)
 
-function Inquadratura({ scena, posti, libero }: { scena: Object3D; posti: Vector3[]; libero: Libero }) {
+interface ProprietaInquadratura {
+  scena: Object3D
+  posti: Vector3[]
+  libero: Libero
+  aperto: boolean // all'aperto, senza soffitto
+}
+
+function Inquadratura({ scena, posti, libero, aperto }: ProprietaInquadratura) {
   const fermo = useCalma()
-  const attuale = useRef<[number, number] | null>(null)
+  const attuale = useRef<[number, number, number] | null>(null)
 
   useFrame((stato, passati) => {
     const inPiedi = libero.alto > libero.largo
     const centro = trova(scena, 'centro').position
     const daDove = trova(scena, 'camera').position.clone()
-    daDove.z += inPiedi ? INDIETRO : 0 // senza alzarsi: sopra c'è il soffitto
+    const indietro = inPiedi ? INDIETRO : 0
+    daDove.z += indietro // senza alzarsi: sopra c'è il soffitto
     const [giro, apertura] = scegliInquadratura(scena, daDove, posti, libero)
+    const resta = (aperto ? VIA_AL_MASSIMO : INDIETRO) - indietro // al chiuso ci sono i muri
+    const volte = quantoPiuLontano(apertura, daDove.distanceTo(centro), resta, libero, stato.size)
     if (attuale.current === null || fermo) {
-      attuale.current = [giro, apertura]
+      attuale.current = [giro, apertura, volte]
     }
     // quando arriva qualcuno l'inquadratura si allarga piano
     const secondi = Math.min(passati, 0.1)
     attuale.current[0] = MathUtils.damp(attuale.current[0], giro, 4, secondi)
     attuale.current[1] = MathUtils.damp(attuale.current[1], apertura, 4, secondi)
+    attuale.current[2] = MathUtils.damp(attuale.current[2], volte, 4, secondi)
 
     const camera = stato.camera as PerspectiveCamera
-    camera.position.copy(daDove)
-    const verso = centro.clone().sub(daDove)
+    const lontano = attuale.current[2]
+    // all'aperto si allontana salendo un po', così chi sta davanti non copre chi sta dietro
+    camera.position.lerpVectors(centro, daDove, lontano)
+    if (!aperto) {
+      camera.position.y = daDove.y
+    }
+    const verso = centro.clone().sub(camera.position)
     camera.lookAt(verso.applyAxisAngle(SU, -attuale.current[0]).add(camera.position))
-    camera.fov = MathUtils.radToDeg(2 * Math.atan(attuale.current[1]))
+    camera.fov = MathUtils.radToDeg(2 * Math.atan(attuale.current[1] / lontano))
     // la tela è più grande della parte libera: il luogo continua anche sotto la testata e sotto il pannello
     const { width, height } = stato.size
     const alto = libero.y + (inPiedi ? libero.alto * PIU_GIU : 0)
@@ -923,7 +959,7 @@ export function Luogo3D(props: Proprieta) {
     <>
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
-      <Inquadratura scena={scena} posti={daVedere} libero={props.libero} />
+      <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       {quale in GIORNATE ? (
         <Ambiente
           scena={scena}

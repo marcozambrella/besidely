@@ -4,11 +4,12 @@ import { Suspense, useCallback, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
-import { MathUtils, NeutralToneMapping } from 'three'
+import { MathUtils } from 'three'
 import type { Group } from 'three'
 import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
 import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
+import { TONO_VIVIDO } from './colore.ts'
 import { useCalma } from './schermo.ts'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
@@ -71,7 +72,7 @@ export function Vetrina({ largo, alto, children }: { largo: number; alto: number
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
       dpr={[1, 2]}
-      gl={{ toneMapping: NeutralToneMapping }}
+      gl={{ toneMapping: TONO_VIVIDO }}
       aria-hidden="true"
     >
       <Inquadra largo={largo} alto={alto} />

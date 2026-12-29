@@ -31,8 +31,8 @@ from crea_modelli import (aggiungi_alla_scena, colore_lineare, conta_triangoli, 
 MASSIMO_PEZZI = 100
 MASSIMO_TRIANGOLI = 200_000
 MASSIMO_PESO = 1_500_000    # byte
-LATO_LUCE = 2048            # punti per lato dell'immagine con la luce
-LATO_SERA = 1024            # e di quella con i soli lampioni accesi: è tutta sfumature, ne bastano meno
+LATO_LUCE = 1536            # punti per lato dell'immagine con la luce
+LATO_SERA = 768             # e di quella con i soli lampioni accesi: è tutta sfumature, ne bastano meno
 CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
 # quando sta accesa una lampada (proprietà "lampada" della luce): anche di giorno, come in una bottega, o solo la notte.
 # Quelle accese la notte vanno nell'immagine a parte (vedi cuoci_la_sera). Le luci senza la proprietà sono il giorno

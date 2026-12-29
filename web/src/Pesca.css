@@ -91,10 +91,6 @@
   color: var(--inchiostro);
   background: var(--sole);
 }
-.salta {
-  align-self: center;
-  margin-top: auto;
-}
 
 .uscita > img,
 .uscita > .quadro {
