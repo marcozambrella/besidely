@@ -88,8 +88,14 @@ function creaCielo(volta: MeshStandardMaterial): DataTexture {
     striscia.offset.copy(volta.emissiveMap.offset)
     striscia.repeat.copy(volta.emissiveMap.repeat)
   }
-  volta.emissiveMap = striscia
   return striscia
+}
+
+/** Non lo fa creaCielo: React può chiamarla due volte, e sul cielo resterebbe la striscia mai dipinta, che è nera. */
+function montaCielo(volte: MeshStandardMaterial[], strisce: DataTexture[]) {
+  for (let numero = 0; numero < volte.length; numero++) {
+    volte[numero].emissiveMap = strisce[numero]
+  }
 }
 
 function dipingiCielo(striscia: DataTexture, volta: Color[]) {
@@ -165,6 +171,7 @@ export function Ambiente({ scena, cheOra, tappe, sole, centro, quale }: Propriet
 
   // prima ancora del primo fotogramma, e di nuovo se cambia il luogo
   useLayoutEffect(() => {
+    montaCielo(accesi.volte, strisce)
     daDavanti.current!.target.position.copy(centro)
     daDavanti.current!.target.updateMatrixWorld()
     mostrata.current = cheOra()

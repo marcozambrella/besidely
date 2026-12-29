@@ -9,10 +9,10 @@ import type { Amico, Presenza } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
 import { lampadeAdesso } from './ore.ts'
 
-// i vetri dove stanno, i primi sono i più in vista: lontano dalla scala antincendio e dalle insegne delle pagine
-const FINESTRE = ['vetro_1_2', 'vetro_1_4', 'vetro_0_1', 'vetro_2_3', 'vetro_0_3', 'vetro_2_1']
-const QUANTI = 6
-const QUANTI_SUL_TELEFONO = 3
+// I vetri dove stanno, uno per amico: lontano dalla scala antincendio, e mai sotto le insegne della home, a nessuna misura
+// dello schermo. Sul telefono le insegne coprono di più, e sei persone sono troppe
+const FINESTRE = ['vetro_1_2', 'vetro_1_4', 'vetro_0_1', 'vetro_2_5', 'vetro_0_2', 'vetro_1_5']
+const SUL_TELEFONO = ['vetro_1_4', 'vetro_0_3', 'vetro_2_5']
 const STRETTO = 700 // pixel
 
 const PRIMA: Presenza['stato'][] = ['studying', 'online', 'offline']
@@ -89,11 +89,11 @@ function Affacciato({ amico, vetro }: { amico: Amico; vetro: Object3D }) {
 
 /** Sta accanto al palazzo: `scena` è il modello, con i vetri da aprire. */
 export function AmiciAllaFinestra({ scena, amici }: { scena: Object3D; amici: Amico[] }) {
-  const stretto = useThree((stato) => stato.size.width < STRETTO)
-  const scelti = useMemo(() => scegli(amici, stretto ? QUANTI_SUL_TELEFONO : QUANTI), [amici, stretto])
+  const finestre = useThree((stato) => (stato.size.width < STRETTO ? SUL_TELEFONO : FINESTRE))
+  const scelti = useMemo(() => scegli(amici, finestre.length), [amici, finestre])
   const affacciati = []
   for (let numero = 0; numero < scelti.length; numero++) {
-    const vetro = scena.getObjectByName(FINESTRE[numero])!
+    const vetro = scena.getObjectByName(finestre[numero])!
     affacciati.push(<Affacciato key={scelti[numero].id} amico={scelti[numero]} vetro={vetro} />)
   }
   return affacciati
