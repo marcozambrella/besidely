@@ -64,6 +64,18 @@ const POSTI: Record<string, Posti> = {
     stormo: { alto: 9.6, lontano: -46 },
     inTondo: { x: 3, z: -32, alto: 8.6, raggio: 5.5 },
   },
+  spagna: {
+    farfalle: [
+      [-2.6, -9.6],
+      [2.6, -9.6],
+      [-4.5, -3.4],
+      [4.5, -3.4],
+      [-7.6, -1.4],
+      [7.8, -1.6],
+    ],
+    stormo: { alto: 10.4, lontano: -46 },
+    inTondo: { x: 0, z: -23, alto: 9.6, raggio: 4.5 },
+  },
 }
 const FARFALLE_SUL_TELEFONO = 4
 const TINTE = ['#F4B942', '#FFF3DC', '#EE8A5F', '#8FB6E8', '#F2A7B8']
