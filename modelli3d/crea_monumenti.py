@@ -696,7 +696,7 @@ def giardino_del_colosseo():
 
 def colosseo():
     """Roma al tramonto: il Colosseo, l'Arco di Costantino, pini e cipressi."""
-    prato = "#A3B566"
+    prato = "#98B56E"
     cielo(["#F7DCA6", "#F6CFA0", "#F2B79A", "#E79F98", "#C98AA0", "#A57BA6"])
     terreno(prato, "#D8AE7C")
     # la strada di pietra che porta al Colosseo, e la terra battuta attorno al prato
@@ -737,7 +737,7 @@ def colosseo():
     lampada_di_notte(13.5, 25.5, 0.6, 160)    # sull'arco, dal basso
     lampada_di_notte(16.5, 25.8, 0.6, 160)
 
-    misure = piazzola("#A9683A", "#CF4A34", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
+    misure = piazzola("#A9683A", "#C45848", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
     luce_del_giorno("#FFDDB6", 2.9, "#EFD3CC", 0.52)
     misure["luci"] = {"sfondo": "#F2B79A", "cielo": "#FFE9D2", "terra": "#C9A070", "forza_cielo": 2.2,
                       "colore": "#FFDEB8", "forza": 2.6}

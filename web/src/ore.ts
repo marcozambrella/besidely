@@ -132,7 +132,7 @@ export const GIORNATE: Record<string, Giornata> = {
       cielo: '#A3B0E2',
       terra: '#66607C',
       forzaCielo: 1.8,
-      sole: '#FFCB96',
+      sole: '#FFD0AC',
       forzaSole: 1.9,
       lampade: 1,
     },
