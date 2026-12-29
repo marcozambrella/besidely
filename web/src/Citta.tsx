@@ -124,6 +124,21 @@ function Mongolfiera({ scena }: { scena: Object3D }) {
   return null
 }
 
+const STRADA = 62 // metri dal centro a dove l'automobile sparisce
+const OGNI_QUANTO = 26 // secondi da un passaggio all'altro
+const TRAVERSATA = 13 // secondi da un capo all'altro della strada
+
+/** Un'automobile passa davanti al palazzo, da sinistra a destra. Negli altri posti no: lì passa la telecamera. */
+function Automobile({ scena, passa }: { scena: Object3D; passa: boolean }) {
+  useFrame((stato) => {
+    const automobile = scena.getObjectByName('automobile')!
+    const quota = (stato.clock.elapsedTime % OGNI_QUANTO) / TRAVERSATA
+    automobile.visible = passa && quota < 1
+    automobile.position.x = -STRADA + 2 * STRADA * quota
+  })
+  return null
+}
+
 // ---------- Tutto insieme ----------
 
 /** Sta dentro il Canvas di Palazzo3D, al posto delle luci. Il palazzo si vede solo senza "Less motion". */
@@ -158,6 +173,7 @@ export function Citta({ scena, vista }: { scena: Object3D; vista: string }) {
       <Folla quale="casa" via={!inCasa} />
       <Papere scena={scena} />
       <Mongolfiera scena={scena} />
+      <Automobile scena={scena} passa={inCasa} />
       <Luna />
     </>
   )

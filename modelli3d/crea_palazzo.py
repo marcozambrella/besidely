@@ -25,9 +25,9 @@ from crea_modelli import (aggiungi_alla_scena, ciambella, colore_lineare, elliss
 from crea_oggetti import colora, disco, gira, materiali, porta
 from prepara_luogo import SEMPRE
 
-MATTONE = "#B4705A"
-MATTONI_DIVERSI = ["#C47F69", "#A5614D", "#BF7860", "#9C5A48"]
-MATTONE_SCURO = "#8A5041"
+MATTONE = "#B07F6B"
+MATTONI_DIVERSI = ["#BE8E79", "#A2705E", "#B98670", "#996856"]
+MATTONE_SCURO = "#875E50"
 PIETRA_SCURA = "#B79A86"
 TETTO = 16.5
 
@@ -45,6 +45,7 @@ GRUPPI = [
     ("anta_destra", (-8.95, 4.1, 4.8), None),
     ("papera", (18.4, -0.4, 0.1), None),              # nuota: la muove il sito
     ("mongolfiera", (-24, 38, 33), None),             # vola piano sopra i tetti
+    ("automobile", (62, -11.2, -0.18), None),         # passa ogni tanto
 ]
 # il numero di ogni gruppo è il suo posto nell'elenco, contando da 1
 FINESTRE = 1
@@ -53,7 +54,8 @@ ANTA_SINISTRA = 3
 ANTA_DESTRA = 4
 PAPERA = 5
 MONGOLFIERA = 6
-PRIMO_VETRO = 7
+AUTOMOBILE = 7
+PRIMO_VETRO = 8
 # ogni vetro è un pezzo a parte, con il perno nel suo centro: vetro_<fila dal basso>_<colonna da sinistra>
 for numero_fila in range(3):
     for numero_colonna in range(6):
@@ -887,7 +889,7 @@ def palazzo():
     prepara_finestre(BUIO)
     # i vetri della facciata sono trasparenti: quanto, e che luce c'è dietro, lo decide il sito
     materiali[VETRO] = materiale(VETRO, BUIO, 1.0)
-    strada()
+    strada(AUTOMOBILE)
     cielo_intorno()
     citta()
     vicini()
@@ -919,7 +921,8 @@ def palazzo():
         "camere": camere, "camera": dal_sito(VISTE["home"][0]), "centro": (0, 0, 0), "sole": tuple(verso_il_sole),
         "luci": {"sfondo": "#C4E3F4", "cielo": "#EFF6FF", "terra": "#CDBFA6", "forza_cielo": 2.3, "colore": "#FFF0D8",
                  "forza": 2.6},
-        "gruppi": GRUPPI, "interi": [PORTONE, PAPERA], "senza_ombra": (PRIMO_VETRO, PRIMO_VETRO + 17), "togli": [],
+        "gruppi": GRUPPI, "interi": [PORTONE, PAPERA, AUTOMOBILE], "senza_ombra": (PRIMO_VETRO, PRIMO_VETRO + 17), "togli": [],
+        "triangoli": 105_000,    # oltre si tolgono i meno importanti: è la prima pagina, deve arrivare presto
     }
 
 

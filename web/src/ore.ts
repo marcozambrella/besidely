@@ -63,7 +63,7 @@ export const TAPPE_DI_CASA: Tappa[] = [
 export const GIORNATE: Record<string, Giornata> = {
   casa: {
     alba: {
-      volta: ['#FFDDB8', '#FCCFBC', '#EEC4CB', '#C6BEDC', '#A0B3DF', '#84A4D8'],
+      volta: ['#FFDDB8', '#FDD6C0', '#F6CFC8', '#DCCBD8', '#B3C0E0', '#8FB0DC'],
       cielo: '#EBDFF2',
       terra: '#B89C92',
       forzaCielo: 2,
@@ -81,7 +81,7 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 0,
     },
     tramonto: {
-      volta: ['#FFD3A0', '#FCBE9C', '#F2AC9E', '#CFA6B4', '#9CA3C8', '#7594C4'],
+      volta: ['#FFC98C', '#FFC493', '#FDB89A', '#EFB0AA', '#BFAFC4', '#86A3CC'],
       cielo: '#EEDCE4',
       terra: '#B28D7E',
       forzaCielo: 1.9,

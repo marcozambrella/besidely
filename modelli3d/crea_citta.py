@@ -59,9 +59,9 @@ def cespuglio(x, y, z, raggio, quanti=7):
     return pezzi
 
 
-def albero(x, y, alto, raggio):
+def albero(x, y, alto, raggio, quante_palle=7):
     tronco = tubo([(x, y, 0), (x + 0.06, y, alto * 0.4), (x, y, alto * 0.75)], [0.17, 0.12, 0.1], 10)
-    return [colora(tronco, "#6A4633")] + cespuglio(x, y, alto, raggio)
+    return [colora(tronco, "#6A4633")] + cespuglio(x, y, alto, raggio, quante_palle)
 
 
 def vaso_con_pianta(x, y, z, raggio, colore_vaso):
@@ -96,7 +96,8 @@ def aiuola(x, y, largo, fondo):
 
 # ------------------------------------------------------------------ la strada
 
-def strada():
+def strada(gruppo_auto):
+    """"gruppo_auto" è l'automobile che il sito fa passare: qui aspetta in fondo alla strada, dove non si vede."""
     asfalto = "#77778A"
     erba = "#8DAE6C"
     # quello che sta lontano è a parte: lì per la luce bastano pochi punti (vedi quanto_fitto)
@@ -139,6 +140,7 @@ def strada():
     metti(automobile("#F2B632", True), -14.6, -7.9, -0.18)
     metti(automobile("#5FA8A0", False), 11.0, -7.9, -0.18)
     metti(furgoncino_dei_gelati(), 27.2, -8.1, -0.18)
+    metti(automobile("#E27F6E", False), 62, -11.2, -0.18, gruppo=gruppo_auto)
 
 
 def arredo():
@@ -265,7 +267,7 @@ def automobile(colore, da_taxi):
         tra(-1.0, -0.22, -0.715, 0.715, 0.96, 1.34, BUIO),
         tra(-0.12, 0.62, -0.715, 0.715, 0.96, 1.34, BUIO),
         tra(-1.8, 1.85, -0.83, 0.83, 0.36, 0.42, "#EDE6DC"),
-        colora(ellissoide((1.86, -0.52, 0.66), (0.08, 0.13, 0.13), 10, 7), "#FFF6DF"),
+        colora(ellissoide((1.86, -0.52, 0.66), (0.08, 0.13, 0.13), 10, 7), LAMPIONE, luce=1.0),
         tra(-0.3, -0.12, -0.83, -0.79, 0.74, 0.78, FERRO),
     ]
     if da_taxi:
@@ -335,6 +337,22 @@ def sul_tetto(x1, x2, y, alto, cosa):
     return pezzi
 
 
+def finestre_di_lato(x, piani, cornice):
+    """Sul fianco di una casa della strada: dalla home si vede di sbieco, e senza niente è un muro grande e vuoto."""
+    pezzi = []
+    for piano in range(piani - 1):
+        z = 4.25 + 3.1 * piano
+        for y in (1.7, 3.6, 5.5):
+            colore = vetro(dadi, BUIO)
+            luce = 0.0
+            if colore in FINESTRE:
+                luce = 1.0
+            pezzi.append(tra(x - 0.04, x + 0.04, y - 0.47, y + 0.47, z, z + 1.65, colore, luce))
+            pezzi.append(tra(x - 0.14, x + 0.14, y - 0.57, y + 0.57, z - 0.12, z, cornice))
+            pezzi.append(tra(x - 0.09, x + 0.09, y - 0.55, y + 0.55, z + 1.65, z + 1.79, cornice))
+    return pezzi
+
+
 def casa(x1, x2, y, piani, colore, cornice, cosa, terra):
     """Una casa di città vista da davanti. "cosa" sta sul tetto, "terra" è il pianterreno: porta o negozio."""
     per_piano = 3.1
@@ -401,21 +419,22 @@ def vicini():
     accanto += casa(28.2, 34.6, 0.2, 4, "#A9C6DE", "#FBF6EC", "verde", "#4E8B7A")
     accanto += casa(34.8, 41.2, 0, 5, "#EBCBA0", "#FFF6E6", "serbatoio", "porta")
     accanto += casa(41.4, 48, 0.3, 4, "#D98F78", "#FBEFE0", "camini", "#3F7480")
+    accanto += finestre_di_lato(-22.3, 4, "#FBF1DC") + finestre_di_lato(28.2, 4, "#FBF6EC")
     costruisci("accanto", accanto)
     dietro = casa(-20.8, -14.6, 14, 4, "#EFD9B4", "#FFFAEE", "mansarda", "porta")
-    dietro += casa(-27.2, -21.0, 14.4, 5, "#C9A9BE", "#F8EEEA", "camini", "porta")
+    dietro += casa(-27.2, -21.0, 14.4, 5, "#CFB9BD", "#F8EEEA", "camini", "porta")
     dietro += casa(-33.6, -27.4, 14, 5, "#F0C39C", "#FFF6E6", "verde", "porta")
     dietro += casa(-14.4, -8.8, 14.6, 5, "#A8C2A0", "#F6F2E2", "serbatoio", "porta")
     dietro += casa(9.4, 14.8, 14.4, 5, "#E9B9A2", "#FFF4E8", "camini", "porta")
     dietro += casa(15.0, 21.2, 14, 4, "#B9D0D8", "#FBF8F0", "mansarda", "porta")
     dietro += casa(21.4, 27.0, 14.6, 5, "#F0D79C", "#FFFAEC", "verde", "porta")
-    dietro += casa(27.2, 33.6, 14.2, 4, "#CDAFC8", "#FAF0EE", "serbatoio", "porta")
+    dietro += casa(27.2, 33.6, 14.2, 4, "#CFBDC5", "#FAF0EE", "serbatoio", "porta")
     costruisci("dietro", dietro)
     verde = []
     for x in range(-34, -9, 4):    # gli alberi dei giardini, davanti alle case dietro
-        verde += albero(x + dadi.uniform(-1, 1), 12 + dadi.uniform(-0.6, 0.6), dadi.uniform(2.6, 3.8), 1.5)
+        verde += albero(x + dadi.uniform(-1, 1), 12 + dadi.uniform(-0.6, 0.6), dadi.uniform(2.6, 3.8), 1.5, 4)
     for x in (26.8, 30.5, 34.0):
-        verde += albero(x + dadi.uniform(-0.6, 0.6), 9.5, dadi.uniform(3.0, 4.0), 1.6)
+        verde += albero(x + dadi.uniform(-0.6, 0.6), 9.5, dadi.uniform(3.0, 4.0), 1.6, 4)
     costruisci("giardini", verde)
 
 
@@ -457,9 +476,9 @@ def grattacielo(x, y, largo, alto, colore, vetri):
 def citta():
     """Tre file di torri, sempre più chiare e azzurre."""
     pezzi = []
-    for y, colori, quanti, vetri, basso in ((30, ["#C3AFC0", "#D9BFAE", "#B4BFC6"], 15, 9, 13),
-                                            (45, ["#B3BCD2", "#BDB6D0", "#ABBFD4"], 17, 11, 17),
-                                            (58, ["#C3D3E8", "#CCD0E8"], 19, 0, 24)):
+    for y, colori, quanti, vetri, basso in ((30, ["#C2B9C2", "#D3C7BE", "#BBC3C8"], 15, 9, 13),
+                                            (45, ["#C1C7D3", "#C6C3D0", "#BDC8D3"], 17, 11, 17),
+                                            (58, ["#D0D9E4", "#D5D7E3"], 19, 0, 24)):
         for numero in range(quanti):
             x = -62 + 124 * numero / (quanti - 1) + dadi.uniform(-1.2, 1.2)
             alto = basso + dadi.uniform(0, 10)
