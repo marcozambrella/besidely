@@ -18,8 +18,8 @@ from mathutils import Vector
 
 import crea_modelli
 import prepara_luogo
-from crea_modelli import (aggiungi_luce, ciambella, colore_lineare, curva_morbida, ellissoide, materiale,
-                          scatola_morbida, svuota_scena, tornio, tubo)
+from crea_modelli import (aggiungi_alla_scena, aggiungi_luce, ciambella, colore_lineare, curva_morbida, ellissoide,
+                          materiale, scatola_morbida, svuota_scena, tornio, tubo)
 from crea_oggetti import colora, disco, gira, materiali, porta
 
 # Le misure del palco, uguali per tutti i luoghi: le ha provate `stanze` con le persone vere
@@ -879,6 +879,33 @@ def gaming():
                  "colore": "#F2E8FF", "forza": 2.3},
         "togli": [],
     }
+
+
+def lampada_vera(x, y, z, potenza, colore, raggio, quando):
+    """Una luce tonda che Blender usa per dipingere: nel file finito non c'è. "quando": vedi SEMPRE in prepara_luogo."""
+    dati = bpy.data.lights.new("lampada", "POINT")
+    dati.energy = potenza
+    dati.shadow_soft_size = raggio
+    dati.color = colore_lineare(colore)[:3]
+    aggiungi_alla_scena("lampada", dati, (x, y, z), None)["lampada"] = quando
+
+
+FINESTRE = ["finestre_1", "finestre_2", "finestre_3"]    # la notte si accendono, un gruppo dopo l'altro
+
+
+def prepara_finestre(di_giorno):
+    """Di giorno sono vetri scuri. Il colore della luce è già dentro: quanto è forte lo decide il sito."""
+    for nome in FINESTRE:
+        materiali[nome] = materiale(nome, di_giorno, 1.0)
+        nodo = materiali[nome].node_tree.nodes["Principled BSDF"]
+        nodo.inputs["Emission Color"].default_value = colore_lineare("#FFC46B")
+
+
+def vetro(dadi, spento):
+    """Il colore di una finestra lontana: due su tre la notte si accendono, le altre restano del colore "spento"."""
+    if dadi.random() < 0.34:
+        return spento
+    return dadi.choice(FINESTRE)
 
 
 def mondo(colore, forza):

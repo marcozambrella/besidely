@@ -43,7 +43,7 @@ def nomi_del_palazzo():
         nomi.append("guarda_" + nome)
     for nome in ETICHETTE:
         nomi.append("etichetta_" + nome)
-    for nome, perno in GRUPPI:
+    for nome, perno, dentro in GRUPPI:
         nomi.append(nome)
     return nomi
 

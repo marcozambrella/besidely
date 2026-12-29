@@ -62,6 +62,7 @@ export type Figura = {
   cosce: [number, number] // quanto si alzano in avanti
   ginocchia: [number, number] // quanto si piegano
   testa: [number, number] // si gira a sinistra, si alza
+  dondola: [number, number] // tutto il corpo, dai piedi: in avanti e di lato
 }
 
 const PASSO = 0.55 // metri al secondo, per chi è alto 1: passeggiano
@@ -75,6 +76,13 @@ function gesto(ora: number, secondi: number, quotaAlzata: number): number {
   const discesa = Math.min(1, Math.max(0, (quotaAlzata - quota) * 8 + 1))
   const alzato = Math.min(salita, discesa)
   return alzato * alzato * (3 - 2 * alzato)
+}
+
+/** Nessuno sta mai del tutto fermo: ondeggiano sui piedi, ognuno con il suo ritmo e la sua ampiezza. */
+function dondolio(numero: number, tempo: number): [number, number] {
+  const ritmo = 0.75 + 0.6 * ((numero * 0.618) % 1)
+  const quanto = 0.6 + 0.8 * ((numero * 0.755) % 1)
+  return [1.6 * quanto * Math.sin(tempo * ritmo * 0.7 + 1), 3.2 * quanto * Math.sin(tempo * ritmo)]
 }
 
 /** Avanti fino in fondo, una sosta a guardarsi attorno, e indietro. */
@@ -104,6 +112,7 @@ function cammina(comparsa: Comparsa, figura: Figura, ora: number) {
     figura.cosce = [24 * onda, -24 * onda]
     figura.ginocchia = [Math.max(0, -26 * onda), Math.max(0, 26 * onda)]
     figura.braccia = [-20 * onda, 20 * onda]
+    figura.dondola = [2, 3 * Math.cos(secondi * 5.6)] // il peso passa da un piede all'altro
   }
 }
 
@@ -121,6 +130,7 @@ export function figuraDi(comparsa: Comparsa, numero: number, ora: number): Figur
     cosce: [0, 0],
     ginocchia: [0, 0],
     testa: [22 * sguardo, 0],
+    dondola: dondolio(numero, tempo),
   }
   if (comparsa.posa === 'guarda') {
     figura.testa = [22 * sguardo, 10]
@@ -145,11 +155,13 @@ export function figuraDi(comparsa: Comparsa, numero: number, ora: number): Figur
     figura.largo = [-6, -6]
     figura.cosce = [82, 82]
     figura.ginocchia = [78, 78]
+    figura.dondola = [0, figura.dondola[1] * 0.4] // da seduti si muove poco
   } else if (comparsa.posa === 'prato') {
     figura.braccia = [-38, -38] // le mani appoggiate dietro
     figura.largo = [16, 16]
     figura.cosce = [88, 84]
     figura.ginocchia = [6, 14]
+    figura.dondola = [0, figura.dondola[1] * 0.4]
   } else if (comparsa.posa === 'cammina') {
     cammina(comparsa, figura, tempo)
   }

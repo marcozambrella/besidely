@@ -1,11 +1,11 @@
-// Il palazzo in 3D e la telecamera che ci gira intorno. Si disegna solo mentre si muove qualcosa.
+// Il palazzo in 3D e la telecamera che ci gira intorno. Nella home si disegna sempre, perché la strada vive; nelle altre
+// pagine solo mentre si muove qualcosa.
 //
 // Il file è palazzo.glb. Il sito cerca questi nodi per nome:
 //   vista_<nome>, guarda_<nome>   da dove si guarda in quella pagina, e verso dove
 //   etichetta_<nome>              dove sta il cartello di quel posto nella home
 //   finestre                      le finestre della facciata: in Study Rooms spariscono e ci sono quelle vere
-//   sole                          da dove viene la luce. Sul nodo i colori: cielo, terra, forza_cielo, colore, forza.
-//                                 Le ombre sono dipinte nel modello per questa luce: cambiarla qui le farebbe sbagliare
+//   sole                          da dove viene la luce. I colori, l'ora e tutto quello che si muove stanno in Citta.tsx
 // Su vista_<nome>: `larga`, i metri che si devono vedere anche sul telefono; `scende`, di quanti metri la telecamera
 // può scendere scorrendo la pagina.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -14,6 +14,7 @@ import { useGLTF } from '@react-three/drei'
 import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import type { Amico } from './api.ts'
+import { Citta } from './Citta.tsx'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello } from './modelli.ts'
 import { VIAGGIO } from './viaggio.ts'
@@ -78,12 +79,9 @@ function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
     invalida()
   }, [scene, vista, invalida])
 
-  const sole = scene.getObjectByName('sole')!
-  const { cielo, terra, forza_cielo, colore, forza } = sole.userData
   return (
     <>
-      <hemisphereLight args={[cielo, terra, forza_cielo]} />
-      <directionalLight position={sole.position} color={colore} intensity={forza} />
+      <Citta scena={scene} vista={vista} amici={props.amici} />
       <primitive object={scene} />
       <Telecamera scena={scene} vista={vista} subito={props.subito} suLento={props.suLento} />
     </>

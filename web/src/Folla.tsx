@@ -1,4 +1,4 @@
-// La gente sullo sfondo dei luoghi all'aperto. Un manichino smontato (modelli3d/crea_folla.py) ripetuto tante volte:
+// La gente sullo sfondo dei luoghi all'aperto e i passanti della home. Un manichino smontato (modelli3d/crea_folla.py) ripetuto tante volte:
 // la scheda grafica disegna tutte le teste insieme, poi tutte le maglie... Dove stanno è in folle.ts, cosa fanno in comparse.ts.
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -30,7 +30,8 @@ const MEZZE_SPALLE = 0.19
 const COLLO = 0.48
 const SEDUTA = ANCA - 0.1 // da seduti il bacino sta appena sopra il gradino
 
-const SUL_TELEFONO = 24 // quanti, dei primi: in folle.ts vengono prima quelli in mezzo
+const SUL_TELEFONO = 32 // quanti, dei primi: in folle.ts vengono prima quelli in mezzo
+const PRONTEZZA = 9 // più è alto, prima se ne vanno
 const LONTANANZA = 0.12 // quanto i colori vanno verso quello del cielo: chi studia resta il più acceso
 
 // ---------- Il manichino ----------
@@ -59,6 +60,7 @@ function snodo(genitore: Object3D, x: number, y: number): Object3D {
 /** Uno solo per tutti: prende la posa di uno, si segnano le posizioni dei pezzi, e passa al prossimo. */
 function creaManichino(): Manichino {
   const radice = new Object3D()
+  radice.rotation.order = 'YXZ' // prima si gira, poi si inclina: se no chi sta di spalle dondolerebbe storto
   const bacino = snodo(radice, 0, ANCA)
   const ancaSinistra = snodo(bacino, MEZZE_ANCHE, 0)
   const ancaDestra = snodo(bacino, -MEZZE_ANCHE, 0)
@@ -79,12 +81,13 @@ function gradi(quanti: number): number {
   return MathUtils.degToRad(quanti)
 }
 
-function mettiInPosa(manichino: Manichino, comparsa: Comparsa, figura: Figura) {
+/** "quanto" va da 1 a 0 quando la folla se ne va: rimpiccioliscono tutti. */
+function mettiInPosa(manichino: Manichino, comparsa: Comparsa, figura: Figura, quanto: number) {
   const { radice, collo } = manichino
   const seduto = comparsa.posa === 'seduto' || comparsa.posa === 'prato'
   radice.position.set(figura.x, figura.su - (seduto ? SEDUTA * comparsa.alto : 0), figura.z)
-  radice.rotation.y = gradi(figura.verso)
-  radice.scale.setScalar(comparsa.alto)
+  radice.rotation.set(gradi(figura.dondola[0]), gradi(figura.verso), gradi(figura.dondola[1]))
+  radice.scale.setScalar(comparsa.alto * quanto)
   collo.rotation.set(gradi(-figura.testa[1]), gradi(figura.testa[0]), 0)
   manichino.spalla_sx.rotation.set(gradi(-figura.braccia[0]), 0, gradi(figura.largo[0]))
   manichino.spalla_dx.rotation.set(gradi(-figura.braccia[1]), 0, gradi(-figura.largo[1]))
@@ -199,26 +202,35 @@ function libera(maglie: InstancedMesh[], ombre: InstancedMesh) {
 
 // ---------- La folla ----------
 
-function Comparse({ comparse, cielo }: { comparse: Comparsa[]; cielo: string }) {
+function Comparse({ comparse, cielo, via }: { comparse: Comparsa[]; cielo: string; via: boolean }) {
   const modello = useGLTF(indirizzoModello('folla'), false)
   const fermo = useCalma()
   const manichino = useRef<Manichino | null>(null)
+  const quanto = useRef(via ? 0 : 1)
   const { maglie, persone } = useMemo(() => monta(modello.scene, comparse, cielo), [modello, comparse, cielo])
   const ombre = useMemo(() => creaOmbre(comparse.length), [comparse])
   useEffect(() => () => libera(maglie, ombre), [maglie, ombre])
 
-  useFrame((stato) => {
+  useFrame((stato, passato) => {
+    quanto.current = MathUtils.damp(quanto.current, via ? 0 : 1, PRONTEZZA, Math.min(passato, 0.05))
+    const nessuno = quanto.current < 0.01
+    for (const maglia of [ombre, ...maglie]) {
+      maglia.visible = !nessuno
+    }
+    if (nessuno) {
+      return
+    }
     const ora = fermo ? 0 : stato.clock.elapsedTime
     manichino.current ??= creaManichino()
     const { radice } = manichino.current
     for (let chi = 0; chi < comparse.length; chi++) {
       const figura = figuraDi(comparse[chi], chi, ora)
-      mettiInPosa(manichino.current, comparse[chi], figura)
+      mettiInPosa(manichino.current, comparse[chi], figura, quanto.current)
       for (const { maglia, numero, snodo } of persone[chi]) {
         maglia.setMatrixAt(numero, manichino.current[snodo].matrixWorld)
       }
       radice.position.y = figura.su
-      radice.rotation.y = 0 // l'ombra non gira con chi la fa
+      radice.rotation.set(0, 0, 0) // l'ombra non gira e non si inclina con chi la fa
       radice.updateMatrixWorld()
       ombre.setMatrixAt(chi, radice.matrixWorld)
     }
@@ -238,7 +250,7 @@ function Comparse({ comparse, cielo }: { comparse: Comparsa[]; cielo: string }) 
 }
 
 /** Nei luoghi al chiuso non c'è nessuno. Il luogo non aspetta la folla, e se il file non arriva ne fa a meno. */
-export function Folla({ quale }: { quale: string }) {
+export function Folla({ quale, via = false }: { quale: string; via?: boolean }) {
   const piccolo = usePiccolo()
   const folla = FOLLE[quale]
   const comparse = useMemo(() => folla?.gente.slice(0, piccolo ? SUL_TELEFONO : undefined), [folla, piccolo])
@@ -248,7 +260,7 @@ export function Folla({ quale }: { quale: string }) {
   return (
     <Riparo>
       <Suspense fallback={null}>
-        <Comparse comparse={comparse} cielo={folla.cielo} />
+        <Comparse comparse={comparse} cielo={folla.cielo} via={via} />
       </Suspense>
     </Riparo>
   )

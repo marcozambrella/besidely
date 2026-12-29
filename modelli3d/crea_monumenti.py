@@ -14,10 +14,11 @@ import random
 import bpy
 from mathutils import Vector
 
-from crea_luoghi import (costruisci, lastra, lavagna, metti, mondo, pouf, salva, scatola, stendi_in_altezza, tavolino,
-                         tinta_sfumata)
+from crea_luoghi import (costruisci, lampada_vera, lastra, lavagna, metti, mondo, pouf, prepara_finestre, salva,
+                         scatola, stendi_in_altezza, tavolino, tinta_sfumata, vetro)
 from crea_modelli import aggiungi_alla_scena, ciambella, colore_lineare, ellissoide, tornio, tubo
 from crea_oggetti import colora, disco, gira, porta
+from prepara_luogo import SOLO_DI_NOTTE
 
 # Nelle stanze si guarda dall'alto e non si vede l'orizzonte. Qui la camera è più bassa: sopra le teste ci sono il
 # monumento e il cielo.
@@ -25,8 +26,10 @@ CAMERA = (0, -7.9, 2.75)
 CENTRO = (0, 0, 1.75)
 SOLE = (-4.5, -7, 8.5)
 
+# i gruppi (vedi separa_gruppi in prepara_luogo.py). Le piante stanno in un nodo loro: il sito le fa ondeggiare
+VENTO = 1
 # le pietre per terra sono sollevate di un dito sopra il terreno: se facessero ombra, le fughe verrebbero nere
-SENZA_OMBRA = 1
+SENZA_OMBRA = 2
 
 dadi = random.Random(21)    # sempre gli stessi numeri a caso, a ogni giro
 
@@ -114,6 +117,15 @@ def colonna(raggio, alto, colore, scanalature=12):
     ]
 
 
+def lampada_di_notte(x, y, z, potenza):
+    lampada_vera(x, y, z, potenza, "#FFC27A", 0.15, SOLO_DI_NOTTE)
+
+
+def al_vento(nome, pezzi):
+    """Piante, bandiere: tutto quello che si muove un po'. Deve partire da terra, perché ondeggia di più in alto."""
+    costruisci(nome, pezzi)["gruppo"] = VENTO
+
+
 # ------------------------------------------------------------------ cielo, prato, piante
 
 def cielo(colori, alto=30):
@@ -147,11 +159,11 @@ def terreno(colore, colore_lontano):
     """Vicino a riquadri di due metri, lontano pezzi grandi: per la luce dipinta contano poco (vedi quanto_fitto)."""
     pezzi = []
     for colonna_numero in range(10):
-        for riga in range(8):
+        for riga in range(14):
             x = -10 + 2 * colonna_numero
-            y = -8 + 2 * riga
+            y = -20 + 2 * riga
             pezzi.append(quadro([(x, y, 0), (x + 2, y, 0), (x + 2, y + 2, 0), (x, y + 2, 0)], colore))
-    for x1, x2, y1, y2 in ((-85, -10, -8, 8), (10, 85, -8, 8), (-85, 85, 8, 85), (-85, 85, -20, -8)):
+    for x1, x2, y1, y2 in ((-85, -10, -20, 8), (10, 85, -20, 8), (-85, 85, 8, 85)):
         pezzi.append(quadro([(x1, y1, 0), (x2, y1, 0), (x2, y2, 0), (x1, y2, 0)], colore_lontano))
     costruisci("terreno", pezzi)
 
@@ -168,13 +180,79 @@ def ciuffo(x, y, alto, colori):
 
 
 def fiore(x, y, alto, colore):
-    pezzi = [asta((x, y, 0), (x, y, alto), 0.012, "#5F8F45")]
+    pezzi = [quadro([(x - 0.006, y, 0), (x + 0.006, y, 0), (x + 0.006, y, alto), (x - 0.006, y, alto)], "#5F8F45")]
     for numero in range(5):
         giro = 2 * math.pi * numero / 5
         centro = (x + 0.035 * math.cos(giro), y + 0.035 * math.sin(giro), alto)
         pezzi.append(colora(ellissoide(centro, (0.03, 0.03, 0.012), 7, 4), colore))
     pezzi.append(colora(ellissoide((x, y, alto + 0.01), (0.018, 0.018, 0.014), 6, 4), "#F5C84B"))
     return pezzi
+
+
+def fiorellino(x, y, alto, colore):
+    """Un fiore visto da lontano: lo stelo e una pallina. Pochi triangoli, così ce ne stanno tanti."""
+    stelo = quadro([(x - 0.008, y, 0), (x + 0.008, y, 0), (x + 0.008, y, alto), (x - 0.008, y, alto)], "#5F8F45")
+    testa = ellissoide((x, y, alto), (0.048, 0.048, 0.04), 6, 3)
+    return [stelo, colora(testa, colore)]
+
+
+def macchia(x, y, raggio, quanti, colori_erba, colori_fiori):
+    """I fiori non crescono sparsi: stanno a macchie, fitti in mezzo, con l'erba più alta attorno."""
+    pezzi = []
+    for numero in range(quanti):
+        giro = dadi.uniform(0, 2 * math.pi)
+        lontano = raggio * dadi.uniform(0, 1)
+        qui_x = x + lontano * math.cos(giro)
+        qui_y = y + lontano * math.sin(giro) * 0.6
+        if numero % 3 == 0:
+            pezzi += ciuffo(qui_x, qui_y, dadi.uniform(0.18, 0.34), colori_erba)
+        else:
+            pezzi += fiorellino(qui_x, qui_y, dadi.uniform(0.14, 0.32), dadi.choice(colori_fiori))
+    return pezzi
+
+
+def cespuglio(x, y, raggio, colori, colori_fiori):
+    """Tre cupole verdi appoggiate a terra, con i fiori sopra."""
+    pezzi = []
+    for lato, davanti, grande in ((0, 0, 1.0), (-0.62, -0.1, 0.72), (0.6, -0.16, 0.66)):
+        cupola = raggio * grande
+        cx = x + lato * raggio
+        cy = y + davanti * raggio
+        forma = ellissoide((cx, cy, cupola * 0.55), (cupola * 0.8, cupola * 0.75, cupola * 0.6), 12, 8)
+        pezzi.append(colora(forma, dadi.choice(colori)))
+        for _ in range(11):
+            giro = dadi.uniform(math.pi, 2 * math.pi)    # solo dalla parte che si vede
+            su = dadi.uniform(0.15, 1.2)
+            fuori = math.cos(su)
+            centro = (cx + cupola * 0.8 * fuori * math.cos(giro), cy + cupola * 0.75 * fuori * math.sin(giro),
+                      cupola * (0.55 + 0.6 * math.sin(su)))
+            grosso = dadi.uniform(0.045, 0.075)
+            pezzi.append(colora(ellissoide(centro, (grosso, grosso, grosso * 0.8), 6, 3), dadi.choice(colori_fiori)))
+    return pezzi
+
+
+def lavanda(x, y, alto):
+    """Un cespo di spighe viola, aperte a ventaglio."""
+    pezzi = []
+    for numero in range(9):
+        storto = (numero - 4) * 0.05
+        piede = (x + storto * 0.4, y + dadi.uniform(-0.05, 0.05), 0)
+        cima = (x + storto * 1.6, y + dadi.uniform(-0.08, 0.08), alto * dadi.uniform(0.75, 1))
+        gambo = [piede, (piede[0] + 0.014, piede[1], 0), (cima[0] + 0.014, cima[1], cima[2]), cima]
+        pezzi.append(quadro(gambo, "#6F8F52"))
+        spiga = ellissoide(cima, (0.028, 0.028, 0.09), 5, 2)
+        pezzi.append(colora(spiga, dadi.choice(["#8E6FC0", "#7C5FB4", "#A183CE"])))
+    return pezzi
+
+
+def macchia_di_prato(x, y, raggio_x, raggio_y, colore, alto=0.012):
+    """Un'isola d'erba tonda sopra la terra."""
+    punti = []
+    for numero in range(28):
+        giro = 2 * math.pi * numero / 28
+        largo = 1 + 0.05 * math.sin(3 * giro) + 0.04 * math.sin(5 * giro + 1)
+        punti.append((x + raggio_x * largo * math.cos(giro), y + raggio_y * largo * math.sin(giro), alto))
+    return quadro(punti, colore)
 
 
 def erba_e_fiori(quanti_ciuffi, quanti_fiori, colori_erba, colori_fiori):
@@ -193,7 +271,7 @@ def erba_e_fiori(quanti_ciuffi, quanti_fiori, colori_erba, colori_fiori):
         else:
             pezzi += fiore(x, y, dadi.uniform(0.14, 0.24), dadi.choice(colori_fiori))
         messi += 1
-    costruisci("erba", pezzi)
+    al_vento("erba", pezzi)
 
 
 def pino(x, y, alto, largo):
@@ -314,6 +392,12 @@ def piazzola(legno, colore_coperta, colori):
     metti(lavagna(1.84, 1.38, legno, "#FFFFFF"), 2.55, 2.1, 2.2)
     metti(cassa(1.3, 0.46, 0.5, legno, scuro), -3.2, 1.62)
     metti(cassa(1.3, 0.46, 0.5, legno, scuro), 2.55, 1.62)
+    # una lanterna su ogni palo: la sera la luce sui visi viene da qui
+    lanterne = []
+    for x, z in ((-4.78, 2.1), (-2.02, 2.1), (1.4, 2.72), (3.7, 2.72)):
+        lanterne += luce_del_lampione(x, 1.96, z, 0.11, scuro)
+        lampada_di_notte(x, 1.75, z + 0.1, 45)
+    costruisci("lanterne", lanterne)
     return {
         "posti": [(-0.55, 0.6, 0.43, 8), (0.55, 0.6, 0.43, -8), (-1.55, -0.45, 0.4, 24), (1.6, -0.4, 0.4, -24),
                   (-2.2, -1.5, 0.21, 36), (2.25, -1.5, 0.21, -36)],
@@ -337,7 +421,8 @@ def piazzola(legno, colore_coperta, colori):
                      (-2.2, -1.5, 0, 0.88, 0.88), (2.25, -1.5, 0, 0.88, 0.88), (0, -0.75, 0, 1.25, 0.55),
                      (-3.4, 2.15, 0, 2.9, 0.2), (2.55, 2.15, 0, 2.4, 0.2), (-3.2, 1.62, 0, 1.3, 0.46),
                      (2.55, 1.62, 0, 1.3, 0.46)],
-        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [], "senza_ombra": SENZA_OMBRA,
+        "camera": CAMERA, "centro": CENTRO, "sole": SOLE, "togli": [], "senza_ombra": (SENZA_OMBRA, SENZA_OMBRA),
+        "gruppi": [("vento", (0, 0, 0), None)], "sfumati": VENTO,
     }
 
 
@@ -489,6 +574,14 @@ def anfiteatro(centro):
     costruisci("cancellata", inferriata)
 
 
+def lampade_del_colosseo(centro):
+    """Una dentro ogni arco dei primi due piani, tra il davanti e il fondo scuro: la sera si accende da dentro."""
+    for numero in range(-9, 10):
+        x, y, _ = sull_ovale(numero * 9 - 6, 10.65, 8.65, centro)
+        for z in (1.0, 3.0):
+            lampada_di_notte(x, y, z, 22)
+
+
 def arco_di_costantino():
     """Tre archi, quattro colonne e l'attico. Il davanti guarda -y, l'origine è in mezzo, per terra."""
     pezzi = []
@@ -519,11 +612,11 @@ def casa_romana(x, y, largo, alto, colore):
     colonne = max(2, round(largo / 1.5))
     for riga in range(file):
         for numero in range(colonne):
-            vetro = x - largo / 2 + largo * (numero + 0.5) / colonne
+            mezzo = x - largo / 2 + largo * (numero + 0.5) / colonne
             z = alto * (riga + 0.35) / file
-            pezzi.append(tra(vetro - 0.2, vetro + 0.2, y - 0.03, y, z, z + 0.7, BUIO))
+            pezzi.append(tra(mezzo - 0.2, mezzo + 0.2, y - 0.03, y, z, z + 0.7, vetro(dadi, BUIO)))
             for lato in (-1, 1):
-                anta = vetro + lato * 0.3
+                anta = mezzo + lato * 0.3
                 pezzi.append(tra(anta - 0.09, anta + 0.09, y - 0.05, y, z, z + 0.7, "#5E8A5C"))
     return pezzi
 
@@ -541,15 +634,74 @@ def rovine():
     for x, y, largo in ((-8.3, 6.8, 0.9), (-2.4, 7.5, 0.8), (8.4, 5.2, 1.0), (3.4, 9.5, 0.9)):
         pezzi.append(scatola((x, y, 0.22), (largo, 0.6, 0.44), pietra, tondo=0.12))
     costruisci("rovine", pezzi)
+    edera = []
+    for x, y, z, raggio in ((-6.2, 5.35, 2.5, 0.3), (-7.0, 4.75, 1.72, 0.34), (6.75, 5.95, 1.32, 0.33),
+                            (-5.4, 4.0, 0.6, 0.26), (6.5, 4.35, 0.6, 0.25)):
+        edera += chioma(x, y, z, raggio, ["#5F8F45", "#6F9E4C", "#4F7F45"])
+    al_vento("edera", edera)
+
+
+def giardino_del_colosseo():
+    """Le macchie di fiori sul prato, due giardini ai lati della strada, le siepi di lavanda, i lampioni."""
+    erba = ["#7E9C46", "#8FA94F", "#6F8E3E", "#9DB45A"]
+    papaveri = ["#E0503A", "#EB6A48", "#E0503A", "#FFF3DC"]
+    campo = ["#F4C542", "#FFF3DC", "#F2A7B8", "#E0503A"]
+    verdi = ["#5B8B4C", "#4F7F45", "#6A9A52"]
+    oleandro = ["#EE8FA8", "#F7C4CF", "#E46F8E"]
+
+    isole = []
+    for x, y, raggio_x, raggio_y in ((-9.6, 9.3, 4.6, 3.3), (8.3, 9.9, 5.2, 3.6), (-12.5, 17.0, 4.2, 2.4),
+                                     (10.6, 18.0, 4.6, 2.2), (-14, 24.5, 4.6, 2.2), (-25, 22, 8, 5), (24, 16, 7, 5)):
+        isole.append(macchia_di_prato(x, y, raggio_x, raggio_y, "#A3B566"))
+    costruisci("isole", isole)["gruppo"] = SENZA_OMBRA
+
+    piante = []
+    # vicino: davanti e ai lati della coperta, e dietro la panca
+    for x, y, raggio, quanti in ((-4.4, -3.1, 0.8, 34), (4.5, -3.1, 0.8, 34), (-1.5, -3.75, 0.9, 22),
+                                 (1.7, -3.8, 0.9, 22), (-5.9, -1.3, 0.8, 30), (6.0, -1.2, 0.8, 30),
+                                 (-6.9, 1.0, 0.9, 30), (7.0, 1.2, 0.9, 30), (-1.0, 3.7, 1.1, 40), (0.9, 4.1, 0.8, 26),
+                                 (-5.6, 3.2, 0.7, 24), (4.9, 3.5, 0.9, 34), (6.3, 3.3, 0.6, 20), (3.2, 4.3, 0.7, 20),
+                                 (-2.6, -2.6, 0.35, 16), (2.6, -2.6, 0.35, 16), (-3.2, 3.6, 0.7, 24)):
+        piante += macchia(x, y, raggio, quanti, erba, papaveri)
+    # ancora più avanti: li vede solo il telefono, che guarda da più lontano
+    for x, y, raggio, quanti in ((-1.9, -4.9, 0.7, 26), (0.2, -5.3, 0.8, 26), (2.0, -4.9, 0.7, 26),
+                                 (-1.0, -6.2, 0.7, 22), (1.1, -6.3, 0.7, 22)):
+        piante += macchia(x, y, raggio, quanti, erba, papaveri)
+    # in mezzo: i due giardini
+    for x, y, raggio, quanti in ((-8.6, 7.6, 1.1, 44), (-11.4, 9.0, 1.2, 40), (-6.4, 9.2, 0.9, 34), (6.2, 7.9, 1.1, 36),
+                                 (8.9, 9.6, 1.2, 46), (11.6, 9.4, 1.1, 40), (5.0, 10.4, 0.9, 24), (-12.6, 16.0, 1.2, 36),
+                                 (10.6, 17.2, 1.2, 36), (-8.4, 5.6, 0.7, 24), (8.6, 6.7, 0.8, 26)):
+        piante += macchia(x, y, raggio, quanti, erba, campo)
+    for x, y, raggio in ((-6.5, 8.0, 0.62), (-10.8, 7.7, 0.8), (-12.9, 9.7, 0.95), (4.4, 7.7, 0.6), (7.4, 7.9, 0.72),
+                         (10.6, 8.0, 0.85), (13.0, 10.2, 0.95), (-9.9, 15.4, 0.75), (-14.6, 15.8, 0.95),
+                         (8.2, 17.0, 0.7), (12.9, 19.0, 0.9), (-11.2, 23.6, 0.9), (-16.0, 23.4, 1.0),
+                         (-5.7, 3.0, 0.42), (5.6, 3.1, 0.42)):
+        piante += cespuglio(x, y, raggio, verdi, oleandro)
+    for numero in range(17):    # lungo la strada, che va in obliquo
+        y = 5.5 + 0.54 * numero
+        piante += lavanda(-4.05 - 0.18 * (y - 4.9), y, dadi.uniform(0.42, 0.54))
+        piante += lavanda(2.25 - 0.18 * (y - 4.9), y, dadi.uniform(0.42, 0.54))
+    ulivo = ["#8FA37A", "#9DB088", "#7F946C"]
+    piante += albero(-12.4, 11.0, 2.0, 0.95, ulivo) + albero(11.9, 12.3, 2.1, 1.0, ulivo)
+    piante += pino(-17.0, 20.5, 7.4, 3.3)
+    al_vento("giardino", piante)
+
+    lampioni = []
+    for x, y, alto in ((-5.0, 8.7, 2.3), (-5.65, 12.3, 2.2), (1.85, 8.7, 2.3), (1.2, 12.3, 2.2), (-9.0, 16.4, 2.0),
+                       (7.4, 14.6, 2.1), (-6.6, 21.2, 1.9), (3.4, 21.0, 1.9), (-13.4, 14.2, 2.0), (12.8, 15.0, 2.0)):
+        lampioni += lampione(x, y, alto, 1, "#3B3A40")
+        lampada_di_notte(x, y - 0.3, alto + 0.1, 60)
+    costruisci("lampioni", lampioni)
 
 
 def colosseo():
     """Roma al tramonto: il Colosseo, l'Arco di Costantino, pini e cipressi."""
-    prato = "#A3B566"
+    prato = "#98B56E"
     cielo(["#F7DCA6", "#F6CFA0", "#F2B79A", "#E79F98", "#C98AA0", "#A57BA6"])
     terreno(prato, "#D8AE7C")
     # la strada di pietra che porta al Colosseo, e la terra battuta attorno al prato
-    strada = [quadro([(-3.7, 4.9, 0.004), (1.9, 4.9, 0.004), (0.1, 14.8, 0.004), (-5.5, 14.8, 0.004)], "#8F7B72")]
+    prepara_finestre(BUIO)
+    strada = [quadro([(-3.7, 4.9, 0.014), (1.9, 4.9, 0.014), (0.1, 14.8, 0.014), (-5.5, 14.8, 0.014)], "#8F7B72")]
     for riga in range(16):
         for colonna_numero in range(9):
             x = -3.4 + 0.62 * colonna_numero - 0.12 * riga
@@ -568,7 +720,7 @@ def colosseo():
     alberi += pino(12.2, 16.5, 6.2, 2.9) + pino(19, 22, 7.6, 3.4)
     alberi += cipresso(-7.6, 11, 4.9, 0.75) + cipresso(-12.6, 18, 6.0, 0.9) + cipresso(10.6, 20, 5.2, 0.8)
     alberi += cipresso(9.4, 21.5, 4.6, 0.75)
-    costruisci("alberi", alberi)
+    al_vento("alberi", alberi)
     case = casa_romana(-21, 33, 7, 6.5, "#E08E5A") + casa_romana(-16.5, 38, 5, 5.4, "#D97F56")
     case += casa_romana(14, 42, 6, 4.6, "#E39A62") + casa_romana(24, 38, 8, 5.8, "#D97F56")
     costruisci("case", case)
@@ -579,9 +731,13 @@ def colosseo():
     nuvole = nuvola(4, 58, 13.2, 2.0, "#FFF1E6") + nuvola(-27, 60, 12.6, 2.2, "#FFF1E6")
     nuvole += nuvola(21, 56, 12.4, 1.9, "#FFF1E6")
     costruisci("nuvole", nuvole)
-    erba_e_fiori(70, 44, ["#7E9C46", "#8FA94F", "#6F8E3E"], ["#E0503A", "#EB6A48"])
+    erba_e_fiori(120, 40, ["#7E9C46", "#8FA94F", "#6F8E3E"], ["#E0503A", "#EB6A48"])
+    giardino_del_colosseo()
+    lampade_del_colosseo((-0.5, 32))
+    lampada_di_notte(13.5, 25.5, 0.6, 160)    # sull'arco, dal basso
+    lampada_di_notte(16.5, 25.8, 0.6, 160)
 
-    misure = piazzola("#A9683A", "#CF4A34", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
+    misure = piazzola("#A9683A", "#C45848", ["#E8A92F", "#4A6EA0", "#5E8C6A", "#D9715A", "#4A6EA0"])
     luce_del_giorno("#FFDDB6", 2.9, "#EFD3CC", 0.52)
     misure["luci"] = {"sfondo": "#F2B79A", "cielo": "#FFE9D2", "terra": "#C9A070", "forza_cielo": 2.2,
                       "colore": "#FFDEB8", "forza": 2.6}
@@ -876,7 +1032,7 @@ def parigi():
         if riga % 2 == 0:
             alberi += albero(-12.0, y + 1.5, 3.6, 1.7, verdi)
             alberi += albero(12.0, y + 1.5, 3.6, 1.7, verdi)
-    costruisci("alberi", alberi)
+    al_vento("alberi", alberi)
     palazzi = palazzo_parigino(-21, 44, 9.6, 5) + palazzo_parigino(-10.4, 46, 8, 5) + palazzo_parigino(9.4, 46, 7.2, 5)
     palazzi += palazzo_parigino(18.4, 44, 8.8, 6) + palazzo_parigino(29, 42, 9.6, 5) + palazzo_parigino(-32, 42, 9.6, 6)
     costruisci("palazzi", palazzi)
@@ -1424,7 +1580,7 @@ def washington():
             alberi += albero(lato * 5.3, y, 2.1, 1.2, verdi)
             if riga % 2 == 0:
                 alberi += albero(lato * 8.2, y + 1.2, 2.5, 1.5, verdi)
-    costruisci("alberi", alberi)
+    al_vento("alberi", alberi)
     luci = []
     for y in (9, 16, 23):
         luci += lampione(-2.75, y, 2.1, 1) + lampione(2.75, y, 2.1, 1)
