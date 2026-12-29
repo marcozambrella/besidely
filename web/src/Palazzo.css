@@ -15,7 +15,7 @@
   object-fit: cover;
 }
 .palazzo > .nuova {
-  animation: arriva 0.45s both;
+  animation: dissolvenza 0.45s both;
 }
 .palazzo > .vivo {
   background: inherit;
@@ -25,7 +25,7 @@
 .palazzo > .vivo.pronto {
   opacity: 1;
 }
-@keyframes arriva {
+@keyframes dissolvenza {
   from {
     opacity: 0;
   }

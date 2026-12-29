@@ -28,7 +28,9 @@
 .posti a {
   position: relative; /* per il numero nell'angolo */
   display: grid;
+  align-content: center;
   gap: 0.1rem;
+  min-height: 2.75rem; /* 44 pixel: si tocca bene anche con il pollice */
   padding: 0.55rem 1rem 0.7rem;
   border-radius: 0.9rem;
   color: var(--inchiostro);

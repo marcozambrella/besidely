@@ -12,6 +12,7 @@
   overflow: hidden;
   color: var(--scritta);
   background: var(--parete);
+  animation: dissolvenza 0.6s both; /* il palazzo resta sotto finché serve: vedi Palazzo.tsx */
 }
 .stanza[data-lato='chiuso'] {
   --lato: 0rem;
@@ -166,6 +167,14 @@
   visibility: hidden;
 }
 /* senza 3D: l'immagine del luogo, e chi c'è in fila sotto */
+/* si entra piano: prima l'immagine ferma del luogo, poi sopra il luogo vivo. Senza 3D resta l'immagine */
+.stanza-viva {
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+.stanza-viva.pronta {
+  opacity: 1;
+}
 .stanza-ferma {
   position: absolute;
   inset: 0;

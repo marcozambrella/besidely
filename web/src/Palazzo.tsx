@@ -31,6 +31,7 @@ const VISTE = [
 const SENZA = ['/room/', '/notes/', '/demo', '/privacy']
 
 const OGNI_MINUTO = 60_000
+const RESTA = 700 // millisecondi ancora acceso entrando in una stanza, che gli compare sopra in dissolvenza
 
 function vistaDi(indirizzo: string): string | null {
   for (const inizio of SENZA) {
@@ -67,9 +68,27 @@ function useAmici(inCasa: boolean): Amico[] {
   return amici
 }
 
+/** La vista di adesso. Dove il palazzo si spegne, per un attimo resta quella di prima. */
+function useVista(indirizzo: string): string | null {
+  const adesso = vistaDi(indirizzo)
+  const [prima, setPrima] = useState(adesso)
+  useEffect(() => {
+    if (adesso !== null) {
+      setPrima(adesso)
+      return
+    }
+    const attesa = setTimeout(() => setPrima(null), RESTA)
+    return () => clearTimeout(attesa)
+  }, [adesso])
+  if (adesso !== null) {
+    return adesso
+  }
+  return prima
+}
+
 export function Palazzo() {
   const { pathname } = useLocation()
-  const vista = vistaDi(pathname)
+  const vista = useVista(pathname)
   const calma = useCalma()
   const tranquillo = useTranquillo()
   const [lento, setLento] = useState(false)
