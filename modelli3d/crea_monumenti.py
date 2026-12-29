@@ -171,11 +171,11 @@ def terreno(colore, colore_lontano):
     """Vicino a riquadri di due metri, lontano pezzi grandi: per la luce dipinta contano poco (vedi quanto_fitto)."""
     pezzi = []
     for colonna_numero in range(10):
-        for riga in range(8):
+        for riga in range(14):
             x = -10 + 2 * colonna_numero
-            y = -8 + 2 * riga
+            y = -20 + 2 * riga
             pezzi.append(quadro([(x, y, 0), (x + 2, y, 0), (x + 2, y + 2, 0), (x, y + 2, 0)], colore))
-    for x1, x2, y1, y2 in ((-85, -10, -8, 8), (10, 85, -8, 8), (-85, 85, 8, 85), (-85, 85, -20, -8)):
+    for x1, x2, y1, y2 in ((-85, -10, -20, 8), (10, 85, -20, 8), (-85, 85, 8, 85)):
         pezzi.append(quadro([(x1, y1, 0), (x2, y1, 0), (x2, y2, 0), (x1, y2, 0)], colore_lontano))
     costruisci("terreno", pezzi)
 
