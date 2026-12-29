@@ -11,6 +11,18 @@ type Cielo = {
 
 // le più alte si vedono solo dal telefono, che ha tanto cielo
 const CIELI: Record<string, Cielo> = {
+  colosseo: {
+    larghezza: 46,
+    nuvole: [
+      [-27, 12.6, -60, 2.1],
+      [4, 13.2, -58, 1.9],
+      [24, 12.4, -58, 1.8],
+      [-10, 17.5, -60, 2],
+      [-19, 22, -58, 2.2],
+      [8, 24, -60, 2.3],
+      [30, 21, -58, 2],
+    ],
+  },
   casa: {
     larghezza: 70,
     nuvole: [
