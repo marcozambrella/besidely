@@ -449,7 +449,7 @@ def barba_sulla_pelle(tipo):
     """Una pezza sulla parte bassa della testa: dove finisce la barba entra nella pelle."""
     colonne = 52
     righe = 26
-    grosso = {"pizzetto": 0.022, "corta": 0.011, "piena": 0.036}[tipo]
+    grosso = {"pizzetto": 0.022, "corta": 0.016, "piena": 0.038}[tipo]
     vertici = []
     fuori = []
     for riga in range(righe + 1):

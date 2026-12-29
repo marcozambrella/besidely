@@ -70,6 +70,27 @@ const FORME: Record<string, Piega> = {
   },
 }
 
+/**
+ * Le due forme che c'erano già muovevano solo la pelle: capelli, occhi e bocca restavano dove sono. Chi le ha salvate
+ * deve restare identico, quindi per loro il resto della faccia si piega solo se la persona lo sposta con un cursore.
+ */
+function soloLaPelle(avatar: Avatar): boolean {
+  return avatar.forma_viso === 'lungo' || avatar.forma_viso === 'largo'
+}
+
+/** Come faceva il modello di prima: ferme le orecchie, e la luce di quando la testa era tonda. */
+function piegaSoloLaPelle(testa: Object3D, centro: Object3D, forma: Piega, nuove: BufferGeometry[]) {
+  const maglia = testa.getObjectByProperty('isMesh', true) as Mesh
+  const luce = maglia.geometry.attributes.normal
+  const senzaOrecchie: Piega = (punto) => {
+    if (Math.abs(punto.x) < 0.36 || punto.y < -0.13) {
+      forma(punto)
+    }
+  }
+  piegaPezzo(testa, centro, senzaOrecchie, nuove)
+  maglia.geometry.setAttribute('normal', luce)
+}
+
 // ---------- Dove stanno i tratti ----------
 
 /** Un cursore del profilo va da -100 a 100, e a zero il tratto è com'è nato. */
@@ -256,15 +277,25 @@ const NEI: Record<string, { x: number; y: number }> = {
 const BAFFI = ['baffi', 'baffi_sottili', 'baffi_manubrio']
 const BAFFI_NATI = { x: 0, y: -0.14 }
 
+// Mezza larghezza delle bocche più larghe del sorriso: la barba deve lasciarle libere
+const BOCCA_LARGA: Record<string, number> = { larga: 0.102, denti: 0.08, storta: 0.078 }
+const BUCO = 0.076 // metri: la bocca più larga che sta nel buco della barba com'è nata
+
 /** I baffi stanno tra il naso e la bocca; una barba segue solo la bocca, e sotto resta attaccata al mento. */
-function piegaBarba(tipo: string, bocca: Posto, forma: Piega | undefined): Piega {
+function piegaBarba(avatar: Avatar, bocca: Posto, forma: Piega | undefined): Piega {
   const scende = bocca.y - NATI.bocca.y
-  if (BAFFI.includes(tipo)) {
+  if (BAFFI.includes(avatar.barba ?? '')) {
     const grande = Math.sqrt(bocca.grande)
     return sposta(BAFFI_NATI, { x: 0, y: BAFFI_NATI.y + scende, grande, giro: 0 }, forma)
   }
+  const largaBocca = (BOCCA_LARGA[avatar.bocca ?? 'sorriso'] ?? 0.066) * bocca.grande
+  const inPiu = Math.max(0, largaBocca / BUCO - 1)
   return (punto) => {
     const prima = pelle(punto.x, punto.y)
+    const dallaBocca = Math.hypot(punto.x / 0.092, (punto.y - NATI.bocca.y) / 0.054)
+    const allarga = inPiu * (1 - MathUtils.smoothstep(dallaBocca, 1, 3))
+    punto.x *= 1 + allarga
+    punto.y += (punto.y - NATI.bocca.y) * allarga * 0.4
     punto.y += scende * vicino(punto.y, NATI.bocca.y, 0.09) * vicino(punto.x, 0, 0.16)
     punto.z += pelle(punto.x, punto.y) - prima
     forma?.(punto)
@@ -293,17 +324,22 @@ export function modellaViso(
   const posti = postiDelViso(avatar)
   const metti = (nome: string, tratto: Tratto, perno?: Vector3) => {
     const { x, y, grande, giro } = posti[tratto]
-    if (forma === undefined && x === NATI[tratto].x && y === NATI[tratto].y && grande === 1 && giro === 0) {
+    const fermo = x === NATI[tratto].x && y === NATI[tratto].y && grande === 1 && giro === 0
+    if (fermo && (forma === undefined || soloLaPelle(avatar))) {
       return // è già dov'è nato
     }
     piegaPezzo(pezzi[nome], centro, sposta(NATI[tratto], posti[tratto], forma), nuove, perno)
   }
 
   if (forma !== undefined) {
-    piegaPezzo(pezzi.testa_pelle, centro, forma, nuove)
-    piegaPezzo(capelli, centro, piegaCapelli(forma), nuove)
-    piegaPezzo(pezzi.lentiggini, centro, forma, nuove)
     piegaPezzo(pezzi.guance, centro, forma, nuove)
+    if (soloLaPelle(avatar)) {
+      piegaSoloLaPelle(pezzi.testa_pelle, centro, forma, nuove)
+    } else {
+      piegaPezzo(pezzi.testa_pelle, centro, forma, nuove)
+      piegaPezzo(capelli, centro, piegaCapelli(forma), nuove)
+      piegaPezzo(pezzi.lentiggini, centro, forma, nuove)
+    }
   }
   const { occhi, sopracciglia, bocca } = posti
   if (avatar.nei !== undefined && NEI[avatar.nei] !== undefined) {
@@ -322,7 +358,7 @@ export function modellaViso(
   metti('naso', 'naso')
   metti('bocca', 'bocca', new Vector3(0, bocca.y, 0.3))
   if (pezzi.barba !== undefined) {
-    piegaPezzo(pezzi.barba, centro, piegaBarba(avatar.barba ?? '', bocca, forma), nuove)
+    piegaPezzo(pezzi.barba, centro, piegaBarba(avatar, bocca, forma), nuove)
   }
   return nuove
 }
@@ -354,10 +390,11 @@ export function piegaAccessorio(
   const forma = FORME[avatar.forma_viso ?? 'tondo']
   const { occhi } = postiDelViso(avatar)
   const spostati = occhi.x !== NATI.occhi.x || occhi.y !== NATI.occhi.y
-  if (posto === 'viso' && (forma !== undefined || spostati)) {
+  const segue = forma !== undefined && !soloLaPelle(avatar)
+  if (posto === 'viso' && (segue || spostati)) {
     piegaPezzo(accessorio, pezzi.aggancio_testa, piegaOcchiali(occhi, forma), nuove)
   }
-  if (posto === 'testa' && forma !== undefined) {
+  if (posto === 'testa' && segue) {
     piegaPezzo(accessorio, pezzi.aggancio_testa, forma, nuove)
   }
 }
