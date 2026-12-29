@@ -116,7 +116,27 @@ export interface Avatar {
   vestito?: string
   scarpe?: string
   colore_scarpe?: string // colore
-  statura?: string
+  sopracciglia?: string
+  bocca?: string
+  barba?: string
+  guance?: string // 'si' o niente
+  nei?: string
+  // cursori da -100 a 100: 0 è il tratto com'è nato, vedi viso.ts
+  occhi_grandezza?: number
+  occhi_altezza?: number
+  occhi_distanza?: number
+  occhi_giro?: number
+  sopracciglia_grandezza?: number
+  sopracciglia_altezza?: number
+  sopracciglia_distanza?: number
+  sopracciglia_giro?: number
+  naso_grandezza?: number
+  naso_altezza?: number
+  bocca_grandezza?: number
+  bocca_altezza?: number
+  altezza?: number
+  larghezza?: number
+  statura?: string // di chi si è salvato prima dei cursori
   corporatura?: string
 }
 

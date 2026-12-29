@@ -1,6 +1,6 @@
 // Il profilo: la persona in 3D accanto a Sid, quanto ha studiato, e a destra il cartellino.
 // Nel proprio profilo il cartellino serve a cambiare aspetto, dati e impostazioni; in quello di un amico racconta.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, SubmitEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import {
@@ -23,20 +23,15 @@ import {
   CAPELLI,
   coloreFelpa,
   COLORI_CAPELLI,
-  COLORI_OCCHI,
   COLORI_VESTITI,
-  CORPORATURE,
-  FORME_VISO,
   indossa,
   indossati,
-  NASI,
-  OCCHI,
-  PELLI,
   SCARPE,
-  STATURE,
+  tinteDi,
   VESTITI,
   vestitoDi,
 } from './aspetto.ts'
+import type { Tinta } from './aspetto.ts'
 import { InCrisi } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
 import { preparaImmagine } from './immagini.ts'
@@ -45,6 +40,8 @@ import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { NON_SALVATO, useTrattieni } from './ritorno.ts'
 import { giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import { Tinte } from './Tinte.tsx'
+import { CursoriDelCorpo, PartiDelViso, SceltaBarba } from './Tratti.tsx'
 import './Poster.css'
 import './Profilo.css'
 
@@ -65,7 +62,13 @@ export default function Profilo() {
 // ---------- La parte uguale per tutti ----------
 
 /** Il poster sul muro, i due personaggi e sotto i numeri. */
-function Palco(props: { profilo: DatiProfilo; avatar: Avatar; banner: string; gesto: Gesto | null }) {
+function Palco(props: {
+  profilo: DatiProfilo
+  avatar: Avatar
+  banner: string
+  gesto: Gesto | null
+  vicino?: boolean // si guarda la faccia da vicino, mentre la si cambia
+}) {
   const { profilo, banner } = props
   let sfondo = {}
   if (banner === 'caricato' && profilo.immagine_banner !== null) {
@@ -80,7 +83,12 @@ function Palco(props: { profilo: DatiProfilo; avatar: Avatar; banner: string; ge
         <div className="personaggi">
           <Riparo invece={<Ritratto soggetto={{ avatar: props.avatar }} nome={profilo.soprannome} />}>
             <Suspense fallback={null}>
-              <ConSid avatar={props.avatar} livello={profilo.mascotte.livello} gesto={props.gesto} />
+              <ConSid
+                avatar={props.avatar}
+                livello={profilo.mascotte.livello}
+                gesto={props.gesto}
+                vicino={props.vicino === true}
+              />
             </Suspense>
           </Riparo>
         </div>
@@ -175,6 +183,7 @@ function MioProfilo() {
   const [avatar, setAvatar] = useState(utente.avatar)
   const [banner, setBanner] = useState(utente.banner)
   const [gesto, setGesto] = useState<Gesto | null>(null)
+  const [vicino, setVicino] = useState(false)
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>('aspetto')
   const [regalo, setRegalo] = useState(false)
@@ -217,7 +226,15 @@ function MioProfilo() {
           {errore}
         </p>
       )}
-      {profilo !== null && <Palco profilo={profilo} avatar={avatar} banner={banner} gesto={gesto} />}
+      {profilo !== null && (
+        <Palco
+          profilo={profilo}
+          avatar={avatar}
+          banner={banner}
+          gesto={gesto}
+          vicino={vicino && parte === 'aspetto'}
+        />
+      )}
       <main className="cartellino modulo">
         {regalo && (
           <p className="regalo">
@@ -237,6 +254,7 @@ function MioProfilo() {
             banner={banner}
             prova={setAvatar}
             provaBanner={setBanner}
+            guardaDaVicino={setVicino}
             salvato={festeggia}
           />
         )}
@@ -249,45 +267,6 @@ function MioProfilo() {
 
 // ---------- Aspetto ----------
 
-/** Una fila di colori tra cui scegliere. */
-function Tinte(props: {
-  titolo: string
-  nome: string
-  tinte: Tinta[]
-  scelta: string | undefined
-  cambia: (valore: string) => void
-}) {
-  return (
-    <fieldset className="tinte">
-      <legend>{props.titolo}</legend>
-      <div>
-        {props.tinte.map((tinta) => (
-          <label key={tinta.valore} title={tinta.nome} style={{ background: tinta.colore }}>
-            <input
-              type="radio"
-              name={props.nome}
-              value={tinta.valore}
-              checked={props.scelta === tinta.valore}
-              onChange={() => props.cambia(tinta.valore)}
-            />
-            <span className="nascosto">{tinta.nome}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  )
-}
-
-type Tinta = { valore: string; nome: string; colore: string }
-
-function tinteDi(tavola: Record<string, { nome: string; colore: string }>): Tinta[] {
-  const tinte = []
-  for (const [valore, voce] of Object.entries(tavola)) {
-    tinte.push({ valore, nome: voce.nome, colore: voce.colore })
-  }
-  return tinte
-}
-
 function vociDi(tavola: Record<string, string>): { valore: string; testo: string }[] {
   const voci = []
   for (const [valore, testo] of Object.entries(tavola)) {
@@ -296,19 +275,11 @@ function vociDi(tavola: Record<string, string>): { valore: string; testo: string
   return voci
 }
 
-const TINTE_PELLE = tinteDi(PELLI)
 const TINTE_CAPELLI = tinteDi(COLORI_CAPELLI)
-const TINTE_OCCHI = tinteDi(COLORI_OCCHI)
 const TINTE_VESTITI: Tinta[] = []
 for (const voce of COLORI_VESTITI) {
   TINTE_VESTITI.push({ valore: voce.colore, nome: voce.nome, colore: voce.colore })
 }
-const VOCI_STATURA: { valore: string; testo: string }[] = []
-for (const [valore, voce] of Object.entries(STATURE)) {
-  VOCI_STATURA.push({ valore, testo: voce.nome })
-}
-const LENTIGGINI = { no: 'No', si: 'Yes' }
-
 // Come si chiamano i colori di ogni vestito: il secondo ce l'hanno solo questi tre
 const SECONDO_COLORE: Record<string, string> = {
   felpa: 'Sleeves color',
@@ -333,10 +304,12 @@ function Aspetto(props: {
   banner: string
   prova: (avatar: Avatar) => void
   provaBanner: (banner: string) => void
+  guardaDaVicino: (vicino: boolean) => void
   salvato: () => void
 }) {
-  const { avatar, banner } = props
+  const { avatar, banner, guardaDaVicino } = props
   const { utente, cambia } = useUtente()
+  const modulo = useRef<HTMLFormElement>(null)
   // 'caricato' è quella che sta già sul server, altrimenti è l'immagine appena scelta
   const [miaImmagine, setMiaImmagine] = useState(utente.banner === 'caricato' ? 'caricato' : '')
   const [bannerSalvato, setBannerSalvato] = useState(banner)
@@ -344,6 +317,16 @@ function Aspetto(props: {
   const [negozio, setNegozio] = useState<Negozio | null>(null)
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState(false)
+
+  // aprendo una parte del viso il personaggio si vede da vicino, così un cursore si capisce mentre si muove
+  useEffect(() => {
+    const form = modulo.current!
+    function guarda() {
+      guardaDaVicino(form.querySelector('details[open][data-vicino]') !== null)
+    }
+    form.addEventListener('toggle', guarda, true) // l'evento non sale: si ascolta mentre scende
+    return () => form.removeEventListener('toggle', guarda, true)
+  }, [guardaDaVicino])
 
   useEffect(() => {
     leggiNegozio()
@@ -447,53 +430,9 @@ function Aspetto(props: {
 
   // le parti si aprono una alla volta: così il personaggio resta in vista mentre si sceglie
   return (
-    <form onSubmit={mandaModulo}>
-      <details name="aspetto" open>
-        <summary>Face</summary>
-        <Tinte
-          titolo="Skin"
-          nome="pelle"
-          tinte={TINTE_PELLE}
-          scelta={avatar.pelle ?? 'rosata'}
-          cambia={(pelle) => metti({ pelle })}
-        />
-        <Scelta
-          titolo="Face shape"
-          nome="forma_viso"
-          voci={vociDi(FORME_VISO)}
-          scelto={avatar.forma_viso ?? 'tondo'}
-          cambia={(forma_viso) => metti({ forma_viso })}
-        />
-        <Scelta
-          titolo="Eyes"
-          nome="occhi"
-          voci={vociDi(OCCHI)}
-          scelto={avatar.occhi ?? 'tondi'}
-          cambia={(occhi) => metti({ occhi })}
-        />
-        <Tinte
-          titolo="Eye color"
-          nome="colore_occhi"
-          tinte={TINTE_OCCHI}
-          scelta={avatar.colore_occhi ?? 'scuri'}
-          cambia={(colore_occhi) => metti({ colore_occhi })}
-        />
-        <Scelta
-          titolo="Nose"
-          nome="naso"
-          voci={vociDi(NASI)}
-          scelto={avatar.naso ?? 'bottone'}
-          cambia={(naso) => metti({ naso })}
-        />
-        <Scelta
-          titolo="Freckles"
-          nome="lentiggini"
-          voci={vociDi(LENTIGGINI)}
-          scelto={avatar.lentiggini ?? 'no'}
-          cambia={(lentiggini) => metti({ lentiggini })}
-        />
-      </details>
-      <details name="aspetto">
+    <form ref={modulo} onSubmit={mandaModulo}>
+      <PartiDelViso avatar={avatar} metti={metti} />
+      <details name="aspetto" data-vicino>
         <summary>Hair</summary>
         <Scelta
           titolo="Style"
@@ -517,23 +456,11 @@ function Aspetto(props: {
           scelta={avatar.colore_capelli ?? 'castano'}
           cambia={(colore_capelli) => metti({ colore_capelli })}
         />
+        <SceltaBarba avatar={avatar} metti={metti} />
       </details>
       <details name="aspetto">
         <summary>Body</summary>
-        <Scelta
-          titolo="Height"
-          nome="statura"
-          voci={VOCI_STATURA}
-          scelto={avatar.statura ?? 'media'}
-          cambia={(statura) => metti({ statura })}
-        />
-        <Scelta
-          titolo="Build"
-          nome="corporatura"
-          voci={vociDi(CORPORATURE)}
-          scelto={avatar.corporatura ?? 'snella'}
-          cambia={(corporatura) => metti({ corporatura })}
-        />
+        <CursoriDelCorpo avatar={avatar} metti={metti} />
       </details>
       <details name="aspetto">
         <summary>Clothes and shoes</summary>

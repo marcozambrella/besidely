@@ -570,6 +570,27 @@ VOCI_DEL_PERSONAGGIO = {
     "colore_scarpe": "#D8483B",
     "statura": "alta",
     "corporatura": "robusta",
+    "sopracciglia": "folte",
+    "bocca": "denti",
+    "barba": "baffi_manubrio",
+    "guance": "si",
+    "nei": "labbro",
+}
+CURSORI_DEL_PERSONAGGIO = {
+    "occhi_grandezza": 100,
+    "occhi_altezza": -100,
+    "occhi_distanza": 35,
+    "occhi_giro": 0,
+    "sopracciglia_grandezza": -5,
+    "sopracciglia_altezza": 80,
+    "sopracciglia_distanza": -80,
+    "sopracciglia_giro": 15,
+    "naso_grandezza": 50,
+    "naso_altezza": -50,
+    "bocca_grandezza": 10,
+    "bocca_altezza": -10,
+    "altezza": -35,
+    "larghezza": 33,
 }
 
 
@@ -577,6 +598,7 @@ def test_personaggio_con_tutte_le_voci():
     _, intestazione = nuovo_utente("personaggio")
     avatar = {"pelle": "bruna", "capelli": "rasati"}
     avatar.update(VOCI_DEL_PERSONAGGIO)
+    avatar.update(CURSORI_DEL_PERSONAGGIO)
     risposta = client.patch("/api/io", json={"avatar": avatar}, headers=intestazione)
     assert risposta.status_code == 200
     assert client.get("/api/io", headers=intestazione).json()["avatar"] == avatar
@@ -596,6 +618,15 @@ def test_personaggio_con_una_voce_non_valida():
         for valore in ["<script>", "", "x" * 41, 3]:
             risposta = client.patch("/api/io", json={"avatar": {voce: valore}}, headers=intestazione)
             assert risposta.status_code == 422, voce
+    assert client.get("/api/io", headers=intestazione).json()["avatar"] == {}
+
+
+def test_personaggio_con_un_cursore_fuori_misura():
+    _, intestazione = nuovo_utente("personaggiofuori")
+    for cursore in CURSORI_DEL_PERSONAGGIO:
+        for valore in [101, -101, 1.5, "10", True, "tanto"]:
+            risposta = client.patch("/api/io", json={"avatar": {cursore: valore}}, headers=intestazione)
+            assert risposta.status_code == 422, cursore
     assert client.get("/api/io", headers=intestazione).json()["avatar"] == {}
 
 

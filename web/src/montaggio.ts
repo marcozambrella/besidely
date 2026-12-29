@@ -1,26 +1,32 @@
 // Come si costruisce una persona: quali file servono, di che colore sono e a che osso si attacca ogni pezzo.
 // Le persone le crea modelli3d/crea_persone.py, cappelli e accessori crea_modelli.py: qui si cercano gli stessi nomi.
 import { Color, Group, MathUtils, MeshDepthMaterial, Vector3 } from 'three'
-import type { Mesh, MeshStandardMaterial, Object3D, SkinnedMesh } from 'three'
+import type { BufferGeometry, Mesh, MeshStandardMaterial, Object3D, SkinnedMesh } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Avatar } from './api.ts'
 import {
+  BARBE,
+  BOCCHE,
   CAPELLI,
   coloreFelpa,
   COLORI_CAPELLI,
   COLORI_OCCHI,
   indossati,
+  larghezzaDi,
   NASI,
   OCCHI,
   PELLI,
   SCARPE,
   scelto,
-  STATURE,
+  NEI,
+  SOPRACCIGLIA,
+  staturaDi,
   vestitoDi,
 } from './aspetto.ts'
 import { misuraTesta } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { indirizzoModello } from './modelli.ts'
+import { piegaAccessorio, modellaViso } from './viso.ts'
 
 // ---------- Colori ----------
 
@@ -45,7 +51,29 @@ function coloreDi(
 
 // ---------- Montaggio ----------
 
-/** I file che servono per questo avatar: corpo, occhi, capelli, vestito e scarpe, poi gli accessori. */
+/** I tratti che non sono già dentro persona.glb: sopracciglia, bocca e barba diverse dalla prima dell'elenco. */
+function trattiDi(avatar: Avatar): string[] {
+  const tratti = []
+  const sopracciglia = scelto(SOPRACCIGLIA, avatar.sopracciglia, 'morbide')
+  if (sopracciglia !== 'morbide') {
+    tratti.push('sopracciglia_' + sopracciglia)
+  }
+  const naso = scelto(NASI, avatar.naso, 'bottone')
+  if (naso !== 'bottone') {
+    tratti.push('naso_' + naso)
+  }
+  const bocca = scelto(BOCCHE, avatar.bocca, 'sorriso')
+  if (bocca !== 'sorriso') {
+    tratti.push('bocca_' + bocca)
+  }
+  const barba = scelto(BARBE, avatar.barba, 'nessuna')
+  if (barba !== 'nessuna') {
+    tratti.push('barba_' + barba)
+  }
+  return tratti
+}
+
+/** I file che servono per questo avatar: corpo, occhi, capelli, vestito e scarpe, poi gli accessori e i tratti. */
 export function modelliDi(avatar: Avatar): string[] {
   const capelli = scelto(CAPELLI, avatar.capelli, 'corti')
   const indirizzi = [
@@ -57,6 +85,9 @@ export function modelliDi(avatar: Avatar): string[] {
   ]
   for (const accessorio of indossati(avatar)) {
     indirizzi.push(indirizzoModello(accessorio.id))
+  }
+  for (const tratto of trattiDi(avatar)) {
+    indirizzi.push(indirizzoModello(tratto))
   }
   return indirizzi
 }
@@ -112,6 +143,9 @@ const SENZA_OMBRA = [
   ...SENZA_FILO,
   'sopracciglia',
   'lentiggini',
+  'nei',
+  'guance',
+  'labbra',
   'bocca',
   'denti',
   'lingua',
@@ -171,6 +205,14 @@ export function liberaOssa(corpo: Object3D) {
   })
 }
 
+/** La faccia di ognuno è fatta di forme solo sue: quando se ne va si buttano. */
+export function liberaForme(pezzi: Pezzi) {
+  const forme = pezzi.corpo.userData.forme as BufferGeometry[]
+  for (const forma of forme) {
+    forma.dispose()
+  }
+}
+
 export function trovaPezzi(radice: Object3D): Pezzi {
   const pezzi: Pezzi = {}
   radice.traverse((nodo) => {
@@ -196,19 +238,22 @@ export function deforma(pezzo: Object3D | undefined, nome: string, quanto: numbe
 
 // I pezzi di un vestito che servono due volte, uno per parte
 const A_COPPIE = ['braccio', 'avambraccio', 'gamba', 'stinco', 'piede']
-const ROBUSTO = { largo: 1.09, profondo: 1.15, braccia: 1.06, gambe: 1.08 } // quanto è più grosso chi è robusto
+// Con il cursore al massimo il torso è largo e profondo così, e braccia e gambe sono grosse così. Al minimo tolgono metà
+const SPALLE = 0.04 // metri
+const ANCHE = 0.018
+const GROSSO = { largo: 0.27, profondo: 0.45, braccia: 0.18, gambe: 0.24 }
 
 /** Attacca ogni pezzo del vestito, o delle scarpe, al suo osso. */
-function vesti(pezzi: Pezzi, vestito: Object3D, robusto: boolean) {
+function vesti(pezzi: Pezzi, vestito: Object3D, grosso: number) {
   const trovati = trovaPezzi(vestito)
   for (const osso of A_COPPIE) {
     const pezzo = trovati[osso]
     if (pezzo === undefined) {
       continue
     }
-    if (robusto && osso !== 'piede') {
-      const grosso = osso.includes('braccio') ? ROBUSTO.braccia : ROBUSTO.gambe
-      pezzo.scale.set(grosso, 1, grosso)
+    if (osso !== 'piede') {
+      const largo = 1 + (osso.includes('braccio') ? GROSSO.braccia : GROSSO.gambe) * grosso
+      pezzo.scale.set(largo, 1, largo)
     }
     pezzi[osso + '_dx'].add(pezzo.clone(true))
     pezzi[osso + '_sx'].add(pezzo)
@@ -247,6 +292,8 @@ function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
   if (avatar.corpo === 'camice') {
     maniche = CAMICE
   }
+  const peli =
+    avatar.capelli === 'velo' ? '#3A2620' : '#' + new Color(capelli).multiplyScalar(0.8).getHexString()
   return {
     pelle,
     capelli,
@@ -256,8 +303,26 @@ function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
     scarpe: coloreDi({}, avatar.colore_scarpe, SCARPE_ROSSE),
     iride: coloreDegliOcchi(avatar.colore_occhi),
     lentiggini: '#' + new Color(pelle).lerp(new Color('#8A4B2C'), 0.35).getHexString(),
-    sopracciglia:
-      avatar.capelli === 'velo' ? '#3A2620' : '#' + new Color(capelli).multiplyScalar(0.8).getHexString(),
+    guance: '#' + new Color(pelle).lerp(new Color('#D8452F'), 0.38).getHexString(),
+    labbra: '#' + new Color(pelle).lerp(new Color('#A3303A'), 0.62).getHexString(),
+    nei: '#' + new Color(pelle).lerp(new Color('#2A1410'), 0.75).getHexString(),
+    sopracciglia: peli,
+    barba: peli,
+  }
+}
+
+/** Mette un tratto al posto di quello con lo stesso nome dentro persona.glb. */
+function cambiaTratto(pezzi: Pezzi, tratto: Object3D) {
+  for (const nuovo of tratto.children.slice()) {
+    const vecchio = pezzi[nuovo.name]
+    if (vecchio === undefined) {
+      pezzi.aggancio_testa.add(nuovo) // la barba
+    } else {
+      nuovo.position.copy(vecchio.position)
+      vecchio.parent!.add(nuovo)
+      vecchio.removeFromParent()
+    }
+    Object.assign(pezzi, trovaPezzi(nuovo))
   }
 }
 
@@ -272,14 +337,17 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   pezzi.corpo = corpo
 
   // statura e corporatura: la testa resta uguale per tutti, così i cappelli vanno bene a tutti
-  const robusto = avatar.corporatura === 'robusta'
-  const { alto } = STATURE[scelto(STATURE, avatar.statura, 'media')]
+  const alto = staturaDi(avatar)
+  const cursore = larghezzaDi(avatar) / 100
+  const grosso = cursore < 0 ? cursore / 2 : cursore
   corpo.scale.setScalar(alto)
-  const pancia = { largo: 1, profondo: 1, svasato: 0 } // le mani ci devono stare fuori
-  if (robusto) {
-    pancia.largo = ROBUSTO.largo
-    pancia.profondo = ROBUSTO.profondo
-  }
+  // chi è più largo della vecchia taglia robusta ha anche le spalle e le anche più lontane, o braccia e gambe si toccano
+  const inPiu = Math.max(0, cursore - 0.33) / 0.67
+  pezzi.braccio_sx.userData.riposo.x += SPALLE * inPiu
+  pezzi.braccio_dx.userData.riposo.x -= SPALLE * inPiu
+  pezzi.gamba_sx.position.x += ANCHE * inPiu
+  pezzi.gamba_dx.position.x -= ANCHE * inPiu
+  const pancia = { largo: 1 + GROSSO.largo * grosso, profondo: 1 + GROSSO.profondo * grosso, svasato: 0 }
   if (avatar.corpo === 'camice') {
     pancia.svasato = 0.39 * pancia.largo
   } else if (vestito === 'cardigan_e_gonna') {
@@ -287,9 +355,7 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   }
   corpo.userData = { alto, modo_gambe: 'dritte', pancia, carico: avatar.schiena !== undefined }
   const busto = new Group() // il torso e quello che ci sta sopra: respira e si schiaccia da solo
-  if (robusto) {
-    busto.scale.set(ROBUSTO.largo, 1, ROBUSTO.profondo)
-  }
+  busto.scale.set(pancia.largo, 1, pancia.profondo) // e le mani ci devono stare fuori: per questo resta in userData
   pezzi.tronco.add(busto)
   const tronco = pezzi.tronco
   pezzi.tronco = busto
@@ -307,19 +373,21 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
   if (avatar.testa === 'cuffie' && GONFI.includes(taglio)) {
     deforma(capelli, 'cappello', 0.35)
   }
-  vesti(pezzi, copia(modelli[3], colori, FILO_STOFFA), robusto)
-  vesti(pezzi, copia(modelli[4], colori, FILO_STOFFA), robusto)
+  vesti(pezzi, copia(modelli[3], colori, FILO_STOFFA), grosso)
+  vesti(pezzi, copia(modelli[4], colori, FILO_STOFFA), grosso)
 
-  deforma(pezzi.testa, 'lungo', avatar.forma_viso === 'lungo' ? 1 : 0)
-  deforma(pezzi.testa, 'largo', avatar.forma_viso === 'largo' ? 1 : 0)
-  const naso = scelto(NASI, avatar.naso, 'bottone')
-  for (const nome of Object.keys(NASI)) {
-    pezzi['naso_' + nome].visible = nome === naso
-  }
   pezzi.lentiggini.visible = avatar.lentiggini === 'si'
+  pezzi.guance.visible = avatar.guance === 'si'
+  pezzi.neo.visible = scelto(NEI, avatar.nei, 'nessuno') !== 'nessuno'
 
-  // i modelli degli accessori vengono per ultimi, nello stesso ordine
-  indossati(avatar).forEach((accessorio, numero) => {
+  // i modelli degli accessori vengono dopo, nello stesso ordine, e i tratti per ultimi
+  const accessori = indossati(avatar)
+  for (const modello of modelli.slice(5 + accessori.length)) {
+    cambiaTratto(pezzi, copia(modello, colori))
+  }
+  corpo.userData.forme = modellaViso(pezzi, capelli, avatar)
+
+  accessori.forEach((accessorio, numero) => {
     const aggiunta = copia(modelli[numero + 5], colori)
     pezzi[AGGANCI[accessorio.posto]].add(aggiunta)
     if (accessorio.posto === 'mano') {
@@ -337,6 +405,9 @@ export function monta(modelli: Object3D[], avatar: Avatar): Pezzi {
     if (rialzo !== undefined) {
       const verso = accessorio.id === 'fiocco' ? VERSO_FIOCCO : IN_ALTO
       aggiunta.position.copy(verso).multiplyScalar(rialzo)
+    }
+    if (accessorio.posto === 'viso' || accessorio.posto === 'testa') {
+      piegaAccessorio(aggiunta, accessorio.posto, pezzi, avatar, corpo.userData.forme)
     }
   })
   pezzi.tronco = tronco

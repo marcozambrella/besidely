@@ -5,12 +5,19 @@ import catalogo from './catalogo.json'
 
 // Le chiavi finiscono nel profilo salvato sul server: si possono aggiungere, non cambiare
 export const PELLI: Record<string, { nome: string; colore: string }> = {
-  chiara: { nome: 'Tone 1', colore: '#F6D3BC' },
-  rosata: { nome: 'Tone 2', colore: '#EDB796' },
-  olivastra: { nome: 'Tone 3', colore: '#D79E72' },
-  ambrata: { nome: 'Tone 4', colore: '#B97849' },
-  bruna: { nome: 'Tone 5', colore: '#8A5434' },
-  scura: { nome: 'Tone 6', colore: '#5E3826' },
+  avorio: { nome: 'Tone 1', colore: '#FBE3D2' },
+  chiara: { nome: 'Tone 2', colore: '#F6D3BC' },
+  pesca: { nome: 'Tone 3', colore: '#F2C5A2' },
+  rosata: { nome: 'Tone 4', colore: '#EDB796' },
+  dorata: { nome: 'Tone 5', colore: '#E2AC7A' },
+  olivastra: { nome: 'Tone 6', colore: '#D79E72' },
+  miele: { nome: 'Tone 7', colore: '#C98B5B' },
+  ambrata: { nome: 'Tone 8', colore: '#B97849' },
+  castana: { nome: 'Tone 9', colore: '#A1643E' },
+  bruna: { nome: 'Tone 10', colore: '#8A5434' },
+  mogano: { nome: 'Tone 11', colore: '#73442D' },
+  scura: { nome: 'Tone 12', colore: '#5E3826' },
+  ebano: { nome: 'Tone 13', colore: '#472A1E' },
 }
 
 export const CAPELLI: Record<string, string> = {
@@ -32,8 +39,13 @@ export const CAPELLI: Record<string, string> = {
 export const COLORI_CAPELLI: Record<string, { nome: string; colore: string }> = {
   nero: { nome: 'Black', colore: '#2A2426' },
   castano: { nome: 'Brown', colore: '#5B3828' },
+  castano_chiaro: { nome: 'Light brown', colore: '#87583A' },
   rame: { nome: 'Copper', colore: '#A65A38' },
+  rosso: { nome: 'Red', colore: '#C24A26' },
+  biondo_scuro: { nome: 'Dark blond', colore: '#AD8449' },
   biondo: { nome: 'Blond', colore: '#DDAE62' },
+  grigio: { nome: 'Gray', colore: '#8E8C8D' },
+  bianco: { nome: 'White', colore: '#E3DDD3' },
   menta: { nome: 'Mint', colore: '#7FB8A4' },
 }
 
@@ -44,6 +56,12 @@ export const OCCHI: Record<string, string> = {
   dolci: 'Lashes',
   mandorla: 'Almond',
   calmi: 'Relaxed',
+  grandi: 'Big',
+  puntini: 'Dots',
+  felini: 'Cat',
+  spioventi: 'Droopy',
+  stretti: 'Narrow',
+  assonnati: 'Sleepy',
 }
 
 // `colore` è il campione da scegliere nel profilo, `occhio` la stessa tinta più scura e opaca, com'è nel seme dell'occhio:
@@ -57,19 +75,87 @@ export const COLORI_OCCHI: Record<string, { nome: string; colore: string; occhio
   scuri: { nome: 'Dark', colore: '#56392B', occhio: '#160B07' },
 }
 
-export const NASI: Record<string, string> = { bottone: 'Button', largo: 'Wide', insu: 'Upturned' }
+export const NASI: Record<string, string> = {
+  bottone: 'Button',
+  largo: 'Wide',
+  insu: 'Upturned',
+  puntino: 'Tiny',
+  patata: 'Big',
+  punta: 'Pointy',
+  lungo: 'Long',
+  aquilino: 'Roman',
+}
 
-export const FORME_VISO: Record<string, string> = { tondo: 'Round', lungo: 'Long', largo: 'Wide' }
+export const FORME_VISO: Record<string, string> = {
+  tondo: 'Round',
+  lungo: 'Long',
+  largo: 'Wide',
+  ovale: 'Oval',
+  squadrato: 'Square',
+  cuore: 'Heart',
+  paffuto: 'Chubby',
+  spigoloso: 'Sharp',
+}
+
+// La prima di ogni elenco è dentro persona.glb, le altre sono un file a parte
+export const SOPRACCIGLIA: Record<string, string> = {
+  morbide: 'Soft',
+  dritte: 'Straight',
+  folte: 'Thick',
+  sottili: 'Thin',
+  angolate: 'Angled',
+  corte: 'Short',
+  tristi: 'Worried',
+  unite: 'Joined',
+}
+
+export const BOCCHE: Record<string, string> = {
+  sorriso: 'Smile',
+  larga: 'Wide',
+  piccola: 'Small',
+  denti: 'Grin',
+  storta: 'Smirk',
+  piatta: 'Flat',
+  gatto: 'Cat',
+  labbra: 'Full lips',
+}
+
+export const BARBE: Record<string, string> = {
+  nessuna: 'None',
+  baffi: 'Mustache',
+  baffi_sottili: 'Pencil',
+  baffi_manubrio: 'Handlebar',
+  pizzetto: 'Goatee',
+  corta: 'Short beard',
+  piena: 'Full beard',
+}
+
+export const NEI: Record<string, string> = {
+  nessuno: 'None',
+  guancia: 'Cheek',
+  labbro: 'Lip',
+  mento: 'Chin',
+  occhio: 'Eye',
+}
 
 // ---------- Il corpo ----------
 
-export const STATURE: Record<string, { nome: string; alto: number }> = {
-  bassa: { nome: 'Short', alto: 0.93 },
-  media: { nome: 'Medium', alto: 1 },
-  alta: { nome: 'Tall', alto: 1.07 },
+// Altezza e larghezza sono due cursori da -100 a 100. Prima erano parole: chi le ha salvate resta com'era
+const STATURE: Record<string, number> = { bassa: -35, media: 0, alta: 35 }
+const ROBUSTA = 33
+
+export function altezzaDi(avatar: Avatar): number {
+  return avatar.altezza ?? STATURE[avatar.statura ?? 'media'] ?? 0
 }
 
-export const CORPORATURE: Record<string, string> = { snella: 'Slim', robusta: 'Broad' }
+/** Quante volte è alto rispetto a chi ha il cursore in mezzo. La testa invece è uguale per tutti. */
+export function staturaDi(avatar: Avatar): number {
+  return 1 + (altezzaDi(avatar) / 100) * 0.2
+}
+
+export function larghezzaDi(avatar: Avatar): number {
+  return avatar.larghezza ?? (avatar.corporatura === 'robusta' ? ROBUSTA : 0)
+}
 
 export const VESTITI: Record<string, string> = {
   felpa: 'Hoodie',
@@ -98,6 +184,18 @@ export const COLORI_VESTITI: { nome: string; colore: string }[] = [
   { nome: 'Sand', colore: '#D9C7A5' },
   { nome: 'Charcoal', colore: '#33363D' },
 ]
+
+// ---------- Gli elenchi per scegliere nel profilo ----------
+
+export type Tinta = { valore: string; nome: string; colore: string }
+
+export function tinteDi(tavola: Record<string, { nome: string; colore: string }>): Tinta[] {
+  const tinte = []
+  for (const [valore, voce] of Object.entries(tavola)) {
+    tinte.push({ valore, nome: voce.nome, colore: voce.colore })
+  }
+  return tinte
+}
 
 const FELPA = '#4F7390' // se il profilo non ha un colore
 
@@ -155,10 +253,15 @@ const ABITI: Avatar[] = [
   },
   { vestito: 'salopette', maglia: '#D3A24C', pantaloni: '#3F5573', scarpe: 'tela', colore_scarpe: '#8E3B32' },
 ]
-const CAPELLI_NATURALI = ['nero', 'castano', 'rame', 'biondo']
+const CAPELLI_NATURALI = ['nero', 'castano', 'castano_chiaro', 'rame', 'rosso', 'biondo_scuro', 'biondo']
 
 function unoDi<Voce>(voci: Voce[]): Voce {
   return voci[Math.floor(Math.random() * voci.length)]
+}
+
+/** Un cursore messo a caso, senza arrivare in fondo: così nessuno si ritrova una caricatura. */
+function cursoreACaso(): number {
+  return Math.round(Math.random() * 24 - 12) * 5
 }
 
 /** Così in una stanza di nuovi iscritti non sono tutti uguali. La persona lo cambia quando vuole. */
@@ -172,6 +275,16 @@ export function aspettoACaso(): Avatar {
     colore_occhi: unoDi(Object.keys(COLORI_OCCHI)),
     naso: unoDi(Object.keys(NASI)),
     forma_viso: unoDi(Object.keys(FORME_VISO)),
+    sopracciglia: unoDi(Object.keys(SOPRACCIGLIA)),
+    bocca: unoDi(Object.keys(BOCCHE)),
+    occhi_grandezza: cursoreACaso(),
+    occhi_altezza: cursoreACaso(),
+    occhi_distanza: cursoreACaso(),
+    sopracciglia_altezza: cursoreACaso(),
+    naso_grandezza: cursoreACaso(),
+    bocca_grandezza: cursoreACaso(),
+    altezza: cursoreACaso(),
+    larghezza: cursoreACaso(),
   }
 }
 

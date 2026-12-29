@@ -30,7 +30,7 @@ import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
 import { coloraFiamma } from './fiamma.ts'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
-import { copia, deforma, liberaOssa, modelliDi, monta, trovaPezzi } from './montaggio.ts'
+import { copia, deforma, liberaForme, liberaOssa, modelliDi, monta, trovaPezzi } from './montaggio.ts'
 import { chiParla, cosaFa, entra, esce, nuovaPersona } from './regia.ts'
 import type { Persona } from './regia.ts'
 import { useCalma } from './schermo.ts'
@@ -507,6 +507,7 @@ export function Avatar3D(props: ProprietaAvatar) {
     }
     return monta(scene, JSON.parse(descrizione))
   }, [modelli, descrizione])
+  useEffect(() => () => liberaForme(pezzi), [pezzi])
 
   const perFoto = calma === true
   const fermo = useCalma() || perFoto

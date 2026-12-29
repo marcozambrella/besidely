@@ -46,6 +46,7 @@ SOPRANNOME = r"^\S.*\S$"  # almeno due caratteri, senza spazi all'inizio e alla 
 LIVELLI = "^(high_school|college)$"
 ANNI = "^(freshman|sophomore|junior|senior|graduate)$"
 VOCE_AVATAR = "^[#a-zA-Z0-9_]{1,40}$"
+Cursore = Annotated[int, Field(ge=-100, le=100, strict=True)]
 POSTI_AVATAR = ["corpo", "testa", "viso", "mano", "schiena"]
 
 TABELLE = [
@@ -232,6 +233,27 @@ class Avatar(BaseModel):
     vestito: str | None = Field(default=None, pattern=VOCE_AVATAR)
     scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
     colore_scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    sopracciglia: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    bocca: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    barba: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    guance: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    nei: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    # i cursori della faccia: 0 è il tratto com'è nato
+    occhi_grandezza: Cursore | None = None
+    occhi_altezza: Cursore | None = None
+    occhi_distanza: Cursore | None = None
+    occhi_giro: Cursore | None = None
+    sopracciglia_grandezza: Cursore | None = None
+    sopracciglia_altezza: Cursore | None = None
+    sopracciglia_distanza: Cursore | None = None
+    sopracciglia_giro: Cursore | None = None
+    naso_grandezza: Cursore | None = None
+    naso_altezza: Cursore | None = None
+    bocca_grandezza: Cursore | None = None
+    bocca_altezza: Cursore | None = None
+    # il corpo. Chi si è salvato prima ha statura e corporatura: il sito le legge come un punto sul cursore
+    altezza: Cursore | None = None
+    larghezza: Cursore | None = None
     statura: str | None = Field(default=None, pattern=VOCE_AVATAR)
     corporatura: str | None = Field(default=None, pattern=VOCE_AVATAR)
 

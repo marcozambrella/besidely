@@ -5,10 +5,11 @@ import type { ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { MathUtils } from 'three'
-import type { Group } from 'three'
+import type { Group, PerspectiveCamera as PerspectiveCameraDiThree } from 'three'
 import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
 import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
+import { staturaDi } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { useCalma } from './schermo.ts'
 
@@ -37,6 +38,34 @@ export function Luci() {
 }
 
 const LONTANANZA = 9
+
+const VOLTO = 1 // metri di scena: una testa con i suoi capelli
+const COLLO = 0.88 // da terra, per chi ha la statura di mezzo
+
+/** Porta la telecamera di Inquadra davanti a una faccia, e poi la riporta indietro. `volto` è il centro della testa. */
+function DaVicino({ largo, alto, vicino, volto }: ProprietaVicino) {
+  const quanto = useRef(vicino ? 1 : 0)
+  const fermo = useCalma()
+  useFrame(({ camera, size }, passati) => {
+    const arrivo = vicino ? 1 : 0
+    quanto.current = fermo ? arrivo : MathUtils.damp(quanto.current, arrivo, 6, Math.min(passati, 0.1))
+    const intero = Math.max(alto, (largo * size.height) / size.width)
+    const visibile = MathUtils.lerp(intero, VOLTO, quanto.current)
+    camera.position.x = volto[0] * quanto.current
+    camera.position.y = MathUtils.lerp(intero / 2 + 0.55, volto[1] + 0.67, quanto.current)
+    const vista = camera as PerspectiveCameraDiThree
+    vista.fov = MathUtils.radToDeg(Math.atan(visibile / 2 / LONTANANZA) * 2)
+    vista.updateProjectionMatrix()
+  })
+  return null
+}
+
+interface ProprietaVicino {
+  largo: number
+  alto: number
+  vicino: boolean
+  volto: [number, number]
+}
 
 /** Fa entrare nella tela lo spazio chiesto, con i piedi sempre vicino al bordo in basso. */
 export function Inquadra({ largo, alto }: { largo: number; alto: number }) {
@@ -95,9 +124,16 @@ const MAYA: Avatar = {
   colore_capelli: 'nero',
   maglia: '#D3A24C',
   pantaloni: '#3F5573',
-  occhi: 'dolci',
-  naso: 'largo',
+  occhi: 'grandi',
+  occhi_distanza: 50,
+  sopracciglia: 'corte',
+  sopracciglia_altezza: 60,
+  naso_grandezza: -30,
+  bocca: 'denti',
+  forma_viso: 'paffuto',
   vestito: 'salopette',
+  altezza: -45,
+  larghezza: 45,
 }
 const THEO: Avatar = {
   pelle: 'chiara',
@@ -106,12 +142,19 @@ const THEO: Avatar = {
   maglia: '#6C8468',
   pantaloni: '#33363D',
   viso: 'occhiali_tondi',
+  occhi: 'puntini',
+  occhi_grandezza: 60,
   colore_occhi: 'verdi',
+  sopracciglia: 'folte',
+  naso: 'lungo',
+  naso_grandezza: 25,
+  bocca: 'storta',
   forma_viso: 'lungo',
   lentiggini: 'si',
   vestito: 'maglione',
   colore_scarpe: '#33363D',
-  statura: 'alta',
+  altezza: 90,
+  larghezza: -90,
 }
 const AMIRA: Avatar = {
   pelle: 'olivastra',
@@ -120,12 +163,19 @@ const AMIRA: Avatar = {
   maglia: '#2F6166',
   pantaloni: '#8E3B32',
   occhi: 'dolci',
+  occhi_grandezza: 40,
   colore_occhi: 'verdi',
-  naso: 'insu',
+  sopracciglia: 'sottili',
+  sopracciglia_altezza: 40,
+  naso: 'puntino',
+  bocca: 'piccola',
+  forma_viso: 'cuore',
+  guance: 'si',
   vestito: 'cardigan_e_gonna',
   scarpe: 'stivaletto',
   colore_scarpe: '#33363D',
-  statura: 'bassa',
+  altezza: -80,
+  larghezza: -25,
 }
 
 /** I tre che accolgono chi arriva: quella in mezzo tiene il cartello. */
@@ -185,9 +235,15 @@ function Girevole({ girato, children }: { girato: boolean; children: ReactNode }
 }
 
 /** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
-export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null }) {
+export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null; vicino: boolean }) {
   return (
     <Vetrina largo={3} alto={2.2}>
+      <DaVicino
+        largo={3}
+        alto={2.2}
+        vicino={props.vicino}
+        volto={[-0.55, COLLO * staturaDi(props.avatar) + 0.29]}
+      />
       <group position={[-0.55, 0, 0]} rotation={[0, 0.12, 0]}>
         <AvatarInProva avatar={props.avatar} gesto={props.gesto} />
       </group>
