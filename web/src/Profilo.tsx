@@ -176,11 +176,18 @@ function MioProfilo() {
   const [banner, setBanner] = useState(utente.banner)
   const [gesto, setGesto] = useState<Gesto | null>(null)
   const { hash } = useLocation()
-  const [parte, setParte] = useState<Parte>(hash === '#settings' ? 'impostazioni' : 'aspetto')
+  const [parte, setParte] = useState<Parte>('aspetto')
   const [regalo, setRegalo] = useState(false)
   const [salvati, setSalvati] = useState({ avatar, banner })
   const cambiato = JSON.stringify({ avatar, banner }) !== JSON.stringify(salvati)
   useTrattieni(cambiato ? NON_SALVATO : null)
+
+  useEffect(() => {
+    // può arrivare anche a pagina già aperta
+    if (hash === '#settings') {
+      setParte('impostazioni')
+    }
+  }, [hash])
 
   useEffect(() => {
     leggiProgressi()
