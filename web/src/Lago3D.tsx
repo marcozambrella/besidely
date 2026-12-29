@@ -28,8 +28,9 @@ import { useCalma } from './schermo.ts'
 export type Stato = 'pronti' | 'pesca' | 'risultato' // a che punto è la pagina
 export type Momento = 'pronti' | 'calma' | 'strattone' | 'esplosione' | 'bottiglia' | 'risultato'
 
-// Secondi dal lancio in cui comincia ogni scena. Se il server non ha ancora risposto la calma dura di più
-const INIZIO = { calma: 0, strattone: 2.8, esplosione: 4.4, bottiglia: 5.5, fine: 7.8 }
+// Secondi dal lancio in cui comincia ogni scena. Se il server non ha ancora risposto la calma dura di più.
+// Non si può saltare, quindi l'attesa è corta; alla bottiglia che si apre resta tutto il suo tempo
+const INIZIO = { calma: 0, strattone: 1.4, esplosione: 2.5, bottiglia: 3.5, fine: 5.8 }
 
 /** Il mondo prende questo colore. Le monete non hanno rarità: argento, così non sembrano un leggendario. */
 const TINTE: Record<Rarita | 'monete', string> = {
