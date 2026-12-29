@@ -213,6 +213,44 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 1,
     },
   },
+  washington: {
+    alba: {
+      volta: ['#FBE6CE', '#F8DCD0', '#EFD2D8', '#D2CDE0', '#AFC2E2', '#93B3DF'],
+      cielo: '#F0E9F4',
+      terra: '#BDB59C',
+      forzaCielo: 2.1,
+      sole: '#FFE3C6',
+      forzaSole: 2.2,
+      lampade: 0.3,
+    },
+    giorno: {
+      volta: ['#EAF4F7', '#CCE7F5', '#A6D4F1', '#82BEEB', '#68A9E2', '#5998D8'],
+      cielo: '#EEF6FF',
+      terra: '#CCCFAE',
+      forzaCielo: 2.2,
+      sole: '#FFF4E2',
+      forzaSole: 2.5,
+      lampade: 0,
+    },
+    tramonto: {
+      volta: ['#F9D8AC', '#F7CCA8', '#F1BAA6', '#DFADAE', '#BAA8BE', '#94A6CC'],
+      cielo: '#F3E4EA',
+      terra: '#BBA68C',
+      forzaCielo: 2.1,
+      sole: '#FFD9C0',
+      forzaSole: 2.4,
+      lampade: 0.35,
+    },
+    notte: {
+      volta: ['#CE968C', '#866F9A', '#515A97', '#344681', '#213665', '#14254D'],
+      cielo: '#A2B1E6',
+      terra: '#606880',
+      forzaCielo: 1.7,
+      sole: '#FFD2B0',
+      forzaSole: 1.8,
+      lampade: 1,
+    },
+  },
 }
 
 export type Luce = {
