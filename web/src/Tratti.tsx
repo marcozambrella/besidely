@@ -104,7 +104,7 @@ function Cursore(props: {
 }) {
   const { nome, meno, piu } = props.voce
   return (
-    <label className="cursore">
+    <label className="regola">
       <span>
         <span className="nascosto">{props.di} </span>
         {nome}
@@ -167,7 +167,7 @@ const SI_O_NO = [
 export function PartiDelViso({ avatar, metti }: ProprietaTratti) {
   return (
     <>
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Face</summary>
         <Tinte
           titolo="Skin"
@@ -207,7 +207,7 @@ export function PartiDelViso({ avatar, metti }: ProprietaTratti) {
           cambia={(nei) => metti({ nei })}
         />
       </details>
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Eyes</summary>
         <Figure
           titolo="Eye shape"
@@ -226,7 +226,7 @@ export function PartiDelViso({ avatar, metti }: ProprietaTratti) {
         />
         <Cursori di="Eyes" avatar={avatar} metti={metti} />
       </details>
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Eyebrows</summary>
         <Figure
           titolo="Eyebrow shape"
@@ -238,7 +238,7 @@ export function PartiDelViso({ avatar, metti }: ProprietaTratti) {
         />
         <Cursori di="Eyebrows" avatar={avatar} metti={metti} />
       </details>
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Nose</summary>
         <Figure
           titolo="Nose shape"
@@ -250,7 +250,7 @@ export function PartiDelViso({ avatar, metti }: ProprietaTratti) {
         />
         <Cursori di="Nose" avatar={avatar} metti={metti} />
       </details>
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Mouth</summary>
         <Figure
           titolo="Mouth shape"

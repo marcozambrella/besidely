@@ -40,6 +40,7 @@ import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { NON_SALVATO, useTrattieni } from './ritorno.ts'
 import { giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
+import type { InProva } from './Scene3D.tsx'
 import { Tinte } from './Tinte.tsx'
 import { CursoriDelCorpo, PartiDelViso, SceltaBarba } from './Tratti.tsx'
 import './Poster.css'
@@ -67,7 +68,7 @@ function Palco(props: {
   avatar: Avatar
   banner: string
   gesto: Gesto | null
-  vicino?: boolean // si guarda la faccia da vicino, mentre la si cambia
+  inProva?: InProva // che cosa si sta cambiando
 }) {
   const { profilo, banner } = props
   let sfondo = {}
@@ -87,7 +88,7 @@ function Palco(props: {
                 avatar={props.avatar}
                 livello={profilo.mascotte.livello}
                 gesto={props.gesto}
-                vicino={props.vicino === true}
+                inProva={props.inProva ?? null}
               />
             </Suspense>
           </Riparo>
@@ -183,7 +184,7 @@ function MioProfilo() {
   const [avatar, setAvatar] = useState(utente.avatar)
   const [banner, setBanner] = useState(utente.banner)
   const [gesto, setGesto] = useState<Gesto | null>(null)
-  const [vicino, setVicino] = useState(false)
+  const [inProva, setInProva] = useState<InProva>(null)
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>('aspetto')
   const [regalo, setRegalo] = useState(false)
@@ -232,7 +233,7 @@ function MioProfilo() {
           avatar={avatar}
           banner={banner}
           gesto={gesto}
-          vicino={vicino && parte === 'aspetto'}
+          inProva={parte === 'aspetto' ? inProva : null}
         />
       )}
       <main className="cartellino modulo">
@@ -254,7 +255,7 @@ function MioProfilo() {
             banner={banner}
             prova={setAvatar}
             provaBanner={setBanner}
-            guardaDaVicino={setVicino}
+            guarda={setInProva}
             salvato={festeggia}
           />
         )}
@@ -304,10 +305,10 @@ function Aspetto(props: {
   banner: string
   prova: (avatar: Avatar) => void
   provaBanner: (banner: string) => void
-  guardaDaVicino: (vicino: boolean) => void
+  guarda: (inProva: InProva) => void
   salvato: () => void
 }) {
-  const { avatar, banner, guardaDaVicino } = props
+  const { avatar, banner, guarda } = props
   const { utente, cambia } = useUtente()
   const modulo = useRef<HTMLFormElement>(null)
   // 'caricato' è quella che sta già sul server, altrimenti è l'immagine appena scelta
@@ -318,15 +319,17 @@ function Aspetto(props: {
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState(false)
 
-  // aprendo una parte del viso il personaggio si vede da vicino, così un cursore si capisce mentre si muove
+  // aprendo una parte del viso il personaggio si vede da vicino, e finché lo si cambia sta fermo:
+  // così si capisce che cosa fa un cursore mentre si muove
   useEffect(() => {
     const form = modulo.current!
-    function guarda() {
-      guardaDaVicino(form.querySelector('details[open][data-vicino]') !== null)
+    function cercaAperta() {
+      const aperta = form.querySelector<HTMLElement>('details[open][data-scena]')
+      guarda((aperta?.dataset.scena ?? null) as InProva)
     }
-    form.addEventListener('toggle', guarda, true) // l'evento non sale: si ascolta mentre scende
-    return () => form.removeEventListener('toggle', guarda, true)
-  }, [guardaDaVicino])
+    form.addEventListener('toggle', cercaAperta, true) // l'evento non sale: si ascolta mentre scende
+    return () => form.removeEventListener('toggle', cercaAperta, true)
+  }, [guarda])
 
   useEffect(() => {
     leggiNegozio()
@@ -432,7 +435,7 @@ function Aspetto(props: {
   return (
     <form ref={modulo} onSubmit={mandaModulo}>
       <PartiDelViso avatar={avatar} metti={metti} />
-      <details name="aspetto" data-vicino>
+      <details name="aspetto" data-scena="viso">
         <summary>Hair</summary>
         <Scelta
           titolo="Style"
@@ -458,7 +461,7 @@ function Aspetto(props: {
         />
         <SceltaBarba avatar={avatar} metti={metti} />
       </details>
-      <details name="aspetto">
+      <details name="aspetto" data-scena="corpo">
         <summary>Body</summary>
         <CursoriDelCorpo avatar={avatar} metti={metti} />
       </details>

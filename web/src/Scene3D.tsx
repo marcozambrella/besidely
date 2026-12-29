@@ -11,7 +11,7 @@ import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 import { staturaDi } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
-import { useCalma } from './schermo.ts'
+import { useCalma, useStretto } from './schermo.ts'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
 export function Luci() {
@@ -40,20 +40,24 @@ export function Luci() {
 const LONTANANZA = 9
 
 const VOLTO = 1 // metri di scena: una testa con i suoi capelli
+// sul telefono la parte alta della tela scorre via: la testa è più piccola e più in basso
+const VOLTO_STRETTO = { alto: 1.3, su: 0.19 }
 const COLLO = 0.88 // da terra, per chi ha la statura di mezzo
 
 /** Porta la telecamera di Inquadra davanti a una faccia, e poi la riporta indietro. `volto` è il centro della testa. */
 function DaVicino({ largo, alto, vicino, volto }: ProprietaVicino) {
   const quanto = useRef(vicino ? 1 : 0)
   const fermo = useCalma()
+  const stretto = useStretto()
   useFrame(({ camera, size }, passati) => {
     const arrivo = vicino ? 1 : 0
     quanto.current = fermo ? arrivo : MathUtils.damp(quanto.current, arrivo, 6, Math.min(passati, 0.1))
     const intero = Math.max(alto, (largo * size.height) / size.width)
-    const visibile = MathUtils.lerp(intero, VOLTO, quanto.current)
-    camera.position.x = volto[0] * quanto.current
-    camera.position.y = MathUtils.lerp(intero / 2 + 0.55, volto[1] + 0.67, quanto.current)
     const vista = camera as PerspectiveCameraDiThree
+    const daVicino = stretto ? VOLTO_STRETTO : { alto: VOLTO, su: 0 }
+    const visibile = MathUtils.lerp(intero, daVicino.alto, quanto.current)
+    camera.position.x = volto[0] * quanto.current
+    camera.position.y = MathUtils.lerp(intero / 2 + 0.55, volto[1] + daVicino.su + 0.67, quanto.current)
     vista.fov = MathUtils.radToDeg(Math.atan(visibile / 2 / LONTANANZA) * 2)
     vista.updateProjectionMatrix()
   })
@@ -234,18 +238,25 @@ function Girevole({ girato, children }: { girato: boolean; children: ReactNode }
   return <group ref={gruppo}>{children}</group>
 }
 
+/** La parte che si sta cambiando: finché ce n'è una la persona non fa altro. */
+export type InProva = 'viso' | 'corpo' | null
+
 /** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
-export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null; vicino: boolean }) {
+export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null; inProva: InProva }) {
   return (
     <Vetrina largo={3} alto={2.2}>
       <DaVicino
         largo={3}
         alto={2.2}
-        vicino={props.vicino}
+        vicino={props.inProva === 'viso'}
         volto={[-0.55, COLLO * staturaDi(props.avatar) + 0.29]}
       />
       <group position={[-0.55, 0, 0]} rotation={[0, 0.12, 0]}>
-        <AvatarInProva avatar={props.avatar} gesto={props.gesto} />
+        <AvatarInProva
+          avatar={props.avatar}
+          gesto={props.gesto}
+          attesa={props.inProva === null ? undefined : null}
+        />
       </group>
       <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
         <Mascotte3D livello={props.livello} />

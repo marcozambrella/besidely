@@ -193,6 +193,16 @@
   height: calc(var(--ripiano-a) - 12.5rem);
 }
 
+/* le scelte sono più lunghe dello schermo: scorrono nel cartellino, e il personaggio che cambia resta davanti */
+@media (min-width: 56.01rem) {
+  .profilo .modulo:has(details) {
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #a8987a transparent;
+  }
+}
+
 @media (max-width: 56rem) {
   .profilo {
     padding-bottom: 6rem;
