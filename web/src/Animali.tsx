@@ -64,6 +64,22 @@ const POSTI: Record<string, Posti> = {
     stormo: { alto: 9.6, lontano: -46 },
     inTondo: { x: 3, z: -32, alto: 8.6, raggio: 5.5 },
   },
+  parigi: {
+    farfalle: [
+      [-1.2, -3.8],
+      [-4.4, 3],
+      [4.5, 3],
+      [1, -4.2],
+      [-7, -3.6],
+      [7.2, -3.2],
+      [-6, 1],
+      [6.1, 1],
+      [-5.4, -12.6],
+      [5.4, -13],
+    ],
+    stormo: { alto: 9.4, lontano: -46 },
+    inTondo: { x: 0.3, z: -25, alto: 8.4, raggio: 5 },
+  },
   spagna: {
     farfalle: [
       [-2.6, -9.6],
