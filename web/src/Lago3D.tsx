@@ -13,7 +13,6 @@ import {
   MathUtils,
   Matrix4,
   MeshStandardMaterial,
-  NeutralToneMapping,
   Quaternion,
   ShaderMaterial,
   Vector2,
@@ -21,6 +20,7 @@ import {
 } from 'three'
 import type { Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera } from 'three'
 import type { Avatar, Pescata, Rarita } from './api.ts'
+import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
 import { useCalma } from './schermo.ts'
@@ -28,8 +28,9 @@ import { useCalma } from './schermo.ts'
 export type Stato = 'pronti' | 'pesca' | 'risultato' // a che punto è la pagina
 export type Momento = 'pronti' | 'calma' | 'strattone' | 'esplosione' | 'bottiglia' | 'risultato'
 
-// Secondi dal lancio in cui comincia ogni scena. Se il server non ha ancora risposto la calma dura di più
-const INIZIO = { calma: 0, strattone: 2.8, esplosione: 4.4, bottiglia: 5.5, fine: 7.8 }
+// Secondi dal lancio in cui comincia ogni scena. Se il server non ha ancora risposto la calma dura di più.
+// Non si può saltare, quindi l'attesa è corta; alla bottiglia che si apre resta tutto il suo tempo
+const INIZIO = { calma: 0, strattone: 1.4, esplosione: 2.5, bottiglia: 3.5, fine: 5.8 }
 
 /** Il mondo prende questo colore. Le monete non hanno rarità: argento, così non sembrano un leggendario. */
 const TINTE: Record<Rarita | 'monete', string> = {
@@ -85,7 +86,7 @@ export default function Lago(props: {
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
       dpr={[1, 2]}
-      gl={{ toneMapping: NeutralToneMapping }}
+      gl={{ toneMapping: TONO_VIVIDO }}
       aria-hidden="true"
     >
       <fog attach="fog" args={['#f3b48a', 9, 34]} />

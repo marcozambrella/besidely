@@ -11,7 +11,6 @@ import type {
   RefObject,
 } from 'react'
 import { Canvas, type RootState } from '@react-three/fiber'
-import { NeutralToneMapping } from 'three'
 import {
   apriMazzo,
   ErroreServer,
@@ -50,6 +49,7 @@ import type { InScena, Libero } from './Luogo3D.tsx'
 import { Icona } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
+import { TONO_VIVIDO } from './colore.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { NOMI_BRANI, useMusica } from './musica.ts'
 import type { Brano } from './musica.ts'
@@ -894,7 +894,7 @@ function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
           <Canvas
             shadows="percentage"
             dpr={[1, 1.5]}
-            gl={{ toneMapping: NeutralToneMapping }}
+            gl={{ toneMapping: TONO_VIVIDO }}
             onCreated={guardaGrafica}
           >
             <Suspense fallback={null}>{children(libero)}</Suspense>

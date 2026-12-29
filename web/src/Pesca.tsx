@@ -24,7 +24,6 @@ export default function Pesca() {
   const [stato, setStato] = useState<Stato>('pronti')
   const [momento, setMomento] = useState<Momento>('pronti')
   const [pescata, setPescata] = useState<Pescata | null>(null)
-  const [saltata, setSaltata] = useState(false)
   const [senzaScena, setSenzaScena] = useState(false) // il laghetto in 3D non c'è: si va dritti al risultato
   const [festeggiata, setFesteggiata] = useState(false)
   const [durante, setDurante] = useState(0) // le monete da mostrare finché non si sa cosa è uscito
@@ -51,7 +50,6 @@ export default function Pesca() {
   async function lancia(gratis: boolean) {
     setStato('pesca')
     setPescata(null)
-    setSaltata(calma) // con "Less motion" si vede subito il risultato
     setFesteggiata(false)
     setDurante(utente.monete - (gratis ? 0 : dati!.prezzo))
     setErrore('')
@@ -72,8 +70,8 @@ export default function Pesca() {
   }
 
   let adesso = stato
-  if (stato === 'pesca' && (saltata || senzaScena) && pescata !== null) {
-    adesso = 'risultato'
+  if (stato === 'pesca' && (calma || senzaScena) && pescata !== null) {
+    adesso = 'risultato' // con "Less motion", o senza la scena, si vede subito cosa è uscito
   }
   const oggetto = pescata?.oggetto ?? null
   let avatar = utente.avatar
@@ -129,11 +127,7 @@ export default function Pesca() {
             )}
           </div>
         )}
-        {adesso === 'pesca' && (
-          <button className="bottone chiaro salta" autoFocus onClick={() => setSaltata(true)}>
-            Skip
-          </button>
-        )}
+        {adesso === 'pesca' && <Lanciata />}
         {festa && <Trionfo oggetto={oggetto!} chiudi={() => setFesteggiata(true)} />}
         {adesso === 'risultato' && pescata !== null && !festa && (
           <Uscita pescata={pescata} utente={utente} cambia={cambia} ancora={() => setStato('pronti')} />
@@ -223,6 +217,19 @@ function Prima(props: {
   )
 }
 
+// ---------- La scena ----------
+
+/** Il pulsante del lancio è sparito: il fuoco aspetta qui, e chi non vede la scena sente che qualcosa succede. */
+function Lanciata() {
+  const riga = useRef<HTMLParagraphElement>(null)
+  useEffect(() => riga.current!.focus(), [])
+  return (
+    <p className="nascosto" tabIndex={-1} ref={riga}>
+      The line is in the water. Waiting for a bite…
+    </p>
+  )
+}
+
 // ---------- Cosa è uscito ----------
 
 function Uscita(props: {
@@ -237,7 +244,7 @@ function Uscita(props: {
   const [errore, setErrore] = useState('')
   const [invio, setInvio] = useState(false)
 
-  // il pulsante Skip è appena sparito: chi usa la tastiera o ascolta la pagina riparte da qui
+  // la scena è finita: chi usa la tastiera o ascolta la pagina riparte da qui
   useEffect(() => titolo.current!.focus(), [])
 
   async function metti(nuovo: Oggetto) {

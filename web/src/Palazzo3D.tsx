@@ -11,8 +11,9 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { MathUtils, NeutralToneMapping, Vector3 } from 'three'
+import { MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
+import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello } from './modelli.ts'
 
 const APERTURA = Math.tan(MathUtils.degToRad(18)) // la tangente di mezza altezza, sugli schermi larghi
@@ -30,7 +31,7 @@ export default function Palazzo3D({ vista, suLento }: { vista: string; suLento: 
   const [pronto, setPronto] = useState(false)
   return (
     <div className={pronto ? 'vivo pronto' : 'vivo'}>
-      <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
+      <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ toneMapping: TONO_VIVIDO }}>
         <Suspense fallback={null}>
           <Edificio vista={vista} suPronto={() => setPronto(true)} suLento={suLento} />
         </Suspense>
