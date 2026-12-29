@@ -251,6 +251,45 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 1,
     },
   },
+  // Dalla finestra del salotto si vede tutta la giornata
+  salotto: {
+    alba: {
+      volta: ['#FFE3C2', '#FBD6C6', '#EECBD2', '#C6C6E0', '#A2BCE4', '#8AB0E0'],
+      cielo: '#FFF1E2',
+      terra: '#D8BC9E',
+      forzaCielo: 2.4,
+      sole: '#FFE6CA',
+      forzaSole: 1.9,
+      lampade: 0.35,
+    },
+    giorno: {
+      volta: ['#E4F3F8', '#C6E6F6', '#A4D6F2', '#84C4EE', '#6EB2E8', '#60A4E0'],
+      cielo: '#FFF9EE',
+      terra: '#DCC6A4',
+      forzaCielo: 2.5,
+      sole: '#FFF2DE',
+      forzaSole: 2,
+      lampade: 0,
+    },
+    tramonto: {
+      volta: ['#FFD29A', '#FDC49A', '#F4B0A0', '#D3A3B4', '#A79EC6', '#8898CA'],
+      cielo: '#FFEBD8',
+      terra: '#CFAC8E',
+      forzaCielo: 2.3,
+      sole: '#FFDDBA',
+      forzaSole: 1.9,
+      lampade: 0.6,
+    },
+    notte: {
+      volta: ['#8C6F92', '#5C5A90', '#3C4A80', '#2A3A6A', '#1E2C54', '#172344'],
+      cielo: '#EADCD6',
+      terra: '#A68E86',
+      forzaCielo: 1.9,
+      sole: '#FFD4AA',
+      forzaSole: 1.7,
+      lampade: 1,
+    },
+  },
   // Senza finestre: di giorno è solo un filo più chiara
   gaming: {
     alba: {
