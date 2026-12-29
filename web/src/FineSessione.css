@@ -152,7 +152,7 @@
 /* sul telefono i pulsanti si vedono senza scorrere */
 @media (max-width: 46rem) {
   .palco.fine-sessione {
-    padding-bottom: 5.5rem; /* lì c'è la navigazione */
+    padding-bottom: 1rem;
   }
   .fine-sessione > main {
     gap: 0.9rem;
@@ -190,10 +190,10 @@
   .fine-sessione .bottone {
     padding-inline: 1rem;
   }
-  /* in sei l'elenco è lungo: i pulsanti restano in vista sopra alla navigazione, e le righe scorrono sotto */
+  /* in sei l'elenco è lungo: i pulsanti restano in vista in basso, e le righe scorrono sotto */
   .fine-sessione > main > .fila {
     position: sticky;
-    bottom: calc(4rem + env(safe-area-inset-bottom));
+    bottom: env(safe-area-inset-bottom);
     z-index: 1;
     margin: -0.9rem -1rem -1rem;
     padding: 0.9rem 1rem 1rem;

@@ -571,7 +571,7 @@ img {
   );
 }
 
-/* ---------- Insegna e navigazione ---------- */
+/* ---------- Insegna ---------- */
 
 .testata {
   display: flex;
@@ -594,45 +594,18 @@ img {
 }
 .insegna h1 {
   font-size: 1.9rem;
+  outline: none; /* ci si arriva con il fuoco, ma non si tocca */
 }
 .insegna .chiudi {
   margin-left: -0.6rem;
   background: var(--carta);
 }
-.navigazione {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.35rem;
-  border-radius: 1rem;
-  background: var(--inchiostro);
-  box-shadow: 0 0.3rem 0 var(--inchiostro-scuro);
-}
-.navigazione a {
+.casetta {
   position: relative; /* per il numero nell'angolo */
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.9rem;
-  padding: 0 1rem;
-  border-radius: 0.75rem;
-  font-weight: 900;
-  color: var(--carta);
-  text-decoration: none;
 }
-.navigazione .numero {
-  top: -0.35rem;
-  right: -0.25rem;
-}
-.navigazione a:hover {
-  background: rgb(255 255 255 / 0.12);
-}
-.navigazione a[aria-current='page'] {
-  color: var(--inchiostro);
-  background: var(--sole);
-}
-.navigazione svg {
-  width: 1.5rem;
-  height: 1.5rem;
+.casetta .numero {
+  top: -0.5rem;
+  right: -0.5rem;
 }
 
 /* quante persone aspettano una risposta: sta nell'angolo del link che porta da loro */
@@ -1073,46 +1046,15 @@ img {
   .insegna h1 {
     font-size: 1.5rem;
   }
-  .navigazione {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 5;
-    justify-content: space-around;
-    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
-    border-radius: 1.1rem 1.1rem 0 0;
-    box-shadow: 0 -0.25rem 0 rgb(0 0 0 / 0.25);
-  }
-  /* chi si muove con la tastiera (anche con la pagina al 200%) non finisce sotto il menu */
-  :where(a, button, input, select, textarea, summary) {
-    scroll-margin-bottom: 5rem;
-  }
-  .navigazione .numero {
-    top: 0;
-    right: auto;
-    left: calc(50% + 0.6rem); /* accanto al disegno: sotto c'è il nome */
-  }
-  .navigazione a {
-    flex: 1 1 auto; /* "Study Rooms" ha bisogno di più posto degli altri */
-    flex-direction: column;
-    justify-content: center;
-    gap: 0;
-    min-height: 3.2rem;
-    padding: 0 0.3rem;
-    font-size: 0.82rem;
-    white-space: nowrap;
-  }
   .panorama {
     height: max(24rem, var(--foto-fino-a));
   }
   .mensola {
     --nomi: 5.4rem;
-    padding: 1.5rem 0.5rem 5.5rem;
+    padding: 1.5rem 0.5rem 2rem;
   }
   .mensola::before {
     inset: calc(1.5rem + var(--figura)) 0 0;
-  }
-  .velo ~ .mensola {
-    margin-bottom: 6.5rem; /* lì c'è la navigazione */
   }
   /* Accept e Decline uno sopra l'altro */
   .mensola:has(.bandierina) {

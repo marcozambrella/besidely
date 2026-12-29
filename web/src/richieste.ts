@@ -1,5 +1,5 @@
 // Chi aspetta una mia risposta: le richieste di amicizia e gli inviti nei gruppi. Sono i numeri accanto a Friends e
-// Groups, nella barra e sui cartelli della home. Le pagine che li hanno già letti li segnano qui, senza richiederli.
+// Groups sui cartelli della home, e in tutto quello sulla casetta delle altre pagine. Le pagine che li hanno già letti li segnano qui, senza richiederli.
 import { useEffect, useSyncExternalStore } from 'react'
 import { leggiGruppi, leggiRichiesteAmicizia } from './api.ts'
 import type { Gruppo } from './api.ts'

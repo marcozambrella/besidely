@@ -6,7 +6,7 @@ import { leggiAule, leggiProgressi, leggiUtente } from './api.ts'
 import type { Aula, EsitoSessione, PersonaStanza, Progressi } from './api.ts'
 import { useUtente } from './contesto.ts'
 import { nomiOggetti } from './oggetti.ts'
-import { Fiamma, Fiammella, Icona, Navigazione, Panorama, Riparo } from './Pezzi.tsx'
+import { Fiamma, Fiammella, Icona, Panorama, Riparo, VaiACasa } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
 import type { Uscita } from './Stanza.tsx'
@@ -84,14 +84,11 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
       <Panorama luogo={luogo} />
       <header className="testata">
         <div className="insegna">
-          <Link className="chiudi" to="/" aria-label="Home">
-            <Icona disegno="M4 11l8-7 8 7M6 10v10h12V10" />
-          </Link>
+          <VaiACasa />
           <h1 ref={titolo} tabIndex={-1}>
             {saluto + utente.soprannome + '!'}
           </h1>
         </div>
-        <Navigazione />
       </header>
       <FotoDiGruppo persone={persone} io={utente.id} festeggiano={esito.minuti > 0} />
       <main className="cartellino">

@@ -30,3 +30,13 @@
     opacity: 0;
   }
 }
+
+/* La pagina nasce nel posto dove si arriva: durante il viaggio della telecamera (viaggio.ts) aspetta */
+.scena {
+  transition: opacity 0.4s;
+}
+[data-viaggio] .scena {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}

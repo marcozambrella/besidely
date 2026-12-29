@@ -1,7 +1,9 @@
-// La home: il palazzo intero, con un cartello su ogni posto. Toccandone uno la telecamera ci va e la pagina si apre.
-import { useEffect } from 'react'
+// La home: il palazzo intero, con un cartello su ogni posto. È il centro del sito: da qui si va dappertutto, e qui si
+// torna. Toccando un cartello la telecamera entra nel posto e la pagina si apre.
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
-import { Numero, Navigazione } from './Pezzi.tsx'
+import { Numero } from './Pezzi.tsx'
+import { postoLasciato } from './ritorno.ts'
 import './Casa.css'
 
 // `dove` è il nome del nodo `etichetta_...` in palazzo.glb. `destra` e `sotto` dicono dove cade guardando dalla vista
@@ -28,7 +30,7 @@ const POSTI = [
     dove: 'profile',
     indirizzo: '/profile',
     nome: 'Profile',
-    testo: 'Your room and your stats',
+    testo: 'Your look, stats and settings',
     destra: -0.2819,
     sotto: 0.0268,
   },
@@ -58,17 +60,34 @@ const POSTI = [
   },
 ]
 
+// quello che sta dentro ai posti: per chi va con la tastiera o ascolta è a un passo solo
+const DENTRO = [
+  { indirizzo: '/rooms/me', nome: 'Your own study room' },
+  { indirizzo: '/stats', nome: 'Your stats' },
+  { indirizzo: '/profile#settings', nome: 'Settings' },
+]
+
 export default function Casa() {
+  const cartelli = useRef<HTMLUListElement>(null)
   useEffect(() => {
     document.title = 'Besidely'
+    // chi torna con la tastiera riparte dal cartello del posto dove era
+    const lasciato = cartelli.current!.querySelector<HTMLElement>(`a[href="${postoLasciato()}"]`)
+    lasciato?.focus({ preventScroll: true })
   }, [])
   return (
     <div className="scena casa">
       <header className="testata">
         <h1 className="insegna marchio">Besidely</h1>
-        <Navigazione />
+        <nav className="scorciatoie" aria-label="Shortcuts">
+          {DENTRO.map(({ indirizzo, nome }) => (
+            <Link key={indirizzo} to={indirizzo}>
+              {nome}
+            </Link>
+          ))}
+        </nav>
       </header>
-      <ul className="posti">
+      <ul className="posti" ref={cartelli}>
         {POSTI.map(({ dove, indirizzo, nome, testo, destra, sotto }) => {
           // --x-shop e --y-shop ci sono solo mentre la telecamera viaggia: allora i cartelli la seguono
           const punto = {

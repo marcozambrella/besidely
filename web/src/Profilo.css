@@ -248,7 +248,7 @@
   }
   .profilo summary,
   .profilo input {
-    scroll-margin: calc(var(--ripiano-a) - 4.5rem) 0 9rem; /* sopra c'è il personaggio, sotto il pulsante e il menu */
+    scroll-margin: calc(var(--ripiano-a) - 4.5rem) 0 5rem; /* sopra c'è il personaggio, sotto il pulsante */
   }
   .salva {
     bottom: 5.2rem;

@@ -1,9 +1,10 @@
-// I pezzi che tornano in tutte le schermate: la scena con il luogo, la navigazione, le finestre, la fiamma.
+// I pezzi che tornano in tutte le schermate: la scena con il luogo, la strada per la home, le finestre, la fiamma.
 import { Component, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Link, NavLink } from 'react-router'
+import type { FormEvent, ReactNode } from 'react'
+import { Link } from 'react-router'
 import type { Oggetto, Rarita, Settimana } from './api.ts'
 import { useRichieste } from './richieste.ts'
+import { CASA, chiediPrima, NON_SALVATO, useTrattieni } from './ritorno.ts'
 import { RARITA } from './testi.ts'
 import './Poster.css'
 
@@ -27,37 +28,10 @@ export function Icona({ disegno }: { disegno: string }) {
   )
 }
 
-// al massimo cinque: sul telefono di più non ci stanno. Il resto sta nella pagina a cui appartiene
-const PAGINE = [
-  {
-    indirizzo: '/rooms',
-    nome: 'Study Rooms',
-    disegno: 'M4 3h16v18H4zM4 12h16M12 3v18',
-  },
-  {
-    indirizzo: '/friends',
-    nome: 'Friends',
-    disegno:
-      'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.3 .8 3.5 2.7 3.5 5.5',
-  },
-  {
-    indirizzo: '/groups',
-    nome: 'Groups',
-    disegno: 'M5 21V4M5 5c3-2 6-2 8 0s4 1.5 6 .5v9c-2 1-4 1.5-6-.5s-5-2-8 0',
-  },
-  {
-    indirizzo: '/shop',
-    nome: 'Shop',
-    disegno: 'M5 8h14l1 13H4zM8.5 8a3.5 3.5 0 0 1 7 0',
-  },
-  {
-    indirizzo: '/profile',
-    nome: 'Profile',
-    disegno: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 21c0-4.5 3.5-6.5 7.5-6.5s7.5 2 7.5 6.5',
-  },
-]
-
-/** Quante persone aspettano una risposta in quella pagina: un numero per chi guarda, una frase per chi ascolta. */
+/**
+ * Quante persone aspettano una risposta in quella pagina: un numero per chi guarda, una frase per chi ascolta.
+ * Sulla home vale per tutte: chi è in un altro posto sa che c'è qualcuno da cui tornare.
+ */
 export function Numero({ pagina }: { pagina: string }) {
   const richieste = useRichieste()
   let quanti = 0
@@ -69,6 +43,10 @@ export function Numero({ pagina }: { pagina: string }) {
   if (pagina === '/groups') {
     quanti = richieste.gruppi
     cosa = 'group invite'
+  }
+  if (pagina === CASA) {
+    quanti = richieste.amici + richieste.gruppi
+    cosa = 'request'
   }
   if (quanti === 0) {
     return null
@@ -85,35 +63,35 @@ export function Numero({ pagina }: { pagina: string }) {
   )
 }
 
-export function Navigazione() {
+/** In alto a sinistra, in ogni pagina: la home è il centro, da lì si va dappertutto. */
+export function VaiACasa() {
   return (
-    <nav className="navigazione" aria-label="Main">
-      {PAGINE.map((pagina) => (
-        <NavLink key={pagina.indirizzo} to={pagina.indirizzo} end={pagina.indirizzo === '/profile'}>
-          <Icona disegno={pagina.disegno} />
-          {pagina.nome}
-          <Numero pagina={pagina.indirizzo} />
-        </NavLink>
-      ))}
-    </nav>
+    <Link className="chiudi casetta" to={CASA} replace>
+      <span className="nascosto">Home</span>
+      <Icona disegno="M4 11l8-7 8 7M6 10v10h12V10" />
+      <Numero pagina={CASA} />
+    </Link>
   )
 }
 
 interface ProprietaScena {
   luogo: string // il posto del palazzo, come in Palazzo.tsx: dà i colori dei ripiani
   titolo: string
-  prima?: ReactNode // la freccia per tornare. Senza, prima del titolo c'è la casa
+  prima?: ReactNode // la freccia che torna al posto, per chi ci sta dentro
   accanto?: ReactNode // accanto all'insegna
   classe?: string
   posti?: number // quanti posti ha il ripiano: se stanno in una fila sola il CSS li ingrandisce
   children: ReactNode
 }
 
-/** Una schermata di chi è dentro: l'insegna, la navigazione e poi il contenuto. Dietro si vede il palazzo. */
+/** Una schermata di chi è dentro: l'insegna e poi il contenuto. Dietro si vede il palazzo. */
 export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }: ProprietaScena) {
+  const insegna = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
+  // il collegamento toccato non c'è più: chi usa la tastiera o ascolta riparte dal titolo del posto
+  useEffect(() => insegna.current!.focus({ preventScroll: true }), [])
   const misure = { '--posti': posti } as React.CSSProperties
   return (
     <div className={'scena ' + (classe ?? '')} data-luogo={luogo} style={misure}>
@@ -121,16 +99,14 @@ export function Scena({ luogo, titolo, prima, accanto, classe, posti, children }
       <header className="testata">
         <div className="fila">
           <div className="insegna">
-            {prima ?? (
-              <Link className="chiudi" to="/" aria-label="Home">
-                <Icona disegno="M4 11l8-7 8 7M6 10v10h12V10" />
-              </Link>
-            )}
-            <h1>{titolo}</h1>
+            <VaiACasa />
+            {prima}
+            <h1 ref={insegna} tabIndex={-1}>
+              {titolo}
+            </h1>
           </div>
           {accanto}
         </div>
-        <Navigazione />
       </header>
       {children}
     </div>
@@ -163,9 +139,29 @@ export function Panorama({ luogo }: { luogo: string }) {
   return <div className="panorama" style={foto} />
 }
 
-/** Una finestra sopra la pagina. Si chiude anche con Esc o toccando fuori. */
+/**
+ * Una finestra sopra la pagina. Si chiude anche con Esc o toccando fuori, ma se dentro c'è un modulo con qualcosa di
+ * scritto prima lo si chiede: lo stesso vale per il tasto indietro.
+ */
 export function Finestra(props: { titolo: string; chiudi: () => void; children: ReactNode }) {
   const finestra = useRef<HTMLDialogElement>(null)
+  const [scritto, setScritto] = useState(false)
+  useTrattieni(scritto ? NON_SALVATO : null)
+
+  function chiudiSePuoi() {
+    const chiudi = () => finestra.current!.close()
+    if (!scritto || !chiediPrima(chiudi)) {
+      chiudi()
+    }
+  }
+
+  /** Conta solo quello che poi si manda: le altre scelte valgono da subito. */
+  function suModifica(evento: FormEvent) {
+    if ((evento.target as Element).closest('form') !== null) {
+      setScritto(true)
+    }
+  }
+
   useEffect(() => {
     finestra.current!.showModal()
   }, [])
@@ -175,20 +171,26 @@ export function Finestra(props: { titolo: string; chiudi: () => void; children: 
       className="cartellino finestra"
       aria-label={props.titolo}
       onClose={props.chiudi}
+      onCancel={(evento) => {
+        evento.preventDefault()
+        chiudiSePuoi()
+      }}
+      onInput={suModifica}
+      onSubmit={() => setScritto(false)}
       onClick={(evento) => {
         if (evento.target === finestra.current) {
           const bordi = finestra.current.getBoundingClientRect()
           const dentroX = evento.clientX >= bordi.left && evento.clientX <= bordi.right
           const dentroY = evento.clientY >= bordi.top && evento.clientY <= bordi.bottom
           if (!dentroX || !dentroY) {
-            finestra.current.close()
+            chiudiSePuoi()
           }
         }
       }}
     >
       <header>
         <h2>{props.titolo}</h2>
-        <button className="chiudi" aria-label="Close" onClick={() => finestra.current!.close()}>
+        <button className="chiudi" aria-label="Close" onClick={chiudiSePuoi}>
           <Icona disegno="M6 6l12 12M18 6L6 18" />
         </button>
       </header>

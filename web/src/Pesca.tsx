@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
 import type { Oggetto, Pesca as Dati, Pescabile, Pescata, Utente } from './api.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
-import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
+import { CartellinoRarita, FotoOggetto, Monete, Riparo, Scena } from './Pezzi.tsx'
 import { haAddosso, indossa, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
@@ -86,11 +86,6 @@ export default function Pesca() {
       luogo="fishing"
       titolo="Fishing"
       classe="pesca"
-      prima={
-        <Link className="chiudi" to="/shop" aria-label="Back to the shop">
-          <Icona disegno="M15 5l-7 7 7 7" />
-        </Link>
-      }
       accanto={
         <p className="borsellino">
           <span className="nascosto">You have </span>

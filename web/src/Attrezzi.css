@@ -32,7 +32,7 @@
   --largo: 27rem;
   position: fixed;
   inset: 0 0 0 auto;
-  z-index: 6; /* sopra alla navigazione del telefono, sotto alle chiamate in arrivo */
+  z-index: 6; /* sotto alle chiamate in arrivo */
   display: flex;
   width: var(--largo);
   padding: 1.1rem 1.2rem 0.9rem;
