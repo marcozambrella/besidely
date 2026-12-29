@@ -9,7 +9,7 @@ import random
 from crea_luoghi import (FINESTRE, costruisci, lampada_vera, lastra, metti, scatola, stendi_in_altezza,
                          tinta_sfumata, vetro)
 from crea_modelli import ciambella, ellissoide, tornio, tubo
-from crea_oggetti import colora, disco, gira, porta
+from crea_oggetti import colora, gira, porta
 from prepara_luogo import SOLO_DI_NOTTE
 
 PIETRA = "#E2C9A2"
@@ -43,25 +43,37 @@ def palo(da, a, grosso, colore):
     return colora(tubo([da, a], [grosso, grosso], 8, 1), colore)
 
 
+def dischetto(raggio, spessore):
+    """Come "disco" di crea_oggetti.py, ma con 14 spicchi al posto di 40: qui sono cose piccole o lontane."""
+    return tornio([(0, spessore), (raggio, spessore), (raggio, 0), (0, 0)], 14, 1, quadrato=2)
+
+
+def di_fronte(x1, x2, y, z1, z2, colore, luce=0.0):
+    """Solo la faccia davanti: per i vetri lontani, di cui i lati non si vedono."""
+    vertici = [(x1, y, z1), (x2, y, z1), (x2, y, z2), (x1, y, z2)]
+    return colora((vertici, [(0, 1, 2, 3)]), colore, luce=luce)
+
+
 def lampada_di_strada(x, y, z, potenza, raggio=0.25):
     lampada_vera(x, y, z, potenza, "#FFC47A", raggio, SOLO_DI_NOTTE)
 
 
-def cespuglio(x, y, z, raggio, quanti=7):
-    """Una chioma: tante palle vicine."""
+def cespuglio(x, y, z, raggio, quanti=7, spicchi=9):
+    """Una chioma: tante palle vicine. Con meno "spicchi" sono meno tonde: vanno bene lontano."""
     pezzi = [colora(ellissoide((x, y, z), (raggio * 0.8, raggio * 0.8, raggio * 0.72), 10, 7), VERDE_FOGLIA[0])]
     for numero in range(quanti):
         giro = 2 * math.pi * numero / quanti + dadi.uniform(-0.3, 0.3)
         lontano = raggio * 0.62
         centro = (x + lontano * math.cos(giro), y + lontano * math.sin(giro), z + raggio * dadi.uniform(-0.25, 0.45))
         misura = raggio * dadi.uniform(0.42, 0.6)
-        pezzi.append(colora(ellissoide(centro, (misura, misura, misura * 0.9), 9, 6), dadi.choice(VERDE_FOGLIA)))
+        palla = ellissoide(centro, (misura, misura, misura * 0.9), spicchi, spicchi - 3)
+        pezzi.append(colora(palla, dadi.choice(VERDE_FOGLIA)))
     return pezzi
 
 
-def albero(x, y, alto, raggio, quante_palle=7):
+def albero(x, y, alto, raggio, quante_palle=7, spicchi=9):
     tronco = tubo([(x, y, 0), (x + 0.06, y, alto * 0.4), (x, y, alto * 0.75)], [0.17, 0.12, 0.1], 10)
-    return [colora(tronco, "#6A4633")] + cespuglio(x, y, alto, raggio, quante_palle)
+    return [colora(tronco, "#6A4633")] + cespuglio(x, y, alto, raggio, quante_palle, spicchi)
 
 
 def vaso_con_pianta(x, y, z, raggio, colore_vaso):
@@ -74,9 +86,9 @@ def lampione(x, y):
     lampada_di_strada(x, y - 0.1, 3.7, 130, 0.3)
     return [
         colora(tubo([(x, y, 0), (x, y, 1.6), (x, y, 3.5)], [0.1, 0.06, 0.05], 10), FERRO),
-        colora(porta(disco(0.2, 0.16), x, y, 0), FERRO),
-        colora(ellissoide((x, y, 3.78), (0.24, 0.24, 0.27), 16, 10), LAMPIONE, luce=1.0),
-        colora(porta(disco(0.17, 0.09), x, y, 3.98), FERRO),
+        colora(porta(dischetto(0.2, 0.16), x, y, 0), FERRO),
+        colora(ellissoide((x, y, 3.78), (0.24, 0.24, 0.27), 13, 8), LAMPIONE, luce=1.0),
+        colora(porta(dischetto(0.17, 0.09), x, y, 3.98), FERRO),
     ]
 
 
@@ -90,7 +102,7 @@ def aiuola(x, y, largo, fondo):
         qui_x = x + dadi.uniform(-0.4, 0.4) * largo
         qui_y = y + dadi.uniform(-0.4, 0.4) * fondo
         colore = dadi.choice(FIORI + VERDE_FOGLIA)
-        pezzi.append(colora(ellissoide((qui_x, qui_y, 0.24), (0.11, 0.11, 0.13), 7, 5), colore))
+        pezzi.append(colora(ellissoide((qui_x, qui_y, 0.24), (0.11, 0.11, 0.13), 6, 3), colore))
     return pezzi
 
 
@@ -131,7 +143,7 @@ def strada(gruppo_auto):
             colore = dadi.choice(["#CFC2B6", "#C8BAAF", "#D6CABD"])
             pezzi.append(tra(x + 0.02, x + 1.98, y + 0.02, y + 1.98, -0.05, 0.0, colore))
     for x, y in ((-9.6, -8.6), (7.4, -9.4)):    # i tombini
-        pezzi.append(colora(porta(disco(0.42, 0.02), x, y, -0.18), "#5C5A6B"))
+        pezzi.append(colora(porta(dischetto(0.42, 0.02), x, y, -0.18), "#5C5A6B"))
     costruisci("strada", pezzi)
     alberi = []
     for x, alto, raggio in ((-17.2, 4.4, 1.75), (-7.2, 3.6, 1.3), (12.6, 3.9, 1.4), (25.4, 4.2, 1.7)):
@@ -154,11 +166,11 @@ def arredo():
     pezzi += [    # l'idrante
         colora(porta(tornio([(0, 0.72), (0.1, 0.69), (0.14, 0.58), (0.12, 0.54), (0.12, 0.08), (0.17, 0.06), (0.17, 0),
                              (0, 0)], 12, 1, quadrato=2), 3.5, -5.5, 0), "#D9483B"),
-        colora(porta(gira(disco(0.07, 0.4), y=90), 3.3, -5.5, 0.42), "#D9483B"),
+        colora(porta(gira(dischetto(0.07, 0.4), y=90), 3.3, -5.5, 0.42), "#D9483B"),
     ]
     pezzi += [    # la cassetta della posta
         morbida(-9.05, -8.45, -5.85, -5.35, 0.22, 1.05, "#3E6FA8", tondo=0.1),
-        colora(porta(gira(disco(0.25, 0.58), y=90), -9.04, -5.6, 1.05), "#3E6FA8"),
+        colora(porta(gira(dischetto(0.25, 0.58), y=90), -9.04, -5.6, 1.05), "#3E6FA8"),
         tra(-8.95, -8.55, -5.88, -5.84, 0.86, 0.92, "#F3E7D3"),
     ]
     for x in (-9.0, -8.5):
@@ -211,7 +223,7 @@ def carretto_dei_fiori(x, y):
         palo((x, y + 0.1, 0.6), (x, y + 0.1, 2.35), 0.03, LEGNO),
     ]
     for lato in (-0.55, 0.55):
-        pezzi.append(colora(porta(gira(disco(0.3, 0.06), x=90), x + lato, y - 0.42, 0.3), LEGNO_CHIARO))
+        pezzi.append(colora(porta(gira(dischetto(0.3, 0.06), x=90), x + lato, y - 0.42, 0.3), LEGNO_CHIARO))
     for spicchio in range(10):
         da = 2 * math.pi * spicchio / 10
         a = 2 * math.pi * (spicchio + 1) / 10
@@ -226,7 +238,7 @@ def carretto_dei_fiori(x, y):
         fiore_y = y - 0.25 + 0.25 * (numero // 9)
         alto = 0.85 + 0.12 * (numero // 9) + dadi.uniform(0, 0.12)
         pezzi.append(palo((fiore_x, fiore_y, 0.65), (fiore_x, fiore_y, alto), 0.012, VERDE_FOGLIA[0]))
-        pezzi.append(colora(ellissoide((fiore_x, fiore_y, alto), (0.085, 0.085, 0.075), 7, 5), dadi.choice(FIORI)))
+        pezzi.append(colora(ellissoide((fiore_x, fiore_y, alto), (0.085, 0.085, 0.075), 6, 3), dadi.choice(FIORI)))
     return pezzi
 
 
@@ -259,8 +271,8 @@ def edicola(x, y):
 def ruote(posti, raggio):
     pezzi = []
     for x in posti:
-        pezzi.append(colora(porta(gira(disco(raggio, 1.62), x=90), x, 0.81, raggio), "#2E2B38"))
-        pezzi.append(colora(porta(gira(disco(raggio * 0.5, 1.68), x=90), x, 0.84, raggio), "#E4E0E0"))
+        pezzi.append(colora(porta(gira(dischetto(raggio, 1.62), x=90), x, 0.81, raggio), "#2E2B38"))
+        pezzi.append(colora(porta(gira(dischetto(raggio * 0.5, 1.68), x=90), x, 0.84, raggio), "#E4E0E0"))
     return pezzi
 
 
@@ -306,10 +318,10 @@ def finestra_lontana(x, y, z, largo, alto, cornice):
     if colore in FINESTRE:
         luce = 1.0
     return [
-        tra(x - largo / 2, x + largo / 2, y - 0.04, y, z, z + alto, colore, luce),
+        di_fronte(x - largo / 2, x + largo / 2, y - 0.04, z, z + alto, colore, luce),
         tra(x - largo / 2 - 0.1, x + largo / 2 + 0.1, y - 0.14, y, z - 0.12, z, cornice),
-        tra(x - largo / 2 - 0.08, x + largo / 2 + 0.08, y - 0.09, y, z + alto, z + alto + 0.14, cornice),
-        tra(x - 0.03, x + 0.03, y - 0.07, y, z, z + alto, cornice),
+        di_fronte(x - largo / 2 - 0.08, x + largo / 2 + 0.08, y - 0.09, z + alto, z + alto + 0.14, cornice),
+        di_fronte(x - 0.03, x + 0.03, y - 0.07, z, z + alto, cornice),
     ]
 
 
@@ -318,7 +330,7 @@ def sul_tetto(x1, x2, y, alto, cosa):
     centro = (x1 + x2) / 2
     if cosa == "serbatoio":
         x = centro - 1
-        pezzi = [colora(porta(disco(0.95, 1.7), x, y, alto + 1.2), "#A87650"),
+        pezzi = [colora(porta(dischetto(0.95, 1.7), x, y, alto + 1.2), "#A87650"),
                  colora(porta(tornio([(0, 0.8), (1.1, 0), (0, 0)], 14, 1, quadrato=2), x, y, alto + 2.9), "#6B5A72")]
         for palo_x in (x - 0.65, x + 0.65):
             pezzi.append(tra(palo_x - 0.06, palo_x + 0.06, y - 0.7, y - 0.58, alto, alto + 1.2, FERRO))
@@ -328,7 +340,7 @@ def sul_tetto(x1, x2, y, alto, cosa):
         for x in (x1 + 1.0, x2 - 1.3):
             pezzi.append(tra(x - 0.4, x + 0.4, y - 0.3, y + 0.3, alto, alto + 1.2, "#B97A62"))
             pezzi.append(tra(x - 0.47, x + 0.47, y - 0.37, y + 0.37, alto + 1.2, alto + 1.32, PIETRA))
-            pezzi.append(colora(porta(disco(0.13, 0.3), x, y, alto + 1.3), "#D28A6A"))
+            pezzi.append(colora(porta(dischetto(0.13, 0.3), x, y, alto + 1.3), "#D28A6A"))
         return pezzi
     if cosa == "mansarda":
         vertici = [(x1, y, alto), (x2, y, alto), (x2 - 0.7, y + 1.2, alto + 2.2), (x1 + 0.7, y + 1.2, alto + 2.2)]
@@ -412,7 +424,7 @@ def cassetta_di_fiori(x, y, z, larga):
     for numero in range(quanti):
         fiore_x = x - larga / 2 + larga * (numero + 0.5) / quanti
         colore = dadi.choice(FIORI + VERDE_FOGLIA)
-        pezzi.append(colora(ellissoide((fiore_x, y - 0.3, z + 0.14), (0.11, 0.11, 0.1), 7, 5), colore))
+        pezzi.append(colora(ellissoide((fiore_x, y - 0.3, z + 0.14), (0.11, 0.11, 0.1), 6, 3), colore))
     return pezzi
 
 
@@ -437,9 +449,9 @@ def vicini():
     costruisci("dietro", dietro)
     verde = []
     for x in range(-34, -9, 4):    # gli alberi dei giardini, davanti alle case dietro
-        verde += albero(x + dadi.uniform(-1, 1), 12 + dadi.uniform(-0.6, 0.6), dadi.uniform(2.6, 3.8), 1.5, 4)
+        verde += albero(x + dadi.uniform(-1, 1), 12 + dadi.uniform(-0.6, 0.6), dadi.uniform(2.6, 3.8), 1.5, 4, 7)
     for x in (26.8, 30.5, 34.0):
-        verde += albero(x + dadi.uniform(-0.6, 0.6), 9.5, dadi.uniform(3.0, 4.0), 1.6, 4)
+        verde += albero(x + dadi.uniform(-0.6, 0.6), 9.5, dadi.uniform(3.0, 4.0), 1.6, 4, 7)
     costruisci("giardini", verde)
 
 
@@ -474,7 +486,7 @@ def grattacielo(x, y, largo, alto, colore, vetri):
         vetro_x = x + dadi.uniform(-largo / 2 + 0.7, largo / 2 - 0.7)
         vetro_z = round(dadi.uniform(4, alto - 1.5) / 1.5) * 1.5
         acceso = dadi.choice(FINESTRE)
-        pezzi.append(tra(vetro_x - 0.32, vetro_x + 0.32, y - 0.05, y, vetro_z, vetro_z + 0.8, acceso, 1.0))
+        pezzi.append(di_fronte(vetro_x - 0.32, vetro_x + 0.32, y - 0.05, vetro_z, vetro_z + 0.8, acceso, 1.0))
     return pezzi
 
 

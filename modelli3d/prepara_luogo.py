@@ -32,6 +32,7 @@ MASSIMO_PEZZI = 100
 MASSIMO_TRIANGOLI = 200_000
 MASSIMO_PESO = 1_500_000    # byte
 LATO_LUCE = 1536            # punti per lato dell'immagine con la luce
+QUALITA_IMMAGINI = 75
 LATO_SERA = 768             # e di quella con i soli lampioni accesi: è tutta sfumature, ne bastano meno
 CAMPIONI = 48               # raggi per punto: di più = meno grana, ma più tempo. La grana poi si toglie
 # quando sta accesa una lampada (proprietà "lampada" della luce): anche di giorno, come in una bottega, o solo la notte.
@@ -497,15 +498,13 @@ def aggiungi_punti(luogo):
 
 def comprimi(grezzo, finito, quota):
     """Come comprimi.sh. "quota" è la parte dei triangoli da tenere: 1 li tiene tutti."""
-    # quante cifre tenere per la posizione dei punti e per il loro posto nell'immagine della luce
+    # quante cifre tenere per la posizione dei punti
     posizione = "14"
-    nella_luce = "12"
     if "palazzo" in finito:    # ha un cielo largo 190 metri: con 14 cifre i vetri finivano dietro ai mattoni
-        posizione = "16"
-        nella_luce = "14"
+        posizione = "15"
     # -vc 11: con i colori scuri 8 cifre non bastano
     comando = ["npx", "--yes", "gltfpack@1.3.0", "-i", grezzo, "-o", finito, "-cc", "-kn", "-km", "-ke",
-               "-vc", "11", "-vt", nella_luce, "-vp", posizione]
+               "-vc", "11", "-vt", "12", "-vp", posizione]
     if quota < 1:
         comando.extend(["-si", str(round(quota, 3))])
     subprocess.run(comando, check=True)
@@ -573,7 +572,7 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
         grezzo = os.path.join(lavoro, "grezzo.glb")
         bpy.ops.export_scene.gltf(filepath=os.path.abspath(grezzo), export_format="GLB", export_yup=True,
                                   export_animations=False, export_extras=True, export_image_format="WEBP",
-                                  export_image_quality=75, export_vertex_color="ACTIVE")
+                                  export_image_quality=QUALITA_IMMAGINI, export_vertex_color="ACTIVE")
         comprimi(grezzo, finito, quota)
     if not controlla_limiti(finito):
         sys.exit("Troppo pesante.")
