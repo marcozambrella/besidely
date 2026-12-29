@@ -1,8 +1,8 @@
 // Lo studio fotografico: una tela fuori dallo schermo che fotografa i personaggi della fila di foto.ts.
 import { Suspense, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { NeutralToneMapping } from 'three'
 import { Avatar3D, Mascotte3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { consegnaFoto } from './foto.ts'
 import type { Soggetto } from './foto.ts'
@@ -27,7 +27,7 @@ export default function Studio({ chiave }: { chiave: string }) {
   const soggetto = JSON.parse(chiave) as Soggetto
   return (
     <div className="studio" aria-hidden="true">
-      <Canvas dpr={1} gl={{ toneMapping: NeutralToneMapping }}>
+      <Canvas dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Suspense fallback={null} key={chiave}>

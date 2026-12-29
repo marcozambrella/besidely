@@ -2,10 +2,10 @@
 import { Component, Suspense, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { NeutralToneMapping } from 'three'
 import type { Group } from 'three'
 import type { Avatar } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
+import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { VIVI_INSIEME } from './vivi.ts'
 import type { Vivo } from './vivi.ts'
@@ -79,7 +79,7 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
 export default function Palco({ vivi }: { vivi: Vivo[] }) {
   return (
     <div className="studio" aria-hidden="true">
-      <Canvas dpr={1} gl={{ toneMapping: NeutralToneMapping }}>
+      <Canvas dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Persone vivi={vivi.slice(0, VIVI_INSIEME)} />

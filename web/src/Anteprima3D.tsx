@@ -1,7 +1,7 @@
 // Un luogo in piccolo nella pagina dell'aula: è la stessa stanza 3D dove si entra, con chi c'è e i suoi oggetti.
 import { Suspense, useEffect, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import { NeutralToneMapping } from 'three'
+import { TONO_VIVIDO } from './colore.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena } from './Luogo3D.tsx'
 
@@ -17,7 +17,7 @@ interface Proprieta {
 
 export default function Anteprima3D(props: Proprieta) {
   return (
-    <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: NeutralToneMapping }}>
+    <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ toneMapping: TONO_VIVIDO }}>
       <Suspense fallback={null}>
         <Dentro {...props} />
       </Suspense>

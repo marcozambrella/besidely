@@ -13,7 +13,6 @@ import {
   MathUtils,
   Matrix4,
   MeshStandardMaterial,
-  NeutralToneMapping,
   Quaternion,
   ShaderMaterial,
   Vector2,
@@ -21,6 +20,7 @@ import {
 } from 'three'
 import type { Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera } from 'three'
 import type { Avatar, Pescata, Rarita } from './api.ts'
+import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
 import { useCalma } from './schermo.ts'
@@ -86,7 +86,7 @@ export default function Lago(props: {
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
       dpr={[1, 2]}
-      gl={{ toneMapping: NeutralToneMapping }}
+      gl={{ toneMapping: TONO_VIVIDO }}
       aria-hidden="true"
     >
       <fog attach="fog" args={['#f3b48a', 9, 34]} />
