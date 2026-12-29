@@ -33,6 +33,7 @@ export function PrimaDiUscire() {
       if (evento.key !== 'Escape' || evento.defaultPrevented || niente || occupato(evento.target)) {
         return
       }
+      evento.preventDefault() // se no lo stesso Esc chiude subito la finestra che chiede
       const aCasa = () => vai(CASA, { replace: true })
       if (!chiediPrima(aCasa)) {
         aCasa()

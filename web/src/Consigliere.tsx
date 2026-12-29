@@ -175,6 +175,7 @@ function Chat({ aperto, chiudi, scegli }: ProprietaChat) {
       hidden={!aperto}
       onKeyDown={(evento) => {
         if (evento.key === 'Escape') {
+          evento.preventDefault() // chiude solo la chat, non torna alla home
           chiudi()
         }
       }}

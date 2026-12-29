@@ -1,6 +1,6 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
-import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ChangeEvent,
   FocusEvent,
@@ -897,8 +897,17 @@ interface ProprietaTela {
   children: (libero: Libero) => ReactNode
 }
 
-/** La tela su cui si disegna il luogo. */
+/** Sta accanto al luogo: compare solo quando i suoi modelli sono arrivati, e lo dice. */
+function Arrivato({ suArrivato }: { suArrivato: () => void }) {
+  useEffect(suArrivato, [suArrivato])
+  return null
+}
+
+/** La tela su cui si disegna il luogo. Dalla luce della home a quella del luogo si passa piano, in dissolvenza. */
 function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
+  const [pronta, setPronta] = useState(false)
+  const suArrivato = useCallback(() => setPronta(true), [])
+
   /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
   function guardaGrafica({ gl }: RootState) {
     gl.domElement.addEventListener('webglcontextlost', () => suFerma(true))
@@ -907,19 +916,23 @@ function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
 
   return (
     <>
+      <img className="stanza-ferma" src={'/luoghi/' + luogo + '.webp'} alt="" />
       {libero !== null && (
         <SenzaScena suRotta={() => suFerma(true)}>
           <Canvas
+            className={pronta && !ferma ? 'stanza-viva pronta' : 'stanza-viva'}
             shadows="percentage"
             dpr={[1, 1.5]}
             gl={{ toneMapping: TONO_VIVIDO }}
             onCreated={guardaGrafica}
           >
-            <Suspense fallback={null}>{children(libero)}</Suspense>
+            <Suspense fallback={null}>
+              {children(libero)}
+              <Arrivato suArrivato={suArrivato} />
+            </Suspense>
           </Canvas>
         </SenzaScena>
       )}
-      {ferma && <img className="stanza-ferma" src={'/luoghi/' + luogo + '.webp'} alt="" />}
     </>
   )
 }
