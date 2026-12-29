@@ -39,7 +39,7 @@ const TAPPE: { minuto: number; momento: keyof Giornata }[] = [
 export const GIORNATE: Record<string, Giornata> = {
   colosseo: {
     alba: {
-      volta: ['#FBE3C0', '#F9D3C2', '#EDBFCB', '#CDB2D8', '#A6A8DC', '#8796D2'],
+      volta: ['#FBE3C0', '#FAD8C6', '#F0CFD0', '#CFCBDD', '#AEBFE0', '#93B0DB'],
       cielo: '#F1E6F4',
       terra: '#BFA68C',
       forzaCielo: 2.1,
@@ -57,18 +57,18 @@ export const GIORNATE: Record<string, Giornata> = {
       lampade: 0,
     },
     tramonto: {
-      volta: ['#F7DCA6', '#F6CFA0', '#F2B79A', '#E79F98', '#C98AA0', '#A57BA6'],
-      cielo: '#FFE9D2',
-      terra: '#C9A070',
+      volta: ['#F7D8A8', '#F6C9A2', '#F0B69E', '#DDA9A4', '#B9A4B6', '#94A2C6'],
+      cielo: '#F4E3E8',
+      terra: '#C39C80',
       forzaCielo: 2.2,
-      sole: '#FFDEB8',
+      sole: '#FFD9C6',
       forzaSole: 2.6,
       lampade: 0.25,
     },
     notte: {
-      volta: ['#E9A183', '#A96F92', '#665390', '#40427F', '#2A3265', '#1C244E'],
-      cielo: '#A9ABE6',
-      terra: '#6E5C7C',
+      volta: ['#D99A86', '#8F6F96', '#565B96', '#37487F', '#233764', '#16264C'],
+      cielo: '#A3B0E2',
+      terra: '#66607C',
       forzaCielo: 1.8,
       sole: '#FFCB96',
       forzaSole: 1.9,
