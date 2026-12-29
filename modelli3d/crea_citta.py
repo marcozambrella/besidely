@@ -49,13 +49,13 @@ def lampada_di_strada(x, y, z, potenza, raggio=0.25):
 
 def cespuglio(x, y, z, raggio, quanti=7):
     """Una chioma: tante palle vicine."""
-    pezzi = [colora(ellissoide((x, y, z), (raggio * 0.8, raggio * 0.8, raggio * 0.72), 14, 9), VERDE_FOGLIA[0])]
+    pezzi = [colora(ellissoide((x, y, z), (raggio * 0.8, raggio * 0.8, raggio * 0.72), 10, 7), VERDE_FOGLIA[0])]
     for numero in range(quanti):
         giro = 2 * math.pi * numero / quanti + dadi.uniform(-0.3, 0.3)
         lontano = raggio * 0.62
         centro = (x + lontano * math.cos(giro), y + lontano * math.sin(giro), z + raggio * dadi.uniform(-0.25, 0.45))
         misura = raggio * dadi.uniform(0.42, 0.6)
-        pezzi.append(colora(ellissoide(centro, (misura, misura, misura * 0.9), 12, 8), dadi.choice(VERDE_FOGLIA)))
+        pezzi.append(colora(ellissoide(centro, (misura, misura, misura * 0.9), 9, 6), dadi.choice(VERDE_FOGLIA)))
     return pezzi
 
 
@@ -119,6 +119,11 @@ def strada(gruppo_auto):
     for numero in range(6):    # le strisce davanti al portone
         x = -4.7 + 0.95 * numero
         pezzi.append(tra(x, x + 0.5, -11.2, -7.0, -0.185, -0.172, "#F1ECE6"))
+        pezzi.append(tra(x, x + 0.5, -18.6, -14.6, -0.185, -0.172, "#F1ECE6"))
+    pezzi.append(tra(-26, 26, -21.6, -19.4, -0.185, -0.174, "#6FA08A"))    # la pista delle biciclette
+    for numero in range(9):
+        x = -25 + 6 * numero
+        pezzi.append(tra(x, x + 3, -19.3, -19.1, -0.185, -0.172, "#F1ECE6"))
     for colonna in range(26):    # le lastre del marciapiede
         for riga in range(3):
             x = -26 + 2 * colonna

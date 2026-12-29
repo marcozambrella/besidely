@@ -25,9 +25,9 @@ from crea_modelli import (aggiungi_alla_scena, ciambella, colore_lineare, elliss
 from crea_oggetti import colora, disco, gira, materiali, porta
 from prepara_luogo import SEMPRE
 
-MATTONE = "#B07F6B"
-MATTONI_DIVERSI = ["#BE8E79", "#A2705E", "#B98670", "#996856"]
-MATTONE_SCURO = "#875E50"
+MATTONE = "#B47763"
+MATTONI_DIVERSI = ["#C28670", "#A56854", "#BD7E68", "#9B604F"]
+MATTONE_SCURO = "#895748"
 PIETRA_SCURA = "#B79A86"
 TETTO = 16.5
 
@@ -130,14 +130,21 @@ def muri():
     costruisci("muri", pezzi)
 
 
+def vetro_di_facciata(x, z):
+    """Il vetro e la sua croce: il sito li toglie insieme, quando c'è qualcuno affacciato."""
+    return [
+        tra(x - 0.62, x + 0.62, -0.05, -0.04, z + 0.1, z + 2.1, VETRO, 1.0),
+        tra(x - 0.035, x + 0.035, -0.08, 0, z + 0.1, z + 2.1, "#F0E2CC"),
+        tra(x - 0.62, x + 0.62, -0.08, 0, z + 1.08, z + 1.16, "#F0E2CC"),
+    ]
+
+
 def finestra_di_facciata(x, z):
     bianco = "#F0E2CC"
     pezzi = [
         tra(x - 0.78, x + 0.78, -0.12, 0, z + 2.08, z + 2.32, PIETRA),
         tra(x - 0.82, x + 0.82, -0.22, 0, z - 0.08, z + 0.1, PIETRA),
         tra(x - 0.12, x + 0.12, -0.17, 0, z + 2.06, z + 2.42, PIETRA),    # la chiave in mezzo all'architrave
-        tra(x - 0.035, x + 0.035, -0.08, 0, z + 0.1, z + 2.1, bianco),
-        tra(x - 0.62, x + 0.62, -0.08, 0, z + 1.08, z + 1.16, bianco),
         # il vano: chiaro dentro, così una lampada lo riempie
         tra(x - 0.62, x + 0.62, NICCHIA - 0.02, NICCHIA, z + 0.1, z + 2.1, "#E9CFA2"),
         tra(x - 0.62, x - 0.6, 0.02, NICCHIA, z + 0.1, z + 2.1, "#DDBD8C"),
@@ -159,8 +166,7 @@ def finestre():
             pezzi += finestra_di_facciata(x, z)
             if numero % 3 == 1:
                 pezzi += cassetta_di_fiori(x, 0, z - 0.2, 1.2)
-            lastra_di_vetro = tra(x - 0.62, x + 0.62, -0.05, -0.04, z + 0.1, z + 2.1, VETRO, 1.0)
-            metti([lastra_di_vetro], 0, 0, gruppo=PRIMO_VETRO + numero)
+            metti(vetro_di_facciata(x, z), 0, 0, gruppo=PRIMO_VETRO + numero)
             numero += 1
     pezzi += scala_antincendio(COLONNE[0])
     metti(pezzi, 0, 0, gruppo=FINESTRE)
@@ -815,11 +821,11 @@ VISTE = {
     "home": ((3, 7.6, 42), (0.9, 10.8, 0), 18),    # il tetto resta sotto la barra in alto
     "rooms": ((0, 11, 14), (0, 11, 0), 7),
     "aula": ((-11.15, 2.4, 6.6), (-11.15, 2.1, -4), 4.2),
-    "friends": ((-2, 3.1, 11.5), (-2, 2.3, 0), 5.4),
+    "friends": ((-2, 3.15, 0.1), (-2, 2.55, -4), 2.6),    # dentro l'atrio
     "groups": ((0, 19.6, 6.5), (0, 17.6, -5), 7),
-    "shop": ((5.1, 2.5, 7.4), (5.1, 2.1, -2), 5),
+    "shop": ((5.1, 2.45, 2.3), (5.1, 1.75, -3.8), 3.6),    # dentro la bottega
     "fishing": ((16.1, 3.4, 13), (16.4, 0.6, 0), 8),
-    "profile": ((-11.15, 7.2, 6.6), (-11.15, 6.8, -3), 4.4),
+    "profile": ((-11.15, 7.0, 4.6), (-11.15, 6.5, -3), 4.4),
     "porta": ((-2, 3.2, 8.5), (-2, 3, 0), 4),
 }
 # dove sta la punta del cartello di ogni posto, nella home
@@ -922,7 +928,6 @@ def palazzo():
         "luci": {"sfondo": "#C4E3F4", "cielo": "#EFF6FF", "terra": "#CDBFA6", "forza_cielo": 2.3, "colore": "#FFF0D8",
                  "forza": 2.6},
         "gruppi": GRUPPI, "interi": [PORTONE, PAPERA, AUTOMOBILE], "senza_ombra": (PRIMO_VETRO, PRIMO_VETRO + 17), "togli": [],
-        "triangoli": 105_000,    # oltre si tolgono i meno importanti: è la prima pagina, deve arrivare presto
     }
 
 

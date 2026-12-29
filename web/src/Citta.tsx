@@ -8,16 +8,11 @@ import type { Amico } from './api.ts'
 import { Ambiente } from './Ambiente.tsx'
 import { AmiciAllaFinestra } from './AmiciAllaFinestra.tsx'
 import { Folla } from './Folla.tsx'
-import { luceDelle, GIORNATE, oraDiCasa, TAPPE_DI_CASA } from './ore.ts'
+import { lampadeAdesso, oraDiCasa, TAPPE_DI_CASA } from './ore.ts'
 
 const OGNI_TANTO = 5000 // millisecondi: nelle altre pagine si ridisegna solo per far passare l'ora
 const FILE = 3
 const COLONNE = 6
-
-/** Quanto sono accese le lampade adesso: 0 di giorno, 1 di notte. */
-function lampadeAdesso(): number {
-  return luceDelle(oraDiCasa(), GIORNATE.casa, TAPPE_DI_CASA).lampade
-}
 
 // ---------- Le finestre del palazzo ----------
 
@@ -28,7 +23,7 @@ function siAccende(fila: number, colonna: number): boolean {
 
 function useFinestre(scena: Object3D) {
   const [spento, acceso] = useMemo(() => {
-    const vetro = { color: '#4A5A7E', transparent: true, opacity: 0.72, roughness: 0.3 }
+    const vetro = { name: 'vetro', color: '#4A5A7E', transparent: true, opacity: 0.72, roughness: 0.3 }
     return [
       new MeshStandardMaterial(vetro),
       new MeshStandardMaterial({ ...vetro, emissive: '#FFC061', emissiveIntensity: 0 }),
@@ -39,8 +34,9 @@ function useFinestre(scena: Object3D) {
     for (let fila = 0; fila < FILE; fila++) {
       for (let colonna = 0; colonna < COLONNE; colonna++) {
         scena.getObjectByName(`vetro_${fila}_${colonna}`)!.traverse((nodo) => {
-          if ('material' in nodo) {
-            const maglia = nodo as Mesh
+          const maglia = nodo as Mesh
+          // nel nodo ci sono anche i legni della finestra, che restano come sono
+          if (maglia.isMesh && (maglia.material as MeshStandardMaterial).name === 'vetro') {
             maglia.material = siAccende(fila, colonna) ? acceso : spento
           }
         })
@@ -141,6 +137,18 @@ function Automobile({ scena, passa }: { scena: Object3D; passa: boolean }) {
   return null
 }
 
+const SPALANCATA = 1.75 // radianti, verso l'interno
+
+/** Si apre a chi va in Friends, perché la telecamera entra di lì, e si richiude quando esce. */
+function Portone({ scena, aperto }: { scena: Object3D; aperto: boolean }) {
+  useFrame((_, passati) => {
+    const portone = scena.getObjectByName('porta_ingresso')!
+    const secondi = Math.min(passati, 0.1)
+    portone.rotation.y = MathUtils.damp(portone.rotation.y, aperto ? SPALANCATA : 0, 5, secondi)
+  })
+  return null
+}
+
 // ---------- Tutto insieme ----------
 
 interface ProprietaCitta {
@@ -187,6 +195,7 @@ export function Citta({ scena, vista, amici }: ProprietaCitta) {
       </group>
       <Papere scena={scena} />
       <Mongolfiera scena={scena} />
+      <Portone scena={scena} aperto={vista === 'friends'} />
       <Automobile scena={scena} passa={inCasa} />
       <Luna />
     </>

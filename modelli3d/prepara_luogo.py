@@ -561,7 +561,7 @@ def finisci(nome, misure, cartella, aggiungi_nodi=aggiungi_punti, quanto_fitto=t
         if luce.type == "LIGHT":
             bpy.data.objects.remove(luce)
     separa_gruppi(pezzi, misure.get("gruppi", []))
-    quota = min(1.0, misure.get("triangoli", MASSIMO_TRIANGOLI * 0.95) / conta_triangoli())
+    quota = min(1.0, MASSIMO_TRIANGOLI * 0.95 / conta_triangoli())
     aggiungi_nodi(misure)
     finito = os.path.join(cartella, nome + ".glb")
     with tempfile.TemporaryDirectory(dir=cartella) as lavoro:

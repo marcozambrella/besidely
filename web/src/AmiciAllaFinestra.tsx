@@ -1,11 +1,12 @@
 // Gli amici di chi guarda, affacciati alle finestre del palazzo: chi studia scrive, chi è collegato si guarda intorno, gli
 // altri dormono. Senza amici non c'è niente, e le finestre sono quelle di sempre.
 // Chi ha scelto di nascondersi arriva dal server come non collegato: qui dorme, come tutti quelli che non ci sono.
-import { useEffect, useMemo } from 'react'
-import { useThree } from '@react-three/fiber'
-import type { Object3D } from 'three'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import type { Object3D, PointLight } from 'three'
 import type { Amico, Presenza } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
+import { lampadeAdesso } from './ore.ts'
 
 // i vetri dove stanno, i primi sono i più in vista: lontano dalla scala antincendio e dalle insegne delle pagine
 const FINESTRE = ['vetro_1_2', 'vetro_1_4', 'vetro_0_1', 'vetro_2_3', 'vetro_0_3', 'vetro_2_1']
@@ -17,6 +18,7 @@ const PRIMA: Presenza['stato'][] = ['studying', 'online', 'offline']
 const MEZZO_VETRO = 1 // metri dal centro del vetro al davanzale
 const DIETRO = 0.5 // quanto stanno dietro al vetro: il vano è profondo 0,9
 const SEDUTA = 0.42
+const GRANDE = 1.2 // un po' più grandi del vero, per riconoscerli dalla strada
 
 /** I primi da mostrare: prima chi studia, poi chi è collegato, poi gli altri. */
 function scegli(amici: Amico[], quanti: number): Amico[] {
@@ -41,10 +43,17 @@ function Affacciato({ amico, vetro }: { amico: Amico; vetro: Object3D }) {
     }
   }, [vetro])
 
+  // di sera hanno la luce accesa
+  const lampada = useRef<PointLight>(null)
+  useFrame(() => {
+    lampada.current!.intensity = 5 * lampadeAdesso()
+  })
+
   const { x, y, z } = vetro.position
   const seduto = stato !== 'online'
   return (
-    <group position={[x, y - MEZZO_VETRO, z - DIETRO]}>
+    <group position={[x, y - MEZZO_VETRO, z - DIETRO]} scale={GRANDE}>
+      <pointLight ref={lampada} position={[0, 1.3, 0.75]} distance={2.6} color="#FFC987" />
       {seduto && (
         <mesh position={[0, SEDUTA / 2, -0.12]}>
           <boxGeometry args={[0.6, SEDUTA, 0.4]} />

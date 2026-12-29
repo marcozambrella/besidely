@@ -176,3 +176,8 @@ export function luceDelle(ora: number, giornata: Giornata, tappe: Tappa[] = TAPP
     lampade: MathUtils.lerp(prima.lampade, dopo.lampade, quota),
   }
 }
+
+/** Nella home, quanto sono accese le lampade adesso: 0 di giorno, 1 di notte. */
+export function lampadeAdesso(): number {
+  return luceDelle(oraDiCasa(), GIORNATE.casa, TAPPE_DI_CASA).lampade
+}
