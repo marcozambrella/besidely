@@ -1,6 +1,6 @@
 // La pagina di Sid: il percorso dei premi, un giorno di streak dopo l'altro, e le cose della persona che stanno bene
 // anche a lui. Tutto si prova subito, a colori, anche quello che deve ancora arrivare.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente, leggiNegozio, leggiProgressi } from './api.ts'
 import type { Oggetto, Progressi } from './api.ts'
@@ -8,7 +8,17 @@ import type { Gesto } from './animazioni.ts'
 import { useUtente } from './contesto.ts'
 import { Icona, Riparo, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { DELLA_BOTTEGA, IN_COMUNE, inPezzi, metteSid, PREMI, segnaVisti, sidDi, sidIndossa } from './sid.ts'
+import {
+  DELLA_BOTTEGA,
+  IN_COMUNE,
+  IN_VETRINA,
+  inPezzi,
+  metteSid,
+  PREMI,
+  segnaVisti,
+  sidDi,
+  sidIndossa,
+} from './sid.ts'
 import type { Premio } from './sid.ts'
 import { messaggioDi } from './testi.ts'
 import './Profilo.css'
@@ -20,7 +30,6 @@ const SoloSid = lazy(async () => {
 })
 
 const FESTA = 2200 // millisecondi
-const IN_VETRINA = 4 // il livello di Sid nelle figurine: sveglio e contento, anche se oggi il suo dorme
 
 export default function VestiSid() {
   const { utente, cambia } = useUtente()
@@ -30,6 +39,7 @@ export default function VestiSid() {
   const [gesto, setGesto] = useState<Gesto | null>(null)
   const [invio, setInvio] = useState(false)
   const [errore, setErrore] = useState('')
+  const figurine = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     async function carica() {
@@ -47,7 +57,13 @@ export default function VestiSid() {
     carica()
   }, [])
 
+  /** I tasti spariscono appena si è scelto: chi usa la tastiera riparte dalla figurina che stava guardando. */
+  function tornaAllaFigurina() {
+    figurine.current!.querySelector<HTMLInputElement>('input:checked')!.focus()
+  }
+
   async function metti(oggetto: Oggetto, addosso: boolean) {
+    tornaAllaFigurina()
     setInvio(true)
     setErrore('')
     try {
@@ -61,6 +77,11 @@ export default function VestiSid() {
       setErrore(messaggioDi(guasto))
     }
     setInvio(false)
+  }
+
+  function basta() {
+    tornaAllaFigurina()
+    setScelto(null)
   }
 
   const suoi: Oggetto[] = []
@@ -98,9 +119,9 @@ export default function VestiSid() {
               streak={progressi.streak}
               invio={invio}
               metti={metti}
-              basta={() => setScelto(null)}
+              basta={basta}
             />
-            <div role="radiogroup" aria-label="Things to try on Sid">
+            <div role="radiogroup" aria-label="Things to try on Sid" ref={figurine}>
               <h2>Streak path</h2>
               <p>
                 {progressi.streak === 0
@@ -169,8 +190,8 @@ function Scelta(props: {
   const { oggetto, mio, addosso, invio } = props
   if (oggetto === null) {
     return (
-      <div className="scelta-sid" role="status">
-        Pick anything to see it on Sid.
+      <div className="scelta-sid">
+        <div role="status">Pick anything to see it on Sid.</div>
       </div>
     )
   }

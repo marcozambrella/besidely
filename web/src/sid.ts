@@ -9,6 +9,8 @@ export interface Premio extends Oggetto {
   giorni: number
 }
 
+export const IN_VETRINA = 4 // il livello di Sid che prova le cose: sveglio e contento, anche se oggi il suo dorme
+
 /** Le cose che porta solo Sid: sulla persona non si vedono. */
 export function soloDiSid(posto: Oggetto['posto']): posto is PostoDiSid {
   return ['stile', 'fiamma', 'effetto', 'completo', 'pantaloncini', 'scarpe'].includes(posto)

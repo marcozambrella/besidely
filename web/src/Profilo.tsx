@@ -347,7 +347,10 @@ function Aspetto(props: {
       guarda((aperta?.dataset.scena ?? null) as InProva)
     }
     form.addEventListener('toggle', cercaAperta, true) // l'evento non sale: si ascolta mentre scende
-    return () => form.removeEventListener('toggle', cercaAperta, true)
+    return () => {
+      form.removeEventListener('toggle', cercaAperta, true)
+      guarda(null) // cambiando scheda la telecamera torna indietro
+    }
   }, [guarda])
 
   useEffect(() => {

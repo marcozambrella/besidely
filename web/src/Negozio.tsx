@@ -10,7 +10,7 @@ import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './P
 import { Ritratto } from './Ritratto.tsx'
 import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
-import { metteSid, soloDiSid } from './sid.ts'
+import { IN_VETRINA, metteSid, soloDiSid } from './sid.ts'
 import { messaggioDi, paroleDi, RARITA } from './testi.ts'
 import './Negozio.css'
 
@@ -18,8 +18,6 @@ const Camerino = lazy(async () => {
   const scene = await import('./Scene3D.tsx')
   return { default: scene.Camerino }
 })
-
-const IN_VETRINA = 4 // il livello di Sid che prova le cose: sveglio e contento, anche se oggi il suo dorme
 
 export default function Negozio() {
   const { utente, cambia } = useUtente()

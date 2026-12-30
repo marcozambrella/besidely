@@ -6,6 +6,15 @@ import { effetto } from './chiamate.ts'
 export const VIAGGIO = 1200 // millisecondi
 const COMPARE = 800 // quando la pagina comincia a vedersi
 
+const TASTI_DELLA_PAGINA = ['Tab', 'Enter', ' ']
+
+/** Il fuoco sta già sul titolo, ma la pagina non si vede ancora: con la tastiera si premerebbe qualcosa a caso. */
+function fermaTasti(evento: KeyboardEvent) {
+  if (TASTI_DELLA_PAGINA.includes(evento.key)) {
+    evento.preventDefault()
+  }
+}
+
 /** Segue la telecamera a ogni cambio di vista. Il viaggio dura sempre uguale e non si salta; con "Less motion" non c'è. */
 export function useViaggio(vista: string | null) {
   const prima = useRef(vista)
@@ -20,7 +29,11 @@ export function useViaggio(vista: string | null) {
     }
     radice.dataset.viaggio = 'si'
     effetto('viaggio')
-    const arriva = () => delete radice.dataset.viaggio
+    window.addEventListener('keydown', fermaTasti, true)
+    function arriva() {
+      delete radice.dataset.viaggio
+      window.removeEventListener('keydown', fermaTasti, true)
+    }
     const compare = setTimeout(arriva, COMPARE)
     return () => {
       clearTimeout(compare)

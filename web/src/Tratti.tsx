@@ -149,7 +149,8 @@ function Cursori({ di, avatar, metti }: ProprietaTratti & { di: string }) {
           cambia={(valore) => metti({ [voce.misura]: valore })}
         />
       ))}
-      <button type="button" className="link" disabled={!mossi} onClick={() => metti(dritti)}>
+      {/* spento con `disabled` perderebbe il fuoco proprio mentre lo si preme */}
+      <button type="button" className="link" aria-disabled={!mossi} onClick={() => metti(dritti)}>
         Reset {di.toLowerCase()}
       </button>
     </div>
