@@ -6,6 +6,17 @@
   z-index: -1;
   background: linear-gradient(#5a4b8c, #c07a86 62%, #f0b27a); /* il cielo: il modello non ce l'ha */
 }
+/* Nell'appartamento del profilo le pareti sono vicinissime e si vedono sgranate: appena la telecamera è arrivata vanno
+   fuori fuoco, e davanti resta nitido chi si sta vestendo. Il bordo sfocato finisce fuori dallo schermo */
+.palazzo {
+  transition:
+    filter 0.4s,
+    transform 0.4s;
+}
+:root:not([data-viaggio]) .palazzo[data-vista='profile'] {
+  filter: blur(0.6rem);
+  transform: scale(1.04);
+}
 .palazzo > img,
 .palazzo > .vivo {
   position: absolute;

@@ -58,6 +58,7 @@
 .numeri div {
   display: flex;
   flex-direction: column-reverse;
+  justify-content: flex-end; /* in cima, anche con il collegamento sotto */
 }
 .numeri dt {
   font-size: 1.05rem;
@@ -202,7 +203,7 @@
 /* le scelte sono più lunghe dello schermo: scorrono nel cartellino, e il personaggio che cambia resta davanti */
 @media (min-width: 56.01rem) {
   .profilo .modulo:has(details) {
-    max-height: calc(100dvh - 9rem);
+    max-height: calc(100dvh - 9.6rem);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #a8987a transparent;

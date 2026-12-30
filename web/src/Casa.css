@@ -73,6 +73,12 @@
     top: calc(50dvh + 0.32 * var(--metro));
     display: block;
     transform: translate(-50%, -100%);
+    animation: arriva-sid 0.25s 1.1s backwards; /* quando la telecamera è ferma */
+  }
+  @keyframes arriva-sid {
+    from {
+      opacity: 0;
+    }
   }
   .sid-di-casa > button {
     display: block;

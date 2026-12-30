@@ -24,7 +24,7 @@
 @media (min-width: 56.01rem) {
   /* scorre solo il cartellino, e Sid resta lì a farsi guardare */
   .vesti-sid .modulo {
-    max-height: calc(100dvh - 9rem);
+    max-height: calc(100dvh - 9.6rem);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #a8987a transparent;

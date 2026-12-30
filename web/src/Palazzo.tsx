@@ -72,7 +72,7 @@ export function Palazzo() {
     return null
   }
   return (
-    <div className="palazzo" aria-hidden="true">
+    <div className="palazzo" data-vista={vista} aria-hidden="true">
       <Immagine vista={vista} />
       {tranquillo && !calma && !lento && (
         <Riparo>
