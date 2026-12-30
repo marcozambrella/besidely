@@ -1,4 +1,4 @@
-// Quello che si muove da solo nelle stanze al chiuso: il gatto che respira, il disco che gira, il fuoco, i pesci, le luci.
+// Quello che si muove da solo nelle stanze al chiuso: il gatto che dorme, il disco che gira, il fuoco, i pesci, le luci.
 // Sono pezzi del luogo con un nome loro (vedi "gruppi" in modelli3d/crea_luoghi.py).
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -14,8 +14,15 @@ const UN_GIRO = Math.PI * 2
 /** "posto" è dove sta il pezzo da fermo, "tempo" sono i secondi. */
 type Moto = (pezzo: Object3D, posto: Vector3, tempo: number) => void
 
-function respira(pezzo: Object3D, _: Vector3, tempo: number) {
-  pezzo.scale.y = 1 + 0.04 * Math.sin(tempo * 1.6)
+/** Il gatto dorme. Ogni tanto si stira: si allunga e si appiattisce, poi torna acciambellato. */
+function dorme(pezzo: Object3D, _: Vector3, tempo: number) {
+  const passati = (tempo + 30) % 45
+  let stirato = 0
+  if (passati < 5) {
+    stirato = Math.sin((passati / 5) * Math.PI) ** 2
+  }
+  pezzo.scale.x = 1 + 0.2 * stirato
+  pezzo.scale.y = 1 + 0.04 * Math.sin(tempo * 1.6) - 0.16 * stirato
 }
 
 function giraIlDisco(pezzo: Object3D, _: Vector3, tempo: number) {
@@ -64,7 +71,7 @@ function segnaIMinuti(pezzo: Object3D) {
 }
 
 const MOTI: Record<string, Moto> = {
-  gatto: respira,
+  gatto: dorme,
   disco: giraIlDisco,
   fuoco: brucia,
   pendolo: dondola,

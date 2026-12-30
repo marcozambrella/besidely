@@ -1,5 +1,5 @@
-// La musica per studiare: ognuno sceglie la sua e la sente solo lui, il server non lo sa.
-// I brani si scaricano quando si scelgono.
+// La musica per studiare e i suoni del posto: ognuno sceglie i suoi e li sente solo lui, il server non lo sa.
+// La musica parte spenta e i brani si scaricano quando si scelgono. I suoni del posto partono da soli, piano.
 import { useEffect, useRef, useState } from 'react'
 
 export type Brano = 'niente' | 'winter_blues' | 'first_snow'
@@ -115,4 +115,142 @@ export function useMusica(qualcunoParla: () => boolean) {
   }
 
   return { brano, volume, setVolume, scegli }
+}
+
+// ---------- I suoni del posto ----------
+
+const POSTO_SCELTA = 'besidely_suoni' // nel browser: 'accesi' o 'spenti'. Finché non c'è, non si è ancora chiesto
+const PIANO = 0.25 // quanto forti: stanno sotto alla musica
+const IN_CHIAMATA = 0.4 // quanto ne resta durante una chiamata, anche se nessuno parla
+const PRIMA_DI_CHIEDERE = 60000 // millisecondi di ascolto
+const PER_RISPONDERE = 20000 // poi la domanda se ne va da sola e i suoni restano
+// Ogni file è un giro di 40 secondi, con un pezzetto in più in testa e in coda: qualunque cosa ci metta l'mp3 davanti,
+// tornando indietro di un giro esatto non si sente lo stacco.
+const INIZIO_GIRO = 0.2
+const FINE_GIRO = 40.2
+
+function leggiScelta(): string | null {
+  try {
+    return localStorage.getItem(POSTO_SCELTA)
+  } catch {
+    return null
+  }
+}
+
+function ricorda(accesi: boolean) {
+  try {
+    localStorage.setItem(POSTO_SCELTA, accesi ? 'accesi' : 'spenti')
+  } catch {
+    // vietato dal browser: si richiederà la prossima volta
+  }
+}
+
+class SuonoDelPosto {
+  private contesto = new AudioContext()
+  private volume = this.contesto.createGain()
+
+  constructor() {
+    this.volume.gain.value = 0
+    this.volume.connect(this.contesto.destination)
+    document.addEventListener('pointerdown', this.sveglia)
+    document.addEventListener('keydown', this.sveglia)
+  }
+
+  /** Aprendo la stanza da un link il browser tace finché non si tocca qualcosa. */
+  private sveglia = () => {
+    this.contesto.resume()
+  }
+
+  async suona(luogo: string) {
+    const risposta = await fetch('/suoni/' + luogo + '.mp3')
+    const suono = await this.contesto.decodeAudioData(await risposta.arrayBuffer())
+    const sorgente = this.contesto.createBufferSource()
+    sorgente.buffer = suono
+    sorgente.loop = true
+    sorgente.loopStart = INIZIO_GIRO
+    sorgente.loopEnd = FINE_GIRO
+    sorgente.connect(this.volume)
+    sorgente.start(0, INIZIO_GIRO)
+  }
+
+  siSente(): boolean {
+    return this.contesto.state === 'running'
+  }
+
+  regola(volume: number) {
+    this.volume.gain.setTargetAtTime(volume, this.contesto.currentTime, 0.4)
+  }
+
+  chiudi() {
+    document.removeEventListener('pointerdown', this.sveglia)
+    document.removeEventListener('keydown', this.sveglia)
+    this.contesto.close()
+  }
+}
+
+/** La piazza, gli uccelli, il camino: girano finché si sta nella stanza. "chiede" è vero quando è ora di domandare. */
+export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inChiamata: boolean) {
+  const [accesi, setAccesi] = useState(() => leggiScelta() !== 'spenti')
+  const [chiede, setChiede] = useState(false)
+  const adesso = useRef({ qualcunoParla, inChiamata })
+
+  useEffect(() => {
+    adesso.current = { qualcunoParla, inChiamata }
+  })
+
+  useEffect(() => {
+    if (luogo === null || !accesi) {
+      return
+    }
+    const suono = new SuonoDelPosto()
+    suono.suona(luogo).catch(() => undefined) // sono un di più: se il file non arriva si studia in silenzio
+    let ultimaVoce = -CODA_VOCE
+    let ascoltati = 0
+    const battito = setInterval(() => {
+      let quanto = PIANO
+      if (adesso.current.inChiamata) {
+        quanto = quanto * IN_CHIAMATA
+      }
+      if (adesso.current.qualcunoParla()) {
+        ultimaVoce = performance.now()
+      }
+      if (performance.now() - ultimaVoce < CODA_VOCE) {
+        quanto = quanto * SOTTO_LE_VOCI
+      }
+      // "Soft sounds" spento nelle impostazioni. Con la scheda nascosta invece restano, come la musica: chi studia ha
+      // spesso il libro in un'altra scheda
+      const zitto = document.documentElement.dataset.suoni === 'no'
+      if (zitto) {
+        quanto = 0
+      }
+      suono.regola(quanto)
+      if (suono.siSente() && !zitto) {
+        ascoltati += PAUSA_ASCOLTO
+      }
+      if (ascoltati === PRIMA_DI_CHIEDERE && leggiScelta() === null) {
+        setChiede(true)
+        ricorda(true) // si chiede una volta sola, anche a chi non risponde
+      }
+    }, PAUSA_ASCOLTO)
+    return () => {
+      clearInterval(battito)
+      suono.chiudi()
+    }
+  }, [luogo, accesi])
+
+  useEffect(() => {
+    if (!chiede) {
+      return
+    }
+    const sveglia = setTimeout(() => setChiede(false), PER_RISPONDERE)
+    return () => clearTimeout(sveglia)
+  }, [chiede])
+
+  function scegli(nuovo: boolean) {
+    setAccesi(nuovo)
+    setChiede(false)
+    ricorda(nuovo)
+  }
+
+  return { accesi, chiede, scegli }
 }

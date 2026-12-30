@@ -27,13 +27,15 @@ import { Arredi } from './Arredi.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import type { Gesto } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
+import { Compagnia } from './Compagnia.tsx'
 import { Folla } from './Folla.tsx'
 import { FOLLE } from './folle.ts'
 import type { SidDi } from './foto.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
+import { Neve } from './Neve.tsx'
 import { oraDelGioco } from './ore.ts'
-import { davantiA, occupato, trovaStrada } from './percorsi.ts'
+import { davantiA, dentro, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
@@ -58,6 +60,7 @@ const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
 
 const VELOCITA = 0.9 // metri al secondo
+const PIEDE = 0.1 // metri: quanto prima del bordo della pedana si alza il piede
 const DISTANZA = 0.75 // metri: chi cammina si ferma se davanti ha un altro che cammina
 const LARGO_SEDUTA = 0.7 // metri: un pouf, da girarci attorno
 const ALTEZZA_FACCIA = 1 // metri dai piedi
@@ -312,15 +315,37 @@ function giroDi(nodo: Object3D): number {
 /** I mobili e le sedute: non si muovono, e sono uguali per tutti. */
 function ostacoliDi(scena: Object3D): Ostacolo[] {
   const trovati: Ostacolo[] = []
+  const chiSpiega = trova(scena, 'posto_lavagna').position
   scena.traverse((nodo) => {
     const { x, z } = nodo.position
     if (nodo.name.startsWith('ingombro_')) {
-      trovati.push({ x, z, giro: giroDi(nodo), largo: nodo.userData.largo, fondo: nodo.userData.fondo })
+      const ingombro = {
+        x,
+        z,
+        giro: giroDi(nodo),
+        largo: nodo.userData.largo,
+        fondo: nodo.userData.fondo,
+        alto: 0,
+      }
+      if (occupato(chiSpiega, [ingombro])) {
+        ingombro.alto = chiSpiega.y
+      }
+      trovati.push(ingombro)
     } else if (/^posto_\d$/.test(nodo.name) && nodo.userData.in_piedi !== true) {
       trovati.push({ x, z, giro: giroDi(nodo), largo: LARGO_SEDUTA, fondo: LARGO_SEDUTA })
     }
   })
   return trovati
+}
+
+/** Quanto è alto il pavimento sotto i piedi di chi cammina. */
+function altezzaSotto(punto: Punto, ostacoli: Ostacolo[]): number {
+  for (const ostacolo of ostacoli) {
+    if (ostacolo.alto !== undefined && ostacolo.alto > 0 && dentro(punto, ostacolo, PIEDE)) {
+      return ostacolo.alto
+    }
+  }
+  return 0
 }
 
 function metaDi(scena: Object3D, nome: string, ostacoli: Ostacolo[]): Meta {
@@ -397,6 +422,7 @@ function avanza(
   secondi: number,
 ) {
   cammino.alzata = MathUtils.damp(cammino.alzata, cammino.seduto ? 1 : 0, 5, secondi)
+  cammino.dove.y = MathUtils.damp(cammino.dove.y, altezzaSotto(cammino.dove, ostacoli), 20, secondi)
   if (cammino.aspetta > 0) {
     cammino.aspetta -= secondi
     return
@@ -441,8 +467,6 @@ function avanza(
   cammino.partito = true
   cammino.dove.x += (dx / lontano) * passo
   cammino.dove.z += (dz / lontano) * passo
-  const vicino = Math.hypot(meta.piedi.x - cammino.dove.x, meta.piedi.z - cammino.dove.z) < 0.5
-  cammino.dove.y = MathUtils.damp(cammino.dove.y, vicino ? meta.piedi.y : 0, 8, secondi) // la pedana
 }
 
 function spostaBase(cammino: Cammino, posto: Meta) {
@@ -672,7 +696,8 @@ interface Sopra {
 function rialzoCartello(persona: ProprietaAvatar, posto: number): number {
   const bassa = Math.max(0, 1 - staturaDi(persona.avatar))
   const ciuffi = 0.07 + 0.6 * bassa // niente ciuffi davanti alla scritta: chi è basso guarda in su, e gli salgono
-  return posto === 2 || posto === 3 ? 0.4 : ciuffi
+  // 0.6: tutto sopra al cartello di chi sta sulla panca lì accanto
+  return posto === 2 || posto === 3 ? 0.6 : ciuffi
 }
 
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
@@ -966,6 +991,8 @@ export function Luogo3D(props: Proprieta) {
     <>
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
+      <Compagnia quale={quale} />
+      <Neve quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       <Ambiente
         scena={scena}

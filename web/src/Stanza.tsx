@@ -44,7 +44,7 @@ import type {
   StatoStanza,
 } from './api.ts'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
-import { finezza, RIMESSA, RIPOSATO, SENZA_SCENA } from './fatica.ts'
+import { finezza, RIMESSA, RIPOSATO, SENZA_SCENA, useGradino } from './fatica.ts'
 import type { Fatica } from './fatica.ts'
 import Lavagna from './Lavagna.tsx'
 import { Respiro } from './Respiro.tsx'
@@ -58,7 +58,7 @@ import { suona } from './chiamate.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
-import { NOMI_BRANI, useMusica } from './musica.ts'
+import { NOMI_BRANI, useMusica, useSuoni } from './musica.ts'
 import type { Brano } from './musica.ts'
 import { nomiOggetti } from './oggetti.ts'
 import {
@@ -77,6 +77,7 @@ import './Stanza.css'
 
 type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
+type Suoni = ReturnType<typeof useSuoni>
 
 const POSTI = 6
 const DURATA_AVVISO = 7000 // millisecondi
@@ -423,6 +424,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
   const musica = useMusica(qualcunoParla)
+  const suoni = useSuoni(stato?.luogo ?? null, qualcunoParla, chiamata?.stato === 'accesa')
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
@@ -623,7 +625,13 @@ export default function Stanza(proprieta: ProprietaStanza) {
         </button>
       </header>
 
-      <Avvisi {...comune} sessione={sessione} problema={problema} suChiudi={() => setProblema('')} />
+      <Avvisi
+        {...comune}
+        sessione={sessione}
+        suoni={suoni}
+        problema={problema}
+        suChiudi={() => setProblema('')}
+      />
 
       <main>
         <section className="stanza-palco" aria-label="View">
@@ -668,7 +676,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
           <div className="cartellino stanza-cassetto">
             {cassetto === 'reagisci' && <Reazioni stanza={stanza} />}
             {cassetto === 'mostra' && <Mostra {...comune} prova={prova} suFatto={() => setCassetto(null)} />}
-            {cassetto === 'musica' && <SceltaMusica musica={musica} prova={prova} />}
+            {cassetto === 'musica' && <SceltaMusica musica={musica} suoni={suoni} prova={prova} />}
           </div>
         )}
       </footer>
@@ -771,12 +779,14 @@ function Notizia({ testo }: { testo: string }) {
 
 interface ProprietaAvvisi extends Comune {
   sessione: Sessione
+  suoni: Suoni
   problema: string
   suChiudi: () => void
 }
 
 /** Quello che va saputo subito: richieste da decidere, a chi tocca parlare, rete caduta, errori. */
-function Avvisi({ stanza, stato, io, ioPersona, sessione, problema, suChiudi }: ProprietaAvvisi) {
+function Avvisi(proprieta: ProprietaAvvisi) {
+  const { stanza, stato, io, ioPersona, sessione, suoni, problema, suChiudi } = proprieta
   const { avviso, schermoDi, chiamata } = stanza
   const giornataValida = useGiornataValida(sessione)
   const oggettoNuovo = useOggettoNuovo(stato)
@@ -823,6 +833,14 @@ function Avvisi({ stanza, stato, io, ioPersona, sessione, problema, suChiudi }: 
         {giornataValida && <Notizia testo="Today counts." />}
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
+        )}
+        {suoni.chiede && (
+          <div className="stanza-avviso">
+            <p>Room sounds are on.</p>
+            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
+              Turn off
+            </button>
+          </div>
         )}
       </div>
       {stato.turno === io && (
@@ -969,7 +987,8 @@ function Arrivato({ suArrivato }: { suArrivato: () => void }) {
 /** La tela su cui si disegna il luogo. Dalla luce della home a quella del luogo si passa piano, in dissolvenza. */
 function Tela({ luogo, libero, ferma, suFerma, fatica, suFatica, children }: ProprietaTela) {
   const [pronta, setPronta] = useState(false)
-  const { gradino, conta } = fatica
+  const { conta } = fatica
+  const gradino = useGradino(fatica.gradino)
   const suArrivato = useCallback(() => setPronta(true), [])
 
   /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
@@ -1850,7 +1869,7 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
 }
 
 /** Ognuno ha la sua: gli altri non la sentono e non sanno cosa hai scelto. */
-function SceltaMusica({ musica, prova }: { musica: Musica; prova: Prova }) {
+function SceltaMusica({ musica, suoni, prova }: { musica: Musica; suoni: Suoni; prova: Prova }) {
   return (
     <div className="stanza-musica" role="group" aria-label="Music, only for you">
       <p>Only you can hear it. It gets quieter when someone talks.</p>
@@ -1878,6 +1897,16 @@ function SceltaMusica({ musica, prova }: { musica: Musica; prova: Prova }) {
           onChange={(evento) => musica.setVolume(evento.target.valueAsNumber)}
         />
       </label>
+      <div className="fila">
+        <button
+          type="button"
+          className="bottone chiaro"
+          aria-pressed={suoni.accesi}
+          onClick={() => suoni.scegli(!suoni.accesi)}
+        >
+          Room sounds
+        </button>
+      </div>
     </div>
   )
 }
