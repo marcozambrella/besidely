@@ -145,6 +145,9 @@ function ricorda(accesi: boolean) {
   }
 }
 
+// Col dito vale quando si alza, non quando si appoggia: con il solo pointerdown su iPhone i suoni non partirebbero mai
+const TOCCHI = ['pointerdown', 'pointerup', 'click', 'keydown']
+
 class SuonoDelPosto {
   private contesto = new AudioContext()
   private volume = this.contesto.createGain()
@@ -152,8 +155,9 @@ class SuonoDelPosto {
   constructor() {
     this.volume.gain.value = 0
     this.volume.connect(this.contesto.destination)
-    document.addEventListener('pointerdown', this.sveglia)
-    document.addEventListener('keydown', this.sveglia)
+    for (const tocco of TOCCHI) {
+      document.addEventListener(tocco, this.sveglia)
+    }
   }
 
   /** Aprendo la stanza da un link il browser tace finché non si tocca qualcosa. */
@@ -182,8 +186,9 @@ class SuonoDelPosto {
   }
 
   chiudi() {
-    document.removeEventListener('pointerdown', this.sveglia)
-    document.removeEventListener('keydown', this.sveglia)
+    for (const tocco of TOCCHI) {
+      document.removeEventListener(tocco, this.sveglia)
+    }
     this.contesto.close()
   }
 }
