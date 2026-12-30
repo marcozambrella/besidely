@@ -20,6 +20,7 @@ import type { Size } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { Box3, MathUtils, Vector3 } from 'three'
 import type { Camera, DirectionalLight, Group, Mesh, Object3D, PerspectiveCamera, Texture } from 'three'
+import { staturaDi } from './aspetto.ts'
 import { Avatar3D, Riquadro } from './Avatar3D.tsx'
 import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { Ambiente } from './Ambiente.tsx'
@@ -702,19 +703,21 @@ interface Sopra {
 }
 
 /** Metri. Chi sta sui due posti di mezzo tiene il cartello più su: davanti può avere una persona alta, col suo. */
-function rialzoCartello(posto: number): number {
-  return posto === 2 || posto === 3 ? 0.4 : 0.07 // 0.07: niente ciuffi davanti alla scritta
+function rialzoCartello(persona: ProprietaAvatar, posto: number): number {
+  const bassa = Math.max(0, 1 - staturaDi(persona.avatar))
+  const ciuffi = 0.07 + 0.6 * bassa // niente ciuffi davanti alla scritta: chi è basso guarda in su, e gli salgono
+  return posto === 2 || posto === 3 ? 0.4 : ciuffi
 }
 
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
 function altezzaScritta(persona: ProprietaAvatar, posto: number): number {
+  let alta = 1.72
   if (persona.mano) {
-    return 1.85 // e il cartello, se c'è, è abbassato
+    alta = 1.85 // e il cartello, se c'è, è abbassato
+  } else if (persona.inMano?.cosa === 'cartello') {
+    alta = 2.45 + rialzoCartello(persona, posto)
   }
-  if (persona.inMano?.cosa === 'cartello') {
-    return 2.45 + rialzoCartello(posto)
-  }
-  return 1.72
+  return alta * Math.max(0.9, staturaDi(persona.avatar)) // da seduti i bassi lo sono meno: la sedia è la stessa
 }
 
 /**
@@ -916,7 +919,7 @@ export function Luogo3D(props: Proprieta) {
     seduti.push(
       <Persona
         key={persona.chi}
-        persona={{ ...persona, guarda, rialzo: rialzoCartello(posto) }}
+        persona={{ ...persona, guarda, rialzo: rialzoCartello(persona, posto) }}
         meta={meta}
         posto={seduta}
         da={arriva ? metaDi(scena, 'ingresso', ostacoli) : null}
