@@ -74,14 +74,14 @@
     display: block;
     transform: translate(-50%, -100%);
   }
-  .sid-di-casa button {
+  .sid-di-casa > button {
     display: block;
     border: 0;
     border-radius: 1rem;
     background: none;
     cursor: pointer;
   }
-  .sid-di-casa button:hover {
+  .sid-di-casa > button:hover {
     transform: scale(1.05);
   }
   .sid-di-casa .ritratto-vivo::before {
@@ -93,15 +93,22 @@
     border-radius: 50%;
     background: rgb(0 0 0 / 0.28);
   }
+  .fumetto:empty {
+    display: none;
+  }
+  .fumetto .fila {
+    margin-top: 0.5rem;
+  }
+  /* accanto a lui, dove non copre i cartelli */
   .fumetto {
     position: absolute;
-    left: 62%;
-    bottom: 78%;
+    right: 82%;
+    bottom: 12%;
     width: max-content;
-    max-width: 13rem;
-    margin: 0;
-    padding: 0.6rem 0.9rem 0.7rem;
-    border-radius: 1rem 1rem 1rem 0.2rem;
+    max-width: min(19rem, calc(50vw - 0.16 * var(--metro)));
+    padding: 0.7rem 1rem 0.8rem;
+    border-radius: 1rem 1rem 0.2rem 1rem;
+    color: var(--inchiostro);
     background: var(--carta);
     box-shadow: 0 0.3rem 0 rgb(0 0 0 / 0.35);
   }
@@ -146,6 +153,15 @@
   }
 }
 @media (max-width: 46rem) and (min-height: 34rem) {
+  /* sotto di lui, sulla strada */
+  .fumetto {
+    right: auto;
+    bottom: auto;
+    left: 0;
+    top: 104%;
+    max-width: 17rem;
+    border-radius: 0.2rem 1rem 1rem;
+  }
   .posti li {
     left: clamp(4rem, var(--x), 100% - 4rem);
   }

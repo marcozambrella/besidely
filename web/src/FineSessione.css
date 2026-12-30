@@ -201,3 +201,17 @@
     background: linear-gradient(transparent, var(--carta) 0.8rem);
   }
 }
+
+/* un premio della streak appena arrivato */
+.fine-sessione .premio-nuovo {
+  margin: 1rem 0;
+  padding: 0.8rem 1rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--sole);
+}
+.fine-sessione .premio-nuovo .fila {
+  margin-top: 0.6rem;
+}
+.fine-sessione .premio-nuovo .bottone {
+  background: #fffdf8;
+}

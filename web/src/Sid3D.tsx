@@ -5,9 +5,13 @@ import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Gesto } from './animazioni.ts'
-import { ingrigia } from './fiamma.ts'
+import type { VestitiSid } from './api.ts'
+import type { Pezzi } from './corpo.ts'
+import { EffettoSid } from './EffettoSid.tsx'
+import { coloraFiamma, ingrigia, muoviAurora } from './fiamma.ts'
 import { indirizzoModello } from './modelli.ts'
-import { dondola, fermati, giraVerso, muoviBocca, POSE, usePezzi, vivi } from './pose.ts'
+import { copia, liberaOssa, trovaPezzi } from './montaggio.ts'
+import { dondola, fermati, giraVerso, muoviBocca, POSE, vivi } from './pose.ts'
 import type { Posa } from './pose.ts'
 import { useCalma } from './schermo.ts'
 
@@ -15,6 +19,62 @@ function statoDi(livello: number): string {
   if (livello === 0) return 'assonnato'
   if (livello <= 3) return 'allegro'
   return 'sgargiante'
+}
+
+// ---------- I vestiti ----------
+
+// Occhiali, sciarpa, cravatta e fiocco sono fatti per le persone: qui a che osso di Sid si attaccano, dove e quanto grandi.
+// Da addormentato è un altro modello, con la testa più tonda e più bassa
+interface Aggancio {
+  osso: 'testa' | 'busto'
+  dove: [number, number, number]
+  grande: number
+}
+const DA_SVEGLIO: Record<string, Aggancio> = {
+  occhiali: { osso: 'testa', dove: [0, 0.218, 0.088], grande: 0.72 },
+  sciarpa: { osso: 'busto', dove: [0, -0.085, 0], grande: 0.95 },
+  cravatta: { osso: 'busto', dove: [0, -0.07, -0.05], grande: 1 },
+  fiocco: { osso: 'testa', dove: [0, 0.2, 0.045], grande: 0.9 },
+}
+const DA_ADDORMENTATO: Record<string, Aggancio> = {
+  occhiali: { osso: 'testa', dove: [0, 0.252, 0.05], grande: 0.68 },
+  sciarpa: { osso: 'busto', dove: [0, -0.06, 0], grande: 0.9 },
+  cravatta: { osso: 'busto', dove: [0, -0.06, -0.03], grande: 1 },
+  fiocco: { osso: 'testa', dove: [0, 0.17, 0.02], grande: 0.85 },
+}
+
+/** Sid con i suoi colori e i suoi accessori addosso. */
+function useSid(stato: string, vestiti: VestitiSid): Pezzi {
+  const { fiamma, viso, corpo, testa } = vestiti
+  const accessori: string[] = []
+  const indirizzi = [indirizzoModello('mascotte_' + stato)]
+  for (const id of [viso, corpo, testa]) {
+    if (id !== undefined) {
+      accessori.push(id)
+      indirizzi.push(indirizzoModello(id))
+    }
+  }
+  const elenco = accessori.join() // un testo, così si capisce se è cambiato
+  const modelli = useGLTF(indirizzi, false)
+  const pezzi = useMemo(() => {
+    const sid = copia(modelli[0].scene, {})
+    const trovati = trovaPezzi(sid)
+    if (stato !== 'assonnato') {
+      coloraFiamma(sid, fiamma ?? stato)
+    }
+    const agganci = stato === 'assonnato' ? DA_ADDORMENTATO : DA_SVEGLIO
+    for (let numero = 1; numero < modelli.length; numero++) {
+      const id = elenco.split(',')[numero - 1]
+      const { osso, dove, grande } = agganci[id.split('_')[0]] // tutti gli occhiali stanno allo stesso posto
+      const accessorio = copia(modelli[numero].scene, {})
+      accessorio.position.set(...dove)
+      accessorio.scale.setScalar(grande)
+      trovati[osso].add(accessorio)
+    }
+    return { ...trovati, corpo: sid } as Pezzi
+  }, [modelli, stato, fiamma, elenco])
+  useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
+  return pezzi
 }
 
 // ---------- Le pose ----------
@@ -91,17 +151,20 @@ const SVELTO = 11 // quanto in fretta arriva a una posa: i gesti
 const PIANO = 3.5 // le cose tranquille
 const SUBITO = 1000
 
+const NUDO: VestitiSid = {}
+
 interface Proprieta {
   livello: number // da 0 a 5, da GET /progressi
+  vestiti?: VestitiSid
   spento?: boolean // ha perso la streak
   gesto?: Gesto | null
   studia?: boolean // seduto per terra a leggere
   calma?: boolean
 }
 
-export function Sid3D({ livello, spento, gesto, studia, calma }: Proprieta) {
+export function Sid3D({ livello, vestiti = NUDO, spento, gesto, studia, calma }: Proprieta) {
   const stato = statoDi(livello)
-  const pezzi = usePezzi(indirizzoModello('mascotte_' + stato), stato)
+  const pezzi = useSid(stato, vestiti)
   const fermo = useCalma() || calma === true
   const dorme = livello === 0
   const seduto = dorme || (studia === true && gesto !== 'festeggia') // la festa si fa in piedi
@@ -145,6 +208,9 @@ export function Sid3D({ livello, spento, gesto, studia, calma }: Proprieta) {
     if (gesto === 'saluta' && !fermo) {
       posa = dondola(posa, 'braccio_dx', Math.sin(tempo * 10) * 13)
     }
+    if (vestiti.fiamma === 'fiamma_aurora' && !fermo) {
+      muoviAurora(tempo)
+    }
     giraVerso(pezzi, posa, Math.min(passati, 0.1), rapidita)
     pezzi.mano_sx.rotation.y = pezzi.braccio_sx.rotation.z * POLLICE_SU
     pezzi.mano_dx.rotation.y = pezzi.braccio_dx.rotation.z * POLLICE_SU
@@ -172,6 +238,9 @@ export function Sid3D({ livello, spento, gesto, studia, calma }: Proprieta) {
   return (
     <>
       <primitive object={pezzi.corpo} dispose={null} />
+      {vestiti.effetto !== undefined && (
+        <EffettoSid quale={vestiti.effetto} spento={spento === true} fermo={fermo} />
+      )}
       {legge && <Libro />}
       {seduto && (
         <mesh position={[0, 0.09, 0]} scale={[0.36, 0.09, 0.33]} castShadow receiveShadow>

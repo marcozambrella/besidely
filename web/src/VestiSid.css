@@ -1,0 +1,136 @@
+/* La pagina di Sid: lui a sinistra, il percorso dei premi e le cose in comune a destra */
+
+/* resta in vista scorrendo: è qui che si mette e si toglie */
+.scelta-sid {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 calc(-1 * var(--bordo)) 1rem;
+  padding: 1rem var(--bordo);
+  border-radius: 1.1rem 1.1rem 0 0;
+  color: var(--carta);
+  background: var(--inchiostro);
+}
+.scelta-sid .link {
+  color: inherit;
+}
+
+.vesti-sid .modulo {
+  --bordo: 1.4rem;
+  padding: 0 var(--bordo) var(--bordo);
+}
+@media (min-width: 56.01rem) {
+  /* scorre solo il cartellino, e Sid resta lì a farsi guardare */
+  .vesti-sid .modulo {
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #a8987a transparent;
+  }
+}
+@media (max-width: 56rem) {
+  .vesti-sid .modulo {
+    --bordo: 1.1rem;
+  }
+  .scelta-sid {
+    top: 12.3rem; /* sotto Sid, che sta fermo in cima: vedi .palchetto in Profilo.css */
+  }
+}
+.vesti-sid .modulo h2:not(:first-child) {
+  margin-top: 1.6rem;
+}
+
+/* ---------- Il percorso ---------- */
+
+.percorso {
+  --tondo: 5.4rem;
+  margin-top: 0.8rem;
+}
+.percorso li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--tondo) 1fr auto;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.45rem 0;
+}
+/* la linea da un tondo all'altro */
+.percorso li + li::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--tondo) / 2 - 0.2rem);
+  bottom: calc(50% + var(--tondo) / 2);
+  width: 0.4rem;
+  height: 0.9rem;
+  background: var(--carta-scura);
+}
+.percorso li.preso + li.preso::before {
+  background: var(--sole);
+}
+.percorso :is(strong, small) {
+  display: block;
+}
+.percorso strong {
+  font-size: 1.1rem;
+}
+
+.figurina {
+  display: block;
+  width: 5.4rem;
+  height: 5.4rem;
+  border: 0.22rem solid var(--carta-scura);
+  border-radius: 50%;
+  background: #fffdf8;
+  overflow: hidden;
+  cursor: pointer;
+}
+.preso .figurina {
+  border-color: var(--sole);
+}
+.figurina .ritratto {
+  --alta: 6.6rem;
+  display: block;
+  margin: -0.75rem auto 0;
+  transition: transform 0.18s;
+}
+.figurina:hover .ritratto {
+  transform: scale(1.06);
+}
+.figurina:has(:checked) {
+  border-color: var(--inchiostro);
+}
+.figurina:has(:focus-visible) {
+  outline: 3px solid var(--inchiostro);
+  outline-offset: 3px;
+}
+
+.vesti-sid .stato {
+  padding: 0.15rem 0.7rem 0.25rem;
+  border-radius: 0.6rem;
+  font-weight: 900;
+  white-space: nowrap;
+  background: var(--carta-scura);
+}
+.preso .stato,
+.in-comune .stato {
+  background: var(--sole);
+}
+
+/* ---------- Le cose in comune ---------- */
+
+.in-comune {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr));
+  gap: 1rem 0.6rem;
+  margin-top: 0.8rem;
+}
+.in-comune li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.3rem;
+  line-height: 1.2;
+  text-align: center;
+}

@@ -8,7 +8,7 @@ import type { Gesto } from './Avatar3D.tsx'
 import { Banco } from './Pacchetti.tsx'
 import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { haAddosso, indossa, modifichePer } from './aspetto.ts'
+import { haAddosso, indossa, modifichePer, soloDiSid } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { messaggioDi, RARITA } from './testi.ts'
 import './Negozio.css'
@@ -83,7 +83,7 @@ export default function Negozio() {
   let poster = utente.banner
   if (scelto?.posto === 'banner') {
     poster = scelto.id
-  } else if (scelto) {
+  } else if (scelto && !soloDiSid(scelto.posto)) {
     avatar = indossa(avatar, scelto.posto, scelto.id)
   }
 

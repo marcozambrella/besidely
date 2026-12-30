@@ -25,6 +25,7 @@ from numeri import (
     SECONDI_GIORNATA,
 )
 from utenti import (
+    CATALOGO,
     LUOGHI,
     MASCOTTE_GRUPPI,
     SOPRANNOME,
@@ -37,6 +38,7 @@ from utenti import (
     errore,
     immagine_banner,
     lascia_gruppo,
+    oggetti_posseduti,
     regali_possibili,
     sono_amici,
     togli_monete,
@@ -364,6 +366,38 @@ def mascotte(streak: int, persa: bool = False) -> dict:
         if streak >= SOGLIE_MASCOTTE[numero]:
             livello = numero
     return {"livello": livello, "umore": UMORI_MASCOTTE[livello], "spenta": persa}
+
+
+def dai_premi(db: Database, id_utente: str, streak: int) -> None:
+    """I cosmetici di Sid che si sbloccano con i giorni di streak. Restano per sempre, anche se poi la streak si perde."""
+    posseduti = oggetti_posseduti(db, id_utente)
+    for oggetto in CATALOGO:
+        if oggetto["rarita"] == "premio" and oggetto["giorni"] <= streak and oggetto["id"] not in posseduti:
+            db.esegui(
+                "INSERT INTO posseduti (id_utente, id_oggetto, avuto, da_vedere) VALUES (?, ?, ?, 1)",
+                (id_utente, oggetto["id"], testo_ora()),
+            )
+
+
+def premi_da_vedere(db: Database, id_utente: str) -> list[str]:
+    """I premi che il sito deve ancora annunciare, nell'ordine del percorso."""
+    nuovi = []
+    for riga in db.leggi_tutti(
+        "SELECT id_oggetto FROM posseduti WHERE id_utente = ? AND da_vedere = 1", (id_utente,)
+    ):
+        nuovi.append(riga["id_oggetto"])
+    in_ordine = []
+    for oggetto in CATALOGO:
+        if oggetto["id"] in nuovi:
+            in_ordine.append(oggetto["id"])
+    return in_ordine
+
+
+@router.post("/premi/visti")
+def premi_visti(utente: dict = Depends(utente_corrente)) -> dict:
+    with Database() as db:
+        db.esegui("UPDATE posseduti SET da_vedere = 0 WHERE id_utente = ?", (utente["id"],))
+    return {}
 
 
 # --- Tempo e monete di una sessione ---
@@ -1402,6 +1436,7 @@ def profilo(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
         "id": persona["id"],
         "soprannome": persona["soprannome"],
         "avatar": json.loads(persona["avatar"]),
+        "sid": json.loads(persona["sid"]),
         "banner": persona["banner"],
         "immagine_banner": immagine,
         "streak": streak["streak"],
@@ -1648,6 +1683,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
                 chiudi_sessione(db, utente, sessione)
 
         streak = streak_di(db, utente)
+        dai_premi(db, utente["id"], streak["streak"])
         tempo = calendario(db, utente)
         oggi = tempo_di_oggi(db, utente)
 
@@ -1679,6 +1715,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "per_materia": tempo["per_materia"],
             "per_modalita": tempo["per_modalita"],
             "mascotte": mascotte(streak["streak"], streak["persa"]),
+            "premi_nuovi": premi_da_vedere(db, utente["id"]),
             "stanza_mese": oggetti_di(db, aule.aula_di(db, [utente["id"]])),
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),

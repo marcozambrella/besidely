@@ -4,12 +4,15 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Gesto } from './animazioni.ts'
 import { leggiAule, leggiProgressi, leggiUtente } from './api.ts'
-import type { Aula, EsitoSessione, PersonaStanza, Progressi } from './api.ts'
+import type { Aula, EsitoSessione, PersonaStanza, Progressi, VestitiSid } from './api.ts'
 import { useUtente } from './contesto.ts'
 import { nomiOggetti } from './oggetti.ts'
 import { Fiamma, Fiammella, Icona, Panorama, Riparo, VaiACasa } from './Pezzi.tsx'
+import { PremioNuovo } from './PremioNuovo.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import type { InClasse } from './Scene3D.tsx'
+import { premiNuovi, sidDi } from './sid.ts'
+import type { Premio } from './sid.ts'
 import type { Uscita } from './Stanza.tsx'
 import './FineSessione.css'
 
@@ -59,6 +62,7 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
   const titolo = useRef<HTMLHeadingElement>(null)
   const [progressi, setProgressi] = useState<Progressi | null>(null)
   const [aula, setAula] = useState<Aula | undefined>(undefined)
+  const [premi, setPremi] = useState<Premio[]>([])
   const persone = ioDavanti(uscita.persone, utente.id)
   const saluto = esito.minuti === 0 ? 'See you soon, ' : 'Nice work, '
 
@@ -70,7 +74,10 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
   // Senza rete restano minuti e monete, che si sanno già: le altre righe non compaiono
   useEffect(() => {
     leggiProgressi()
-      .then(setProgressi)
+      .then((nuovi) => {
+        setProgressi(nuovi)
+        setPremi(premiNuovi(nuovi.premi_nuovi))
+      })
       .catch(() => {})
     leggiAule()
       .then((aule) => setAula(aule.find((una) => una.id === idAula)))
@@ -92,7 +99,13 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
           </h1>
         </div>
       </header>
-      <FotoDiGruppo persone={persone} io={utente.id} festeggiano={esito.minuti > 0} progressi={progressi} />
+      <FotoDiGruppo
+        persone={persone}
+        io={utente.id}
+        festeggiano={esito.minuti > 0}
+        progressi={progressi}
+        vestiti={utente.sid}
+      />
       <main className="cartellino">
         {esito.minuti === 0 && (
           <p>
@@ -107,6 +120,9 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
             {aula !== undefined && <DellAula aula={aula} />}
             {progressi !== null && <ConGliAmici progressi={progressi} persone={persone} />}
           </ul>
+        )}
+        {premi.length > 0 && (
+          <PremioNuovo premi={premi} messo={() => setPremi([])} chiudi={() => setPremi([])} />
         )}
         <div className="fila">
           {esito.pescata_gratis && (
@@ -130,6 +146,7 @@ function FotoDiGruppo(props: {
   io: string
   festeggiano: boolean
   progressi: Progressi | null
+  vestiti: VestitiSid // quelli di Sid
 }) {
   const [appenaArrivati, setAppenaArrivati] = useState(true)
   const posti = postiPer(props.persone.length)
@@ -156,7 +173,7 @@ function FotoDiGruppo(props: {
     if (appenaArrivati) {
       gesto = studiato_oggi ? 'festeggia' : 'saluta'
     }
-    sid = { sid: mascotte.livello, spento: mascotte.spenta, x: largo / 2, gesto }
+    sid = { ...sidDi(mascotte, props.vestiti), x: largo / 2, gesto }
   }
   largo += POSTO_DI_SID
 

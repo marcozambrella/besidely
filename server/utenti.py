@@ -62,6 +62,7 @@ TABELLE = [
         codice_amico TEXT UNIQUE NOT NULL,
         obiettivo_minuti INTEGER NOT NULL DEFAULT 30,
         avatar TEXT NOT NULL DEFAULT '{}',
+        sid TEXT NOT NULL DEFAULT '{}',
         banner TEXT NOT NULL DEFAULT '',
         preferenze TEXT NOT NULL DEFAULT '{}',
         monete INTEGER NOT NULL DEFAULT 0,
@@ -90,11 +91,13 @@ TABELLE = [
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         scade TEXT NOT NULL
     )""",
-    # solo gli oggetti comprati o pescati: quelli gratis del catalogo sono di tutti
+    # solo gli oggetti comprati, pescati o vinti con la streak: quelli gratis del catalogo sono di tutti.
+    # "da_vedere": un premio della streak che il sito non ha ancora annunciato
     """CREATE TABLE IF NOT EXISTS posseduti (
         id_utente TEXT NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
         id_oggetto TEXT NOT NULL,
         avuto TEXT NOT NULL,
+        da_vedere INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (id_utente, id_oggetto)
     )""",
     # l'immagine caricata dalla persona sta a parte: è pesante e serve solo quando si guarda un profilo
@@ -258,6 +261,19 @@ class Avatar(BaseModel):
     corporatura: str | None = Field(default=None, pattern=VOCE_AVATAR)
 
 
+class VestitiSid(BaseModel):
+    """Quello che ha addosso Sid: ogni voce è un id del catalogo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stile: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    fiamma: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    effetto: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    corpo: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    testa: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
+
+
 class ModificaProfilo(BaseModel):
     soprannome: str | None = Field(default=None, pattern=SOPRANNOME, max_length=24)
     livello: str | None = Field(default=None, pattern=LIVELLI)
@@ -265,6 +281,7 @@ class ModificaProfilo(BaseModel):
     fuso: Fuso | None = None
     obiettivo_minuti: int | None = Field(default=None, ge=15, le=600)
     avatar: Avatar | None = None
+    sid: VestitiSid | None = None
     banner: str | None = Field(default=None, max_length=LUNGHEZZA_BANNER)
     ricorso: bool = False  # chiede il secondo controllo per un banner fermato: vedi foto.py
     preferenze: dict | None = None
@@ -398,6 +415,7 @@ def scheda_utente(utente: dict) -> dict:
         "codice_amico": utente["codice_amico"],
         "obiettivo_minuti": utente["obiettivo_minuti"],
         "avatar": json.loads(utente["avatar"]),
+        "sid": json.loads(utente["sid"]),
         "banner": utente["banner"],
         "preferenze": json.loads(utente["preferenze"]),
         "monete": utente["monete"],
@@ -666,6 +684,17 @@ def controlla_avatar(db: Database, id_utente: str, avatar: dict) -> None:
             raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
 
 
+def controlla_sid(db: Database, id_utente: str, vestiti: dict) -> None:
+    """Sid ha le cose sue, e delle cose delle persone può mettere solo quelle segnate "anche_sid" nel catalogo."""
+    posseduti = oggetti_posseduti(db, id_utente)
+    for posto in vestiti:
+        oggetto = trova_oggetto(vestiti[posto])
+        if oggetto is None or oggetto["posto"] != posto or oggetto["id"] not in posseduti:
+            raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
+        if posto in POSTI_AVATAR and "anche_sid" not in oggetto:
+            raise errore(403, "non_per_sid", "This one doesn't fit Sid.")
+
+
 def salva_banner(db: Database, id_utente: str, banner: str) -> str:
     """Restituisce cosa scrivere nella colonna banner: vuoto, un id del catalogo oppure "caricato"."""
     if banner.startswith("data:"):
@@ -711,6 +740,9 @@ def modifica_profilo(dati: ModificaProfilo, utente: dict = Depends(utente_corren
         if "avatar" in modifiche:
             controlla_avatar(db, utente["id"], modifiche["avatar"])
             modifiche["avatar"] = json.dumps(modifiche["avatar"])
+        if "sid" in modifiche:
+            controlla_sid(db, utente["id"], modifiche["sid"])
+            modifiche["sid"] = json.dumps(modifiche["sid"])
         if "banner" in modifiche:
             modifiche["banner"] = salva_banner(db, utente["id"], modifiche["banner"])
         if "preferenze" in modifiche:

@@ -19,6 +19,7 @@ import Pesca from './Pesca.tsx'
 import Privacy from './Privacy.tsx'
 import Profilo from './Profilo.tsx'
 import Statistiche from './Statistiche.tsx'
+import VestiSid from './VestiSid.tsx'
 import { Attesa, Riparo } from './Pezzi.tsx'
 import { Fotografo } from './Ritratto.tsx'
 import { PalcoDeiVivi } from './RitrattoVivo.tsx'
@@ -206,6 +207,7 @@ function ConAccesso() {
             <Route path="/groups" element={<Gruppi />} />
             <Route path="/groups/:id" element={<Gruppo />} />
             <Route path="/stats" element={<Statistiche />} />
+            <Route path="/sid" element={<VestiSid />} />
             <Route path="/shop" element={<Negozio />} />
             <Route path="/fish" element={<Pesca />} />
             <Route path="/notes/:id" element={<DocumentoAperto key={pathname} />} />

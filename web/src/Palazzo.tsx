@@ -19,6 +19,7 @@ const VISTE = [
   { inizio: '/fish', vista: 'fishing' },
   { inizio: '/profile', vista: 'profile' },
   { inizio: '/stats', vista: 'profile' },
+  { inizio: '/sid', vista: 'profile' },
   { inizio: '/login', vista: 'porta' },
   { inizio: '/join', vista: 'porta' },
   { inizio: '/forgot-password', vista: 'porta' },

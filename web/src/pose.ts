@@ -4,19 +4,15 @@ import { useEffect, useMemo } from 'react'
 import { useGLTF } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Pezzi } from './corpo.ts'
-import { coloraFiamma } from './fiamma.ts'
 import { copia, liberaOssa, trovaPezzi } from './montaggio.ts'
 
-/** I pezzi di un modello, una copia per ognuno. `sid`: lo stato della sua fiamma, che ha i colori a parte. */
-export function usePezzi(indirizzo: string, sid?: string): Pezzi {
+/** I pezzi di un modello, una copia per ognuno. */
+export function usePezzi(indirizzo: string): Pezzi {
   const { scene } = useGLTF(indirizzo, false)
   const pezzi = useMemo(() => {
     const corpo = copia(scene, {})
-    if (sid !== undefined) {
-      coloraFiamma(corpo, sid)
-    }
     return { ...trovaPezzi(corpo), corpo } as Pezzi
-  }, [scene, sid])
+  }, [scene])
   useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
   return pezzi
 }

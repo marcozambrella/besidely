@@ -13,7 +13,7 @@ import {
   leggiProfilo,
   leggiProgressi,
 } from './api.ts'
-import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana } from './api.ts'
+import type { Anno, Avatar, Livello, Negozio, Profilo as DatiProfilo, Settimana, VestitiSid } from './api.ts'
 import { SceltaAnno } from './Accesso.tsx'
 import type { Gesto } from './Avatar3D.tsx'
 import { Codice, FotoFermata, Icona, Riparo, Scelta, Scena } from './Pezzi.tsx'
@@ -39,6 +39,7 @@ import { AreaLettura, PannelloLettura } from './Lettura.tsx'
 import { usePreferenze } from './preferenze.ts'
 import type { Preferenze } from './preferenze.ts'
 import { NON_SALVATO, useTrattieni } from './ritorno.ts'
+import { sidDi } from './sid.ts'
 import { giorniScritti, invitoAmico, messaggioDi, VOCI_GIORNI } from './testi.ts'
 import type { InProva } from './Scene3D.tsx'
 import { Tinte } from './Tinte.tsx'
@@ -66,6 +67,8 @@ export default function Profilo() {
 const Palco = memo(function Palco(props: {
   profilo: DatiProfilo
   avatar: Avatar
+  vestiti: VestitiSid // quelli di Sid
+  mio?: boolean
   banner: string
   gesto: Gesto | null
   inProva?: InProva // che cosa si sta cambiando
@@ -86,7 +89,7 @@ const Palco = memo(function Palco(props: {
             <Suspense fallback={null}>
               <ConSid
                 avatar={props.avatar}
-                sid={{ sid: profilo.mascotte.livello, spento: profilo.mascotte.spenta }}
+                sid={sidDi(profilo.mascotte, props.vestiti)}
                 gesto={props.gesto}
                 inProva={props.inProva ?? null}
               />
@@ -104,7 +107,14 @@ const Palco = memo(function Palco(props: {
           <dd>{profilo.ore}</dd>
         </div>
         <div>
-          <dt>Sid feels</dt>
+          <dt>
+            Sid feels{' '}
+            {props.mio && (
+              <Link className="vesti" to="/sid">
+                Dress him
+              </Link>
+            )}
+          </dt>
           <dd>{UMORI[profilo.mascotte.umore]}</dd>
         </div>
       </dl>
@@ -152,7 +162,13 @@ function ProfiloAmico({ id }: { id: string }) {
       )}
       {profilo !== null && (
         <>
-          <Palco profilo={profilo} avatar={profilo.avatar} banner={profilo.banner} gesto="saluta" />
+          <Palco
+            profilo={profilo}
+            avatar={profilo.avatar}
+            vestiti={profilo.sid}
+            banner={profilo.banner}
+            gesto="saluta"
+          />
           <main className="cartellino modulo">
             <h2>Studying</h2>
             {profilo.materie.length === 0 && <p>{profilo.soprannome} hasn't added any classes yet.</p>}
@@ -232,6 +248,8 @@ function MioProfilo() {
         <Palco
           profilo={profilo}
           avatar={daDisegnare}
+          vestiti={utente.sid}
+          mio
           banner={banner}
           gesto={gesto}
           inProva={parte === 'aspetto' ? inProva : null}

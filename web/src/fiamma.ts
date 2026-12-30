@@ -1,14 +1,26 @@
 // I colori di Sid acceso. Nel modello ogni punto sa solo quanto è in alto: i colori, dai piedi alla punta, si mettono qui.
 // Così una fiamma di un altro colore non è un altro modello.
-import { Color, DataTexture, LinearFilter, SRGBColorSpace } from 'three'
+import { Color, DataTexture, LinearFilter, MirroredRepeatWrapping, SRGBColorSpace } from 'three'
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three'
 
-type DueColori = [string, string] // in basso, in alto
+type Colori = string[] // dal basso verso l'alto: due o più
 
-const VISO: DueColori = ['#ffe27a', '#fffbe6']
-const FIAMME: Record<string, DueColori> = {
-  allegro: ['#ff6a0a', '#ffdf1c'],
-  sgargiante: ['#f8400f', '#ffdc18'],
+interface Fiamma {
+  corpo: Colori
+  viso: Colori // la goccia chiara
+  stelle?: boolean
+}
+
+const VISO = ['#ffe27a', '#fffbe6']
+/** "allegro" e "sgargiante" sono le sue, che cambiano con la streak; le altre si sbloccano. */
+const FIAMME: Record<string, Fiamma> = {
+  allegro: { corpo: ['#ff6a0a', '#ffdf1c'], viso: VISO },
+  sgargiante: { corpo: ['#f8400f', '#ffdc18'], viso: VISO },
+  fiamma_rosa: { corpo: ['#f23f6d', '#ffb59c'], viso: ['#ffd2c4', '#fff5f0'] },
+  fiamma_blu: { corpo: ['#1b57e0', '#6fe0ff'], viso: ['#bfe8ff', '#f4fcff'] },
+  fiamma_dorata: { corpo: ['#d98a00', '#fff07a'], viso: ['#fff0a8', '#fffdf0'] },
+  fiamma_notte: { corpo: ['#2c1478', '#9a5cff'], viso: ['#d8c6ff', '#f7f1ff'], stelle: true },
+  fiamma_aurora: { corpo: ['#12c48b', '#2f86f0', '#a24bea'], viso: ['#c6fbe6', '#f3fffb'] },
 }
 
 const RIGHE = 64
@@ -16,8 +28,8 @@ const strisce = new Map<string, DataTexture>() // si fanno una volta sola, e cos
 const materiali = new Map<string, MeshStandardMaterial>()
 
 /** Una striscia di colore, da un estremo all'altro senza spigoli. */
-function sfuma([basso, alto]: DueColori): DataTexture {
-  const chiave = basso + alto
+function sfuma(colori: Colori): DataTexture {
+  const chiave = colori.join()
   const pronta = strisce.get(chiave)
   if (pronta !== undefined) {
     return pronta
@@ -26,7 +38,9 @@ function sfuma([basso, alto]: DueColori): DataTexture {
   const colore = new Color()
   for (let riga = 0; riga < RIGHE; riga++) {
     const su = 1 - riga / (RIGHE - 1) // nei modelli le immagini partono dall'alto
-    colore.set(basso).lerp(new Color(alto), su * su * (3 - 2 * su))
+    const tratto = Math.min(Math.floor(su * (colori.length - 1)), colori.length - 2)
+    const quanto = su * (colori.length - 1) - tratto
+    colore.set(colori[tratto]).lerp(new Color(colori[tratto + 1]), quanto * quanto * (3 - 2 * quanto))
     const numero = colore.getHex(SRGBColorSpace)
     punti.set([(numero >> 16) & 255, (numero >> 8) & 255, numero & 255, 255], riga * 4)
   }
@@ -34,18 +48,45 @@ function sfuma([basso, alto]: DueColori): DataTexture {
   striscia.colorSpace = SRGBColorSpace
   striscia.magFilter = LinearFilter
   striscia.minFilter = LinearFilter
+  striscia.wrapT = MirroredRepeatWrapping // l'aurora scorre
   striscia.needsUpdate = true
   strisce.set(chiave, striscia)
   return striscia
 }
 
-function colorato(materiale: MeshStandardMaterial, dueColori: DueColori): MeshStandardMaterial {
-  const chiave = materiale.uuid + dueColori.join()
+// Il cielo si divide in cubetti e in uno ogni tanto c'è un puntino: con la posizione da fermo le stelle seguono il corpo
+const STELLE = `#include <map_fragment>
+  vec3 cubetto = floor(vPunto * 21.0);
+  float caso = fract(sin(dot(cubetto, vec3(12.99, 78.23, 37.72))) * 43758.55);
+  float lontano = length(fract(vPunto * 21.0) - 0.5);
+  float stella = step(0.87, caso) * smoothstep(0.36, 0.16, lontano);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.93, 0.7), stella);`
+
+function conStelle(materiale: MeshStandardMaterial) {
+  materiale.onBeforeCompile = (programma) => {
+    programma.vertexShader = programma.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPunto;')
+      .replace(
+        '#include <skinning_vertex>',
+        '#include <skinning_vertex>\nvPunto = position / 40000.0;', // nel file i numeri vanno da 0 a 65535: così sono metri
+      )
+    programma.fragmentShader = programma.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPunto;')
+      .replace('#include <map_fragment>', STELLE)
+  }
+  materiale.customProgramCacheKey = () => 'stelle'
+}
+
+function colorato(materiale: MeshStandardMaterial, colori: Colori, stelle: boolean): MeshStandardMaterial {
+  const chiave = materiale.uuid + colori.join()
   let mio = materiali.get(chiave)
   if (mio === undefined) {
     mio = materiale.clone()
     mio.color.set('#ffffff')
-    mio.map = sfuma(dueColori)
+    mio.map = sfuma(colori)
+    if (stelle) {
+      conStelle(mio)
+    }
     materiali.set(chiave, mio)
   }
   return mio
@@ -66,13 +107,16 @@ export function ingrigia(corpo: Object3D): () => void {
     let spento = materiali.get(chiave)
     if (spento === undefined) {
       spento = colorato.clone()
-      spento.onBeforeCompile = (programma) => {
+      const disegna = colorato.onBeforeCompile // le stelle ci sono anche in grigio
+      spento.onBeforeCompile = (programma, scheda) => {
+        disegna(programma, scheda)
         programma.fragmentShader = programma.fragmentShader.replace(
           '#include <tonemapping_fragment>',
           '#include <tonemapping_fragment>\n' + GRIGIO,
         )
       }
-      spento.customProgramCacheKey = () => 'grigio'
+      const primaDi = colorato.customProgramCacheKey()
+      spento.customProgramCacheKey = () => 'grigio ' + primaDi
       materiali.set(chiave, spento)
     }
     prima.push([maglia, colorato])
@@ -85,18 +129,24 @@ export function ingrigia(corpo: Object3D): () => void {
   }
 }
 
-/** Dà i colori alla fiamma e alla goccia del viso. `stato`: "allegro" o "sgargiante". */
-export function coloraFiamma(corpo: Object3D, stato: string) {
-  const colori: Record<string, DueColori> = { fiamma: FIAMME[stato], goccia: VISO }
+/** L'aurora cambia piano: i suoi colori salgono lungo il corpo. */
+export function muoviAurora(tempo: number) {
+  sfuma(FIAMME.fiamma_aurora.corpo).offset.y = tempo * 0.045
+}
+
+/** Dà i colori alla fiamma e alla goccia del viso. Lo stato "assonnato" è un altro modello, che i colori li ha già. */
+export function coloraFiamma(corpo: Object3D, quale: string) {
+  const fiamma = FIAMME[quale]
   corpo.traverse((nodo) => {
     const maglia = nodo as Mesh
     if (!maglia.isMesh) {
       return
     }
     const materiale = maglia.material as MeshStandardMaterial
-    const dueColori = colori[materiale.name]
-    if (dueColori !== undefined) {
-      maglia.material = colorato(materiale, dueColori)
+    if (materiale.name === 'fiamma') {
+      maglia.material = colorato(materiale, fiamma.corpo, fiamma.stelle === true)
+    } else if (materiale.name === 'goccia') {
+      maglia.material = colorato(materiale, fiamma.viso, false)
     }
   })
 }

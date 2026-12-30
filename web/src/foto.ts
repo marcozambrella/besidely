@@ -1,12 +1,13 @@
 // La fila delle foto da fare ai personaggi. Negli elenchi si usa una foto: una scena 3D per ogni amico
 // sarebbe troppo pesante per un telefono. Le scatta Studio.tsx, una alla volta.
 import { useEffect, useSyncExternalStore } from 'react'
-import type { Avatar } from './api.ts'
+import type { Avatar, VestitiSid } from './api.ts'
 
-/** Sid con il suo livello, da 0 a 5. Chi ha perso la streak ce l'ha spento. */
+/** Sid con il suo livello, da 0 a 5, e i suoi vestiti. Chi ha perso la streak ce l'ha spento. */
 export interface SidDi {
   sid: number
   spento?: boolean
+  vestiti?: VestitiSid
 }
 
 /** Chi va fotografato: un avatar in piedi o seduto, la mascotte di un gruppo con il suo umore da 0 a 5, oppure Sid. */

@@ -6,7 +6,7 @@ import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
 import type { Oggetto, Pesca as Dati, Pescabile, Pescata, Utente } from './api.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
 import { CartellinoRarita, FotoOggetto, Monete, Riparo, Scena } from './Pezzi.tsx'
-import { haAddosso, indossa, meritaFesta, modifichePer } from './aspetto.ts'
+import { haAddosso, indossa, meritaFesta, modifichePer, soloDiSid } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
 import { messaggioDi, percento } from './testi.ts'
@@ -75,7 +75,7 @@ export default function Pesca() {
   }
   const oggetto = pescata?.oggetto ?? null
   let avatar = utente.avatar
-  if (adesso === 'risultato' && oggetto !== null && oggetto.posto !== 'banner') {
+  if (adesso === 'risultato' && oggetto !== null && oggetto.posto !== 'banner' && !soloDiSid(oggetto.posto)) {
     avatar = indossa(avatar, oggetto.posto, oggetto.id)
   }
   const festa = adesso === 'risultato' && pescata !== null && meritaFesta(pescata) && !festeggiata

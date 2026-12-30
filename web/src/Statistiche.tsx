@@ -10,6 +10,7 @@ import { NOMI_MODALITA } from './modalita.ts'
 import { Ritratto } from './Ritratto.tsx'
 import { StanzaMese } from './StanzaMese.tsx'
 import { useUtente } from './contesto.ts'
+import { sidDi } from './sid.ts'
 import { messaggioDi } from './testi.ts'
 import { SENZA_CORSO, vociMaterie } from './materie.ts'
 import type { Voce } from './materie.ts'
@@ -301,16 +302,14 @@ function Barre({ righe }: { righe: Riga[] }) {
 }
 
 function Streak({ progressi, gruppi }: Dati) {
+  const { utente } = useUtente()
   const accesi = gruppi.filter((gruppo) => gruppo.mio_stato === 'membro' && gruppo.streak > 0)
   const { settimana } = progressi
   return (
     <section className="cartellino streak">
       <h3>Streaks</h3>
       <div className="insieme">
-        <Ritratto
-          soggetto={{ sid: progressi.mascotte.livello, spento: progressi.mascotte.spenta }}
-          nome="Sid"
-        />
+        <Ritratto soggetto={sidDi(progressi.mascotte, utente.sid)} nome="Sid" />
         <div>
           <Fiamma streak={progressi.streak} settimana={settimana} alta={64} />
           <p>

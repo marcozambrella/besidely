@@ -243,8 +243,8 @@ export type InProva = 'viso' | 'corpo' | null
 
 const SALUTO = 2600 // millisecondi
 
-/** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
-export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null; inProva: InProva }) {
+/** Sid, che se lo si tocca saluta. */
+function SidDaToccare({ sid, gesto }: { sid: SidDi; gesto: Gesto | null }) {
   const [toccato, setToccato] = useState(false)
   useEffect(() => {
     if (toccato) {
@@ -252,6 +252,28 @@ export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null;
       return () => clearTimeout(fine)
     }
   }, [toccato])
+  let adesso = gesto
+  if (gesto === null && toccato) {
+    adesso = 'saluta'
+  }
+  return (
+    <group onClick={() => setToccato(true)}>
+      <Sid3D livello={sid.sid} vestiti={sid.vestiti} spento={sid.spento} gesto={adesso} />
+    </group>
+  )
+}
+
+/** Lui da solo, nella pagina dove lo si veste. */
+export function SoloSid({ sid, gesto }: { sid: SidDi; gesto: Gesto | null }) {
+  return (
+    <Vetrina largo={1.7} alto={1.95}>
+      <SidDaToccare sid={sid} gesto={gesto} />
+    </Vetrina>
+  )
+}
+
+/** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
+export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null; inProva: InProva }) {
   return (
     <Vetrina largo={3} alto={2.2}>
       <DaVicino
@@ -267,8 +289,8 @@ export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null;
           attesa={props.inProva === null ? undefined : null}
         />
       </group>
-      <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]} onClick={() => setToccato(true)}>
-        <Sid3D livello={props.sid.sid} spento={props.sid.spento} gesto={toccato ? 'saluta' : null} />
+      <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
+        <SidDaToccare sid={props.sid} gesto={null} />
       </group>
     </Vetrina>
   )
@@ -315,7 +337,12 @@ export function Classe(props: { persone: InClasse[]; largo: number; alto: number
       ))}
       {props.sid !== undefined && (
         <group position={[props.sid.x, 0, 0]}>
-          <Sid3D livello={props.sid.sid} spento={props.sid.spento} gesto={props.sid.gesto} />
+          <Sid3D
+            livello={props.sid.sid}
+            vestiti={props.sid.vestiti}
+            spento={props.sid.spento}
+            gesto={props.sid.gesto}
+          />
         </group>
       )}
       {gradino > 0 && (

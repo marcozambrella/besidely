@@ -32,6 +32,7 @@ export const RARITA: Record<Rarita, { nome: string; rombi: number }> = {
   leggendario: { nome: 'Legendary', rombi: 5 },
   segreto: { nome: 'Secret', rombi: 6 },
   compleanno: { nome: 'Birthday', rombi: 0 },
+  premio: { nome: 'Streak reward', rombi: 0 },
 }
 
 /** Quello che si dice alla persona quando qualcosa non va. */

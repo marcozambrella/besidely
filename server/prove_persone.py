@@ -1580,6 +1580,63 @@ def test_sid_e_spento_solo_a_streak_persa(orologio):
     assert not client.get("/api/profilo/" + nato["id"], headers=intestazione).json()["mascotte"]["spenta"]
 
 
+def test_premi_della_streak(orologio):
+    nato, intestazione = nuovo_utente("premiato")
+    rosa = {"sid": {"fiamma": "fiamma_rosa"}}
+    assert client.patch("/api/io", headers=intestazione, json=rosa).status_code == 403
+    studia(orologio, intestazione, 15)
+    assert leggi_progressi(intestazione)["premi_nuovi"] == []
+    orologio.avanti(giorni=3)  # quarto giorno: arrivano quelli del secondo e del quarto
+    studia(orologio, intestazione, 15)
+    assert leggi_progressi(intestazione)["premi_nuovi"] == ["prime_scintille", "fiamma_rosa"]
+    assert leggi_progressi(intestazione)["premi_nuovi"] == ["prime_scintille", "fiamma_rosa"]  # non ancora annunciati
+    assert client.post("/api/premi/visti", headers=intestazione).status_code == 200
+    assert leggi_progressi(intestazione)["premi_nuovi"] == []
+
+    assert client.patch("/api/io", headers=intestazione, json=rosa).json()["sid"] == rosa["sid"]
+    amico, intestazione_amico = nuovo_utente("guarda_sid")
+    diventa_amici(nato, amico)
+    assert client.get("/api/profilo/" + nato["id"], headers=intestazione_amico).json()["sid"] == rosa["sid"]
+
+    # persa la streak i premi restano, e non si annunciano una seconda volta
+    orologio.avanti(giorni=60)
+    assert leggi_progressi(intestazione)["mascotte"]["spenta"]
+    studia(orologio, intestazione, 15)
+    orologio.avanti(giorni=1)
+    assert leggi_progressi(intestazione)["premi_nuovi"] == []
+    posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
+    assert "prime_scintille" in posseduti and "fiamma_rosa" in posseduti
+
+
+def test_vestiti_di_sid(orologio):
+    _, intestazione = nuovo_utente("veste_sid")
+    con_sciarpa = {"corpo": "sciarpa", "viso": "occhiali_tondi"}
+    risposta = client.patch("/api/io", headers=intestazione, json={"sid": con_sciarpa})
+    assert risposta.json()["sid"] == con_sciarpa
+    for sbagliato in [{"corpo": "felpa_con_cappuccio"}, {"testa": "berretto"}]:  # suoi, ma non per Sid
+        risposta = client.patch("/api/io", headers=intestazione, json={"sid": sbagliato})
+        assert codice_di(risposta) == "non_per_sid"
+    for non_suo in [{"viso": "sciarpa"}, {"testa": "fiocco"}, {"fiamma": "inventata"}]:
+        risposta = client.patch("/api/io", headers=intestazione, json={"sid": non_suo})
+        assert codice_di(risposta) == "oggetto_non_tuo"
+    assert client.patch("/api/io", headers=intestazione, json={"sid": {"mano": "tazza"}}).status_code == 422
+    assert client.patch("/api/io", headers=intestazione, json={"sid": {}}).json()["sid"] == {}
+
+
+def test_i_premi_non_si_comprano_e_non_si_pescano():
+    _, intestazione = nuovo_utente("furbo")
+    premi = []
+    for oggetto in utenti.CATALOGO:
+        if oggetto["rarita"] == "premio":
+            premi.append(oggetto["id"])
+            assert oggetto["giorni"] > 0
+    assert len(premi) > 0
+    dati = {"id_oggetto": premi[0]}
+    assert codice_di(client.post("/api/negozio/compra", headers=intestazione, json=dati)) == "non_in_vendita"
+    for oggetto in oggetti_da_pescare():
+        assert oggetto["id"] not in premi
+
+
 # --- Aule e oggetti ---
 
 
@@ -2447,7 +2504,13 @@ def test_catalogo_coerente():
     prezzi = {"comune": 300, "non_comune": 600, "raro": 1200, "epico": 2000, "leggendario": 3000}
     posti = ["testa", "viso", "corpo", "mano", "schiena", "banner"]
     for oggetto in CATALOGO:
-        assert set(oggetto) == {"id", "nome", "posto", "rarita", "prezzo", "gratis"}
+        voci = set(oggetto) - {"anche_sid"}
+        if oggetto["rarita"] == "premio":
+            assert voci == {"id", "nome", "posto", "rarita", "prezzo", "gratis", "giorni"}
+            assert oggetto["posto"] in ["stile", "fiamma", "effetto"]
+            assert oggetto["prezzo"] is None and not oggetto["gratis"]
+            continue
+        assert voci == {"id", "nome", "posto", "rarita", "prezzo", "gratis"}
         assert oggetto["posto"] in posti
         if oggetto["gratis"]:
             assert oggetto["rarita"] == "comune"

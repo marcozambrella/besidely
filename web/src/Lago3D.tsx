@@ -40,7 +40,8 @@ const TINTE: Record<Rarita | 'monete', string> = {
   epico: '#b56be8',
   leggendario: '#ffc23d',
   segreto: '#3a2c86',
-  compleanno: '#ff9ec2', // non si pesca mai: serve solo a completare l'elenco
+  compleanno: '#ff9ec2', // questo e i premi non si pescano mai: servono solo a completare l'elenco
+  premio: '#ff9ec2',
   monete: '#c9dce6',
 }
 

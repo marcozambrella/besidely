@@ -140,6 +140,16 @@ export interface Avatar {
   corporatura?: string
 }
 
+/** Quello che ha addosso Sid, una voce per posto: gli id del catalogo. */
+export interface VestitiSid {
+  stile?: string
+  fiamma?: string
+  effetto?: string
+  corpo?: string
+  testa?: string
+  viso?: string
+}
+
 export type Livello = 'high_school' | 'college'
 export type Anno = 'freshman' | 'sophomore' | 'junior' | 'senior' | 'graduate'
 
@@ -154,6 +164,7 @@ export interface Utente {
   monete: number
   obiettivo_minuti: number
   avatar: Avatar
+  sid: VestitiSid
   banner: string
   preferenze: Record<string, unknown> // impostazioni di accessibilità, le decide il sito
 }
@@ -176,6 +187,7 @@ export interface ModificheUtente {
   fuso?: string
   obiettivo_minuti?: number
   avatar?: Avatar
+  sid?: VestitiSid
   banner?: string
   ricorso?: boolean // chiede il secondo controllo per la foto che il primo ha fermato
   preferenze?: Record<string, unknown>
@@ -323,6 +335,7 @@ export interface Profilo {
   id: string
   soprannome: string
   avatar: Avatar
+  sid: VestitiSid
   banner: string // id del catalogo, oppure 'caricato': allora l'immagine è qui sotto
   immagine_banner: string | null
   streak: number
@@ -567,6 +580,7 @@ export interface Progressi extends Moltiplicatore {
   per_materia: MinutiMateria[]
   per_modalita: { modalita: Modalita; minuti: number }[]
   mascotte: Mascotte
+  premi_nuovi: string[] // i premi della streak appena arrivati, da annunciare
   stanza_mese: StanzaMese
   streak_amici: (PersonaVicina & { streak: number; fatta_oggi: boolean; settimana: Settimana })[]
   kudos_ricevuti: { id_sessione: string; soprannome: string; creato: string }[]
@@ -607,6 +621,11 @@ export function leggiProgressi() {
   return chiama<Progressi>('GET', '/progressi')
 }
 
+/** I premi nuovi sono stati annunciati: non tornano più in `premi_nuovi`. */
+export function premiVisti() {
+  return chiama('POST', '/premi/visti')
+}
+
 /** Quanti giorni a settimana voglio studiare. Con la streak a zero vale subito, altrimenti da lunedì. */
 export function cambiaObiettivoStreak(giorniSettimana: number) {
   return chiama<{ streak: number; fatta_oggi: boolean; settimana: Settimana }>('PATCH', '/streak', {
@@ -625,19 +644,24 @@ export function mandaKudos(idSessione: string) {
 
 // ---------- Negozio e pesca ----------
 
-export type Rarita = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario' | 'segreto' | 'compleanno'
+export type Rarita = Pescabile | 'compleanno' | 'premio'
 
-/** Quello che può uscire dall'acqua e dai pacchetti: i regali di compleanno no. */
-export type Pescabile = Exclude<Rarita, 'compleanno'>
+/** Quello che può uscire dall'acqua e dai pacchetti: i regali di compleanno e i premi della streak no. */
+export type Pescabile = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario' | 'segreto'
+
+/** Le cose che ha solo Sid. */
+export type PostoDiSid = 'stile' | 'fiamma' | 'effetto'
 
 // La stessa forma ha web/src/catalogo.json
 export interface Oggetto {
   id: string
   nome: string
-  posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner'
+  posto: 'testa' | 'viso' | 'corpo' | 'mano' | 'schiena' | 'banner' | PostoDiSid
   rarita: Rarita
   prezzo: number | null // null = non si compra, si trova soltanto
   gratis: boolean
+  giorni?: number // i premi: dopo quanti giorni di streak arrivano
+  anche_sid?: boolean // sta bene pure a Sid
 }
 
 export interface Negozio {

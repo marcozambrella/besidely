@@ -1,7 +1,7 @@
 [
   {"id": "berretto", "nome": "Beanie", "posto": "testa", "rarita": "comune", "prezzo": 0, "gratis": true},
-  {"id": "occhiali_tondi", "nome": "Round Glasses", "posto": "viso", "rarita": "comune", "prezzo": 0, "gratis": true},
-  {"id": "sciarpa", "nome": "Scarf", "posto": "corpo", "rarita": "comune", "prezzo": 0, "gratis": true},
+  {"id": "occhiali_tondi", "nome": "Round Glasses", "posto": "viso", "rarita": "comune", "prezzo": 0, "gratis": true, "anche_sid": true},
+  {"id": "sciarpa", "nome": "Scarf", "posto": "corpo", "rarita": "comune", "prezzo": 0, "gratis": true, "anche_sid": true},
   {"id": "felpa_con_cappuccio", "nome": "Hoodie", "posto": "corpo", "rarita": "comune", "prezzo": 0, "gratis": true},
   {"id": "tazza", "nome": "Coffee Mug", "posto": "mano", "rarita": "comune", "prezzo": 0, "gratis": true},
   {"id": "zaino", "nome": "Backpack", "posto": "schiena", "rarita": "comune", "prezzo": 0, "gratis": true},
@@ -9,9 +9,9 @@
   {"id": "banner_lavagna", "nome": "Chalkboard", "posto": "banner", "rarita": "comune", "prezzo": 0, "gratis": true},
 
   {"id": "cappellino", "nome": "Baseball Cap", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false},
-  {"id": "fiocco", "nome": "Hair Bow", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false},
-  {"id": "occhiali_da_sole", "nome": "Sunglasses", "posto": "viso", "rarita": "comune", "prezzo": 300, "gratis": false},
-  {"id": "cravatta", "nome": "Necktie", "posto": "corpo", "rarita": "comune", "prezzo": 300, "gratis": false},
+  {"id": "fiocco", "nome": "Hair Bow", "posto": "testa", "rarita": "comune", "prezzo": 300, "gratis": false, "anche_sid": true},
+  {"id": "occhiali_da_sole", "nome": "Sunglasses", "posto": "viso", "rarita": "comune", "prezzo": 300, "gratis": false, "anche_sid": true},
+  {"id": "cravatta", "nome": "Necktie", "posto": "corpo", "rarita": "comune", "prezzo": 300, "gratis": false, "anche_sid": true},
   {"id": "banner_biblioteca", "nome": "Library Shelves", "posto": "banner", "rarita": "comune", "prezzo": 300, "gratis": false},
   {"id": "banner_pioggia", "nome": "Rainy Window", "posto": "banner", "rarita": "comune", "prezzo": 300, "gratis": false},
 
@@ -36,12 +36,20 @@
   {"id": "banner_balena", "nome": "Someone Down There", "posto": "banner", "rarita": "segreto", "prezzo": null, "gratis": false},
   {"id": "cappello_festa", "nome": "Party Cone", "posto": "testa", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "corona_di_carta", "nome": "Ruler for a Day", "posto": "testa", "rarita": "compleanno", "prezzo": null, "gratis": false},
-  {"id": "occhiali_festa", "nome": "Cupcake Specs", "posto": "viso", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "occhiali_festa", "nome": "Cupcake Specs", "posto": "viso", "rarita": "compleanno", "prezzo": null, "gratis": false, "anche_sid": true},
   {"id": "farfallone", "nome": "Very Big Bow", "posto": "corpo", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "fascia_festa", "nome": "Star of the Day", "posto": "corpo", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "cupcake", "nome": "Wish Cupcake", "posto": "mano", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "mantello_festa", "nome": "Streamer Cape", "posto": "schiena", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "palloncini_festa", "nome": "Lift-Off Pack", "posto": "schiena", "rarita": "compleanno", "prezzo": null, "gratis": false},
   {"id": "banner_torta", "nome": "Make a Wish", "posto": "banner", "rarita": "compleanno", "prezzo": null, "gratis": false},
-  {"id": "banner_coriandoli", "nome": "Confetti Drop", "posto": "banner", "rarita": "compleanno", "prezzo": null, "gratis": false}
+  {"id": "banner_coriandoli", "nome": "Confetti Drop", "posto": "banner", "rarita": "compleanno", "prezzo": null, "gratis": false},
+  {"id": "prime_scintille", "nome": "First Sparks", "posto": "effetto", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 2},
+  {"id": "fiamma_rosa", "nome": "Rose Flame", "posto": "fiamma", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 4},
+  {"id": "nastri_di_luce", "nome": "Ribbons", "posto": "effetto", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 10},
+  {"id": "fiamma_blu", "nome": "Blue Flame", "posto": "fiamma", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 15},
+  {"id": "fiamma_dorata", "nome": "Golden Flame", "posto": "fiamma", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 50},
+  {"id": "scintille_stella", "nome": "Star Sparks", "posto": "effetto", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 50},
+  {"id": "fiamma_notte", "nome": "Midnight Flame", "posto": "fiamma", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 100},
+  {"id": "fiamma_aurora", "nome": "Aurora Flame", "posto": "fiamma", "rarita": "premio", "prezzo": null, "gratis": false, "giorni": 180}
 ]
