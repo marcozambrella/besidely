@@ -1,12 +1,10 @@
 // La città attorno al palazzo della home: la luce dell'ora vera, i passanti, le papere, la mongolfiera, le finestre.
 // Il modello è palazzo.glb (modelli3d/crea_palazzo.py e crea_citta.py). Palazzo3D.tsx la mostra con una riga.
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { MathUtils, MeshStandardMaterial } from 'three'
 import type { Group, Mesh, MeshBasicMaterial, Object3D } from 'three'
-import type { Amico } from './api.ts'
 import { Ambiente } from './Ambiente.tsx'
-import { AmiciAllaFinestra } from './AmiciAllaFinestra.tsx'
 import { useExtra } from './fatica.ts'
 import { Folla } from './Folla.tsx'
 import { lampadeAdesso, oraDiCasa, TAPPE_DI_CASA } from './ore.ts'
@@ -159,11 +157,10 @@ function Portone({ scena, aperto }: { scena: Object3D; aperto: boolean }) {
 interface ProprietaCitta {
   scena: Object3D
   vista: string
-  amici: Amico[]
 }
 
 /** Sta dentro il Canvas di Palazzo3D, al posto delle luci. Il palazzo si vede solo senza "Less motion". */
-export function Citta({ scena, vista, amici }: ProprietaCitta) {
+export function Citta({ scena, vista }: ProprietaCitta) {
   const invalida = useThree((stato) => stato.invalidate)
   const inCasa = vista === 'home'
   const extra = useExtra()
@@ -193,12 +190,6 @@ export function Citta({ scena, vista, amici }: ProprietaCitta) {
       />
       {/* andando in un altro posto la telecamera passa sul marciapiede: i passanti le lasciano la strada */}
       <Folla quale="casa" via={!inCasa} />
-      {/* in Study Rooms le finestre spariscono, e con loro chi è affacciato */}
-      <group visible={vista !== 'rooms'}>
-        <Suspense fallback={null}>
-          <AmiciAllaFinestra scena={scena} amici={amici} />
-        </Suspense>
-      </group>
       <Papere scena={scena} />
       <Mongolfiera scena={scena} />
       <Portone scena={scena} aperto={vista === 'friends'} />
