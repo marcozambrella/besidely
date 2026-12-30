@@ -68,7 +68,7 @@ export function Palazzo() {
   const calma = useCalma()
   const tranquillo = useTranquillo()
   const [lento, setLento] = useState(false)
-  const subito = useViaggio(vista)
+  useViaggio(vista)
   if (vista === null) {
     return null
   }
@@ -78,7 +78,7 @@ export function Palazzo() {
       {tranquillo && !calma && !lento && (
         <Riparo>
           <Suspense fallback={null}>
-            <Palazzo3D vista={vista} subito={subito} suLento={() => setLento(true)} />
+            <Palazzo3D vista={vista} suLento={() => setLento(true)} />
           </Suspense>
         </Riparo>
       )}

@@ -42,7 +42,6 @@ interface Viaggio {
 
 interface ProprietaPalazzo {
   vista: string
-  subito: boolean // chi tocca durante il viaggio vuole essere già arrivato
   suLento: () => void
 }
 
@@ -115,7 +114,7 @@ function Edificio(props: ProprietaEdificio) {
     <>
       <Citta scena={scene} vista={vista} />
       <primitive object={scene} />
-      <Telecamera scena={scene} vista={vista} subito={props.subito} suViaggio={props.suViaggio} />
+      <Telecamera scena={scene} vista={vista} suViaggio={props.suViaggio} />
     </>
   )
 }
@@ -129,7 +128,7 @@ function posizione(scena: Object3D, nome: string): Vector3 {
  * in quello nuovo andando dritti, come da una porta. Il tempo è fisso, così Palazzo.tsx sa quando far comparire la pagina.
  */
 function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object3D }) {
-  const { scena, vista, subito, suViaggio } = props
+  const { scena, vista, suViaggio } = props
   const misure = useThree((stato) => stato.size)
   const invalida = useThree((stato) => stato.invalidate)
   const adesso = useRef<Punto | null>(null)
@@ -149,7 +148,7 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
     invalida()
     window.addEventListener('scroll', invalida as () => void)
     return () => window.removeEventListener('scroll', invalida as () => void)
-  }, [meta, subito, invalida])
+  }, [meta, invalida])
 
   useFrame((stato, passato) => {
     const camera = stato.camera as PerspectiveCamera
@@ -171,12 +170,10 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
       viaggio.current.fotogrammi += 1
       avanza(adesso.current, viaggio.current, meta)
       const { secondi, fotogrammi } = viaggio.current
-      if (secondi >= DURATA || subito) {
+      if (secondi >= DURATA) {
         viaggio.current = null
         copiaPunto(adesso.current, meta)
-        if (!subito) {
-          suViaggio(secondi / fotogrammi > TROPPO_LENTO)
-        }
+        suViaggio(secondi / fotogrammi > TROPPO_LENTO)
       }
       invalida()
     }
