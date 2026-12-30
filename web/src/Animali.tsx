@@ -21,6 +21,7 @@ import {
 } from 'three'
 import type { PointsMaterial } from 'three'
 import { useExtra } from './fatica.ts'
+import { liberaCopie } from './modelli.ts'
 import { useCalma, usePiccolo } from './schermo.ts'
 
 type Punto = [number, number] // x e z, in metri
@@ -161,13 +162,6 @@ function creaAli(contorno: Punto[], quante: number, tinte: string[]): InstancedM
   return ali
 }
 
-function libera(maglia: InstancedMesh) {
-  maglia.geometry.dispose()
-  const materiale = maglia.material as MeshLambertMaterial
-  materiale.dispose()
-  maglia.dispose()
-}
-
 /** Un animale in volo: dov'è, da che parte va, e quanto tiene su le ali (in radianti). */
 type Volo = { x: number; y: number; z: number; verso: number; ali: number; grande: number }
 
@@ -296,8 +290,8 @@ function Volanti({ posti, lampade }: { posti: Posti; lampade: RefObject<number> 
   const uccelli = useMemo(() => creaAli(ALA_DI_UCCELLO, IN_STORMO + IN_TONDO, ['#5E5268', '#7A6C84']), [])
   const puntini = useMemo(() => creaLucciole(), [])
   const alone = useMemo(() => creaAlone(), [])
-  useEffect(() => () => libera(farfalle), [farfalle])
-  useEffect(() => () => libera(uccelli), [uccelli])
+  useEffect(() => () => liberaCopie(farfalle), [farfalle])
+  useEffect(() => () => liberaCopie(uccelli), [uccelli])
   useEffect(() => () => puntini.dispose(), [puntini])
   useEffect(() => () => alone.dispose(), [alone])
 

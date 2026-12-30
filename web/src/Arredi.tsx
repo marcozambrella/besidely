@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BoxGeometry, Color, InstancedMesh, MeshBasicMaterial, Object3D } from 'three'
 import type { Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { liberaCopie } from './modelli.ts'
 import { useCalma } from './schermo.ts'
 
 const UN_GIRO = Math.PI * 2
@@ -21,10 +22,11 @@ function giraIlDisco(pezzo: Object3D, _: Vector3, tempo: number) {
   pezzo.rotation.y = -tempo * 3.4 // 33 giri al minuto
 }
 
-/** Ogni colore del fuoco è un pezzo: si allungano e si piegano ognuno per conto suo. */
+/** Le tre fiamme, una per colore, si allungano e si piegano ognuna per conto suo. */
 function brucia(pezzo: Object3D, _: Vector3, tempo: number) {
-  for (let numero = 0; numero < pezzo.children.length; numero++) {
-    const lingua = pezzo.children[numero]
+  const lingue: Object3D[] = pezzo.userData.lingue
+  for (let numero = 0; numero < lingue.length; numero++) {
+    const lingua = lingue[numero]
     const fase = numero * 2.1
     lingua.scale.y = 0.95 + 0.13 * Math.sin(tempo * 7 + fase) + 0.09 * Math.sin(tempo * 11.3 + fase * 2)
     lingua.rotation.z = 0.07 * Math.sin(tempo * 4.1 + fase)
@@ -91,17 +93,53 @@ const LUCI: Record<string, number> = {
 
 type Vivi = { pezzi: { pezzo: Object3D; posto: Vector3; muovi: Moto }[]; luci: MeshStandardMaterial[] }
 
+/** Nel file le fiamme sono un pezzo solo. Qui ognuna prende un perno, in basso in mezzo al fuoco: da lì si allunga. */
+function separaLingue(fuoco: Object3D) {
+  const fiamme: Object3D[] = []
+  fuoco.traverse((nodo) => {
+    if ((nodo as Mesh).isMesh) {
+      fiamme.push(nodo)
+    }
+  })
+  const lingue: Object3D[] = []
+  for (const fiamma of fiamme) {
+    const perno = new Object3D()
+    fuoco.add(perno)
+    perno.attach(fiamma)
+    lingue.push(perno)
+  }
+  fuoco.userData.lingue = lingue
+}
+
+/** Il resto del luogo sta fermo e three.js non ne ricalcola le posizioni (preparaLuogo): per questi va riacceso. */
+function sciogli(pezzo: Object3D) {
+  pezzo.traverse((nodo) => {
+    nodo.matrixAutoUpdate = true
+    nodo.matrixWorldAutoUpdate = true
+  })
+}
+
 function trovaVivi(scena: Object3D): Vivi {
   const vivi: Vivi = { pezzi: [], luci: [] }
   scena.traverse((nodo) => {
     if (nodo.name in MOTI) {
-      vivi.pezzi.push({ pezzo: nodo, posto: nodo.position.clone(), muovi: MOTI[nodo.name] })
+      // il modello resta in memoria e si ritrova spostato: il posto di partenza vale solo la prima volta
+      if (nodo.userData.posto === undefined) {
+        nodo.userData.posto = nodo.position.clone()
+      }
+      vivi.pezzi.push({ pezzo: nodo, posto: nodo.userData.posto, muovi: MOTI[nodo.name] })
     }
     const materiale = (nodo as Mesh).material as MeshStandardMaterial | undefined
     if (materiale !== undefined && materiale.name in LUCI && !vivi.luci.includes(materiale)) {
       vivi.luci.push(materiale)
     }
   })
+  for (const { pezzo } of vivi.pezzi) {
+    if (pezzo.name === 'fuoco' && pezzo.userData.lingue === undefined) {
+      separaLingue(pezzo)
+    }
+    sciogli(pezzo)
+  }
   return vivi
 }
 
@@ -123,19 +161,12 @@ function creaBarre(): InstancedMesh {
   return barre
 }
 
-function liberaBarre(barre: InstancedMesh) {
-  barre.geometry.dispose()
-  const materiale = barre.material as MeshBasicMaterial
-  materiale.dispose()
-  barre.dispose()
-}
-
 const barra = new Object3D() // una sola: prende il posto di ognuna, e si segna
 
 function Barre() {
   const fermo = useCalma()
   const barre = useMemo(() => creaBarre(), [])
-  useEffect(() => () => liberaBarre(barre), [barre])
+  useEffect(() => () => liberaCopie(barre), [barre])
 
   useFrame((stato) => {
     const tempo = fermo ? 2 : stato.clock.elapsedTime

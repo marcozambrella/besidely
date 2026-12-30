@@ -1,7 +1,7 @@
 // Quello che serve a tutte le scene 3D: dove stanno i modelli, e come una foto o un video diventano una superficie.
 import { useEffect, useState } from 'react'
 import { SRGBColorSpace, TextureLoader, VideoTexture } from 'three'
-import type { Texture } from 'three'
+import type { InstancedMesh, Material, Texture } from 'three'
 
 // l'impronta di ogni file, calcolata in vite.config.ts. Le prove non usano quella configurazione e non ce l'hanno
 const VERSIONI: Record<string, string> = import.meta.env.VERSIONI_MODELLI ?? {}
@@ -20,6 +20,14 @@ export function indirizzoModello(nome: string): string {
 export function salta(quota: number): number {
   const t = Math.min(Math.max(quota, 0), 1) - 1
   return 1 + 2.7 * t * t * t + 1.7 * t * t
+}
+
+/** Via dalla scheda grafica una forma ripetuta tante volte, con il suo materiale. */
+export function liberaCopie(maglia: InstancedMesh) {
+  maglia.geometry.dispose()
+  const materiale = maglia.material as Material
+  materiale.dispose()
+  maglia.dispose()
 }
 
 export function useImmagine(indirizzo: string): Texture | null {
