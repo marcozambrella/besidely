@@ -1,4 +1,5 @@
-// Ogni tanto nevica, dietro le finestre di lofi e salotto. Lo decide l'ora del server, così nella stanza la vedono tutti insieme.
+// Ogni tanto nevica, dietro le finestre di lofi e salotto. Lo decide l'ora del server: nella stanza la vedono tutti
+// insieme.
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CircleGeometry, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D } from 'three'

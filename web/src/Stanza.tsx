@@ -424,7 +424,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const giaChiamati = useRef(false)
   const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
-  // mandati via, o con la stanza aperta in un'altra scheda, `stato` resta pieno: qui però non si deve sentire più niente
+  // mandati via, o con la stanza aperta in un'altra scheda, `stato` resta pieno: qui però non si sente più niente
   let luogoDeiSuoni: string | null = null
   if (stato !== null && collegamento !== 'rifiutato') {
     luogoDeiSuoni = stato.luogo

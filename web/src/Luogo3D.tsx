@@ -920,7 +920,8 @@ export function Luogo3D(props: Proprieta) {
       occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
     }
   }
-  // chi cammina gira attorno a Sid. Dove va invece si decide senza di lui: gli altri non lo vedono, e l'arrivo è uguale per tutti
+  // chi cammina gira attorno a Sid. Dove va si decide senza di lui: gli altri non lo vedono, e devono vedere tutti
+  // lo stesso arrivo
   const daSchivare = props.sid === undefined ? ostacoli : [...ostacoli, SID_PER_TERRA]
   const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
   const fermi = [...occupati, ...spiegano]
