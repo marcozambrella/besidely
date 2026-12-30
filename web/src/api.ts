@@ -90,8 +90,7 @@ async function chiama<Risposta>(metodo: string, indirizzo: string, corpo?: objec
 
 /** Da chiamare appena si apre il sito: il server gratuito si addormenta e ci mette circa un minuto a svegliarsi. */
 export function svegliaServer() {
-  // posta = può mandare email, per esempio a chi ha dimenticato la password
-  return chiama<{ ok: boolean; posta?: boolean }>('GET', '/salute')
+  return chiama<{ ok: boolean }>('GET', '/salute')
 }
 
 // ---------- Account ----------
@@ -208,18 +207,6 @@ export async function registrati(dati: Iscrizione): Promise<Utente> {
 
 export async function accedi(email: string, password: string): Promise<Utente> {
   const accesso = await chiama<Accesso>('POST', '/accedi', { email, password })
-  salvaToken(accesso.token)
-  return accesso.utente
-}
-
-/** Risponde sempre bene, anche se quell'email non ha un account. Errori: troppi_tentativi, email_spenta. */
-export function chiediCollegamento(email: string) {
-  return chiama<{ ok: boolean }>('POST', '/password/dimenticata', { email })
-}
-
-/** Dal collegamento nell'email: si entra subito, e gli altri dispositivi escono. Errori: collegamento_scaduto. */
-export async function cambiaPassword(gettone: string, password: string): Promise<Utente> {
-  const accesso = await chiama<Accesso>('POST', '/password/nuova', { gettone, password })
   salvaToken(accesso.token)
   return accesso.utente
 }

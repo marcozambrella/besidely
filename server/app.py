@@ -3,6 +3,8 @@
 Per avviarlo: uv run uvicorn app:app --reload
 """
 
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,8 +19,7 @@ import progressi
 import stanze
 import utenti
 from database import crea_tabelle
-from limiti import LimiteCorpo
-from posta import INDIRIZZO_SITO, posta_accesa
+from limiti import SU_RENDER, LimiteCorpo
 
 MODULI = [utenti, limiti, progressi, negozio, stanze, appunti, consigliere]
 # l'ordine conta: le tabelle si collegano a quelle dei moduli prima. aule.py ha solo tabelle, senza rotte
@@ -27,6 +28,13 @@ CON_TABELLE = [utenti, limiti, aule, progressi, negozio, stanze, appunti, consig
 app = FastAPI(title="Besidely")
 
 # il sito sta su un altro indirizzo: qui si dice al browser che può parlare col server
+INDIRIZZO_SITO = os.environ.get("INDIRIZZO_SITO", "")
+if INDIRIZZO_SITO == "":
+    if SU_RENDER:
+        # senza, il browser rifiuterebbe ogni risposta e dal sito non si capirebbe perché
+        raise RuntimeError("Manca INDIRIZZO_SITO: aggiungila alle variabili d'ambiente su Render e riavvia.")
+    INDIRIZZO_SITO = "http://localhost:5173"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[INDIRIZZO_SITO],
@@ -59,8 +67,5 @@ def dati_sbagliati(richiesta: Request, guasto: RequestValidationError) -> JSONRe
 
 @app.get("/api/salute")
 def salute() -> dict:
-    """Il sito la chiama per svegliare il server gratuito, che dopo 15 minuti si addormenta.
-
-    "posta" dice se le email partono: senza, il sito non mostra "Forgot your password?".
-    """
-    return {"ok": True, "posta": posta_accesa()}
+    """Il sito la chiama per svegliare il server gratuito, che dopo 15 minuti si addormenta."""
+    return {"ok": True}

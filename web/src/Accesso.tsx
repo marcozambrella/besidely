@@ -1,16 +1,8 @@
-// Le pagine di chi è fuori: iscriversi, entrare, e la password dimenticata.
+// Le pagine di chi è fuori: iscriversi ed entrare.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
-import { Link, useLocation } from 'react-router'
-import {
-  accedi,
-  cambiaPassword,
-  cambiaUtente,
-  chiediCollegamento,
-  ErroreServer,
-  registrati,
-  svegliaServer,
-} from './api.ts'
+import { Link } from 'react-router'
+import { accedi, cambiaUtente, registrati } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
 import { aspettoACaso } from './aspetto.ts'
 import { messaggioDi } from './testi.ts'
@@ -258,13 +250,6 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   const [password, setPassword] = useState('')
   const [invio, setInvio] = useState(false)
   const [errore, setErrore] = useState('')
-  const [posta, setPosta] = useState(false)
-
-  useEffect(() => {
-    svegliaServer()
-      .then((server) => setPosta(server.posta === true))
-      .catch(() => {}) // se dorme lo dirà il modulo, quando serve
-  }, [])
 
   async function manda(evento: SubmitEvent) {
     evento.preventDefault()
@@ -292,110 +277,9 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
           {invio ? 'Logging in…' : 'Log in'}
         </button>
       </form>
-      {posta && (
-        <p className="altrimenti">
-          <Link to="/forgot-password">Forgot your password?</Link>
-        </p>
-      )}
       <p className="altrimenti">
         New here? <Link to="/join">Create an account</Link>
       </p>
-    </Ingresso>
-  )
-}
-
-/** Chi ha dimenticato la password lascia l'email e riceve un collegamento. */
-export function Dimenticata() {
-  const [email, setEmail] = useState('')
-  const [invio, setInvio] = useState(false)
-  const [mandata, setMandata] = useState(false)
-  const [errore, setErrore] = useState('')
-
-  async function manda(evento: SubmitEvent) {
-    evento.preventDefault()
-    setInvio(true)
-    setErrore('')
-    try {
-      await chiediCollegamento(email.trim())
-      setMandata(true)
-    } catch (guasto) {
-      setErrore(messaggioDi(guasto))
-    }
-    setInvio(false)
-  }
-
-  return (
-    <Ingresso titolo="Forgot your password?" frase="It happens to all of us!">
-      {/* non si dice se l'email ha un account: chiunque potrebbe provare quella di un altro */}
-      {mandata && (
-        <p role="status">
-          If that email has an account, we just sent a link. It works once, for the next 30 minutes.
-        </p>
-      )}
-      <form onSubmit={manda}>
-        <CampoEmail valore={email} cambia={setEmail} />
-        {errore !== '' && (
-          <p className="errore" role="alert">
-            {errore}
-          </p>
-        )}
-        <button className="bottone" disabled={invio}>
-          {mandata ? 'Send it again' : 'Email me a link'}
-        </button>
-      </form>
-      <p className="altrimenti">
-        <Link to="/login">Back to log in</Link>
-      </p>
-    </Ingresso>
-  )
-}
-
-/** Si arriva dal collegamento nell'email: il gettone sta dopo il # dell'indirizzo. */
-export function NuovaPassword({ entra }: { entra: (utente: Utente) => void }) {
-  const { hash } = useLocation()
-  const gettone = hash.slice(1)
-  const [password, setPassword] = useState('')
-  const [invio, setInvio] = useState(false)
-  const [errore, setErrore] = useState('')
-  const [scaduto, setScaduto] = useState(gettone === '')
-
-  async function manda(evento: SubmitEvent) {
-    evento.preventDefault()
-    setInvio(true)
-    setErrore('')
-    try {
-      entra(await cambiaPassword(gettone, password))
-    } catch (guasto) {
-      setErrore(messaggioDi(guasto))
-      setInvio(false)
-      setScaduto(guasto instanceof ErroreServer && guasto.codice === 'collegamento_scaduto')
-    }
-  }
-
-  return (
-    <Ingresso titolo="Choose a new password" frase={scaduto ? "Let's try again!" : 'Almost there!'}>
-      {errore !== '' && (
-        <p className="errore" role="alert">
-          {errore}
-        </p>
-      )}
-      {scaduto && (
-        <>
-          {errore === '' && <p>Open this page from the link in our email.</p>}
-          <Link className="bottone" to="/forgot-password">
-            Get a new link
-          </Link>
-        </>
-      )}
-      {!scaduto && (
-        <form onSubmit={manda}>
-          <CampoPassword valore={password} cambia={setPassword} nuova />
-          <p>You'll be logged out on your other devices.</p>
-          <button className="bottone" disabled={invio}>
-            Save and log in
-          </button>
-        </form>
-      )}
     </Ingresso>
   )
 }
