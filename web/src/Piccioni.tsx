@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, InstancedMesh, MathUtils, MeshLambertMaterial, Object3D, SphereGeometry } from 'three'
 import { useExtra } from './fatica.ts'
+import { liberaCopie } from './modelli.ts'
 import { useCalma } from './schermo.ts'
 
 // attorno a dove passeggia ognuno: x e z, in metri. Mai dove camminano le persone della stanza
@@ -57,13 +58,6 @@ function creaPiccioni(quanti: number): InstancedMesh {
   return maglia
 }
 
-function libera(maglia: InstancedMesh) {
-  maglia.geometry.dispose()
-  const materiale = maglia.material as MeshLambertMaterial
-  materiale.dispose()
-  maglia.dispose()
-}
-
 const corpo = new Object3D() // uno solo per tutti: prende il posto di uno, si segnano le parti, e passa al prossimo
 const parte = new Object3D()
 corpo.rotation.order = 'YXZ'
@@ -87,7 +81,7 @@ function mettiInPosa([x, z]: [number, number], numero: number, tempo: number) {
 function InPiazza({ posti }: { posti: [number, number][] }) {
   const fermo = useCalma()
   const maglia = useMemo(() => creaPiccioni(posti.length), [posti])
-  useEffect(() => () => libera(maglia), [maglia])
+  useEffect(() => () => liberaCopie(maglia), [maglia])
 
   useFrame((stato) => {
     const tempo = fermo ? 6 : stato.clock.elapsedTime

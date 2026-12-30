@@ -1167,6 +1167,12 @@ function Scena(proprieta: ProprietaScena) {
   const libero = useLibero(riquadro)
   const [ferma, setFerma] = useState(false)
   const inPausa = fatica.gradino === SENZA_SCENA
+  const senzaScena = ferma || inPausa
+
+  function riaccendi() {
+    suFatica(RIMESSA)
+    riquadro.current!.focus() // il tasto toccato sparisce: chi usa la tastiera riparte da qui
+  }
 
   const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
@@ -1211,7 +1217,7 @@ function Scena(proprieta: ProprietaScena) {
   }
 
   return (
-    <div className="stanza-tela" ref={riquadro}>
+    <div className="stanza-tela" ref={riquadro} tabIndex={-1}>
       <div className="stanza-luogo" role="img" aria-label={'Room with ' + nomi.join(', ')}>
         <Tela
           luogo={stato.luogo}
@@ -1239,29 +1245,29 @@ function Scena(proprieta: ProprietaScena) {
           )}
         </Tela>
       </div>
-      {ferma || inPausa ? (
-        <div className="stanza-fila">
-          {sopra.map((scritta, posto) => (
-            <div key={posto}>{scritta}</div>
-          ))}
-          {ferma ? (
-            <p>The 3D room can't be shown here. Everything else works.</p>
-          ) : (
-            <p role="status">
-              We paused the 3D to keep your call smooth.{' '}
-              <button type="button" className="bottone chiaro" onClick={() => suFatica(RIMESSA)}>
-                Bring it back
-              </button>
-            </p>
-          )}
-        </div>
-      ) : (
+      {!senzaScena && (
         <div className="stanza-luogo stanza-scritte" ref={scritte}>
           {sopra.map((scritta, posto) => (
             <div key={posto}>{scritta}</div>
           ))}
         </div>
       )}
+      {/* un altro elemento, e non lo stesso con un'altra classe: Luogo3D scrive la posizione addosso a quelli sopra */}
+      <div className="stanza-fila">
+        {senzaScena && sopra.map((scritta, posto) => <div key={posto}>{scritta}</div>)}
+        {ferma && <p>The 3D room can't be shown here. Everything else works.</p>}
+        {/* c'è anche vuoto: chi ascolta la pagina sente un testo solo se arriva in un posto che c'era già */}
+        <p role="status">
+          {inPausa && !ferma && (
+            <>
+              We paused the 3D to keep your call smooth.{' '}
+              <button type="button" className="bottone chiaro" onClick={riaccendi}>
+                Bring it back
+              </button>
+            </>
+          )}
+        </p>
+      </div>
       <div className="nascosto" role="log" aria-label="Reactions">
         {stanza.reazioni.map((reazione) => (
           <p key={reazione.numero}>
