@@ -12,6 +12,7 @@ export interface Ostacolo extends Punto {
   giro: number
   largo: number
   fondo: number
+  alto?: number // metri: solo la pedana, dove si sale
 }
 
 /** Da dove si guarda la scena: y è quanto sta in alto. */
@@ -33,7 +34,7 @@ const TESTA = 1.6 // metri da terra: la cima dei capelli. In piedi e seduti è q
 const MENTO = 0.6
 const LARGO_FASCIA = 1.5 // metri: di meno, le due teste si toccano. Misure prese contando i pixel di sei persone
 
-function dentro(punto: Punto, ostacolo: Ostacolo, margine: number): boolean {
+export function dentro(punto: Punto, ostacolo: Ostacolo, margine: number): boolean {
   const dx = punto.x - ostacolo.x
   const dz = punto.z - ostacolo.z
   const seno = Math.sin(ostacolo.giro)

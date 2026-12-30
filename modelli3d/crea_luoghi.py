@@ -35,6 +35,8 @@ CAMERA = (0, -7.2, 3.5)
 CENTRO = (0, 0, 1.05)
 SOLE = (-1, -6, 6)
 SPIEGA = (-1.52, 1.74, 0, 30)    # accanto alla lavagna: da qui la testa si vede tra quelle dei posti 1 e 3
+SPIEGA_IN_ALTO = (-1.5, 1.74, 0.3, 30)    # in lofi e in salotto finirebbe dietro al posto 3: sta su una pedana
+PEDANA = (-1.5, 1.74, 0, 0.76, 0.5)       # x, y, giro, larga, profonda: come gli ingombri
 
 
 # ------------------------------------------------------------------ aiuti
@@ -619,6 +621,17 @@ def finestra_di_giorno(largo, alto, colore_legno):
     return pezzi
 
 
+def pedana(colore, colore_scuro):
+    """Il gradino di legno di chi spiega. L'origine è in mezzo, per terra."""
+    largo = PEDANA[3]
+    fondo = PEDANA[4]
+    alto = SPIEGA_IN_ALTO[2]
+    return [
+        scatola((0, 0, alto / 2 - 0.02), (largo - 0.06, fondo - 0.06, alto - 0.04), colore_scuro),
+        scatola((0, 0, alto - 0.03), (largo, fondo, 0.06), colore, tondo=0.1),
+    ]
+
+
 def scaffale(largo, fondo, alto, ripiani, vuoto, colore, dadi):
     """Una libreria alta. Il ripiano numero "vuoto" resta libero per gli oggetti guadagnati."""
     grosso = 0.05
@@ -802,6 +815,7 @@ def lofi():
     metti(davanzale, -2.55, FONDO - 0.21, 1.6)
     metti(gatto("#E58A2E"), *GATTO, gruppo=1)    # sul davanzale: sul letto lo coprivano le persone
     metti(lavagna(1.96, 1.47, legno), 0, FONDO, 2.5)
+    metti(pedana(legno, "#7A4A28"), PEDANA[0], PEDANA[1])
 
     # il letto grande di traverso, in fondo: i primi due ci si siedono di lato
     metti(letto(1.1, 2.3, "#C9604F", legno), 0, 0.98, giro=-90)
@@ -869,7 +883,7 @@ def lofi():
     return {
         "posti": [(-0.55, 0.6, 0.43, 8), (0.55, 0.6, 0.43, -8), (-1.55, -0.45, 0.43, 24), (1.62, -0.35, 0.43, -24),
                   (-2.2, -1.5, 0.3, 36), (2.15, -1.5, 0.21, -36)],
-        "in_piedi": SPIEGA,
+        "in_piedi": SPIEGA_IN_ALTO,
         "lavagna": (0, FONDO - 0.045, 2.5, 0, 1.96, 1.47),
         "schermo": (2.45, FONDO - 0.27, 2.28, 0, 1.72, 0.97),
         "punti": {
@@ -886,7 +900,7 @@ def lofi():
         "soste": [(-3.8, 1.1, 0, 65), (3.5, 0.1, 0, -80), (3.4, 1.4, 0, -60)],
         "ingombri": [(0, 0.98, -90, 1.1, 2.3), (1.9, 0.5, 0, 1.15, 2.1), (-1.55, -0.43, 24, 0.55, 0.55),
                      (-2.2, -1.5, 0, 0.86, 0.86), (2.15, -1.5, 0, 0.92, 0.92), (0, -0.75, 0, 1.25, 0.55),
-                     (2.45, 1.96, 0, 1.65, 0.43)],
+                     (2.45, 1.96, 0, 1.65, 0.43), PEDANA],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
         "luci": {"sfondo": "#8C6C82", "cielo": "#FFE6CC", "terra": "#D2A0A8", "forza_cielo": 2.3,
                  "colore": "#FFDDB0", "forza": 1.9},
@@ -921,6 +935,7 @@ def salotto():
     bastone = [colora(tubo([(-1.05, 0, 0), (1.05, 0, 0)], [0.022, 0.022], spicchi=10), legno)]
     metti(bastone, -2.25, FONDO - 0.13, 3.08)
     metti(lavagna(1.96, 1.4, legno, "#FFFFFF"), 0, FONDO, 2.53)
+    metti(pedana(legno, "#7A4A28"), PEDANA[0], PEDANA[1])
 
     metti(camino(), 0, FONDO)
     metti(fuoco(), *FUOCO, gruppo=1)
@@ -976,7 +991,7 @@ def salotto():
     return {
         "posti": [(-0.72, 0.6, 0.43, 8), (0.72, 0.6, 0.43, -8), (-1.63, -0.42, 0.43, 24), (1.6, -0.4, 0.43, -24),
                   (-2.3, -1.6, 0.29, 36), (2.15, -1.5, 0.21, -36)],
-        "in_piedi": SPIEGA,
+        "in_piedi": SPIEGA_IN_ALTO,
         "lavagna": (0, FONDO - 0.045, 2.53, 0, 1.96, 1.4),
         "schermo": (2.72, FONDO - 0.42, 2.28, 0, 1.72, 0.97),
         "punti": {
@@ -993,7 +1008,7 @@ def salotto():
         "soste": [(-3.8, 1.5, 0, 65), (3.5, 0.1, 0, -80), (-3.6, 0.6, 0, 80)],
         "ingombri": [(-0.72, 0.73, 8, 0.86, 0.8), (0.72, 0.73, -8, 0.86, 0.8), (-1.87, -0.4, 24, 1.4, 0.8),
                      (1.62, -0.28, -24, 0.94, 0.8), (-2.3, -1.62, 0, 0.82, 0.82), (2.15, -1.5, 0, 0.92, 0.92),
-                     (0, -0.75, 0, 1.25, 0.55), (0, 1.9, 0, 1.75, 0.6), (2.75, 2.02, 0, 1.34, 0.36)],
+                     (0, -0.75, 0, 1.25, 0.55), (0, 1.9, 0, 1.75, 0.6), (2.75, 2.02, 0, 1.34, 0.36), PEDANA],
         "camera": CAMERA, "centro": CENTRO, "sole": SOLE,
         "luci": {"sfondo": "#F1E7D6", "cielo": "#FFF8EC", "terra": "#DCC3A0", "forza_cielo": 2.5,
                  "colore": "#FFF0D8", "forza": 1.9},
