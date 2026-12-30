@@ -30,6 +30,7 @@ import { Folla } from './Folla.tsx'
 import { FOLLE } from './folle.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
+import { Neve } from './Neve.tsx'
 import { oraDelGioco } from './ore.ts'
 import { davantiA, dentro, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
@@ -976,6 +977,7 @@ export function Luogo3D(props: Proprieta) {
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
       <Compagnia quale={quale} />
+      <Neve quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       <Ambiente
         scena={scena}
