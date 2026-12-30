@@ -42,7 +42,7 @@ import type {
   StatoStanza,
 } from './api.ts'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
-import { finezza, RIMESSA, RIPOSATO, SENZA_SCENA } from './fatica.ts'
+import { finezza, RIMESSA, RIPOSATO, SENZA_SCENA, useGradino } from './fatica.ts'
 import type { Fatica } from './fatica.ts'
 import Lavagna from './Lavagna.tsx'
 import { Respiro } from './Respiro.tsx'
@@ -933,7 +933,8 @@ function Arrivato({ suArrivato }: { suArrivato: () => void }) {
 /** La tela su cui si disegna il luogo. Dalla luce della home a quella del luogo si passa piano, in dissolvenza. */
 function Tela({ luogo, libero, ferma, suFerma, fatica, suFatica, children }: ProprietaTela) {
   const [pronta, setPronta] = useState(false)
-  const { gradino, conta } = fatica
+  const { conta } = fatica
+  const gradino = useGradino(fatica.gradino)
   const suArrivato = useCallback(() => setPronta(true), [])
 
   /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
@@ -1226,7 +1227,7 @@ function Scena(proprieta: ProprietaScena) {
             <p>The 3D room can't be shown here. Everything else works.</p>
           ) : (
             <p role="status">
-              Your computer is struggling, so we paused the 3D.{' '}
+              We paused the 3D to keep your call smooth.{' '}
               <button type="button" className="bottone chiaro" onClick={() => suFatica(RIMESSA)}>
                 Bring it back
               </button>

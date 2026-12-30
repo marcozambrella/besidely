@@ -15,7 +15,7 @@ import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import { Citta } from './Citta.tsx'
 import { TONO_VIVIDO } from './colore.ts'
-import { finezza, SENZA_EXTRA } from './fatica.ts'
+import { finezza, SENZA_EXTRA, useGradino } from './fatica.ts'
 import { indirizzoModello } from './modelli.ts'
 import { Respiro } from './Respiro.tsx'
 import { VIAGGIO } from './viaggio.ts'
@@ -53,7 +53,8 @@ interface ProprietaEdificio extends Omit<ProprietaPalazzo, 'suLento'> {
 
 export default function Palazzo3D(props: ProprietaPalazzo) {
   const [pronto, setPronto] = useState(false)
-  const [gradino, setGradino] = useState(0)
+  const [sceso, setGradino] = useState(0)
+  const gradino = useGradino(sceso)
   const lenti = useRef(0)
 
   /** Un viaggio lento può essere un caso: fa scendere di un gradino, e solo in fondo alla scala si spegne il 3D. */
