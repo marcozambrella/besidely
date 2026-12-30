@@ -15,6 +15,7 @@ import {
 import type { Material, Mesh } from 'three'
 import { aspettoDi, figuraDi } from './comparse.ts'
 import type { Aspetto, Figura } from './comparse.ts'
+import { useExtra } from './fatica.ts'
 import { FOLLE } from './folle.ts'
 import type { Comparsa } from './folle.ts'
 import { indirizzoModello } from './modelli.ts'
@@ -252,6 +253,7 @@ function Comparse({ comparse, cielo, via }: { comparse: Comparsa[]; cielo: strin
 /** Nei luoghi al chiuso non c'è nessuno. Il luogo non aspetta la folla, e se il file non arriva ne fa a meno. */
 export function Folla({ quale, via = false }: { quale: string; via?: boolean }) {
   const piccolo = usePiccolo()
+  const extra = useExtra()
   const folla = FOLLE[quale]
   const comparse = useMemo(() => folla?.gente.slice(0, piccolo ? SUL_TELEFONO : undefined), [folla, piccolo])
   if (folla === undefined) {
@@ -260,7 +262,7 @@ export function Folla({ quale, via = false }: { quale: string; via?: boolean }) 
   return (
     <Riparo>
       <Suspense fallback={null}>
-        <Comparse comparse={comparse} cielo={folla.cielo} via={via} />
+        <Comparse comparse={comparse} cielo={folla.cielo} via={via || !extra} />
       </Suspense>
     </Riparo>
   )

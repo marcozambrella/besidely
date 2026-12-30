@@ -21,6 +21,7 @@ import type {
 } from 'three'
 import { Animali } from './Animali.tsx'
 import { Nuvole } from './Nuvole.tsx'
+import { Piccioni } from './Piccioni.tsx'
 import { GIORNATE, luceDelle } from './ore.ts'
 import type { Luce, Tappa } from './ore.ts'
 import { useCalma } from './schermo.ts'
@@ -42,10 +43,14 @@ type Accesi = {
   luogo: MeshStandardMaterial[]
   lampioni: MeshStandardMaterial[]
   finestre: MeshStandardMaterial[]
+  colline: MeshStandardMaterial[]
 }
 
+// quelle fuori dalla finestra del salotto: sono accese da sole, quindi la notte vanno spente
+const COLLINE = ['#8CC27A', '#7DB870', '#A6D48C']
+
 function trovaAccesi(scena: Object3D): Accesi {
-  const accesi: Accesi = { volte: [], luogo: [], lampioni: [], finestre: [] }
+  const accesi: Accesi = { volte: [], luogo: [], lampioni: [], finestre: [], colline: [] }
   scena.traverse((nodo) => {
     const materiale = (nodo as Mesh).material as MeshStandardMaterial | undefined
     if (materiale === undefined) {
@@ -59,6 +64,8 @@ function trovaAccesi(scena: Object3D): Accesi {
       accesi.finestre.push(materiale)
     } else if (materiale.name === '#FFF2CF') {
       accesi.lampioni.push(materiale)
+    } else if (COLLINE.includes(materiale.name)) {
+      accesi.colline.push(materiale)
     }
   })
   return accesi
@@ -70,6 +77,9 @@ function accendi(accesi: Accesi, lampade: number) {
   }
   for (const materiale of accesi.lampioni) {
     materiale.emissiveIntensity = 0.4 + lampade
+  }
+  for (const materiale of accesi.colline) {
+    materiale.emissiveIntensity = 0.9 - 0.75 * lampade
   }
   for (const materiale of accesi.finestre) {
     // un gruppo dopo l'altro: finestre_1 per prime
@@ -215,6 +225,7 @@ export function Ambiente({ scena, cheOra, tappe, sole, centro, quale }: Propriet
       </points>
       <Nuvole quale={quale} />
       <Animali quale={quale} lampade={lampade} />
+      <Piccioni quale={quale} />
     </>
   )
 }

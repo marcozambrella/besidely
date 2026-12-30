@@ -15,14 +15,16 @@ import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import { Citta } from './Citta.tsx'
 import { TONO_VIVIDO } from './colore.ts'
+import { finezza, SENZA_EXTRA } from './fatica.ts'
 import { indirizzoModello } from './modelli.ts'
+import { Respiro } from './Respiro.tsx'
 import { VIAGGIO } from './viaggio.ts'
 
 const APERTURA = Math.tan(MathUtils.degToRad(18)) // la tangente di mezza altezza, sugli schermi larghi
 const DURATA = VIAGGIO / 1000 // secondi
 const PASSO_INDIETRO = 7 // metri
 const TROPPO_LENTO = 0.07 // secondi tra un fotogramma e l'altro: sotto i 15 al secondo il viaggio dà fastidio
-const POCHI = 8 // fotogrammi: con meno non si può dire niente
+const ULTIMA_PROVA = 2 // viaggi lenti di fila, quando non c'è più niente da togliere, e resta l'immagine ferma
 
 interface Punto {
   vista: string
@@ -44,20 +46,48 @@ interface ProprietaPalazzo {
   suLento: () => void
 }
 
+interface ProprietaEdificio extends Omit<ProprietaPalazzo, 'suLento'> {
+  suPronto: () => void
+  suViaggio: (lento: boolean) => void
+}
+
 export default function Palazzo3D(props: ProprietaPalazzo) {
   const [pronto, setPronto] = useState(false)
+  const [gradino, setGradino] = useState(0)
+  const lenti = useRef(0)
+
+  /** Un viaggio lento può essere un caso: fa scendere di un gradino, e solo in fondo alla scala si spegne il 3D. */
+  function giudicaViaggio(lento: boolean) {
+    if (!lento) {
+      lenti.current = 0
+    } else if (gradino < SENZA_EXTRA) {
+      setGradino(gradino + 1)
+    } else {
+      lenti.current += 1
+      if (lenti.current === ULTIMA_PROVA) {
+        props.suLento()
+      }
+    }
+  }
+
   return (
     <div className={pronto ? 'vivo pronto' : 'vivo'}>
-      <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ toneMapping: TONO_VIVIDO }}>
+      <Canvas frameloop="demand" dpr={finezza(gradino)} gl={{ toneMapping: TONO_VIVIDO }}>
         <Suspense fallback={null}>
-          <Edificio {...props} suPronto={() => setPronto(true)} />
+          <Respiro
+            gradino={gradino}
+            suGradino={setGradino}
+            conta={props.vista === 'home' && gradino < SENZA_EXTRA}
+          >
+            <Edificio {...props} suPronto={() => setPronto(true)} suViaggio={giudicaViaggio} />
+          </Respiro>
         </Suspense>
       </Canvas>
     </div>
   )
 }
 
-function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
+function Edificio(props: ProprietaEdificio) {
   const { scene } = useGLTF(indirizzoModello('palazzo'))
   const { vista, suPronto } = props
   const invalida = useThree((stato) => stato.invalidate)
@@ -85,7 +115,7 @@ function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
     <>
       <Citta scena={scene} vista={vista} />
       <primitive object={scene} />
-      <Telecamera scena={scene} vista={vista} subito={props.subito} suLento={props.suLento} />
+      <Telecamera scena={scene} vista={vista} subito={props.subito} suViaggio={props.suViaggio} />
     </>
   )
 }
@@ -98,8 +128,8 @@ function posizione(scena: Object3D, nome: string): Vector3 {
  * Il viaggio da un posto all'altro. La strada è una curva: si esce dal posto di prima camminando all'indietro e si entra
  * in quello nuovo andando dritti, come da una porta. Il tempo è fisso, così Palazzo.tsx sa quando far comparire la pagina.
  */
-function Telecamera(props: ProprietaPalazzo & { scena: Object3D }) {
-  const { scena, vista, subito, suLento } = props
+function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object3D }) {
+  const { scena, vista, subito, suViaggio } = props
   const misure = useThree((stato) => stato.size)
   const invalida = useThree((stato) => stato.invalidate)
   const adesso = useRef<Punto | null>(null)
@@ -144,8 +174,8 @@ function Telecamera(props: ProprietaPalazzo & { scena: Object3D }) {
       if (secondi >= DURATA || subito) {
         viaggio.current = null
         copiaPunto(adesso.current, meta)
-        if (fotogrammi > POCHI && secondi / fotogrammi > TROPPO_LENTO) {
-          suLento()
+        if (!subito) {
+          suViaggio(secondi / fotogrammi > TROPPO_LENTO)
         }
       }
       invalida()

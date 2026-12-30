@@ -20,6 +20,7 @@ import {
   Vector2,
 } from 'three'
 import type { PointsMaterial } from 'three'
+import { useExtra } from './fatica.ts'
 import { useCalma, usePiccolo } from './schermo.ts'
 
 type Punto = [number, number] // x e z, in metri
@@ -63,6 +64,48 @@ const POSTI: Record<string, Posti> = {
     ],
     stormo: { alto: 9.6, lontano: -46 },
     inTondo: { x: 3, z: -32, alto: 8.6, raggio: 5.5 },
+  },
+  parigi: {
+    farfalle: [
+      [-1.2, -3.8],
+      [-4.4, 3],
+      [4.5, 3],
+      [1, -4.2],
+      [-7, -3.6],
+      [7.2, -3.2],
+      [-6, 1],
+      [6.1, 1],
+      [-5.4, -12.6],
+      [5.4, -13],
+    ],
+    stormo: { alto: 9.4, lontano: -46 },
+    inTondo: { x: 0.3, z: -25, alto: 8.4, raggio: 5 },
+  },
+  spagna: {
+    farfalle: [
+      [-2.6, -9.6],
+      [2.6, -9.6],
+      [-4.5, -3.4],
+      [4.5, -3.4],
+      [-7.6, -1.4],
+      [7.8, -1.6],
+    ],
+    stormo: { alto: 10.4, lontano: -46 },
+    inTondo: { x: 0, z: -23, alto: 9.6, raggio: 4.5 },
+  },
+  washington: {
+    farfalle: [
+      [-4.6, -6],
+      [4.6, -6],
+      [-6.2, -3.2],
+      [6.2, -3.2],
+      [-7.2, -6.2],
+      [7.2, -6.2],
+      [-9.6, -6.4],
+      [9.6, -6.4],
+    ],
+    stormo: { alto: 9.2, lontano: -46 },
+    inTondo: { x: 0, z: -32, alto: 8.2, raggio: 5 },
   },
 }
 const FARFALLE_SUL_TELEFONO = 4
@@ -311,7 +354,8 @@ function Volanti({ posti, lampade }: { posti: Posti; lampade: RefObject<number> 
 
 export function Animali({ quale, lampade }: { quale: string; lampade: RefObject<number> }) {
   const posti = POSTI[quale]
-  if (posti === undefined) {
+  const extra = useExtra()
+  if (posti === undefined || !extra) {
     return null
   }
   return <Volanti posti={posti} lampade={lampade} />

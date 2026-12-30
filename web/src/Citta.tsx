@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { MathUtils, MeshStandardMaterial } from 'three'
 import type { Group, Mesh, MeshBasicMaterial, Object3D } from 'three'
 import { Ambiente } from './Ambiente.tsx'
+import { useExtra } from './fatica.ts'
 import { Folla } from './Folla.tsx'
 import { lampadeAdesso, oraDiCasa, TAPPE_DI_CASA } from './ore.ts'
 
@@ -162,6 +163,7 @@ interface ProprietaCitta {
 export function Citta({ scena, vista }: ProprietaCitta) {
   const invalida = useThree((stato) => stato.invalidate)
   const inCasa = vista === 'home'
+  const extra = useExtra()
   const sole = scena.getObjectByName('sole')!
   const centro = scena.getObjectByName('centro')!
   useFinestre(scena)
@@ -191,7 +193,7 @@ export function Citta({ scena, vista }: ProprietaCitta) {
       <Papere scena={scena} />
       <Mongolfiera scena={scena} />
       <Portone scena={scena} aperto={vista === 'friends'} />
-      <Automobile scena={scena} passa={inCasa} />
+      <Automobile scena={scena} passa={inCasa && extra} />
       <Luna />
     </>
   )

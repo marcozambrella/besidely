@@ -42,7 +42,10 @@ import type {
   StatoStanza,
 } from './api.ts'
 import type { Gesto, InMano, ProprietaAvatar } from './Avatar3D.tsx'
+import { finezza, RIMESSA, RIPOSATO, SENZA_SCENA } from './fatica.ts'
+import type { Fatica } from './fatica.ts'
 import Lavagna from './Lavagna.tsx'
+import { Respiro } from './Respiro.tsx'
 import { useTrattieni } from './ritorno.ts'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
@@ -249,6 +252,7 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   const niente = useRef(null)
   const libero = useLibero(riquadro)
   const [ferma, setFerma] = useState(false)
+  const [fatica, setFatica] = useState(RIPOSATO)
   const persone: InScena[] = []
   for (const avatar of dentro) {
     persone.push({ chi: String(persone.length), avatar })
@@ -256,7 +260,14 @@ function Porta({ luogo, dentro, children }: { luogo: string; dentro: Avatar[]; c
   return (
     <div className="stanza stanza-porta" data-luogo={luogo}>
       <div className="stanza-luogo" aria-hidden="true">
-        <Tela luogo={luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
+        <Tela
+          luogo={luogo}
+          libero={libero}
+          ferma={ferma}
+          suFerma={setFerma}
+          fatica={fatica}
+          suFatica={setFatica}
+        >
           {(libero) => (
             <Luogo3D
               quale={luogo}
@@ -400,6 +411,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const [esco, setEsco] = useState(false)
   const [schermoVisto, setSchermoVisto] = useState<string | null>(null)
   const [posti, setPosti] = useState<(string | null)[]>(new Array(POSTI).fill(null)) // chi siede dove
+  const [fatica, setFatica] = useState(RIPOSATO) // qui e non in Scena: passando alla lavagna e tornando resta com'è
   const giaInVoce = useRef(false)
   const giaChiamati = useRef(false)
   const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
@@ -609,7 +621,15 @@ export default function Stanza(proprieta: ProprietaStanza) {
 
       <main>
         <section className="stanza-palco" aria-label="View">
-          {palco === 'luogo' && <Scena {...comune} posti={posti} suInvita={() => apriPannello('chiama')} />}
+          {palco === 'luogo' && (
+            <Scena
+              {...comune}
+              posti={posti}
+              suInvita={() => apriPannello('chiama')}
+              fatica={fatica}
+              suFatica={setFatica}
+            />
+          )}
           {palco === 'scopo' && <UnaCosaSola scopo={scopo} suScopo={setScopo} />}
           {(palco === 'lavagna' || palco === 'schermo') && (
             <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />
@@ -899,6 +919,8 @@ interface ProprietaTela {
   libero: Libero | null // si disegna solo quando si sa quanto spazio c'è
   ferma: boolean // il 3D non c'è: si vede l'immagine del luogo
   suFerma: (ferma: boolean) => void
+  fatica: Fatica // se il computer è lento il 3D si alleggerisce, e in fondo si toglie
+  suFatica: (fatica: Fatica) => void
   children: (libero: Libero) => ReactNode
 }
 
@@ -909,31 +931,39 @@ function Arrivato({ suArrivato }: { suArrivato: () => void }) {
 }
 
 /** La tela su cui si disegna il luogo. Dalla luce della home a quella del luogo si passa piano, in dissolvenza. */
-function Tela({ luogo, libero, ferma, suFerma, children }: ProprietaTela) {
+function Tela({ luogo, libero, ferma, suFerma, fatica, suFatica, children }: ProprietaTela) {
   const [pronta, setPronta] = useState(false)
+  const { gradino, conta } = fatica
   const suArrivato = useCallback(() => setPronta(true), [])
 
   /** Un telefono può togliere la grafica 3D a pagina aperta, e poi ridarla. */
   function guardaGrafica({ gl }: RootState) {
-    gl.domElement.addEventListener('webglcontextlost', () => suFerma(true))
+    gl.domElement.addEventListener('webglcontextlost', () => {
+      // togliendo la scena la grafica si perde per forza: conta solo se la tela è ancora nella pagina
+      if (gl.domElement.isConnected) {
+        suFerma(true)
+      }
+    })
     gl.domElement.addEventListener('webglcontextrestored', () => suFerma(false))
   }
 
   return (
     <>
       <img className="stanza-ferma" src={'/luoghi/' + luogo + '.webp'} alt="" />
-      {libero !== null && (
+      {libero !== null && gradino < SENZA_SCENA && (
         <SenzaScena suRotta={() => suFerma(true)}>
           <Canvas
             className={pronta && !ferma ? 'stanza-viva pronta' : 'stanza-viva'}
             shadows="percentage"
-            dpr={[1, 1.5]}
+            dpr={finezza(gradino)}
             gl={{ toneMapping: TONO_VIVIDO }}
             onCreated={guardaGrafica}
           >
             <Suspense fallback={null}>
-              {children(libero)}
-              <Arrivato suArrivato={suArrivato} />
+              <Respiro gradino={gradino} suGradino={(piu) => suFatica({ gradino: piu, conta })} conta={conta}>
+                {children(libero)}
+                <Arrivato suArrivato={suArrivato} />
+              </Respiro>
             </Suspense>
           </Canvas>
         </SenzaScena>
@@ -1049,6 +1079,8 @@ function comeSta(stato: StatoStanza, persona: PersonaStanza): string {
 interface ProprietaScena extends Comune {
   posti: (string | null)[]
   suInvita: () => void
+  fatica: Fatica
+  suFatica: (fatica: Fatica) => void
 }
 
 function chiSpiegaAdesso(stato: StatoStanza): string | null {
@@ -1104,7 +1136,7 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 
 /** Le persone nel luogo, con i nomi sopra le teste e un posto per invitare. */
 function Scena(proprieta: ProprietaScena) {
-  const { stanza, stato, io, posti, suInvita } = proprieta
+  const { stanza, stato, io, posti, suInvita, fatica, suFatica } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   // un foglio bianco acceso darebbe fastidio: finché è vuoto si vede la lavagna del luogo
   const pulita = stanza.sfondo === null && !stanza.tratti.some((tratto) => tratto.foglio === stato.foglio)
@@ -1112,6 +1144,7 @@ function Scena(proprieta: ProprietaScena) {
   const scritte = useRef<HTMLDivElement>(null)
   const libero = useLibero(riquadro)
   const [ferma, setFerma] = useState(false)
+  const inPausa = fatica.gradino === SENZA_SCENA
 
   const persone: (InScena | null)[] = []
   const sopra: ReactNode[] = [] // cosa si legge su ogni posto
@@ -1158,7 +1191,14 @@ function Scena(proprieta: ProprietaScena) {
   return (
     <div className="stanza-tela" ref={riquadro}>
       <div className="stanza-luogo" role="img" aria-label={'Room with ' + nomi.join(', ')}>
-        <Tela luogo={stato.luogo} libero={libero} ferma={ferma} suFerma={setFerma}>
+        <Tela
+          luogo={stato.luogo}
+          libero={libero}
+          ferma={ferma}
+          suFerma={setFerma}
+          fatica={fatica}
+          suFatica={suFatica}
+        >
           {(libero) => (
             <Luogo3D
               quale={stato.luogo}
@@ -1177,12 +1217,21 @@ function Scena(proprieta: ProprietaScena) {
           )}
         </Tela>
       </div>
-      {ferma ? (
+      {ferma || inPausa ? (
         <div className="stanza-fila">
           {sopra.map((scritta, posto) => (
             <div key={posto}>{scritta}</div>
           ))}
-          <p>The 3D room can't be shown here. Everything else works.</p>
+          {ferma ? (
+            <p>The 3D room can't be shown here. Everything else works.</p>
+          ) : (
+            <p role="status">
+              Your computer is struggling, so we paused the 3D.{' '}
+              <button type="button" className="bottone chiaro" onClick={() => suFatica(RIMESSA)}>
+                Bring it back
+              </button>
+            </p>
+          )}
         </div>
       ) : (
         <div className="stanza-luogo stanza-scritte" ref={scritte}>
