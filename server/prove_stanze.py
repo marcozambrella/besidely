@@ -720,8 +720,12 @@ def test_il_personaggio_arriva_intero_agli_altri():
     """Ogni voce dell'avatar deve uscire da tutti i posti dove gli amici lo vedono."""
     id_gruppo, ana, ben, cleo = gruppo_di_tre()
     avatar = {}
-    for voce in Avatar.model_fields:
-        if voce not in POSTI_AVATAR:  # quelli sono oggetti del catalogo, da possedere
+    for voce, campo in Avatar.model_fields.items():
+        if voce in POSTI_AVATAR:  # quelli sono oggetti del catalogo, da possedere
+            continue
+        if "int" in str(campo.annotation):  # i cursori del personaggio
+            avatar[voce] = 40
+        else:
             avatar[voce] = "voce_" + voce
     assert client.patch("/api/io", json={"avatar": avatar}, headers=ana.intestazione).status_code == 200
 
