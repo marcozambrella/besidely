@@ -286,15 +286,6 @@ export function modellaViso(
   const centro = pezzi.aggancio_testa
   const forma = FORME[avatar.forma_viso ?? 'tondo']
   const posti = postiDelViso(avatar)
-  const metti = (nome: string, tratto: Tratto, perno?: Vector3) => {
-    const { x, y, grande, giro } = posti[tratto]
-    const fermo = x === NATI[tratto].x && y === NATI[tratto].y && grande === 1 && giro === 0
-    if (fermo && (forma === undefined || soloLaPelle(avatar))) {
-      return // è già dov'è nato
-    }
-    piegaPezzo(pezzi[nome], centro, sposta(NATI[tratto], posti[tratto], forma), nuove, perno)
-  }
-
   if (forma !== undefined) {
     piegaPezzo(pezzi.guance, centro, forma, nuove)
     if (soloLaPelle(avatar)) {
@@ -314,13 +305,25 @@ export function modellaViso(
     }
     piegaPezzo(pezzi.neo, centro, sposta(NEI.labbro, neo, forma), nuove)
   }
-  for (const nome of ['occhi', 'occhi_chiusi', 'occhi_felici']) {
-    metti(nome, 'occhi', new Vector3(0, occhi.y, 0.3))
+  // ogni pezzo, il suo tratto e il punto intorno a cui gira
+  const perno = new Vector3(0, occhi.y, 0.3)
+  const daSpostare: [string, Tratto, Vector3 | undefined][] = [
+    ['occhi', 'occhi', perno],
+    ['occhi_chiusi', 'occhi', perno],
+    ['occhi_felici', 'occhi', perno],
+    ['sopracciglio_sx', 'sopracciglia', new Vector3(sopracciglia.x, sopracciglia.y, 0.3)],
+    ['sopracciglio_dx', 'sopracciglia', new Vector3(-sopracciglia.x, sopracciglia.y, 0.3)],
+    ['naso', 'naso', undefined],
+    ['bocca', 'bocca', new Vector3(0, bocca.y, 0.3)],
+  ]
+  for (const [nome, tratto, intorno] of daSpostare) {
+    const { x, y, grande, giro } = posti[tratto]
+    const fermo = x === NATI[tratto].x && y === NATI[tratto].y && grande === 1 && giro === 0
+    if (fermo && (forma === undefined || soloLaPelle(avatar))) {
+      continue // è già dov'è nato
+    }
+    piegaPezzo(pezzi[nome], centro, sposta(NATI[tratto], posti[tratto], forma), nuove, intorno)
   }
-  metti('sopracciglio_sx', 'sopracciglia', new Vector3(sopracciglia.x, sopracciglia.y, 0.3))
-  metti('sopracciglio_dx', 'sopracciglia', new Vector3(-sopracciglia.x, sopracciglia.y, 0.3))
-  metti('naso', 'naso')
-  metti('bocca', 'bocca', new Vector3(0, bocca.y, 0.3))
   if (pezzi.barba !== undefined) {
     piegaPezzo(pezzi.barba, centro, piegaBarba(avatar, bocca, forma), nuove)
   }

@@ -227,7 +227,7 @@ function Scintille(props: TipoDiScintille & { fermo: boolean }) {
     tutte.current!.instanceMatrix.needsUpdate = true
   })
 
-  return <instancedMesh ref={tutte} args={[forma, materiale, quante]} frustumCulled={false} dispose={null} />
+  return <instancedMesh ref={tutte} args={[forma, materiale, quante]} frustumCulled={false} />
 }
 
 // ---------- I nastri ----------
