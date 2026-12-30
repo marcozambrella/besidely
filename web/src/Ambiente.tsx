@@ -80,6 +80,7 @@ function accendi(accesi: Accesi, lampade: number) {
   }
   for (const materiale of accesi.colline) {
     materiale.emissiveIntensity = 0.9 - 0.75 * lampade
+    materiale.color.set(materiale.name).multiplyScalar(1 - 0.8 * lampade) // le lampade della stanza non arrivano fuori
   }
   for (const materiale of accesi.finestre) {
     // un gruppo dopo l'altro: finestre_1 per prime
