@@ -316,6 +316,7 @@ export interface PersonaVicina {
 export interface Mascotte {
   livello: number // da 0 a 5
   umore: 'assonnato' | 'sereno' | 'contento' | 'allegro' | 'entusiasta' | 'raggiante'
+  spenta: boolean // la streak c'era e si è persa: Sid è grigio fino al primo giorno che vale
 }
 
 export interface Profilo {

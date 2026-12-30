@@ -1560,10 +1560,24 @@ def test_streak_e_fiamma_nella_sessione(orologio):
 
 
 def test_mascotte_mai_triste():
-    assert progressi.mascotte(0) == {"livello": 0, "umore": "assonnato"}
+    assert progressi.mascotte(0) == {"livello": 0, "umore": "assonnato", "spenta": False}
     assert progressi.mascotte(1)["livello"] == 1
     assert progressi.mascotte(6)["livello"] == 2
-    assert progressi.mascotte(500) == {"livello": 5, "umore": "raggiante"}
+    assert progressi.mascotte(500) == {"livello": 5, "umore": "raggiante", "spenta": False}
+    assert progressi.mascotte(0, True)["spenta"]
+
+
+def test_sid_e_spento_solo_a_streak_persa(orologio):
+    nato, intestazione = nuovo_utente("spento")
+    assert leggi_progressi(intestazione)["mascotte"] == progressi.mascotte(0)  # mai cominciata: azzurro, non grigio
+    studia(orologio, intestazione, 15)
+    orologio.avanti(giorni=30)
+    assert leggi_progressi(intestazione)["mascotte"] == progressi.mascotte(0, True)
+    studia(orologio, intestazione, 5)  # troppo poco: il giorno non vale ancora
+    assert leggi_progressi(intestazione)["mascotte"]["spenta"]
+    studia(orologio, intestazione, 10)
+    assert leggi_progressi(intestazione)["mascotte"] == progressi.mascotte(1)
+    assert not client.get("/api/profilo/" + nato["id"], headers=intestazione).json()["mascotte"]["spenta"]
 
 
 # --- Aule e oggetti ---

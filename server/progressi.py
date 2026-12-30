@@ -283,6 +283,7 @@ def conta_streak(studiati: set[date], obiettivi: dict, salva_al_mese: int, oggi:
         partenza = inizio
     return {
         "streak": streak,
+        "persa": streak == 0 and len(studiati) > 0,
         "fatta_oggi": oggi in studiati,
         "settimana": {
             "fatti": len(fatti),
@@ -353,13 +354,16 @@ def cambia_obiettivo(dati: Obiettivo, utente: dict = Depends(utente_corrente)) -
         return streak_di(db, utente)
 
 
-def mascotte(streak: int) -> dict:
-    """Più la streak è lunga, più la mascotte è allegra. A zero ha sonno: non è mai triste."""
+def mascotte(streak: int, persa: bool = False) -> dict:
+    """Più la streak è lunga, più la mascotte è allegra. A zero ha sonno: non è mai triste.
+
+    Se la streak c'era e si è persa, Sid è spento: resta grigio fino al primo giorno che vale.
+    """
     livello = 0
     for numero in range(len(SOGLIE_MASCOTTE)):
         if streak >= SOGLIE_MASCOTTE[numero]:
             livello = numero
-    return {"livello": livello, "umore": UMORI_MASCOTTE[livello]}
+    return {"livello": livello, "umore": UMORI_MASCOTTE[livello], "spenta": persa}
 
 
 # --- Tempo e monete di una sessione ---
@@ -1391,7 +1395,7 @@ def profilo(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
         )
         for riga in righe:
             materie.append(riga["materia"])
-        streak = streak_di(db, persona)["streak"]
+        streak = streak_di(db, persona)
         immagine = immagine_banner(db, persona)
 
     return {
@@ -1400,8 +1404,8 @@ def profilo(id_utente: str, utente: dict = Depends(utente_corrente)) -> dict:
         "avatar": json.loads(persona["avatar"]),
         "banner": persona["banner"],
         "immagine_banner": immagine,
-        "streak": streak,
-        "mascotte": mascotte(streak),
+        "streak": streak["streak"],
+        "mascotte": mascotte(streak["streak"], streak["persa"]),
         "ore": round(totale["secondi"] / 3600, 1),
         "materie": materie,
     }
@@ -1674,7 +1678,7 @@ def progressi(utente: dict = Depends(utente_corrente)) -> dict:
             "calendario": tempo["calendario"],
             "per_materia": tempo["per_materia"],
             "per_modalita": tempo["per_modalita"],
-            "mascotte": mascotte(streak["streak"]),
+            "mascotte": mascotte(streak["streak"], streak["persa"]),
             "stanza_mese": oggetti_di(db, aule.aula_di(db, [utente["id"]])),
             "streak_amici": streak_amici,
             "kudos_ricevuti": kudos_ricevuti(db, utente["id"]),
