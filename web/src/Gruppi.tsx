@@ -303,6 +303,7 @@ function FinestraNuovo({ chiudi }: { chiudi: () => void }) {
 
 function FinestraCodice({ chiudi, fatto }: { chiudi: () => void; fatto: () => void }) {
   const [codice, setCodice] = useState('')
+  const [mandate, setMandate] = useState(0) // quante richieste
   const [risposta, setRisposta] = useState('')
   const [errore, setErrore] = useState('')
 
@@ -318,6 +319,7 @@ function FinestraCodice({ chiudi, fatto }: { chiudi: () => void; fatto: () => vo
         setRisposta('Request sent. An admin of ' + gruppo.nome + ' has to let you in.')
       }
       setCodice('')
+      setMandate(mandate + 1)
       fatto()
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
@@ -325,7 +327,7 @@ function FinestraCodice({ chiudi, fatto }: { chiudi: () => void; fatto: () => vo
   }
 
   return (
-    <Finestra titolo="Join with a code" chiudi={chiudi}>
+    <Finestra titolo="Join with a code" chiudi={chiudi} salvati={mandate}>
       <form className="campo" onSubmit={manda}>
         <label htmlFor="codice-gruppo">Group code</label>
         <div className="riga-codice">
