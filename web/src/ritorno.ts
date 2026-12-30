@@ -43,8 +43,9 @@ let mostra: (domanda: Domanda, poi: () => void) => void = () => {}
 
 /** Da adesso prima di andare via si chiede. Torna la funzione che toglie la domanda. */
 function trattieni(domanda: Domanda) {
-  domande.push(domanda)
-  return () => togli(domanda)
+  const mia = { ...domanda } // la pagina e una finestra possono fare la stessa: ognuno deve togliere la sua
+  domande.push(mia)
+  return () => togli(mia)
 }
 
 function togli(domanda: Domanda) {
@@ -74,8 +75,11 @@ export function mostraDomandeCon(come: typeof mostra) {
   mostra = come
 }
 
-/** Fa la domanda, se c'è. `poi` parte solo se la persona vuole andare via lo stesso. Dice se ha chiesto. */
-export function chiediPrima(poi: () => void): boolean {
+/**
+ * Fa la domanda, se c'è. `poi` parte solo se la persona vuole andare via lo stesso. Dice se ha chiesto.
+ * `soloLaFinestra`: si chiude una finestra e la pagina resta, con le sue cose da salvare.
+ */
+export function chiediPrima(poi: () => void, soloLaFinestra = false): boolean {
   const domanda = domande.at(-1)
   if (domanda === undefined) {
     return false
@@ -86,6 +90,12 @@ export function chiediPrima(poi: () => void): boolean {
       return
     }
     togli(domanda)
+    if (!soloLaFinestra) {
+      // si lascia tutto: la stessa domanda, della finestra e della pagina, non si fa due volte
+      for (const altra of domande.filter((una) => una.titolo === domanda.titolo)) {
+        togli(altra)
+      }
+    }
     poi()
   })
   return true
@@ -142,12 +152,16 @@ function suIndietro(evento: PopStateEvent) {
   }
   const arrivo = window.location.pathname
   const giusta = tornaDa(qui.indirizzo)
-  if (giusta !== null && arrivo !== giusta && arrivo !== CASA) {
+  if (qui.indirizzo === CASA && (arrivo === CASA || haAccesso())) {
+    // chi va indietro dalla home se ne vuole andare: non rientra in un posto, qualunque strada abbia fatto
+    if (arrivo !== CASA) {
+      correggi(CASA)
+    }
+    window.history.back()
+  } else if (giusta !== null && arrivo !== giusta && arrivo !== CASA) {
     correggi(giusta)
   } else if (giusta === null && arrivo.startsWith('/room/')) {
     correggi(CASA) // in una stanza da cui si è usciti non si rientra per sbaglio
-  } else if (arrivo === CASA && qui.indirizzo === CASA) {
-    window.history.back() // due volte la home di fila: chi va indietro se ne vuole andare
   }
   segnaPagina() // chi preme due volte in fretta non aspetta che la pagina si disegni
 }
@@ -156,6 +170,9 @@ function suCollegamento(evento: MouseEvent) {
   const collegamento = (evento.target as Element).closest<HTMLAnchorElement>('a[href^="/"]')
   if (collegamento === null || collegamento.target !== '') {
     return
+  }
+  if (evento.ctrlKey || evento.metaKey || evento.shiftKey) {
+    return // si apre in un'altra scheda: questa pagina resta com'è
   }
   if (chiediPrima(() => collegamento.click())) {
     evento.preventDefault()
