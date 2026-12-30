@@ -120,7 +120,7 @@
   --fondo-ripiano: #2b4a68;
 }
 [data-ripiano='sid'] .ripiano {
-  --fondo-ripiano: #4f8f8d;
+  --fondo-ripiano: #3a7270; /* più chiaro di così i nomi si leggono male */
 }
 [data-ripiano='gratis'] .ripiano {
   --figura: 7rem;
