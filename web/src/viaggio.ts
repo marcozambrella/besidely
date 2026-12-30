@@ -25,14 +25,14 @@ export function useViaggio(vista: string | null): boolean {
       setTagliato(vista)
       arriva()
     }
-    window.addEventListener('pointerdown', taglia)
-    window.addEventListener('keydown', taglia)
-    const finito = setTimeout(smetti, VIAGGIO)
     function smetti() {
       window.removeEventListener('pointerdown', taglia)
       window.removeEventListener('keydown', taglia)
       setTagliato(null)
     }
+    window.addEventListener('pointerdown', taglia)
+    window.addEventListener('keydown', taglia)
+    const finito = setTimeout(smetti, VIAGGIO)
     return () => {
       clearTimeout(compare)
       clearTimeout(finito)
