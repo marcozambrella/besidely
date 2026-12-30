@@ -42,31 +42,8 @@ const FORME: Record<string, Piega> = {
     punto.y *= 1 - 0.04 * giu
   },
   ovale(punto) {
-    punto.x *= 1 - 0.13 * MathUtils.smoothstep(-punto.y, -0.02, 0.16)
-    punto.y *= 1 + 0.07 * MathUtils.smoothstep(-punto.y, 0.05, 0.33)
-  },
-  squadrato(punto) {
-    punto.x *=
-      1 + 0.05 * MathUtils.smoothstep(-punto.y, 0.02, 0.14) + 0.29 * MathUtils.smoothstep(-punto.y, 0.1, 0.34)
-    punto.y *= 1 - 0.04 * MathUtils.smoothstep(-punto.y, 0.2, 0.34)
-  },
-  cuore(punto) {
-    punto.x *=
-      1 -
-      0.14 * MathUtils.smoothstep(-punto.y, 0.02, 0.18) -
-      0.32 * MathUtils.smoothstep(-punto.y, 0.14, 0.33)
-    punto.y *= 1 + 0.08 * MathUtils.smoothstep(-punto.y, 0.1, 0.33)
-  },
-  paffuto(punto) {
-    const guance = vicino(punto.y, -0.17, 0.11)
-    punto.x *= 1 + 0.17 * guance
-    punto.z *= 1 + 0.05 * guance
-  },
-  spigoloso(punto) {
-    punto.x *= 1 + 0.09 * vicino(punto.y, -0.18, 0.07) - 0.34 * MathUtils.smoothstep(-punto.y, 0.22, 0.34)
-    if (punto.z > 0) {
-      punto.z += 0.035 * vicino(punto.y, -0.31, 0.06)
-    }
+    punto.x *= 1 - 0.09 * MathUtils.smoothstep(-punto.y, -0.02, 0.16)
+    punto.y *= 1 + 0.06 * MathUtils.smoothstep(-punto.y, 0.05, 0.33)
   },
 }
 
@@ -118,55 +95,52 @@ type Tratto = keyof typeof NATI
 const OCCHIO_IN_ALTO: Record<string, number> = {
   grandi: 0.084,
   puntini: 0.021,
-  stretti: 0.023,
   assonnati: 0.012,
 }
 const OCCHIO_DENTRO: Record<string, number> = {
   grandi: 0.06,
   puntini: 0.019,
-  felini: 0.062,
-  stretti: 0.066,
   assonnati: 0.066,
 }
 const NASO_IN_BASSO: Record<string, number> = {
   puntino: 0.02,
-  patata: 0.057,
-  punta: 0.028,
-  lungo: 0.05,
-  aquilino: 0.04,
+  patata: 0.045,
 }
 
-/** Le misure dei quattro tratti, già tenute lontane tra loro: nessuna combinazione può rompere la faccia. */
+/**
+ * Le misure dei quattro tratti, già tenute lontane tra loro: nessuna combinazione può rompere la faccia. I cursori
+ * fanno poca strada, e meno ancora verso l'aria cattiva: anche in fondo il viso resta tondo e tenero.
+ */
 export function postiDelViso(avatar: Avatar): Record<Tratto, Posto> {
   const forma = avatar.occhi ?? 'tondi'
   const occhi = {
-    x: NATI.occhi.x + tra(avatar.occhi_distanza, -0.05, 0.055),
-    y: NATI.occhi.y + tra(avatar.occhi_altezza, -0.05, 0.055),
-    grande: 1 + tra(avatar.occhi_grandezza, -0.4, 0.45),
-    giro: tra(avatar.occhi_giro, -0.45, 0.45),
+    x: NATI.occhi.x + tra(avatar.occhi_distanza, -0.03, 0.035),
+    y: NATI.occhi.y + tra(avatar.occhi_altezza, -0.03, 0.03),
+    grande: 1 + tra(avatar.occhi_grandezza, -0.2, 0.18),
+    giro: tra(avatar.occhi_giro, -0.12, 0.04),
   }
   // l'angolo di dentro resta staccato dal naso
   occhi.x = Math.max(occhi.x, (OCCHIO_DENTRO[forma] ?? 0.053) * occhi.grande + 0.022)
 
   const sopracciglia = {
-    x: NATI.sopracciglia.x + (occhi.x - NATI.occhi.x) * 0.7 + tra(avatar.sopracciglia_distanza, -0.028, 0.03),
-    y: NATI.sopracciglia.y + (occhi.y - NATI.occhi.y) + tra(avatar.sopracciglia_altezza, -0.045, 0.055),
-    grande: 1 + tra(avatar.sopracciglia_grandezza, -0.4, 0.5),
-    giro: tra(avatar.sopracciglia_giro, -0.4, 0.4),
+    x: NATI.sopracciglia.x + (occhi.x - NATI.occhi.x) * 0.7 + tra(avatar.sopracciglia_distanza, -0.018, 0.02),
+    y: NATI.sopracciglia.y + (occhi.y - NATI.occhi.y) + tra(avatar.sopracciglia_altezza, -0.025, 0.035),
+    grande: 1 + tra(avatar.sopracciglia_grandezza, -0.25, 0.2),
+    giro: tra(avatar.sopracciglia_giro, -0.16, 0.05),
   }
   const sopraLOcchio = occhi.y + (OCCHIO_IN_ALTO[forma] ?? 0.055) * occhi.grande
   sopracciglia.y = MathUtils.clamp(sopracciglia.y, sopraLOcchio + 0.026 * sopracciglia.grande, 0.16)
 
   const naso = {
     x: 0,
-    y: NATI.naso.y + tra(avatar.naso_altezza, -0.045, 0.05),
-    grande: 1 + tra(avatar.naso_grandezza, -0.4, 0.6),
+    y: NATI.naso.y + tra(avatar.naso_altezza, -0.02, 0.025),
+    grande: 1 + tra(avatar.naso_grandezza, -0.3, 0.08),
     giro: 0,
   }
   const bocca = {
     x: 0,
-    y: NATI.bocca.y + tra(avatar.bocca_altezza, -0.04, 0.035),
-    grande: 1 + tra(avatar.bocca_grandezza, -0.45, 0.45),
+    y: NATI.bocca.y + tra(avatar.bocca_altezza, -0.02, 0.018),
+    grande: 1 + tra(avatar.bocca_grandezza, -0.25, 0.25),
     giro: 0,
   }
   const sottoIlNaso = naso.y - (NASO_IN_BASSO[avatar.naso ?? 'bottone'] ?? 0.034) * naso.grande
@@ -277,10 +251,6 @@ const NEI: Record<string, { x: number; y: number }> = {
 const BAFFI = ['baffi', 'baffi_sottili', 'baffi_manubrio']
 const BAFFI_NATI = { x: 0, y: -0.14 }
 
-// Mezza larghezza delle bocche più larghe del sorriso: la barba deve lasciarle libere
-const BOCCA_LARGA: Record<string, number> = { larga: 0.102, denti: 0.08, storta: 0.078 }
-const BUCO = 0.076 // metri: la bocca più larga che sta nel buco della barba com'è nata
-
 /** I baffi stanno tra il naso e la bocca; una barba segue solo la bocca, e sotto resta attaccata al mento. */
 function piegaBarba(avatar: Avatar, bocca: Posto, forma: Piega | undefined): Piega {
   const scende = bocca.y - NATI.bocca.y
@@ -288,14 +258,8 @@ function piegaBarba(avatar: Avatar, bocca: Posto, forma: Piega | undefined): Pie
     const grande = Math.sqrt(bocca.grande)
     return sposta(BAFFI_NATI, { x: 0, y: BAFFI_NATI.y + scende, grande, giro: 0 }, forma)
   }
-  const largaBocca = (BOCCA_LARGA[avatar.bocca ?? 'sorriso'] ?? 0.066) * bocca.grande
-  const inPiu = Math.max(0, largaBocca / BUCO - 1)
   return (punto) => {
     const prima = pelle(punto.x, punto.y)
-    const dallaBocca = Math.hypot(punto.x / 0.092, (punto.y - NATI.bocca.y) / 0.054)
-    const allarga = inPiu * (1 - MathUtils.smoothstep(dallaBocca, 1, 3))
-    punto.x *= 1 + allarga
-    punto.y += (punto.y - NATI.bocca.y) * allarga * 0.4
     punto.y += scende * vicino(punto.y, NATI.bocca.y, 0.09) * vicino(punto.x, 0, 0.16)
     punto.z += pelle(punto.x, punto.y) - prima
     forma?.(punto)

@@ -58,9 +58,7 @@ export const OCCHI: Record<string, string> = {
   calmi: 'Relaxed',
   grandi: 'Big',
   puntini: 'Dots',
-  felini: 'Cat',
   spioventi: 'Droopy',
-  stretti: 'Narrow',
   assonnati: 'Sleepy',
 }
 
@@ -81,9 +79,6 @@ export const NASI: Record<string, string> = {
   insu: 'Upturned',
   puntino: 'Tiny',
   patata: 'Big',
-  punta: 'Pointy',
-  lungo: 'Long',
-  aquilino: 'Roman',
 }
 
 export const FORME_VISO: Record<string, string> = {
@@ -91,10 +86,6 @@ export const FORME_VISO: Record<string, string> = {
   lungo: 'Long',
   largo: 'Wide',
   ovale: 'Oval',
-  squadrato: 'Square',
-  cuore: 'Heart',
-  paffuto: 'Chubby',
-  spigoloso: 'Sharp',
 }
 
 // La prima di ogni elenco è dentro persona.glb, le altre sono un file a parte
@@ -102,11 +93,8 @@ export const SOPRACCIGLIA: Record<string, string> = {
   morbide: 'Soft',
   dritte: 'Straight',
   folte: 'Thick',
-  sottili: 'Thin',
-  angolate: 'Angled',
   corte: 'Short',
   tristi: 'Worried',
-  unite: 'Joined',
 }
 
 export const BOCCHE: Record<string, string> = {
@@ -116,8 +104,6 @@ export const BOCCHE: Record<string, string> = {
   denti: 'Grin',
   storta: 'Smirk',
   piatta: 'Flat',
-  gatto: 'Cat',
-  labbra: 'Full lips',
 }
 
 export const BARBE: Record<string, string> = {
@@ -125,7 +111,6 @@ export const BARBE: Record<string, string> = {
   baffi: 'Mustache',
   baffi_sottili: 'Pencil',
   baffi_manubrio: 'Handlebar',
-  pizzetto: 'Goatee',
   corta: 'Short beard',
   piena: 'Full beard',
 }

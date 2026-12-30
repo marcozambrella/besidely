@@ -145,7 +145,6 @@ const SENZA_OMBRA = [
   'lentiggini',
   'nei',
   'guance',
-  'labbra',
   'bocca',
   'denti',
   'lingua',
@@ -279,6 +278,21 @@ function coloreDegliOcchi(scelta: string | undefined): string {
   return COLORI_OCCHI.scuri.occhio
 }
 
+function quantaLuce(colore: Color): number {
+  return 0.21 * colore.r + 0.72 * colore.g + 0.07 * colore.b
+}
+
+/** La barba è dei peli della testa, ma resta sempre più scura della pelle: se no da lontano sembra una maschera. */
+function coloreBarba(avatar: Avatar, peli: string, pelle: string): string {
+  if (['grigio', 'bianco', 'menta'].includes(avatar.colore_capelli ?? '')) {
+    return peli
+  }
+  const colore = new Color(peli)
+  const massima = quantaLuce(new Color(pelle)) * 0.4
+  const quanto = Math.min(1, massima / quantaLuce(colore))
+  return '#' + colore.multiplyScalar(quanto).getHexString()
+}
+
 /** I colori di questa persona, per nome del materiale. */
 function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
   let capelli = coloreDi(COLORI_CAPELLI, avatar.colore_capelli, COLORI_CAPELLI.castano.colore)
@@ -304,10 +318,9 @@ function coloriDi(avatar: Avatar, vestito: string): Record<string, string> {
     iride: coloreDegliOcchi(avatar.colore_occhi),
     lentiggini: '#' + new Color(pelle).lerp(new Color('#8A4B2C'), 0.35).getHexString(),
     guance: '#' + new Color(pelle).lerp(new Color('#D8452F'), 0.38).getHexString(),
-    labbra: '#' + new Color(pelle).lerp(new Color('#A3303A'), 0.62).getHexString(),
     nei: '#' + new Color(pelle).lerp(new Color('#2A1410'), 0.75).getHexString(),
     sopracciglia: peli,
-    barba: peli,
+    barba: coloreBarba(avatar, peli, pelle),
   }
 }
 

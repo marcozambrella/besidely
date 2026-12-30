@@ -45,7 +45,7 @@ COLORI = {
     "pelle": "#EDB796", "capelli": "#5B3828", "iride": "#6B4A2B", "maglia": "#4F7390", "maniche": "#F3E7D3",
     "pantaloni": "#3F5573", "scarpe": "#C9573F", "occhi": "#171112",
     "sopracciglia": "#3A2620", "bocca": "#421619", "lingua": "#E37B74", "denti": "#FFFDF7", "lentiggini": "#B06F4C",
-    "labbra": "#C4705F", "barba": "#4A2D20", "guance": "#E08E80", "nei": "#4A2A1E",
+    "barba": "#4A2D20", "guance": "#E08E80", "nei": "#4A2A1E",
     "gomma": "#FFF6E6", "suola": "#C98F55", "bordi": "#F3E7D3", "metallo": "#E5AE34", "calze": "#FFF6E6",
 }
 
@@ -265,7 +265,7 @@ def orecchio(lato):
     return [sposta(conca, fuori), sposta(giro, fuori @ in_piedi)]
 
 
-NASI = ["largo", "insu", "puntino", "patata", "punta", "lungo", "aquilino"]     # "bottone" sta dentro persona.glb
+NASI = ["largo", "insu", "puntino", "patata"]     # "bottone" sta dentro persona.glb
 
 
 def crea_naso(tipo, albero=None, testa=None, al_centro=Vector((0, 0, 0))):
@@ -273,25 +273,16 @@ def crea_naso(tipo, albero=None, testa=None, al_centro=Vector((0, 0, 0))):
     if albero is None:
         albero = albero_della_testa()
     largo = [ellissoide((0, -0.004, 0.004), (0.036, 0.036, 0.031), 14, 8)]
-    lungo = [tubo([(0, 0.014, 0.1), (0, -0.004, 0.05), (0, -0.024, -0.012)], [0.017, 0.023, 0.036], 10, 2)]
     for lato in (1, -1):
         largo.append(ellissoide((lato * 0.031, 0.004, -0.007), (0.025, 0.025, 0.021), 10, 7))
-        lungo.append(ellissoide((lato * 0.03, 0, -0.016), (0.022, 0.022, 0.019), 10, 7))
     forme = {
         "bottone": [ellissoide((0, 0, 0), (0.04, 0.038, 0.032), 14, 8)],
         "largo": largo,
         "insu": [tubo([(0, 0.022, 0.038), (0, 0.004, 0.016), (0, -0.014, -0.002)], [0.016, 0.022, 0.029], 10, 2)],
         "puntino": [ellissoide((0, 0.002, 0), (0.021, 0.021, 0.018), 12, 7)],
-        "patata": [ellissoide((0, -0.014, -0.002), (0.07, 0.062, 0.055), 16, 9)],
-        "punta": [tubo([(0, 0.024, 0.052), (0, -0.02, 0.018), (0, -0.075, -0.008)], [0.015, 0.024, 0.016], 10, 3)],
-        "lungo": lungo,
-        "aquilino": [tubo([(0, 0.018, 0.1), (0, -0.014, 0.058), (0, -0.022, 0.018), (0, -0.014, -0.016)],
-                          [0.016, 0.027, 0.031, 0.027], 10, 3)],
+        "patata": [ellissoide((0, -0.011, 0), (0.055, 0.049, 0.045), 16, 9)],
     }
-    triangoli = 150
-    if tipo in ("lungo", "aquilino"):
-        triangoli = 210
-    forma = base.appoggia(albero, fondi(forme[tipo], triangoli, 0.0055, 5), 0, -0.095, 0.006)
+    forma = base.appoggia(albero, fondi(forme[tipo], 150, 0.0055, 5), 0, -0.095, 0.006)
     naso = pezzo("naso", [(forma, "pelle")], (0, 0, 0), testa)
     naso.location = al_centro
     caldo = 0.92
@@ -343,11 +334,8 @@ SOPRACCIGLIA = {
     "morbide": ([(0.088, 0.072), (0.138, 0.088), (0.192, 0.068)], [0.0115, 0.0135, 0.006]),
     "dritte": ([(0.082, 0.079), (0.14, 0.082), (0.2, 0.079)], [0.012, 0.0125, 0.0095]),
     "folte": ([(0.08, 0.074), (0.14, 0.094), (0.205, 0.068)], [0.021, 0.024, 0.013]),
-    "sottili": ([(0.086, 0.066), (0.15, 0.106), (0.206, 0.068)], [0.0062, 0.0068, 0.004]),
-    "angolate": ([(0.082, 0.056), (0.118, 0.078), (0.16, 0.108), (0.205, 0.084)], [0.014, 0.0155, 0.015, 0.005]),
     "corte": ([(0.112, 0.08), (0.138, 0.085), (0.164, 0.08)], [0.016, 0.018, 0.016]),
     "tristi": ([(0.084, 0.104), (0.14, 0.09), (0.2, 0.054)], [0.013, 0.0135, 0.007]),
-    "unite": ([(-0.008, 0.07), (0.07, 0.08), (0.14, 0.09), (0.2, 0.066)], [0.0115, 0.0135, 0.0145, 0.007]),
 }
 
 
@@ -392,10 +380,6 @@ BOCCHE = {
     "piccola": ([(-0.028, -0.166), (0, -0.175), (0.028, -0.166)], [0.0085, 0.0105, 0.0085]),
     "storta": ([(-0.05, -0.174), (-0.008, -0.18), (0.04, -0.17), (0.078, -0.142)], [0.007, 0.01, 0.0105, 0.006]),
     "piatta": ([(-0.058, -0.169), (0, -0.172), (0.058, -0.169)], [0.008, 0.0095, 0.008]),
-    "gatto": ([(-0.066, -0.155), (-0.054, -0.174), (-0.032, -0.182), (-0.01, -0.175), (0, -0.158),
-               (0.01, -0.175), (0.032, -0.182), (0.054, -0.174), (0.066, -0.155)],
-              [0.006, 0.0085, 0.0095, 0.009, 0.0085, 0.009, 0.0095, 0.0085, 0.006]),
-    "labbra": ([(-0.05, -0.17), (0, -0.172), (0.05, -0.17)], [0.004, 0.005, 0.004]),
     "denti": None,
 }
 
@@ -416,11 +400,6 @@ def crea_bocca(tipo):
     else:
         punti, raggi = BOCCHE[tipo]
         forme.append((tubo(base.linea_sulla_faccia(albero, punti, 0.001), raggi, 8, 2), "bocca"))
-    if tipo == "labbra":
-        sopra = [(-0.066, -0.168), (-0.026, -0.154), (0, -0.16), (0.026, -0.154), (0.066, -0.168)]
-        sotto = [(-0.058, -0.172), (0, -0.19), (0.058, -0.172)]
-        forme.append((tubo(base.linea_sulla_faccia(albero, sopra, 0), [0.004, 0.015, 0.0125, 0.015, 0.004], 8, 2), "labbra"))
-        forme.append((tubo(base.linea_sulla_faccia(albero, sotto, 0), [0.005, 0.0205, 0.005], 8, 3), "labbra"))
     pezzo("bocca_chiusa", forme, (0, -0.3, -0.165)).location = (0, 0, 0)
 
 
@@ -431,87 +410,68 @@ BAFFI = {
     "baffi_sottili": ([(0.008, -0.138), (0.04, -0.138), (0.076, -0.15)], [0.006, 0.0068, 0.004]),
     "baffi_manubrio": ([(0, -0.136), (0.046, -0.143), (0.094, -0.15), (0.122, -0.128), (0.112, -0.106)],
                        [0.0135, 0.0165, 0.0115, 0.007, 0.004]),
-    "pizzetto": ([(0.006, -0.136), (0.045, -0.138), (0.084, -0.158)], [0.009, 0.0105, 0.006]),
 }
-BARBE = ["baffi", "baffi_sottili", "baffi_manubrio", "pizzetto", "corta", "piena"]
+BARBE = ["baffi", "baffi_sottili", "baffi_manubrio", "corta", "piena"]
 
 
-def quanto_barba(tipo, giro, x, z):
-    """Quanti metri un punto della pelle sta dentro la zona della barba: sotto zero è pelle nuda."""
-    if tipo == "pizzetto":
-        return 1 - math.hypot(x / 0.075, (z + 0.29) / 0.062)
-    sopra = float(np.interp(abs(giro), [0, 22, 42, 60, 74], [-0.118, -0.128, -0.13, -0.07, 0.02]))
-    attorno_alla_bocca = (math.hypot(x / 0.092, (z + 0.19) / 0.054) - 1) * 0.07
-    return min(sopra - z, attorno_alla_bocca, (87 - abs(giro)) * 0.002) / 0.035
-
-
-def barba_sulla_pelle(tipo):
-    """Una pezza sulla parte bassa della testa: dove finisce la barba entra nella pelle."""
-    colonne = 52
-    righe = 26
-    grosso = {"pizzetto": 0.022, "corta": 0.016, "piena": 0.038}[tipo]
-    vertici = []
-    fuori = []
-    for riga in range(righe + 1):
-        altezza = 8 - 88 * riga / righe
-        for colonna in range(colonne + 1):
-            giro = -90 + 180 * colonna / colonne
-            direzione = direzione_da_gradi(giro, altezza)
-            pelle = punto_testa(direzione)
-            quanto = min(1, quanto_barba(tipo, giro, pelle.x, pelle.z))
-            # vicino al bordo sale dritta: così il taglio con la pelle è una linea pulita e non una scaletta
-            if quanto > 0:
-                quanto = quanto * (2 - quanto)
-            else:
-                quanto = 2 * quanto
-            mento = 1
-            if tipo == "piena":
-                mento = 1 + 0.75 * gradino(-pelle.z, 0.2, 0.33) + 0.12 * math.sin(math.radians(giro * 9))
-            alto = max(-0.012, grosso * mento * quanto)
-            fuori.append(alto)
-            vertici.append(tuple(punto_testa(direzione, alto)))
+def facce_a_griglia(colonne, righe):
     facce = []
     for riga in range(righe):
         for colonna in range(colonne):
             primo = riga * (colonne + 1) + colonna
-            faccia = (primo, primo + 1, primo + colonne + 2, primo + colonne + 1)
-            scoperta = False
-            for indice in faccia:
-                if fuori[indice] > -0.011:
-                    scoperta = True
-            if scoperta:
-                facce.append(faccia)
-    return vertici, facce
+            facce.append((primo, primo + 1, primo + colonne + 2, primo + colonne + 1))
+    return facce
+
+
+def gradi_a_quota(giro, z):
+    """Quanti gradi in alto bisogna guardare, da quella parte, per trovare la pelle a quella quota."""
+    basso = -85
+    alto = 40
+    for _ in range(20):
+        mezzo = (basso + alto) / 2
+        if punto_testa(direzione_da_gradi(giro, mezzo)).z < z:
+            basso = mezzo
+        else:
+            alto = mezzo
+    return alto
+
+
+def barba_intera(grosso, mento):
+    """Dalle orecchie passa sotto la bocca. La prima riga della griglia corre sull'orlo: così il taglio è una curva pulita."""
+    colonne = 48
+    righe = 14
+    vertici = []
+    for riga in range(righe + 1):
+        for colonna in range(colonne + 1):
+            giro = -86 + 172 * colonna / colonne
+            orlo = gradi_a_quota(giro, -0.213 + 0.24 * gradino(abs(giro), 22, 80))
+            altezza = orlo + (-80 - orlo) * riga / righe
+            z = punto_testa(direzione_da_gradi(giro, altezza)).z
+            dentro = min(1, 4 * riga / righe, (86 - abs(giro)) / 12)
+            spesso = grosso * (1 + mento * gradino(-z, 0.2, 0.33)) * dentro * (2 - dentro)
+            vertici.append(tuple(punto_testa(direzione_da_gradi(giro, altezza), spesso - 0.003)))
+    return vertici, facce_a_griglia(colonne, righe)
 
 
 def crea_barba(tipo):
     """Origine nel centro della testa."""
     albero = albero_della_testa()
     forme = []
-    if tipo in BAFFI:
-        misure, raggi = BAFFI[tipo]
+    baffi = tipo
+    if tipo == "piena":
+        baffi = "baffi"
+    if baffi in BAFFI:
+        misure, raggi = BAFFI[baffi]
         for lato in (1, -1):
             punti = []
             for x, z in misure:
                 punti.append((lato * x, z))
             forme.append((tubo(base.linea_sulla_faccia(albero, punti, 0.004), raggi, 8, 3), "barba"))
-    if tipo in ("pizzetto", "corta", "piena"):
-        forme.append((barba_sulla_pelle(tipo), "barba"))
-    oggetto = pezzo("barba", forme)
-    togli_soli(oggetto)
-
-
-def togli_soli(oggetto):
-    """I punti della pezza rimasti senza facce."""
-    lavoro = bmesh.new()
-    lavoro.from_mesh(oggetto.data)
-    soli = []
-    for vertice in lavoro.verts:
-        if len(vertice.link_faces) == 0:
-            soli.append(vertice)
-    bmesh.ops.delete(lavoro, geom=soli, context="VERTS")
-    lavoro.to_mesh(oggetto.data)
-    lavoro.free()
+    if tipo == "corta":
+        forme.append((barba_intera(0.016, 0), "barba"))
+    if tipo == "piena":
+        forme.append((barba_intera(0.034, 0.75), "barba"))
+    pezzo("barba", forme)
 
 
 def albero_della_testa():
@@ -596,9 +556,7 @@ OCCHI = {
     "calmi": {"seme": (0.036, 0.037, 0.013), "palpebra": (0.012, 0.053, 0.007, -0.06), "ciglia": []},
     "grandi": {"seme": (0.049, 0.063, 1), "palpebra": (0.06, 0.06, 0.021, 0), "ciglia": []},
     "puntini": {"seme": (0.0185, 0.0205, 1), "palpebra": None, "ciglia": []},
-    "felini": {"seme": (0.035, 0.033, 0.021), "palpebra": (0.014, 0.06, 0.013, 0.42), "ciglia": [(0.95, 0, 0.022, 0.02)]},
     "spioventi": {"seme": (0.034, 0.038, 0.024), "palpebra": (0.018, 0.055, 0.015, -0.4), "ciglia": []},
-    "stretti": {"seme": (0.047, 0.0125, 0.008), "palpebra": (0.009, 0.066, 0.011, 0.1), "ciglia": []},
     "assonnati": {"seme": (0.05, 0.056, 0.004), "palpebra": (0.003, 0.066, 0.002, -0.08), "ciglia": []},
 }
 PALPEBRA = [0.005, 0.0078, 0.0094, 0.0099, 0.0096, 0.0086, 0.006]     # grossa in mezzo, sottile agli angoli
