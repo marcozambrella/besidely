@@ -1,9 +1,12 @@
 // La home: il palazzo intero, con un cartello su ogni posto. È il centro del sito: da qui si va dappertutto, e qui si
 // torna. Toccando un cartello la telecamera entra nel posto e la pagina si apre.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { leggiProgressi } from './api.ts'
+import type { Progressi } from './api.ts'
 import { Numero } from './Pezzi.tsx'
 import { postoLasciato } from './ritorno.ts'
+import { SidDiCasa } from './SidDiCasa.tsx'
 import './Casa.css'
 
 // `dove` è il nome del nodo `etichetta_...` in palazzo.glb. `destra` e `sotto` dicono dove cade guardando dalla vista
@@ -69,11 +72,15 @@ const DENTRO = [
 
 export default function Casa() {
   const cartelli = useRef<HTMLUListElement>(null)
+  const [progressi, setProgressi] = useState<Progressi | null>(null)
   useEffect(() => {
     document.title = 'Besidely'
     // chi torna con la tastiera riparte dal cartello del posto dove era
     const lasciato = cartelli.current!.querySelector<HTMLElement>(`a[href="${postoLasciato()}"]`)
     lasciato?.focus({ preventScroll: true })
+    leggiProgressi()
+      .then(setProgressi)
+      .catch(() => {}) // senza rete Sid non c'è, e il resto funziona lo stesso
   }, [])
   return (
     <div className="scena casa">
@@ -105,6 +112,7 @@ export default function Casa() {
           )
         })}
       </ul>
+      {progressi !== null && <SidDiCasa progressi={progressi} />}
     </div>
   )
 }

@@ -307,7 +307,10 @@ function Streak({ progressi, gruppi }: Dati) {
     <section className="cartellino streak">
       <h3>Streaks</h3>
       <div className="insieme">
-        <Ritratto soggetto={{ sid: progressi.mascotte.livello }} nome="Sid" />
+        <Ritratto
+          soggetto={{ sid: progressi.mascotte.livello, spento: progressi.mascotte.spenta }}
+          nome="Sid"
+        />
         <div>
           <Fiamma streak={progressi.streak} settimana={settimana} alta={64} />
           <p>

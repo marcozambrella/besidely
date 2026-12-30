@@ -41,7 +41,7 @@ export default function Studio({ chiave }: { chiave: string }) {
           {'mascotte' in soggetto && (
             <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
           )}
-          {'sid' in soggetto && <Sid3D livello={soggetto.sid} calma />}
+          {'sid' in soggetto && <Sid3D livello={soggetto.sid} spento={soggetto.spento} calma />}
           <Scatto chiave={chiave} />
         </Suspense>
       </Canvas>

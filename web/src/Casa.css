@@ -56,12 +56,60 @@
   right: -0.6rem;
 }
 
-/* ogni cartello sta sul suo posto, con la punta verso il basso. Sugli schermi bassi non ci stanno: restano in fila */
+/* Sid aspetta sulle strisce: il punto si misura come quelli dei cartelli, così è lo stesso su ogni schermo */
+.sid-di-casa {
+  display: none;
+}
 @media (min-height: 34rem) {
-  .posti {
+  .casa {
     /* quanto è grande un metro alla distanza di un metro, come lo calcola la telecamera in Palazzo3D.tsx: 0.3249 è la
        tangente di 18 gradi, 0.2134 la metà di `larga` divisa per quanto è lontana la vista della home */
     --metro: min(50dvh / 0.3249, 50vw / 0.2134);
+  }
+  .sid-di-casa {
+    --alta: calc(var(--metro) * 0.092);
+    position: absolute;
+    left: calc(50vw - 0.108 * var(--metro));
+    top: calc(50dvh + 0.32 * var(--metro));
+    display: block;
+    transform: translate(-50%, -100%);
+  }
+  .sid-di-casa button {
+    display: block;
+    border: 0;
+    border-radius: 1rem;
+    background: none;
+    cursor: pointer;
+  }
+  .sid-di-casa button:hover {
+    transform: scale(1.05);
+  }
+  .sid-di-casa .ritratto-vivo::before {
+    content: ''; /* l'ombra per terra */
+    grid-area: 1 / 1;
+    width: calc(var(--alta) * 0.42);
+    height: calc(var(--alta) * 0.09);
+    margin-bottom: calc(var(--alta) * -0.02);
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.28);
+  }
+  .fumetto {
+    position: absolute;
+    left: 62%;
+    bottom: 78%;
+    width: max-content;
+    max-width: 13rem;
+    margin: 0;
+    padding: 0.6rem 0.9rem 0.7rem;
+    border-radius: 1rem 1rem 1rem 0.2rem;
+    background: var(--carta);
+    box-shadow: 0 0.3rem 0 rgb(0 0 0 / 0.35);
+  }
+}
+
+/* ogni cartello sta sul suo posto, con la punta verso il basso. Sugli schermi bassi non ci stanno: restano in fila */
+@media (min-height: 34rem) {
+  .posti {
     display: block;
     padding: 0;
   }

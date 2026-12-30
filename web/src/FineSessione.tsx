@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import type { Gesto } from './animazioni.ts'
 import { leggiAule, leggiProgressi, leggiUtente } from './api.ts'
 import type { Aula, EsitoSessione, PersonaStanza, Progressi } from './api.ts'
 import { useUtente } from './contesto.ts'
@@ -32,14 +33,15 @@ const DAVANTI: Record<number, number[]> = {
 }
 const DIETRO: Record<number, number[]> = { 5: [-0.6, 0.6], 6: [-1.1, 1.1] }
 const MASSIMO = 6 // quante persone può avere una stanza
+const POSTO_DI_SID = 1.2 // metri, a destra di tutti: gli altri si spostano di metà
 
 function postiPer(quanti: number): Posto[] {
   const posti = []
   for (const x of DAVANTI[quanti]) {
-    posti.push({ x, dietro: false })
+    posti.push({ x: x - POSTO_DI_SID / 2, dietro: false })
   }
   for (const x of DIETRO[quanti] ?? []) {
-    posti.push({ x, dietro: true })
+    posti.push({ x: x - POSTO_DI_SID / 2, dietro: true })
   }
   return posti
 }
@@ -90,7 +92,7 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
           </h1>
         </div>
       </header>
-      <FotoDiGruppo persone={persone} io={utente.id} festeggiano={esito.minuti > 0} />
+      <FotoDiGruppo persone={persone} io={utente.id} festeggiano={esito.minuti > 0} progressi={progressi} />
       <main className="cartellino">
         {esito.minuti === 0 && (
           <p>
@@ -123,7 +125,12 @@ export function FineSessione({ uscita, chiudi }: { uscita: Uscita; chiudi: () =>
 
 // ---------- I personaggi ----------
 
-function FotoDiGruppo(props: { persone: PersonaStanza[]; io: string; festeggiano: boolean }) {
+function FotoDiGruppo(props: {
+  persone: PersonaStanza[]
+  io: string
+  festeggiano: boolean
+  progressi: Progressi | null
+}) {
   const [appenaArrivati, setAppenaArrivati] = useState(true)
   const posti = postiPer(props.persone.length)
   const inPiedi: InClasse[] = []
@@ -136,11 +143,22 @@ function FotoDiGruppo(props: { persone: PersonaStanza[]; io: string; festeggiano
       chi.gesto = props.festeggiano ? 'festeggia' : 'saluta'
     }
     inPiedi.push(chi)
-    largo = Math.max(largo, Math.abs(posto.x) * 2 + 1.3)
+    largo = Math.max(largo, Math.abs(posto.x + POSTO_DI_SID / 2) * 2 + 1.3)
     if (posto.dietro) {
       alto = 3.2 // sopra le teste di dietro ci sta anche il nome
     }
   }
+
+  let sid
+  if (props.progressi !== null) {
+    const { mascotte, studiato_oggi } = props.progressi
+    let gesto: Gesto | null = null
+    if (appenaArrivati) {
+      gesto = studiato_oggi ? 'festeggia' : 'saluta'
+    }
+    sid = { sid: mascotte.livello, spento: mascotte.spenta, x: largo / 2, gesto }
+  }
+  largo += POSTO_DI_SID
 
   useEffect(() => {
     const fine = setTimeout(() => setAppenaArrivati(false), FESTA)
@@ -152,7 +170,7 @@ function FotoDiGruppo(props: { persone: PersonaStanza[]; io: string; festeggiano
     <div className="personaggi" style={misure}>
       <Riparo invece={<Ritratti persone={props.persone} />}>
         <Suspense fallback={null}>
-          <Classe persone={inPiedi} largo={largo} alto={alto} />
+          <Classe persone={inPiedi} largo={largo} alto={alto} sid={sid} />
         </Suspense>
       </Riparo>
       {props.persone.length > 1 &&

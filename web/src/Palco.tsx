@@ -1,13 +1,13 @@
-// Una tela sola, fuori dallo schermo: disegna una persona alla volta e la copia nel suo posto della pagina.
+// Una tela sola, fuori dallo schermo: disegna una persona alla volta, o Sid, e la copia nel suo posto della pagina.
 import { Component, Suspense, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
-import type { Avatar } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
 import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
+import { Sid3D } from './Sid3D.tsx'
 import { VIVI_INSIEME } from './vivi.ts'
 import type { Vivo } from './vivi.ts'
 
@@ -49,11 +49,10 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
 
   const persone = []
   for (const vivo of vivi) {
-    const avatar = JSON.parse(vivo.avatar) as Avatar
     persone.push(
       <group
         key={vivo.numero}
-        scale={scalaInFoto(avatar, vivo.seduto)}
+        scale={'avatar' in vivo.chi ? scalaInFoto(vivo.chi.avatar, vivo.chi.seduto) : 1}
         ref={(gruppo) => {
           if (gruppo === null) {
             gruppi.current.delete(vivo.numero)
@@ -64,13 +63,8 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
       >
         <Riparo>
           <Suspense fallback={null}>
-            <Avatar3D
-              avatar={avatar}
-              seduto={vivo.seduto}
-              seduta={0}
-              dorme={vivo.dorme}
-              attesa={vivo.attesa}
-            />
+            {'avatar' in vivo.chi && <Avatar3D {...vivo.chi} seduta={0} />}
+            {'sid' in vivo.chi && <Sid3D {...vivo.chi} livello={vivo.chi.sid} />}
           </Suspense>
         </Riparo>
       </group>,

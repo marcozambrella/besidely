@@ -93,13 +93,13 @@ const SUBITO = 1000
 
 interface Proprieta {
   livello: number // da 0 a 5, da GET /progressi
-  grigio?: boolean // ha perso la streak
+  spento?: boolean // ha perso la streak
   gesto?: Gesto | null
   studia?: boolean // seduto per terra a leggere
   calma?: boolean
 }
 
-export function Sid3D({ livello, grigio, gesto, studia, calma }: Proprieta) {
+export function Sid3D({ livello, spento, gesto, studia, calma }: Proprieta) {
   const stato = statoDi(livello)
   const pezzi = usePezzi(indirizzoModello('mascotte_' + stato), stato)
   const fermo = useCalma() || calma === true
@@ -109,10 +109,10 @@ export function Sid3D({ livello, grigio, gesto, studia, calma }: Proprieta) {
   const memoria = useRef<Memoria>({ fa: null, finoA: 2 })
 
   useEffect(() => {
-    if (grigio === true) {
+    if (spento === true) {
       return ingrigia(pezzi.corpo)
     }
-  }, [pezzi, grigio])
+  }, [pezzi, spento])
 
   useFrame(({ clock }, passati) => {
     const tempo = clock.elapsedTime
@@ -176,7 +176,7 @@ export function Sid3D({ livello, grigio, gesto, studia, calma }: Proprieta) {
       {seduto && (
         <mesh position={[0, 0.09, 0]} scale={[0.36, 0.09, 0.33]} castShadow receiveShadow>
           <sphereGeometry args={[1, 40, 24]} />
-          <meshStandardMaterial color={grigio === true ? '#DCDCDC' : '#EBDCC2'} roughness={0.8} />
+          <meshStandardMaterial color={spento === true ? '#DCDCDC' : '#EBDCC2'} roughness={0.8} />
         </mesh>
       )}
     </>

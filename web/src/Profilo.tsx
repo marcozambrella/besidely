@@ -86,7 +86,7 @@ const Palco = memo(function Palco(props: {
             <Suspense fallback={null}>
               <ConSid
                 avatar={props.avatar}
-                livello={profilo.mascotte.livello}
+                sid={{ sid: profilo.mascotte.livello, spento: profilo.mascotte.spenta }}
                 gesto={props.gesto}
                 inProva={props.inProva ?? null}
               />

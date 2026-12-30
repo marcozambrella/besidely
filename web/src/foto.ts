@@ -3,9 +3,14 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Avatar } from './api.ts'
 
-/** Chi va fotografato: un avatar in piedi o seduto, la mascotte di un gruppo con il suo umore da 0 a 5, oppure Sid con il suo livello. */
-export type Soggetto =
-  { avatar: Avatar; seduto?: boolean } | { mascotte: string; livello: number } | { sid: number }
+/** Sid con il suo livello, da 0 a 5. Chi ha perso la streak ce l'ha spento. */
+export interface SidDi {
+  sid: number
+  spento?: boolean
+}
+
+/** Chi va fotografato: un avatar in piedi o seduto, la mascotte di un gruppo con il suo umore da 0 a 5, oppure Sid. */
+export type Soggetto = { avatar: Avatar; seduto?: boolean } | { mascotte: string; livello: number } | SidDi
 
 // Le chiavi sono i soggetti scritti in JSON: due persone vestite uguali usano la stessa foto
 const fatte = new Map<string, string>() // l'indirizzo dell'immagine, vuoto se il modello non si carica

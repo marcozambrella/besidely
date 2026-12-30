@@ -1,17 +1,21 @@
-// Le persone vive negli elenchi (Friends, Groups, chiamate in arrivo). Le disegna Palco.tsx, tutte con una scheda
+// Le persone vive negli elenchi (Friends, Groups, chiamate in arrivo), e Sid nella home. Li disegna Palco.tsx, tutti con una scheda
 // grafica sola: una scena 3D per ogni amico sarebbe troppo pesante per un telefono.
 import { useSyncExternalStore } from 'react'
+import type { Gesto } from './animazioni.ts'
+import type { Avatar } from './api.ts'
 import type { NomeAttesa } from './attese.ts'
+import type { SidDi } from './foto.ts'
 
 /** Al massimo tante insieme: le altre restano una foto finché non si libera un posto. */
 export const VIVI_INSIEME = 6
 
+export type ChiVive =
+  | { avatar: Avatar; dorme?: boolean; seduto?: boolean; attesa?: NomeAttesa }
+  | (SidDi & { gesto: Gesto | null })
+
 export interface Vivo {
   numero: number
-  avatar: string // in JSON: così si capisce se è cambiato
-  dorme: boolean
-  seduto: boolean
-  attesa: NomeAttesa | undefined
+  chi: ChiVive
   tela: HTMLCanvasElement
   disegnato: () => void // chiamata al primo disegno: la foto può sparire
 }
@@ -33,16 +37,22 @@ function ascolta(ascoltatore: () => void) {
   }
 }
 
-/** Mette in scena una persona. Ridà la funzione per toglierla. */
-export function metti(chi: Omit<Vivo, 'numero'>): () => void {
+/** Mette in scena qualcuno. Ridà il numero con cui poi lo si cambia o lo si toglie. */
+export function metti(nuovo: Omit<Vivo, 'numero'>): number {
   ultimo += 1
-  const nuovo = { ...chi, numero: ultimo }
-  vivi = [...vivi, nuovo]
+  vivi = [...vivi, { ...nuovo, numero: ultimo }]
   avvisa()
-  return () => {
-    vivi = vivi.filter((altro) => altro !== nuovo)
-    avvisa()
-  }
+  return ultimo
+}
+
+export function cambia(numero: number, chi: ChiVive) {
+  vivi = vivi.map((vivo) => (vivo.numero === numero ? { ...vivo, chi } : vivo))
+  avvisa()
+}
+
+export function togli(numero: number) {
+  vivi = vivi.filter((vivo) => vivo.numero !== numero)
+  avvisa()
 }
 
 export function useVivi(): Vivo[] {

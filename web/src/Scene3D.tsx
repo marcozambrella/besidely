@@ -1,6 +1,6 @@
 // Le scene 3D piccole che stanno dentro le pagine: luci, inquadratura e personaggi.
 // Si caricano a parte: three.js pesa, e la pagina deve comparire prima di lui.
-import { Suspense, useCallback, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
@@ -11,6 +11,7 @@ import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 import { staturaDi } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
+import type { SidDi } from './foto.ts'
 import { useCalma, useStretto } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
 
@@ -240,8 +241,17 @@ function Girevole({ girato, children }: { girato: boolean; children: ReactNode }
 /** La parte che si sta cambiando: finché ce n'è una la persona non fa altro. */
 export type InProva = 'viso' | 'corpo' | null
 
+const SALUTO = 2600 // millisecondi
+
 /** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
-export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | null; inProva: InProva }) {
+export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null; inProva: InProva }) {
+  const [toccato, setToccato] = useState(false)
+  useEffect(() => {
+    if (toccato) {
+      const fine = setTimeout(() => setToccato(false), SALUTO)
+      return () => clearTimeout(fine)
+    }
+  }, [toccato])
   return (
     <Vetrina largo={3} alto={2.2}>
       <DaVicino
@@ -257,8 +267,8 @@ export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | 
           attesa={props.inProva === null ? undefined : null}
         />
       </group>
-      <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
-        <Sid3D livello={props.livello} />
+      <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]} onClick={() => setToccato(true)}>
+        <Sid3D livello={props.sid.sid} spento={props.sid.spento} gesto={toccato ? 'saluta' : null} />
       </group>
     </Vetrina>
   )
@@ -274,10 +284,16 @@ export interface InClasse extends Omit<ProprietaAvatar, 'avatar' | 'dietro'> {
   dietro: boolean // seconda fila, su un gradino: serve sugli schermi stretti
 }
 
+/** Sid in piedi accanto a loro. */
+interface SidInClasse extends SidDi {
+  x: number
+  gesto: Gesto | null
+}
+
 const GRADINO = 0.85 // quanto è più in alto la seconda fila
 
 /** Un gruppo seduto a studiare sui cuscini. Chi non è seduto sta in piedi, e il suo cuscino sparisce. */
-export function Classe(props: { persone: InClasse[]; largo: number; alto: number }) {
+export function Classe(props: { persone: InClasse[]; largo: number; alto: number; sid?: SidInClasse }) {
   let gradino = 0 // quanto è largo: fin sotto l'ultimo della seconda fila
   for (const persona of props.persone) {
     if (persona.dietro) {
@@ -297,6 +313,11 @@ export function Classe(props: { persone: InClasse[]; largo: number; alto: number
           {persona.avatar !== null && <AvatarInProva {...persona} avatar={persona.avatar} dietro={0} />}
         </group>
       ))}
+      {props.sid !== undefined && (
+        <group position={[props.sid.x, 0, 0]}>
+          <Sid3D livello={props.sid.sid} spento={props.sid.spento} gesto={props.sid.gesto} />
+        </group>
+      )}
       {gradino > 0 && (
         <mesh position={[0, GRADINO / 2, -0.95]} receiveShadow>
           <boxGeometry args={[gradino, GRADINO, 0.9]} />
