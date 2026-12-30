@@ -690,7 +690,8 @@ interface Sopra {
 
 /** Metri. Chi sta sui due posti di mezzo tiene il cartello più su: davanti può avere una persona alta, col suo. */
 function rialzoCartello(posto: number): number {
-  return posto === 2 || posto === 3 ? 0.4 : 0.07 // 0.07: niente ciuffi davanti alla scritta
+  // 0.6: tutto sopra al cartello di chi sta sulla panca lì accanto. 0.07: niente ciuffi davanti alla scritta
+  return posto === 2 || posto === 3 ? 0.6 : 0.07
 }
 
 /** Metri dai piedi. Lo striscione si tiene sopra la testa: il nome va ancora più su. */
