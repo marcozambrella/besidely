@@ -423,8 +423,13 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const giaChiamati = useRef(false)
   const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
-  const musica = useMusica(qualcunoParla)
-  const suoni = useSuoni(stato?.luogo ?? null, qualcunoParla, chiamata?.stato === 'accesa')
+  // mandati via, o con la stanza aperta in un'altra scheda, `stato` resta pieno: qui però non si deve sentire più niente
+  let luogoDeiSuoni: string | null = null
+  if (stato !== null && collegamento !== 'rifiutato') {
+    luogoDeiSuoni = stato.luogo
+  }
+  const musica = useMusica(qualcunoParla, luogoDeiSuoni !== null)
+  const suoni = useSuoni(luogoDeiSuoni, qualcunoParla, chiamata?.stato === 'accesa')
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {

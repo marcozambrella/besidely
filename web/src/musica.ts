@@ -63,8 +63,8 @@ class Lettore {
   }
 }
 
-/** La musica di chi usa questo sito. Si parte senza, e finisce uscendo dalla stanza. */
-export function useMusica(qualcunoParla: () => boolean) {
+/** La musica di chi usa questo sito. Si parte senza, e finisce uscendo dalla stanza o se il server ci manda via. */
+export function useMusica(qualcunoParla: () => boolean, nellaStanza: boolean) {
   const [brano, setBrano] = useState<Brano>('niente')
   const [volume, setVolume] = useState(VOLUME_INIZIALE)
   const lettore = useRef<Lettore | null>(null)
@@ -75,7 +75,7 @@ export function useMusica(qualcunoParla: () => boolean) {
   })
 
   useEffect(() => {
-    if (brano === 'niente') {
+    if (brano === 'niente' || !nellaStanza) {
       return
     }
     let ultimaVoce = -CODA_VOCE
@@ -88,14 +88,14 @@ export function useMusica(qualcunoParla: () => boolean) {
     controlla()
     const battito = setInterval(controlla, PAUSA_ASCOLTO)
     return () => clearInterval(battito)
-  }, [brano, volume])
+  }, [brano, volume, nellaStanza])
 
   useEffect(() => {
     return () => {
       lettore.current?.chiudi()
       lettore.current = null
     }
-  }, [])
+  }, [nellaStanza])
 
   /** Va chiamata da un tocco, altrimenti il browser non fa partire il brano. */
   async function scegli(nuovo: Brano) {
