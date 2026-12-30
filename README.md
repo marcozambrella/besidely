@@ -33,6 +33,8 @@ the album [Winter Lofi](https://freemusicarchive.org/music/holiznacc0/winter-lof
 [First Snow](https://freemusicarchive.org/music/holiznacc0/winter-lofi/first-snowmp3/). We only lowered the volume,
 trimmed the silence at the end and compressed them.
 
+Room sounds: public domain recordings, authors and links in [LICENSES.txt](web/public/suoni/LICENSES.txt).
+
 ## Prior work
 
 Everything in this repository was written during the hackathon. The idea of the fishing mini-game comes from an

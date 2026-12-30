@@ -217,8 +217,14 @@ export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inC
       if (performance.now() - ultimaVoce < CODA_VOCE) {
         quanto = quanto * SOTTO_LE_VOCI
       }
+      // "Soft sounds" spento nelle impostazioni. Con la scheda nascosta invece restano, come la musica: chi studia ha
+      // spesso il libro in un'altra scheda
+      const zitto = document.documentElement.dataset.suoni === 'no'
+      if (zitto) {
+        quanto = 0
+      }
       suono.regola(quanto)
-      if (suono.siSente()) {
+      if (suono.siSente() && !zitto) {
         ascoltati += PAUSA_ASCOLTO
       }
       if (ascoltati === PRIMA_DI_CHIEDERE && leggiScelta() === null) {

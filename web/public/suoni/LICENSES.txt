@@ -1,0 +1,42 @@
+Room sounds. Every recording comes from archive.org (radio aporee) and is marked Public Domain Mark 1.0:
+https://creativecommons.org/publicdomain/mark/1.0/
+We took 44 seconds of each, filtered them, made them loop and brought them to the same loudness.
+
+colosseo.mp3
+  Villa Borghese, Piazza dei Cavalli Marini, 5, 00197 Rome, Italy - Walk into Villa Borghese
+  Rolf Yngve
+  https://archive.org/details/aporee_15081_17594
+
+parigi.mp3
+  Lovely day in the springtime Paris, Square d'Anvers - Jean-Claude-Carrière, 10 bis Av. Trudaine, 75009 Paris, France - Lovely day in the springtime Paris
+  Peter Cusack
+  https://archive.org/details/aporee_64288_74175
+
+spagna.mp3, two recordings mixed
+  Perugia, Italia - fountain in piazza italia
+  nicola casetta
+  https://archive.org/details/aporee_23338_27103
+
+  Fontana di Santa Maria in Trastevere, Piazza di Santa Maria in Trastevere, 00153 Roma RM, Italia - People talking at Piazza Santa Maria in Trastevere
+  giacomoanania
+  https://archive.org/details/aporee_61886_71204
+
+washington.mp3
+  Beech Drive, Rock Creek Park Washington, DC 20008 - Birdsong in Rock Creek Park pt 2
+  chris h lynn
+  https://archive.org/details/aporee_50036_57077
+
+salotto.mp3
+  Lithuania, Stabulankiai, fireplace
+  alas23/sala
+  https://archive.org/details/aporee_19997_23285
+
+lofi.mp3
+  open window at night, Hotel Baranca, Porto, Portugal - open window at night Hotel Baranca
+  blackhole-factory
+  https://archive.org/details/aporee_14162_16494
+
+gaming.mp3
+  Uellendahl-West, Wuppertal, Deutschland - Fan Noise in Server Room
+  Frequenzverschiebung
+  https://archive.org/details/aporee_19027_22069
