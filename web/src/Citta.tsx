@@ -1,6 +1,6 @@
 // La città attorno al palazzo della home: la luce dell'ora vera, i passanti, le papere, la mongolfiera, le finestre.
 // Il modello è palazzo.glb (modelli3d/crea_palazzo.py e crea_citta.py). Palazzo3D.tsx la mostra con una riga.
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { MathUtils, MeshStandardMaterial } from 'three'
 import type { Group, Mesh, MeshBasicMaterial, Object3D } from 'three'
@@ -8,6 +8,7 @@ import { Ambiente } from './Ambiente.tsx'
 import { useExtra } from './fatica.ts'
 import { Folla } from './Folla.tsx'
 import { lampadeAdesso, oraDiCasa, TAPPE_DI_CASA } from './ore.ts'
+import { Scorci } from './Scorci.tsx'
 
 const OGNI_TANTO = 5000 // millisecondi: nelle altre pagine si ridisegna solo per far passare l'ora
 const FILE = 3
@@ -15,18 +16,10 @@ const COLONNE = 6
 
 // ---------- Le finestre del palazzo ----------
 
-/** Sparse, ma sempre le stesse: chi torna ritrova il suo palazzo. */
-function siAccende(fila: number, colonna: number): boolean {
-  return (fila * 5 + colonna * 3) % 7 < 4
-}
-
-function useFinestre(scena: Object3D) {
-  const [spento, acceso] = useMemo(() => {
-    const vetro = { name: 'vetro', color: '#4A5A7E', transparent: true, opacity: 0.72, roughness: 0.3 }
-    return [
-      new MeshStandardMaterial(vetro),
-      new MeshStandardMaterial({ ...vetro, emissive: '#FFC061', emissiveIntensity: 0 }),
-    ]
+/** Il vetro quasi non si vede: di giorno ha un po' di cielo addosso, la sera niente. */
+function useVetri(scena: Object3D) {
+  const vetro = useMemo(() => {
+    return new MeshStandardMaterial({ name: 'vetro', color: '#A9CBEA', transparent: true, roughness: 0.3 })
   }, [])
 
   useEffect(() => {
@@ -36,19 +29,16 @@ function useFinestre(scena: Object3D) {
           const maglia = nodo as Mesh
           // nel nodo ci sono anche i legni della finestra, che restano come sono
           if (maglia.isMesh && (maglia.material as MeshStandardMaterial).name === 'vetro') {
-            maglia.material = siAccende(fila, colonna) ? acceso : spento
+            maglia.material = vetro
           }
         })
       }
     }
-    return () => {
-      spento.dispose()
-      acceso.dispose()
-    }
-  }, [scena, spento, acceso])
+    return () => vetro.dispose()
+  }, [scena, vetro])
 
   useFrame(() => {
-    acceso.emissiveIntensity = MathUtils.smoothstep(lampadeAdesso(), 0.2, 0.7)
+    vetro.opacity = MathUtils.lerp(0.25, 0.04, lampadeAdesso())
   })
 }
 
@@ -166,7 +156,7 @@ export function Citta({ scena, vista }: ProprietaCitta) {
   const extra = useExtra()
   const sole = scena.getObjectByName('sole')!
   const centro = scena.getObjectByName('centro')!
-  useFinestre(scena)
+  useVetri(scena)
 
   useFrame(() => {
     if (inCasa) {
@@ -190,6 +180,12 @@ export function Citta({ scena, vista }: ProprietaCitta) {
       />
       {/* andando in un altro posto la telecamera passa sul marciapiede: i passanti le lasciano la strada */}
       <Folla quale="casa" via={!inCasa} />
+      {/* in Study Rooms le finestre spariscono, e con loro quello che c'è dietro */}
+      <group visible={vista !== 'rooms'}>
+        <Suspense fallback={null}>
+          <Scorci scena={scena} />
+        </Suspense>
+      </group>
       <Papere scena={scena} />
       <Mongolfiera scena={scena} />
       <Portone scena={scena} aperto={vista === 'friends'} />
