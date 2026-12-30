@@ -840,13 +840,20 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
+      </div>
+      {/* la riga c'è sempre, anche vuota: se nascesse insieme alla scritta, chi ascolta la pagina non la sentirebbe */}
+      <div className={suoni.chiede ? 'stanza-avviso' : undefined}>
+        <p role="status">{suoni.chiede && 'Room sounds are on.'}</p>
         {suoni.chiede && (
-          <div className="stanza-avviso">
-            <p>Room sounds are on.</p>
-            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
-              Turn off
-            </button>
-          </div>
+          <button
+            type="button"
+            className="bottone chiaro"
+            onClick={() => suoni.scegli(false)}
+            onFocus={() => suoni.setSulTasto(true)}
+            onBlur={() => suoni.setSulTasto(false)}
+          >
+            Turn off
+          </button>
         )}
       </div>
       {stato.turno === io && (

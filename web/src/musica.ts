@@ -199,6 +199,7 @@ class SuonoDelPosto {
 export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inChiamata: boolean) {
   const [accesi, setAccesi] = useState(() => leggiScelta() !== 'spenti')
   const [chiede, setChiede] = useState(false)
+  const [sulTasto, setSulTasto] = useState(false) // chi è sul tasto con la tastiera non se lo vede sparire sotto
   const adesso = useRef({ qualcunoParla, inChiamata })
 
   useEffect(() => {
@@ -246,18 +247,19 @@ export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inC
   }, [luogo, accesi])
 
   useEffect(() => {
-    if (!chiede) {
+    if (!chiede || sulTasto) {
       return
     }
     const sveglia = setTimeout(() => setChiede(false), PER_RISPONDERE)
     return () => clearTimeout(sveglia)
-  }, [chiede])
+  }, [chiede, sulTasto])
 
   function scegli(nuovo: boolean) {
     setAccesi(nuovo)
     setChiede(false)
+    setSulTasto(false)
     ricorda(nuovo)
   }
 
-  return { accesi, chiede, scegli }
+  return { accesi, chiede, scegli, setSulTasto }
 }
