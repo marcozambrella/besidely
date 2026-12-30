@@ -1,6 +1,6 @@
 // Il profilo: la persona in 3D accanto a Sid, quanto ha studiato, e a destra il cartellino.
 // Nel proprio profilo il cartellino serve a cambiare aspetto, dati e impostazioni; in quello di un amico racconta.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, SubmitEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import {
@@ -62,8 +62,8 @@ export default function Profilo() {
 
 // ---------- La parte uguale per tutti ----------
 
-/** Il poster sul muro, i due personaggi e sotto i numeri. */
-function Palco(props: {
+/** Il poster sul muro, i due personaggi e sotto i numeri. `memo`: trascinando un cursore resta indietro lui, non il dito. */
+const Palco = memo(function Palco(props: {
   profilo: DatiProfilo
   avatar: Avatar
   banner: string
@@ -110,7 +110,7 @@ function Palco(props: {
       </dl>
     </>
   )
-}
+})
 
 const UMORI = {
   assonnato: 'Sleepy',
@@ -185,6 +185,7 @@ function MioProfilo() {
   const [banner, setBanner] = useState(utente.banner)
   const [gesto, setGesto] = useState<Gesto | null>(null)
   const [inProva, setInProva] = useState<InProva>(null)
+  const daDisegnare = useDeferredValue(avatar) // il personaggio insegue i cursori quando il computer ha tempo
   const { hash } = useLocation()
   const [parte, setParte] = useState<Parte>('aspetto')
   const [regalo, setRegalo] = useState(false)
@@ -230,7 +231,7 @@ function MioProfilo() {
       {profilo !== null && (
         <Palco
           profilo={profilo}
-          avatar={avatar}
+          avatar={daDisegnare}
           banner={banner}
           gesto={gesto}
           inProva={parte === 'aspetto' ? inProva : null}
