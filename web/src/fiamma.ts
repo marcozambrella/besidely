@@ -129,6 +129,10 @@ export function ingrigia(corpo: Object3D): () => void {
   }
 }
 
+function mescola(uno: string, altro: string, quanto: number): string {
+  return '#' + new Color(uno).lerp(new Color(altro), quanto).getHexString()
+}
+
 /** L'aurora cambia piano: i suoi colori salgono lungo il corpo. */
 export function muoviAurora(tempo: number) {
   sfuma(FIAMME.fiamma_aurora.corpo).offset.y = tempo * 0.045
@@ -137,16 +141,25 @@ export function muoviAurora(tempo: number) {
 /** Dà i colori alla fiamma e alla goccia del viso. Lo stato "assonnato" è un altro modello, che i colori li ha già. */
 export function coloraFiamma(corpo: Object3D, quale: string) {
   const fiamma = FIAMME[quale]
+  const basso = fiamma.corpo[0]
+  const alto = fiamma.corpo[fiamma.corpo.length - 1]
+  const colori: Record<string, Colori> = {
+    fiamma: fiamma.corpo,
+    goccia: fiamma.viso,
+    // lo stile a strati: dietro la testa più scura, davanti due veli sempre più chiari
+    fiamma_scura: ['#' + new Color(basso).multiplyScalar(0.72).getHexString(), mescola(basso, alto, 0.15)],
+    velo_1: [mescola(basso, alto, 0.12), mescola(basso, alto, 0.6)],
+    velo_2: [mescola(basso, alto, 0.6), alto],
+  }
   corpo.traverse((nodo) => {
     const maglia = nodo as Mesh
     if (!maglia.isMesh) {
       return
     }
     const materiale = maglia.material as MeshStandardMaterial
-    if (materiale.name === 'fiamma') {
-      maglia.material = colorato(materiale, fiamma.corpo, fiamma.stelle === true)
-    } else if (materiale.name === 'goccia') {
-      maglia.material = colorato(materiale, fiamma.viso, false)
+    if (colori[materiale.name] !== undefined) {
+      const stelle = fiamma.stelle === true && materiale.name.startsWith('fiamma')
+      maglia.material = colorato(materiale, colori[materiale.name], stelle)
     }
   })
 }

@@ -1,4 +1,5 @@
-"""Sid acceso: una fiamma con il viso dentro una goccia chiara. Fa mascotte_allegro.glb e mascotte_sgargiante.glb.
+"""Sid acceso: una fiamma con il viso dentro una goccia chiara. Fa mascotte_allegro.glb e mascotte_sgargiante.glb, e le
+stesse due negli stili che si sbloccano: mascotte_allegro_strati.glb, mascotte_allegro_selvaggio.glb...
 
 python crea_sid.py CARTELLA      poi comprimi.sh CARTELLA web/public/modelli -vp 16 -kv -vtf (tiene la uv, che sembra inutile)
 Sid spento (mascotte_assonnato) resta in crea_modelli.py.
@@ -27,6 +28,41 @@ FIAMMA = [(1050, 597), (1005, 592), (955, 575), (905, 538), (868, 485), (854, 42
 GOCCIA = [(1055, 581), (1000, 566), (961, 530), (949, 488), (962, 444), (1000, 404), (1036, 370), (1050, 332), (1058, 303),
           (1078, 309), (1098, 336), (1132, 380), (1157, 430), (1164, 482), (1151, 532), (1111, 570)]
 
+# Gli stili che si sbloccano con la streak: stesso corpo e stesso viso, cambia la testa.
+# "strati": la testa è la fiamma più scura e davanti ha due veli in rilievo, sempre più chiari, come la goccia
+TESTA_STRATI = [(1050, 598), (1004, 593), (952, 576), (902, 538), (866, 484), (850, 424), (850, 366), (846, 312),
+          (832, 258), (838, 212), (860, 192),
+                (884, 214), (908, 258), (938, 286), (966, 272), (980, 224), (982, 170), (996, 112), (1032, 58),
+          (1054, 72), (1066, 122),
+                (1100, 176), (1144, 226), (1176, 268), (1204, 282), (1222, 258), (1236, 220), (1256, 236),
+          (1264, 290), (1266, 354), (1258, 424),
+                (1236, 494), (1186, 556), (1114, 591)]
+VELO_LARGO = [(1052, 592), (1002, 584), (950, 562), (908, 522), (882, 470), (878, 414), (890, 362), (898, 320),
+          (902, 282), (922, 278), (944, 306), (972, 326),
+              (996, 310), (1008, 264), (1012, 214), (1028, 162), (1050, 148), (1068, 176), (1088, 222), (1126, 270),
+          (1160, 306), (1184, 318), (1202, 298), (1214, 276),
+              (1226, 318), (1232, 376), (1230, 432), (1212, 490), (1170, 548), (1112, 584)]
+VELO_STRETTO = [(1054, 588), (1000, 577), (952, 550), (920, 508), (912, 462), (922, 414), (944, 368), (956, 326),
+          (964, 316), (980, 344), (1006, 362), (1026, 330), (1034, 284),
+                (1046, 240), (1064, 236), (1080, 272), (1104, 314), (1146, 356), (1182, 400), (1200, 452),
+          (1194, 506), (1162, 552), (1110, 578)]
+# "selvaggio": tante lingue. Ognuna è tonda fuori e scavata dentro, con la punta verso il centro: in fuori sembrano orecchie
+LINGUE = [(1050, 598), (1000, 592), (945, 572), (892, 534), (854, 484), (836, 428), (830, 374), (836, 322),
+          (856, 276), (876, 254), (886, 280),
+          (892, 322), (908, 342), (916, 318), (906, 272), (900, 222), (912, 172), (940, 128), (954, 152), (954, 206),
+          (968, 262), (986, 286), (1000, 262), (1000, 212), (990, 160), (1000, 106), (1030, 50), (1058, 8),
+          (1068, 44), (1068, 98),
+          (1088, 150), (1112, 200), (1128, 236), (1144, 230), (1150, 190), (1142, 142), (1152, 100), (1174, 126),
+          (1196, 178), (1212, 236), (1218, 288), (1230, 300),
+          (1238, 264), (1236, 226), (1256, 246), (1272, 304), (1276, 370), (1266, 436), (1240, 500), (1190, 557),
+          (1116, 591)]
+# quelle dietro, dalla nuca in su, contando dal centro della testa (raggio 1): punti e grossezze di ognuna
+DIETRO = [([(-0.32, 0.36, 0.15), (-0.42, 0.54, 0.55), (-0.38, 0.52, 0.92),
+          (-0.43, 0.42, 1.26)], [0.44, 0.33, 0.2, 0.03]),
+          ([(0.34, 0.36, 0.2), (0.45, 0.52, 0.62), (0.4, 0.5, 1.02), (0.46, 0.4, 1.42)], [0.44, 0.33, 0.2, 0.03]),
+          ([(0.0, 0.42, -0.05), (0.05, 0.68, 0.35), (-0.03, 0.68, 0.76), (0.05, 0.56, 1.12)], [0.48, 0.35, 0.21, 0.03])]
+STILI = ["", "strati", "selvaggio"]
+
 # Metri. anche: altezza da terra. busto: palle (altezza, raggio) dal basso. spalla: dove gira il braccio, dalle anche.
 # apre: quanto il braccio fermo sta in fuori, a metà e al polso, per non entrare nei fianchi. alta: quanto si allunga
 # la punta della fiamma. cima: dove finisce la sfumatura
@@ -40,7 +76,7 @@ COLLO = 0.36           # dalle anche al perno della testa
 SCHIACCIATO = 0.84     # quanto il busto è profondo rispetto a quanto è largo
 BRACCIO = 0.235        # dalla spalla al polso
 META = 48              # gradi: il braccio si modella alzato a metà, così si piega poco sia scendendo sia salendo
-TRIANGOLI = {"corpo": 3600, "fiamma": 4200, "goccia": 1100}
+TRIANGOLI = {"corpo": 3600, "fiamma": 4200, "goccia": 1100, "velo": 1500}
 PASSO = 0.004          # la griglia su cui si misura il disegno
 
 
@@ -134,6 +170,38 @@ def appoggia_goccia(massa, linea, triangoli):
     for a, b in orlo:
         facce.append([b, a, a + len(sopra), b + len(sopra)])
     return base.fondi([(sopra + sotto, facce)], triangoli, 0.005, 10)
+
+
+def testa_con_veli(raggio, alta):
+    """La testa a strati: la sua forma, i due veli, e tutto insieme per appoggiarci la goccia e il viso."""
+    testa = gonfia(contorno(TESTA_STRATI, raggio, alta), TRIANGOLI["fiamma"])
+    vertici = list(testa[0])
+    facce = list(testa[1])
+    veli = []
+    for disegno in (VELO_LARGO, VELO_STRETTO):
+        velo = appoggia_goccia((vertici, facce), contorno(disegno, raggio, 1 + (alta - 1) * 0.8), TRIANGOLI["velo"])
+        prima = len(vertici)
+        vertici = vertici + list(velo[0])
+        for faccia in velo[1]:
+            facce.append([numero + prima for numero in faccia])
+        veli.append(velo)
+    return testa, veli, (vertici, facce)
+
+
+def testa_selvaggia(raggio, alta):
+    davanti = gonfia(contorno(LINGUE, raggio, alta), 9000)
+    forme = [(davanti[0], davanti[1])]
+    for punti, grossi in DIETRO:
+        linea = []
+        for x, y, z in punti:
+            if z > 0.3:
+                z = z * alta
+            linea.append((x * raggio, y * raggio, z * raggio))
+        spessi = []
+        for grosso in grossi:
+            spessi.append(grosso * raggio)
+        forme.append(base.tubo(linea, spessi, 20, 6))
+    return base.fondi(forme, 5200, 0.009, 14)
 
 
 # ---------- Il corpo: una distanza sola, senza giunture ----------
@@ -422,13 +490,22 @@ def crea_scarpa(lato, nome, radice, anche, chiaro):
 
 # ---------- Sid ----------
 
-def crea_sid(stato):
+def crea_sid(stato, stile=""):
     misure = STATI[stato]
     corpo = Corpo(misure)
     raggio = misure["testa"]
     centro = corpo.anche + COLLO + raggio - 0.07
-    fuori = gonfia(contorno(FIAMMA, raggio, misure["alta"]), TRIANGOLI["fiamma"])
-    goccia = appoggia_goccia(fuori, contorno(GOCCIA, raggio, 1 + (misure["alta"] - 1) * 0.6, 1.02, 0.07), TRIANGOLI["goccia"])
+    fuoco = base.materiale("fiamma", "#FF8A14")
+    sopra = [fuoco, 0.1, misure["cima"]]          # il materiale della testa e la sua sfumatura: è la stessa del corpo
+    veli = []
+    if stile == "strati":
+        sopra = [base.materiale("fiamma_scura", "#E8420C"), centro - raggio, centro + raggio * 1.7]
+        fuori, veli, massa = testa_con_veli(raggio, misure["alta"])
+    elif stile == "selvaggio":
+        fuori = massa = testa_selvaggia(raggio, misure["alta"])
+    else:
+        fuori = massa = gonfia(contorno(FIAMMA, raggio, misure["alta"]), TRIANGOLI["fiamma"])
+    goccia = appoggia_goccia(massa, contorno(GOCCIA, raggio, 1 + (misure["alta"] - 1) * 0.6, 1.02, 0.07), TRIANGOLI["goccia"])
     punta = centro + raggio * 0.35
     radice = crea_ossa(corpo, punta)
 
@@ -441,22 +518,24 @@ def crea_sid(stato):
         pesi["braccio_" + nome] = (braccio - mano) * di_qua
         pesi["mano_" + nome] = mano * di_qua
         pesi["gamba_" + nome] = gamba * di_qua
-    fuoco = base.materiale("fiamma", "#FF8A14")
     messi = [tuple(v) for v in vertici + np.array([0, 0, corpo.anche])]
     rivesti("pelle", (messi, facce, [tuple(n) for n in normali]), fuoco, radice, pesi, 0.1, misure["cima"])
 
     # testa e goccia: più si sale e più seguono la punta, che guizza
     chiara = base.materiale("goccia", "#FFF3C8")
-    teste = (("chioma", fuori, fuoco, 0.1, misure["cima"]), ("goccia", goccia, chiara, centro - raggio, centro + 0.1))
+    teste = [("chioma", fuori, *sopra), ("goccia", goccia, chiara, centro - raggio, centro + 0.1)]
+    for numero, velo in enumerate(veli):
+        nome = "velo_" + str(numero + 1)
+        teste.append((nome, velo, base.materiale(nome, "#FFB417"), centro - raggio, centro + raggio * (1.3 - numero * 0.4)))
     for nome, forma, colore, da, a in teste:
         messa = base.sposta(forma, Matrix.Translation((0, 0, centro)))
         alti = np.array([v[2] for v in messa[0]])
         guizza = gradino((alti - punta) / (raggio * 1.1))
         rivesti(nome, messa, colore, radice, {"testa": 1 - guizza, "fiamma": guizza}, da, a)
-    unite = list(fuori[1])
+    unite = list(massa[1])
     for faccia in goccia[1]:
-        unite.append([numero + len(fuori[0]) for numero in faccia])
-    crea_viso(BVHTree.FromPolygons(list(fuori[0]) + list(goccia[0]), unite), radice, centro, raggio)
+        unite.append([numero + len(massa[0]) for numero in faccia])
+    crea_viso(BVHTree.FromPolygons(list(massa[0]) + list(goccia[0]), unite), radice, centro, raggio)
     chiaro = base.materiale("dettagli", "#F6ECD9")
     for lato, nome in LATI:
         crea_scarpa(lato, nome, radice, corpo.anche, chiaro)
@@ -472,6 +551,10 @@ def esporta(percorso):
 
 if __name__ == "__main__":
     for stato in STATI:
-        base.svuota_scena()
-        crea_sid(stato)
-        esporta(os.path.join(sys.argv[1], "mascotte_" + stato + ".glb"))
+        for stile in STILI:
+            base.svuota_scena()
+            crea_sid(stato, stile)
+            nome = "mascotte_" + stato
+            if stile != "":
+                nome = nome + "_" + stile
+            esporta(os.path.join(sys.argv[1], nome + ".glb"))

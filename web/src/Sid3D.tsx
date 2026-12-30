@@ -43,11 +43,29 @@ const DA_ADDORMENTATO: Record<string, Aggancio> = {
   fiocco: { osso: 'testa', dove: [0, 0.17, 0.02], grande: 0.85 },
 }
 
+// Gli stili cambiano la testa di Sid sveglio: ognuno è un modello a parte. La faccia lì sta più in fuori: `avanti` dice
+// di quanti metri si spostano occhiali e fiocco
+interface Stile {
+  modello: string
+  avanti: Record<string, number>
+}
+const STILI: Record<string, Stile> = {
+  stile_strati: { modello: '_strati', avanti: { occhiali: 0.092, fiocco: 0.12 } },
+  stile_selvaggio: { modello: '_selvaggio', avanti: { occhiali: 0.026, fiocco: 0.048 } },
+}
+const AL_SUO_POSTO: Record<string, number> = {}
+
 /** Sid con i suoi colori e i suoi accessori addosso. */
 function useSid(stato: string, vestiti: VestitiSid): Pezzi {
-  const { fiamma, viso, corpo, testa } = vestiti
+  const { stile, fiamma, viso, corpo, testa } = vestiti
   const accessori: string[] = []
-  const indirizzi = [indirizzoModello('mascotte_' + stato)]
+  let modello = 'mascotte_' + stato
+  let avanti = AL_SUO_POSTO
+  if (stile !== undefined && stato !== 'assonnato') {
+    modello += STILI[stile].modello
+    avanti = STILI[stile].avanti
+  }
+  const indirizzi = [indirizzoModello(modello)]
   for (const id of [viso, corpo, testa]) {
     if (id !== undefined) {
       accessori.push(id)
@@ -64,15 +82,16 @@ function useSid(stato: string, vestiti: VestitiSid): Pezzi {
     }
     const agganci = stato === 'assonnato' ? DA_ADDORMENTATO : DA_SVEGLIO
     for (let numero = 1; numero < modelli.length; numero++) {
-      const id = elenco.split(',')[numero - 1]
-      const { osso, dove, grande } = agganci[id.split('_')[0]] // tutti gli occhiali stanno allo stesso posto
+      const tipo = elenco.split(',')[numero - 1].split('_')[0] // tutti gli occhiali stanno allo stesso posto
+      const { osso, dove, grande } = agganci[tipo]
       const accessorio = copia(modelli[numero].scene, {})
       accessorio.position.set(...dove)
+      accessorio.position.z += avanti[tipo] ?? 0
       accessorio.scale.setScalar(grande)
       trovati[osso].add(accessorio)
     }
     return { ...trovati, corpo: sid } as Pezzi
-  }, [modelli, stato, fiamma, elenco])
+  }, [modelli, stato, fiamma, elenco, avanti])
   useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
   return pezzi
 }
