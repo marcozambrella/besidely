@@ -70,6 +70,7 @@ import {
   useStanza,
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
+import { usePreferenze } from './preferenze.ts'
 import { usePiccolo } from './schermo.ts'
 import { sidDi } from './sid.ts'
 import './Lettura.css'
@@ -1875,6 +1876,7 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
 
 /** Ognuno ha la sua: gli altri non la sentono e non sanno cosa hai scelto. */
 function SceltaMusica({ musica, suoni, prova }: { musica: Musica; suoni: Suoni; prova: Prova }) {
+  const { preferenze } = usePreferenze()
   return (
     <div className="stanza-musica" role="group" aria-label="Music, only for you">
       <p>Only you can hear it. It gets quieter when someone talks.</p>
@@ -1912,6 +1914,7 @@ function SceltaMusica({ musica, suoni, prova }: { musica: Musica; suoni: Suoni; 
           Room sounds
         </button>
       </div>
+      {suoni.accesi && !preferenze.suoni && <p>Soft sounds is off in Settings.</p>}
     </div>
   )
 }
