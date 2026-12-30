@@ -42,6 +42,9 @@ function Fiocchi({ quale, scarto }: ProprietaNeve) {
     const tempo = stato.clock.elapsedTime
     const cadono = Math.round(quantaNeve(scarto) * FIOCCHI)
     fiocchi.visible = cadono > 0
+    if (cadono === 0) {
+      return
+    }
     fiocchi.count = cadono
     for (let numero = 0; numero < cadono; numero++) {
       // sparsi, ma sempre gli stessi: sono i numeri della sezione aurea
