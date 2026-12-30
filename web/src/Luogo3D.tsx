@@ -12,7 +12,6 @@
 //                          dove vanno gli oggetti guadagnati studiando: ognuno in un punto del suo tipo
 //   camera, centro         da dove si guarda, e verso dove
 //   sole                   da dove viene la luce, sempre puntata sul centro
-// Sul nodo `sole` ci sono i colori: sfondo, cielo, terra, forza_cielo, colore, forza.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -78,7 +77,7 @@ function preparaLuogo(scena: Object3D): Object3D {
   trova(scena, 'lavagna').visible = false
   trova(scena, 'schermo').visible = false
   scena.traverse((nodo) => {
-    // niente si muove: three.js non deve ricalcolare le posizioni a ogni fotogramma
+    // three.js non deve ricalcolare le posizioni a ogni fotogramma. Quel poco che si muove lo riaccende Arredi.tsx
     nodo.matrixAutoUpdate = false
     nodo.matrixWorldAutoUpdate = false
     // le ombre del luogo sono già dipinte nei colori: qui si vedono solo quelle delle persone

@@ -24,6 +24,7 @@ const APERTURA = Math.tan(MathUtils.degToRad(18)) // la tangente di mezza altezz
 const DURATA = VIAGGIO / 1000 // secondi
 const PASSO_INDIETRO = 7 // metri
 const TROPPO_LENTO = 0.07 // secondi tra un fotogramma e l'altro: sotto i 15 al secondo il viaggio dà fastidio
+const LUNGHISSIMO = 1 // secondi: un fotogramma così è un computer sospeso o la scheda del browser cambiata
 const ULTIMA_PROVA = 2 // viaggi lenti di fila, quando non c'è più niente da togliere, e resta l'immagine ferma
 
 interface Punto {
@@ -38,6 +39,7 @@ interface Viaggio {
   strada: CubicBezierCurve3
   secondi: number
   fotogrammi: number
+  interruzioni: number // i fotogrammi lunghissimi
 }
 
 interface ProprietaPalazzo {
@@ -133,6 +135,7 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
   const invalida = useThree((stato) => stato.invalidate)
   const adesso = useRef<Punto | null>(null)
   const viaggio = useRef<Viaggio | null>(null)
+  const eraInterrotto = useRef(false) // il viaggio di prima
 
   const meta = useMemo(() => {
     const nodo = scena.getObjectByName('vista_' + vista)!
@@ -166,14 +169,22 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
       // il primo fotogramma porta con sé tutto il tempo in cui la telecamera era ferma
       if (viaggio.current.fotogrammi > 0) {
         viaggio.current.secondi += passato
+        if (passato > LUNGHISSIMO) {
+          viaggio.current.interruzioni += 1
+        }
       }
       viaggio.current.fotogrammi += 1
       avanza(adesso.current, viaggio.current, meta)
-      const { secondi, fotogrammi } = viaggio.current
+      const { secondi, fotogrammi, interruzioni } = viaggio.current
       if (secondi >= DURATA) {
         viaggio.current = null
         copiaPunto(adesso.current, meta)
-        suViaggio(secondi / fotogrammi > TROPPO_LENTO)
+        // interrotto una volta è un caso e non si giudica; due viaggi di fila, è il computer che va così
+        const interrotto = interruzioni === 1
+        if (!interrotto || eraInterrotto.current) {
+          suViaggio(secondi / fotogrammi > TROPPO_LENTO)
+        }
+        eraInterrotto.current = interrotto
       }
       invalida()
     }
@@ -220,6 +231,7 @@ function parti(da: Punto, a: Punto, aMeta: boolean): Viaggio {
     strada: new CubicBezierCurve3(partenza.dove, esce, soglia(a), a.dove),
     secondi: 0,
     fotogrammi: 0,
+    interruzioni: 0,
   }
 }
 

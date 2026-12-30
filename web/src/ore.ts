@@ -384,15 +384,19 @@ function sfuma(da: string, a: string, quota: number): Color {
   return new Color(da).lerp(new Color(a), quota)
 }
 
-/** La luce di quel luogo a quell'ora: tra la tappa appena passata e quella dopo. */
-export function luceDelle(ora: number, giornata: Giornata, tappe: Tappa[] = TAPPE): Luce {
+/** La tappa appena passata, quella dopo, e a che punto si è tra le due. */
+function traLeTappe(ora: number, giornata: Giornata, tappe: Tappa[]) {
   let numero = 0
   while (numero < tappe.length - 2 && tappe[numero + 1].quando <= ora) {
     numero++
   }
   const quota = MathUtils.smoothstep(ora, tappe[numero].quando, tappe[numero + 1].quando)
-  const prima = giornata[tappe[numero].momento]
-  const dopo = giornata[tappe[numero + 1].momento]
+  return { prima: giornata[tappe[numero].momento], dopo: giornata[tappe[numero + 1].momento], quota }
+}
+
+/** La luce di quel luogo a quell'ora. */
+export function luceDelle(ora: number, giornata: Giornata, tappe: Tappa[] = TAPPE): Luce {
+  const { prima, dopo, quota } = traLeTappe(ora, giornata, tappe)
   const volta: Color[] = []
   for (let riga = 0; riga < prima.volta.length; riga++) {
     volta.push(sfuma(prima.volta[riga], dopo.volta[riga], quota))
@@ -410,5 +414,6 @@ export function luceDelle(ora: number, giornata: Giornata, tappe: Tappa[] = TAPP
 
 /** Nella home, quanto sono accese le lampade adesso: 0 di giorno, 1 di notte. */
 export function lampadeAdesso(): number {
-  return luceDelle(oraDiCasa(), GIORNATE.casa, TAPPE_DI_CASA).lampade
+  const { prima, dopo, quota } = traLeTappe(oraDiCasa(), GIORNATE.casa, TAPPE_DI_CASA)
+  return MathUtils.lerp(prima.lampade, dopo.lampade, quota)
 }
