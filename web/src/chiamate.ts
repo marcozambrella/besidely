@@ -40,8 +40,9 @@ export function effetto(quale: Effetto) {
   if (document.documentElement.dataset.suoni === 'no' || document.hidden) {
     return
   }
-  // prima del primo tocco il browser non fa suonare niente, e poi suonerebbe tutto insieme
-  if (!navigator.userActivation.hasBeenActive) {
+  // prima del primo tocco il browser non fa suonare niente, e poi suonerebbe tutto insieme. Safari fino al 16.3 non sa
+  // dire se c'è stato: lì si sta zitti
+  if (navigator.userActivation?.hasBeenActive !== true) {
     return
   }
   if (contesto === null) {

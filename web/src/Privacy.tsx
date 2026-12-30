@@ -102,8 +102,9 @@ export default function Privacy() {
       <ul>
         <li>
           <strong>Friends</strong> see your nickname, avatar, banner, streak, total hours and subjects. They
-          also see when you're online, what you're studying, your room code and your sessions from the last 7
-          days. You can't hide this from a friend, but you can remove or block them.
+          also see what Sid is wearing and whether he turned gray, when you're online, what you're studying,
+          your room code and your sessions from the last 7 days. You can't hide this from a friend, but you
+          can remove or block them.
         </li>
         <li>
           <strong>People in the same study room or group</strong> see each other's nickname and avatar, and

@@ -57,8 +57,18 @@
 }
 
 /* Sid aspetta sulle strisce: il punto si misura come quelli dei cartelli, così è lo stesso su ogni schermo */
-.sid-di-casa {
+.fumetto {
+  padding: 0.7rem 1rem 0.8rem;
+  border-radius: 1rem;
+  color: var(--inchiostro);
+  background: var(--carta);
+  box-shadow: 0 0.3rem 0 rgb(0 0 0 / 0.35);
+}
+.fumetto:empty {
   display: none;
+}
+.fumetto .fila {
+  margin-top: 0.5rem;
 }
 @media (min-height: 34rem) {
   .casa {
@@ -71,7 +81,6 @@
     position: absolute;
     left: calc(50vw - 0.108 * var(--metro));
     top: calc(50dvh + 0.32 * var(--metro));
-    display: block;
     transform: translate(-50%, -100%);
     animation: arriva-sid 0.25s 1.1s backwards; /* quando la telecamera è ferma */
   }
@@ -99,12 +108,6 @@
     border-radius: 50%;
     background: rgb(0 0 0 / 0.28);
   }
-  .fumetto:empty {
-    display: none;
-  }
-  .fumetto .fila {
-    margin-top: 0.5rem;
-  }
   /* accanto a lui, dove non copre i cartelli */
   .fumetto {
     position: absolute;
@@ -112,11 +115,7 @@
     bottom: 12%;
     width: max-content;
     max-width: min(19rem, calc(50vw - 0.16 * var(--metro)));
-    padding: 0.7rem 1rem 0.8rem;
     border-radius: 1rem 1rem 0.2rem 1rem;
-    color: var(--inchiostro);
-    background: var(--carta);
-    box-shadow: 0 0.3rem 0 rgb(0 0 0 / 0.35);
   }
 }
 
@@ -211,6 +210,17 @@
   }
 }
 @media (max-height: 33.99rem) {
+  /* Sid non ci sta: di lui resta il fumetto, in vista in fondo allo schermo anche se la pagina è più lunga */
+  .sid-di-casa {
+    position: sticky;
+    bottom: 1rem;
+    width: fit-content;
+    max-width: 90%;
+    margin: 0 auto 1rem;
+  }
+  .sid-di-casa > button {
+    display: none;
+  }
   .posti {
     grid-template-columns: repeat(3, 1fr);
     padding-bottom: 1.5rem;
