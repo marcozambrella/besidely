@@ -13,7 +13,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
-import type { Amico } from './api.ts'
 import { Citta } from './Citta.tsx'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello } from './modelli.ts'
@@ -41,7 +40,6 @@ interface Viaggio {
 
 interface ProprietaPalazzo {
   vista: string
-  amici: Amico[] // chi si affaccia alle finestre: lo disegna la città
   subito: boolean // chi tocca durante il viaggio vuole essere già arrivato
   suLento: () => void
 }
@@ -85,7 +83,7 @@ function Edificio(props: ProprietaPalazzo & { suPronto: () => void }) {
 
   return (
     <>
-      <Citta scena={scene} vista={vista} amici={props.amici} />
+      <Citta scena={scene} vista={vista} />
       <primitive object={scene} />
       <Telecamera scena={scene} vista={vista} subito={props.subito} suLento={props.suLento} />
     </>
@@ -100,7 +98,7 @@ function posizione(scena: Object3D, nome: string): Vector3 {
  * Il viaggio da un posto all'altro. La strada è una curva: si esce dal posto di prima camminando all'indietro e si entra
  * in quello nuovo andando dritti, come da una porta. Il tempo è fisso, così Palazzo.tsx sa quando far comparire la pagina.
  */
-function Telecamera(props: Omit<ProprietaPalazzo, 'amici'> & { scena: Object3D }) {
+function Telecamera(props: ProprietaPalazzo & { scena: Object3D }) {
   const { scena, vista, subito, suLento } = props
   const misure = useThree((stato) => stato.size)
   const invalida = useThree((stato) => stato.invalidate)
