@@ -260,11 +260,4 @@
   .profilo input {
     scroll-margin: calc(var(--ripiano-a) - 4.5rem) 0 5rem; /* sopra c'è il personaggio, sotto il pulsante */
   }
-  .salva {
-    bottom: 5.2rem;
-    box-shadow:
-      0 0.28rem 0 var(--sotto),
-      0 0 0 0.7rem var(--carta),
-      0 1rem 0 0.7rem var(--carta);
-  }
 }

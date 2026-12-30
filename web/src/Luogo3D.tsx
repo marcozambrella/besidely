@@ -43,6 +43,10 @@ const APERTURA_STRETTA = 30 // lì ci si avvicina alle persone, ma non più di c
 const MEZZA_PERSONA = 0.68 // metri: quanto spazio lasciare di lato, anche a un robusto che si dondola con il cartello
 const INDIETRO = 1.6 // metri: sul telefono in piedi, da più lontano chi è in fondo è grande quasi come chi è davanti
 const PIU_GIU = 0.04 // e la scena scende di tanto: meno pavimento vuoto, più finestra e lavagna
+// il telefono girato: in alto ci sono le linguette del pannello, e i nomi impilati ci finirebbero sotto
+const BASSO = 300 // pixel liberi in altezza
+const PIU_GIU_SE_BASSO = 0.1
+const SCARTO = 16 // pixel: prima di salire, un nome prova a scostarsi di tanto
 // quanto si vede al massimo dal centro a un bordo della tela: la tangente di 28 e di 20 gradi. Più in là il luogo è vuoto
 const LATO_MASSIMO = Math.tan(MathUtils.degToRad(28))
 const ALTO_MASSIMO = Math.tan(MathUtils.degToRad(20))
@@ -209,6 +213,17 @@ function quantoPiuLontano(apertura: number, distanza: number, resta: number, lib
   return Math.min(volte, 1 + resta / distanza)
 }
 
+/** Di quanta parte dell'altezza libera scende la scena. */
+function quantoGiu(libero: Libero): number {
+  if (libero.alto > libero.largo) {
+    return PIU_GIU
+  }
+  if (libero.alto < BASSO) {
+    return PIU_GIU_SE_BASSO
+  }
+  return 0
+}
+
 const SU = new Vector3(0, 1, 0)
 
 interface ProprietaInquadratura {
@@ -252,7 +267,7 @@ function Inquadratura({ scena, posti, libero, aperto }: ProprietaInquadratura) {
     camera.fov = MathUtils.radToDeg(2 * Math.atan(attuale.current[1] / lontano))
     // la tela è più grande della parte libera: il luogo continua anche sotto la testata e sotto il pannello
     const { width, height } = stato.size
-    const alto = libero.y + (inPiedi ? libero.alto * PIU_GIU : 0)
+    const alto = libero.y + libero.alto * quantoGiu(libero)
     camera.setViewOffset(libero.largo, libero.alto, -libero.x, -alto, width, height)
     camera.updateMatrixWorld() // le scritte si posano adesso, prima del disegno
   })
@@ -720,6 +735,33 @@ function altezzaScritta(persona: ProprietaAvatar, posto: number): number {
   return alta * Math.max(0.9, staturaDi(persona.avatar)) // da seduti i bassi lo sono meno: la sedia è la stessa
 }
 
+interface Posata {
+  centro: number
+  largo: number
+  sopra: number
+  sotto: number
+}
+
+function siCoprono(una: Posata, altra: Posata): boolean {
+  const vicine = Math.abs(altra.centro - una.centro) < (altra.largo + una.largo) / 2
+  return vicine && una.sotto > altra.sopra && una.sopra < altra.sotto
+}
+
+/** Il centro della scritta spostata appena accanto a quella che copre, se basta poco e lì è libero. Se no null. */
+function accantoDiPoco(una: Posata, altra: Posata, testa: number, posate: Posata[]): number | null {
+  const lontano = (altra.largo + una.largo) / 2 + 1
+  const centro = altra.centro + (una.centro < altra.centro ? -lontano : lontano)
+  if (Math.abs(centro - testa) > SCARTO) {
+    return null
+  }
+  for (const posata of posate) {
+    if (siCoprono({ ...una, centro }, posata)) {
+      return null
+    }
+  }
+  return centro
+}
+
 /**
  * Tiene ogni scritta della pagina sopra il suo punto della scena, dentro la parte libera. Se due si coprirebbero,
  * quella di chi sta dietro sale, e se in alto non c'è posto si sposta di lato. `scritte` ha un figlio per posto.
@@ -729,7 +771,7 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
   daDavanti.sort(
     (uno, altro) => camera.position.distanceTo(uno.dove) - camera.position.distanceTo(altro.dove),
   )
-  const posate: { centro: number; largo: number; sopra: number; sotto: number }[] = []
+  const posate: Posata[] = []
   for (const { posto, dove } of daDavanti) {
     const elemento = scritte.children[posto] as HTMLElement
     const largo = elemento.offsetWidth + STACCO
@@ -745,10 +787,13 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
     for (let giro = 0; coperta && giro < 10; giro++) {
       coperta = false
       for (const altra of posate) {
-        const siToccano = Math.abs(altra.centro - centro) < (altra.largo + largo) / 2
-        if (siToccano && sotto > altra.sopra && sotto - alto < altra.sotto) {
+        const questa = { centro, largo, sopra: sotto - alto, sotto }
+        if (siCoprono(questa, altra)) {
           coperta = true
-          if (altra.sopra - alto >= libero.y) {
+          const scostata = libero.alto < BASSO ? accantoDiPoco(questa, altra, testa, posate) : null
+          if (scostata !== null) {
+            centro = scostata
+          } else if (altra.sopra - alto >= libero.y) {
             sotto = altra.sopra
           } else {
             if (verso === 0) {

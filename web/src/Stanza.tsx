@@ -531,7 +531,12 @@ export default function Stanza(proprieta: ProprietaStanza) {
     ultimoEsci.current = esci
   })
   const dentro = collegamento !== 'rifiutato' && stato !== null && !esco
-  const domanda = useMemo(() => (dentro ? { ...USCITA, suEsci: () => ultimoEsci.current() } : null), [dentro])
+  const domanda = useMemo(() => {
+    if (!dentro) {
+      return null
+    }
+    return { ...USCITA, suEsci: () => ultimoEsci.current() }
+  }, [dentro])
   useTrattieni(domanda)
 
   if (collegamento === 'rifiutato' || stato === null || ioPersona === null || chiamata === null) {

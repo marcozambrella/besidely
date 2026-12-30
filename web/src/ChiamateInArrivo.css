@@ -41,13 +41,10 @@
   overflow-wrap: anywhere;
 }
 
-/* sul computer la barra delle pagine è in alto: il cartellino sta subito sotto */
-@media (min-width: 46.01rem) {
-  .chiamate {
-    top: 6.2rem;
-  }
-}
 @media (max-width: 46rem) {
+  .chiamate {
+    top: 5.4rem; /* sotto la casetta: resta l'unica strada per tornare alla home */
+  }
   .chiamate .cartellino {
     flex-wrap: wrap;
   }

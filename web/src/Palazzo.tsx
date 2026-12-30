@@ -2,8 +2,6 @@
 // Prima si vede un'immagine ferma della stessa vista; il 3D si scarica dopo, quando la pagina si può già usare.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
-import { haAccesso, leggiAmici } from './api.ts'
-import type { Amico } from './api.ts'
 import { Riparo } from './Pezzi.tsx'
 import { useCalma, useInPiedi, useTranquillo } from './schermo.ts'
 import { useViaggio } from './viaggio.ts'
@@ -30,7 +28,6 @@ const VISTE = [
 // dove il palazzo si spegne: la stanza dal vivo ha il suo luogo, le altre coprono tutto
 const SENZA = ['/room/', '/notes/', '/demo', '/privacy']
 
-const OGNI_MINUTO = 60_000
 const RESTA = 700 // millisecondi ancora acceso entrando in una stanza, che gli compare sopra in dissolvenza
 
 function vistaDi(indirizzo: string): string | null {
@@ -45,27 +42,6 @@ function vistaDi(indirizzo: string): string | null {
     }
   }
   return 'home'
-}
-
-/** Gli amici che si affacciano alle finestre della home. Se il server non risponde le finestre restano vuote. */
-function useAmici(inCasa: boolean): Amico[] {
-  const [amici, setAmici] = useState<Amico[]>([])
-  useEffect(() => {
-    if (!inCasa) {
-      return
-    }
-    function carica() {
-      if (haAccesso()) {
-        leggiAmici()
-          .then(setAmici)
-          .catch(() => {})
-      }
-    }
-    carica()
-    const giro = setInterval(carica, OGNI_MINUTO)
-    return () => clearInterval(giro)
-  }, [inCasa])
-  return amici
 }
 
 /** La vista di adesso. Dove il palazzo si spegne, per un attimo resta quella di prima. */
@@ -93,7 +69,6 @@ export function Palazzo() {
   const tranquillo = useTranquillo()
   const [lento, setLento] = useState(false)
   const subito = useViaggio(vista)
-  const amici = useAmici(vista === 'home')
   if (vista === null) {
     return null
   }
@@ -103,7 +78,7 @@ export function Palazzo() {
       {tranquillo && !calma && !lento && (
         <Riparo>
           <Suspense fallback={null}>
-            <Palazzo3D vista={vista} amici={amici} subito={subito} suLento={() => setLento(true)} />
+            <Palazzo3D vista={vista} subito={subito} suLento={() => setLento(true)} />
           </Suspense>
         </Riparo>
       )}

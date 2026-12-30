@@ -325,6 +325,7 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
   const [giorni, setGiorni] = useState(String(gruppo.settimana.obiettivo_prossimo))
   const [conferma, setConferma] = useState<'esci' | 'elimina' | null>(null)
   const [salvato, setSalvato] = useState(false)
+  const [salvati, setSalvati] = useState(0) // quante volte si è salvato il modulo: la foto va per conto suo
   const [errore, setErrore] = useState('')
   const [foto, setFoto] = useState('') // l'ultima mandata: il ricorso rimanda la stessa
   const [controllo, setControllo] = useState(false) // il server la sta guardando
@@ -333,20 +334,25 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
   const mancano = 3 - quantiMembri(gruppo)
   const settimana = gruppo.settimana
 
+  /** Dice se è andata bene. */
   async function salva(modifiche: Parameters<typeof cambiaGruppo>[1]) {
     setErrore('')
     setSalvato(false)
     try {
       cambiato(await cambiaGruppo(gruppo.id, modifiche))
       setSalvato(true)
+      return true
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
+      return false
     }
   }
 
-  function mandaModulo(evento: SubmitEvent) {
+  async function mandaModulo(evento: SubmitEvent) {
     evento.preventDefault()
-    salva({ nome: nome.trim(), mascotte, giorni_settimana: Number(giorni) })
+    if (await salva({ nome: nome.trim(), mascotte, giorni_settimana: Number(giorni) })) {
+      setSalvati(salvati + 1)
+    }
   }
 
   async function caricaFoto(evento: ChangeEvent<HTMLInputElement>) {
@@ -405,7 +411,7 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
   }
 
   return (
-    <Finestra titolo={gruppo.nome} chiudi={chiudi}>
+    <Finestra titolo={gruppo.nome} chiudi={chiudi} salvati={salvati}>
       <div className="insieme">
         <Ritratto
           soggetto={{ mascotte: gruppo.mascotte, livello: gruppo.umore_mascotte.livello }}

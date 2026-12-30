@@ -142,23 +142,33 @@ export function Panorama({ luogo }: { luogo: string }) {
 /**
  * Una finestra sopra la pagina. Si chiude anche con Esc o toccando fuori, ma se dentro c'è un modulo con qualcosa di
  * scritto prima lo si chiede: lo stesso vale per il tasto indietro.
+ * `salvati`: quante volte il modulo è stato salvato davvero, se dopo la finestra resta aperta. Se il salvataggio non
+ * riesce il numero non cambia, e quello che è scritto resta da salvare.
  */
-export function Finestra(props: { titolo: string; chiudi: () => void; children: ReactNode }) {
+export function Finestra(props: {
+  titolo: string
+  chiudi: () => void
+  salvati?: number
+  children: ReactNode
+}) {
   const finestra = useRef<HTMLDialogElement>(null)
-  const [scritto, setScritto] = useState(false)
+  const salvati = props.salvati ?? 0
+  const [scrittoDopo, setScrittoDopo] = useState<number | null>(null) // dopo quale salvataggio si è scritto
+  const scritto = scrittoDopo === salvati
   useTrattieni(scritto ? NON_SALVATO : null)
 
   function chiudiSePuoi() {
     const chiudi = () => finestra.current!.close()
-    if (!scritto || !chiediPrima(chiudi)) {
+    if (!scritto || !chiediPrima(chiudi, true)) {
       chiudi()
     }
   }
 
-  /** Conta solo quello che poi si manda: le altre scelte valgono da subito. */
+  /** Conta solo quello che poi si manda: le altre scelte, e le foto, valgono da subito. */
   function suModifica(evento: FormEvent) {
-    if ((evento.target as Element).closest('form') !== null) {
-      setScritto(true)
+    const campo = evento.target as HTMLInputElement
+    if (campo.type !== 'file' && campo.closest('form') !== null) {
+      setScrittoDopo(salvati)
     }
   }
 
@@ -172,11 +182,13 @@ export function Finestra(props: { titolo: string; chiudi: () => void; children: 
       aria-label={props.titolo}
       onClose={props.chiudi}
       onCancel={(evento) => {
+        if (evento.target !== finestra.current) {
+          return // è chi ha annullato la scelta di una foto
+        }
         evento.preventDefault()
         chiudiSePuoi()
       }}
       onInput={suModifica}
-      onSubmit={() => setScritto(false)}
       onClick={(evento) => {
         if (evento.target === finestra.current) {
           const bordi = finestra.current.getBoundingClientRect()
