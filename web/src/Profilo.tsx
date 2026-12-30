@@ -34,6 +34,7 @@ import {
 import type { Tinta } from './aspetto.ts'
 import { InCrisi } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
+import { scegliLeggero, useLeggero } from './fatica.ts'
 import { preparaImmagine } from './immagini.ts'
 import { AreaLettura, PannelloLettura } from './Lettura.tsx'
 import { usePreferenze } from './preferenze.ts'
@@ -704,6 +705,7 @@ const FILTRI = [
 function Impostazioni() {
   const { utente, cambia, fuori } = useUtente()
   const { preferenze, preferisci } = usePreferenze()
+  const leggero = useLeggero()
   const [codiceGiudici, setCodiceGiudici] = useState('')
   const [elimina, setElimina] = useState(false)
   const [risposta, setRisposta] = useState('')
@@ -760,12 +762,25 @@ function Impostazioni() {
       <label className="spunta">
         <input
           type="checkbox"
+          checked={leggero}
+          onChange={(evento) => scegliLeggero(evento.target.checked)}
+        />
+        <span>
+          Lighter graphics
+          <small>Fewer details and no passers-by, for slower computers. Only on this device.</small>
+        </span>
+      </label>
+      <label className="spunta">
+        <input
+          type="checkbox"
           checked={preferenze.suoni}
           onChange={(evento) => preferisci({ suoni: evento.target.checked })}
         />
         <span>
           Soft sounds
-          <small>When you move around, fish or unlock something. Calls from friends always ring.</small>
+          <small>
+            In the rooms, and when you move around, fish or unlock something. Calls from friends always ring.
+          </small>
         </span>
       </label>
       <div className="campo">
