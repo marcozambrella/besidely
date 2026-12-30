@@ -1003,7 +1003,7 @@ export function Luogo3D(props: Proprieta) {
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
       <Compagnia quale={quale} />
-      <Neve quale={quale} />
+      <Neve quale={quale} scarto={scarto} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       <Ambiente
         scena={scena}
