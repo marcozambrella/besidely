@@ -226,6 +226,7 @@ export default function Amici() {
 function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => void }) {
   const { utente } = useUtente()
   const [codice, setCodice] = useState('')
+  const [mandate, setMandate] = useState(0) // quante richieste
   const [risposta, setRisposta] = useState('')
   const [errore, setErrore] = useState('')
 
@@ -241,6 +242,7 @@ function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => 
         setRisposta('Request sent. Your friend has to accept it.')
       }
       setCodice('')
+      setMandate(mandate + 1)
       fatto()
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
@@ -248,7 +250,7 @@ function FinestraAggiungi({ chiudi, fatto }: { chiudi: () => void; fatto: () => 
   }
 
   return (
-    <Finestra titolo="Add a friend" chiudi={chiudi}>
+    <Finestra titolo="Add a friend" chiudi={chiudi} salvati={mandate}>
       <div className="campo">
         <span>Your code, to share with friends</span>
         <Codice codice={utente.codice_amico} invito={invitoAmico(utente.codice_amico)} />

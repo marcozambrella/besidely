@@ -85,7 +85,11 @@ export function NuovoDocumento({ inizio, aula, chiudi, fatto }: ProprietaNuovo) 
   }
 
   return (
-    <Finestra titolo={inizio.file ? 'Add a PDF' : 'Let the AI read it'} chiudi={chiudi}>
+    <Finestra
+      titolo={inizio.file ? 'Add a PDF' : 'Let the AI read it'}
+      chiudi={chiudi}
+      salvati={invio === null ? 0 : 1}
+    >
       {errore !== '' && (
         <p className="errore" role="alert">
           {errore}
