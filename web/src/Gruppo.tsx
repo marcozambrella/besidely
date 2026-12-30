@@ -326,6 +326,7 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
   const [conferma, setConferma] = useState<'esci' | 'elimina' | null>(null)
   const [salvato, setSalvato] = useState(false)
   const [salvati, setSalvati] = useState(0) // quante volte si è salvato il modulo: la foto va per conto suo
+  const [invio, setInvio] = useState(false) // il modulo sta partendo: intanto non si cambia
   const [errore, setErrore] = useState('')
   const [foto, setFoto] = useState('') // l'ultima mandata: il ricorso rimanda la stessa
   const [controllo, setControllo] = useState(false) // il server la sta guardando
@@ -350,9 +351,14 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
 
   async function mandaModulo(evento: SubmitEvent) {
     evento.preventDefault()
+    if (invio) {
+      return
+    }
+    setInvio(true)
     if (await salva({ nome: nome.trim(), mascotte, giorni_settimana: Number(giorni) })) {
       setSalvati(salvati + 1)
     }
+    setInvio(false)
   }
 
   async function caricaFoto(evento: ChangeEvent<HTMLInputElement>) {
@@ -458,18 +464,21 @@ function FinestraScheda({ gruppo, cambiato, chiudi }: ProprietaFinestra) {
               minLength={2}
               maxLength={30}
               autoComplete="off"
+              readOnly={invio}
               value={nome}
               onChange={(evento) => setNome(evento.target.value)}
             />
           </label>
-          <SceltaMascotte scelta={mascotte} cambia={setMascotte} />
-          <Scelta
-            titolo="Days a week you study together"
-            nome="giorni"
-            voci={VOCI_GIORNI}
-            scelto={giorni}
-            cambia={setGiorni}
-          />
+          <div className="corpo" inert={invio}>
+            <SceltaMascotte scelta={mascotte} cambia={setMascotte} />
+            <Scelta
+              titolo="Days a week you study together"
+              nome="giorni"
+              voci={VOCI_GIORNI}
+              scelto={giorni}
+              cambia={setGiorni}
+            />
+          </div>
           {settimana.obiettivo_prossimo !== settimana.obiettivo && (
             <p className="aiuto">
               From Monday it's {settimana.obiettivo_prossimo}. This week it's still {settimana.obiettivo}.
