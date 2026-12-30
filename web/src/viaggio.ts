@@ -1,6 +1,7 @@
 // Il viaggio della telecamera da un posto all'altro del palazzo, visto dalla pagina. La pagina c'è da subito, così i
 // dati si caricano, ma si vede solo nell'ultimo tratto: finché <html> ha `data-viaggio` la nasconde Palazzo.css.
 import { useLayoutEffect, useRef } from 'react'
+import { effetto } from './chiamate.ts'
 
 export const VIAGGIO = 1200 // millisecondi
 const COMPARE = 800 // quando la pagina comincia a vedersi
@@ -18,6 +19,7 @@ export function useViaggio(vista: string | null) {
       return
     }
     radice.dataset.viaggio = 'si'
+    effetto('viaggio')
     const arriva = () => delete radice.dataset.viaggio
     const compare = setTimeout(arriva, COMPARE)
     return () => {

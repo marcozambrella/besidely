@@ -20,6 +20,7 @@ import type {
   Pacchetto,
   TipoPacchetto,
 } from './api.ts'
+import { effetto } from './chiamate.ts'
 import { CartellinoRarita, Finestra, FotoOggetto, Icona, Monete } from './Pezzi.tsx'
 import { haAddosso, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
@@ -379,6 +380,7 @@ function Spacchetta({ apertura, finita }: { apertura: Apertura; finita: (saldo: 
         nuove.push(carta.oggetto!)
       }
     }
+    effetto(nuove.length > 0 ? 'premio' : 'trovato')
     setFeste(nuove)
   }
 

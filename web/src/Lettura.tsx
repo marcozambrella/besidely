@@ -67,8 +67,9 @@ export function PannelloLettura() {
   const gruppo = useId() // sulla stessa pagina di pannelli possono essercene due
 
   function ricomincia() {
-    // movimento e filtro non sono scelte di lettura: restano come sono
-    preferisci({ ...INIZIALI, calma: preferenze.calma, filtro: preferenze.filtro })
+    // queste non sono scelte di lettura: restano come sono
+    const { tema, calma, filtro, suoni } = preferenze
+    preferisci({ ...INIZIALI, tema, calma, filtro, suoni })
   }
 
   return (

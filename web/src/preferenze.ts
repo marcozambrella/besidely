@@ -9,6 +9,7 @@ export interface Preferenze {
   carattere: 'normale' | 'sans' | 'serif' | 'mono' | 'dislessia'
   calma: boolean // niente movimento, anche se il sistema non lo chiede
   filtro: 'no' | 'protan' | 'deutan' | 'tritan'
+  suoni: boolean // quelli leggeri di viaggio, pesca e premi (chiamate.ts)
   // solo sui testi da studiare
   misura: number // 1 = normale
   lettere: number // spazio in più tra le lettere, in parti della loro altezza
@@ -26,6 +27,7 @@ export const INIZIALI: Preferenze = {
   carattere: 'normale',
   calma: false,
   filtro: 'no',
+  suoni: true,
   misura: 1,
   lettere: 0,
   parole: 0,
@@ -63,6 +65,7 @@ export function applicaPreferenze(preferenze: Preferenze) {
   radice.dataset.carattere = preferenze.carattere
   radice.dataset.calma = preferenze.calma ? 'si' : 'no'
   radice.dataset.filtro = preferenze.filtro
+  radice.dataset.suoni = preferenze.suoni ? 'si' : 'no'
   radice.dataset.sfondo = preferenze.sfondo
 
   const sfondo = SFONDI[preferenze.sfondo]

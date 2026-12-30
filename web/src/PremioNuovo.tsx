@@ -1,8 +1,9 @@
 // Un premio della streak appena arrivato, con il tasto per metterlo subito a Sid. Sta nel fumetto della home e a fine
 // sessione: finché la persona non risponde, il server lo ricorda.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente } from './api.ts'
+import { effetto } from './chiamate.ts'
 import { useUtente } from './contesto.ts'
 import { metteSid, segnaVisti } from './sid.ts'
 import type { Premio } from './sid.ts'
@@ -20,11 +21,14 @@ export function PremioNuovo({ premi, messo, chiudi }: Proprieta) {
   const [errore, setErrore] = useState('')
   const premio = premi[premi.length - 1] // chi ha già una streak lunga ne riceve tanti insieme: qui sta l'ultimo
 
+  useEffect(() => effetto('premio'), [])
+
   async function metti() {
     setInvio(true)
     try {
       cambia(await cambiaUtente({ sid: metteSid(utente.sid, premio, true) }))
       segnaVisti()
+      effetto('trovato')
       messo()
     } catch (guasto) {
       setErrore(messaggioDi(guasto))

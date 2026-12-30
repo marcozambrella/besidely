@@ -732,7 +732,7 @@ function Impostazioni() {
       </AreaLettura>
       <PannelloLettura />
 
-      <h2>Motion and color</h2>
+      <h2>Motion, color and sound</h2>
       <Scelta
         titolo="Theme"
         nome="tema"
@@ -752,6 +752,17 @@ function Impostazioni() {
             Characters stay still and nothing slides or bounces. If your device already asks for this, it's on
             anyway.
           </small>
+        </span>
+      </label>
+      <label className="spunta">
+        <input
+          type="checkbox"
+          checked={preferenze.suoni}
+          onChange={(evento) => preferisci({ suoni: evento.target.checked })}
+        />
+        <span>
+          Soft sounds
+          <small>When you move around, fish or unlock something. Calls from friends always ring.</small>
         </span>
       </label>
       <div className="campo">

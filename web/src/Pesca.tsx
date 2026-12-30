@@ -4,6 +4,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente, leggiPesca, leggiUtente, pesca } from './api.ts'
 import type { Oggetto, Pesca as Dati, Pescabile, Pescata, Utente } from './api.ts'
+import { effetto } from './chiamate.ts'
+import type { Effetto } from './chiamate.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
 import { CartellinoRarita, FotoOggetto, Monete, Riparo, Scena } from './Pezzi.tsx'
 import { haAddosso, indossa, meritaFesta, modifichePer, soloDiSid } from './aspetto.ts'
@@ -14,6 +16,12 @@ import { Trionfo } from './Trionfo.tsx'
 import './Pesca.css'
 
 const Lago = lazy(() => import('./Lago3D.tsx'))
+
+const SUONI: Partial<Record<Momento, Effetto>> = {
+  calma: 'lancio',
+  strattone: 'abbocca',
+  esplosione: 'tuffo',
+}
 
 const GARANTITE: Pescabile[] = ['raro', 'epico', 'leggendario', 'segreto'] // cosa può uscire nella pescata garantita
 
@@ -78,7 +86,23 @@ export default function Pesca() {
   if (adesso === 'risultato' && oggetto !== null && oggetto.posto !== 'banner' && !soloDiSid(oggetto.posto)) {
     avatar = indossa(avatar, oggetto.posto, oggetto.id)
   }
-  const festa = adesso === 'risultato' && pescata !== null && meritaFesta(pescata) && !festeggiata
+  const rara = pescata !== null && meritaFesta(pescata)
+  const uscito = adesso === 'risultato'
+  const festa = uscito && rara && !festeggiata
+
+  // finché si pesca il suono segue la scena; senza la scena resta quello di cosa è uscito
+  useEffect(() => {
+    const suono = SUONI[momento]
+    if (suono !== undefined) {
+      effetto(suono)
+    }
+  }, [momento])
+  useEffect(() => {
+    if (uscito) {
+      effetto(rara ? 'premio' : 'trovato')
+    }
+  }, [uscito, rara])
+
   const colorata = momento !== 'pronti' && momento !== 'calma' && pescata !== null
 
   return (
