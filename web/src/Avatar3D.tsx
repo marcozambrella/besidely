@@ -1,4 +1,4 @@
-// Gli avatar e la mascotte in 3D: caricano i pezzi, li colorano, li montano e li animano.
+// Gli avatar e le mascotte dei gruppi in 3D: caricano i pezzi, li colorano, li montano e li animano. Sid è in Sid3D.tsx.
 // Come si costruisce una persona sta in montaggio.ts.
 // Cosa fa una persona lo decide regia.ts, come sono fatti i movimenti sta in animazioni.ts e attese.ts.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -28,9 +28,10 @@ import type { NomeAttesa } from './attese.ts'
 import { dritto, FACCIA_FERMA, MODI_GAMBE, piegaVestiti, posaPersona, SEDUTA_NORMALE } from './corpo.ts'
 import type { Pezzi } from './corpo.ts'
 import { Cose } from './Cose3D.tsx'
-import { coloraFiamma } from './fiamma.ts'
 import { indirizzoModello, salta, useImmagine, useVideo } from './modelli.ts'
-import { copia, deforma, liberaForme, liberaOssa, modelliDi, monta, trovaPezzi } from './montaggio.ts'
+import { deforma, liberaForme, modelliDi, monta } from './montaggio.ts'
+import { chiudiOcchi, dondola, fermati, giraVerso, muoviBocca, POSE, usePezzi, vivi } from './pose.ts'
+import type { Posa } from './pose.ts'
 import { chiParla, cosaFa, entra, esce, nuovaPersona } from './regia.ts'
 import type { Persona } from './regia.ts'
 import { useCalma } from './schermo.ts'
@@ -45,48 +46,6 @@ function raccogliMantello(pezzi: Pezzi, seduto: number) {
   pezzi.mantello.scale.y = quanto
   pezzi.mantello.position.y = MANTELLO.alto * (1 - quanto) // il collo resta dov'è
 }
-
-// ---------- Le pose della mascotte ----------
-// Sid e le mascotte dei gruppi hanno braccia di un pezzo solo e fanno poche cose: a loro bastano questi angoli.
-
-type Giuntura = 'busto' | 'testa' | 'braccio_sx' | 'braccio_dx' | 'gamba_sx' | 'gamba_dx'
-
-// Gradi come in Blender: x negativo porta in avanti, y alza di fianco, z gira. "sx" è la sua sinistra
-interface Angoli {
-  x?: number
-  y?: number
-  z?: number
-  allunga?: number // le braccia sono corte: alzandole si allungano, come nei cartoni
-}
-
-type Posa = Partial<Record<Giuntura, Angoli>>
-
-const GIUNTURE: Giuntura[] = ['busto', 'testa', 'braccio_sx', 'braccio_dx', 'gamba_sx', 'gamba_dx']
-
-const POSE = {
-  in_piedi: { braccio_sx: { x: -6 }, braccio_dx: { x: -6 } },
-  saluta: { braccio_dx: { x: -12, y: 112, allunga: 1.2 }, testa: { y: 7 } },
-  spiega: {
-    braccio_dx: { x: -12, y: 88, allunga: 1.15 },
-    braccio_sx: { x: -48, z: -10 },
-    testa: { y: 4, z: -6 },
-  },
-  festeggia: {
-    braccio_dx: { x: -12, y: 116, allunga: 1.25 },
-    braccio_sx: { x: -12, y: -116, allunga: 1.25 },
-    testa: { x: -6 },
-  },
-} satisfies Record<string, Posa>
-
-// La testa di Sid è larga: con le braccia più dritte di così le mani ci entrano
-const POSE_SID = {
-  ...POSE,
-  festeggia: {
-    braccio_dx: { x: -20, y: 103, allunga: 1.25 },
-    braccio_sx: { x: -20, y: -103, allunga: 1.25 },
-    testa: { x: -6 },
-  },
-} satisfies Record<string, Posa>
 
 // ---------- Le cose in mano ----------
 
@@ -236,62 +195,6 @@ function Striscione({ testo }: { testo: string }) {
       <Riquadro immagine={immagine} larghezza={0.9} altezza={0.39} />
     </>
   )
-}
-
-// ---------- Movimento ----------
-
-/** Porta le giunture della mascotte verso la posa, un po' a ogni fotogramma. */
-function giraVerso(pezzi: Pezzi, posa: Posa, secondi: number, calma: boolean) {
-  const rapidita = calma ? 1000 : 11
-  for (const nome of GIUNTURE) {
-    const nodo = pezzi[nome]
-    if (nodo === undefined) {
-      continue // non tutte le mascotte dei gruppi hanno braccia e gambe
-    }
-    const angoli: Angoli = posa[nome] ?? {}
-    const giri = nodo.rotation
-    giri.x = MathUtils.damp(giri.x, MathUtils.degToRad(angoli.x ?? 0), rapidita, secondi)
-    giri.y = MathUtils.damp(giri.y, MathUtils.degToRad(angoli.z ?? 0), rapidita, secondi)
-    giri.z = MathUtils.damp(giri.z, MathUtils.degToRad(-(angoli.y ?? 0)), rapidita, secondi)
-    if (nome === 'braccio_sx' || nome === 'braccio_dx') {
-      nodo.scale.y = MathUtils.damp(nodo.scale.y, angoli.allunga ?? 1, rapidita, secondi)
-      pezzi[nome.replace('braccio', 'mano')].scale.y = 1 / nodo.scale.y // la mano resta della sua misura
-    }
-  }
-}
-
-function muoviBocca(pezzi: Pezzi, apertura: number) {
-  const aperta = apertura > 0.08
-  pezzi.bocca_chiusa.visible = !aperta
-  pezzi.bocca_aperta.visible = aperta
-  pezzi.bocca_aperta.scale.set(0.75 + 0.25 * apertura, Math.max(0.15, apertura), 1)
-}
-
-/** Quello che si muove sempre: ciglia, respiro, testa e sopracciglia che accompagnano la voce, salti di festa. */
-function vivi(pezzi: Pezzi, tempo: number, respiro: number, voce: number, salta: boolean) {
-  const momento = (tempo + Math.sin(tempo * 0.37) * 0.8) % 4.3 // le ciglia si chiudono ogni quattro secondi circa
-  pezzi.occhi.scale.y = momento < 0.13 ? 0.1 : 1
-  pezzi.busto.scale.y = 1 + respiro
-  pezzi.testa.position.y = pezzi.testa.userData.altezza + voce * 0.012
-  if (pezzi.sopracciglia !== undefined) {
-    pezzi.sopracciglia.position.y = pezzi.sopracciglia.userData.altezza + voce * 0.014
-  }
-  pezzi.corpo.position.y = salta ? Math.abs(Math.sin(tempo * 6)) * 0.09 : 0
-}
-
-/** Chi non deve muoversi resta in piedi con gli occhi aperti, anche se stava saltando un attimo prima. */
-function fermati(pezzi: Pezzi) {
-  vivi(pezzi, 1, 0, 0, false)
-}
-
-function chiudiOcchi(pezzi: Pezzi) {
-  pezzi.occhi.scale.y = 0.1
-}
-
-/** La stessa posa con una giuntura girata di qualche grado in più. */
-function dondola(posa: Posa, nome: Giuntura, gradi: number): Posa {
-  const angoli = posa[nome] ?? {}
-  return { ...posa, [nome]: { ...angoli, y: (angoli.y ?? 0) + gradi } }
 }
 
 // ---------- I gesti ----------
@@ -729,92 +632,7 @@ export function PreparaAvatar({ avatar, pronto }: { avatar: Avatar; pronto: () =
   return null
 }
 
-// ---------- La mascotte ----------
-
-function statoMascotte(livello: number): string {
-  if (livello === 0) return 'assonnato'
-  if (livello <= 3) return 'allegro'
-  return 'sgargiante'
-}
-
-interface ProprietaMascotte {
-  livello: number // da 0 a 5, da GET /progressi
-  gesto?: Gesto | null
-  calma?: boolean
-}
-
-function usePezzi(indirizzo: string, sid?: string): Pezzi {
-  const { scene } = useGLTF(indirizzo, false)
-  const pezzi = useMemo(() => {
-    const corpo = copia(scene, {})
-    if (sid !== undefined) {
-      coloraFiamma(corpo, sid)
-    }
-    return { ...trovaPezzi(corpo), corpo } as Pezzi
-  }, [scene, sid])
-  useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
-  return pezzi
-}
-
-const POLLICE_SU = 0.58 // quanto gira la mano di Sid per ogni grado del braccio che sale: il pollice finisce in alto
-
-export function Mascotte3D({ livello, gesto, calma }: ProprietaMascotte) {
-  const stato = statoMascotte(livello)
-  const pezzi = usePezzi(indirizzoModello('mascotte_' + stato), stato)
-  const fermo = useCalma() || calma === true
-  const dorme = livello === 0
-
-  useFrame(({ clock }, passati) => {
-    const secondi = Math.min(passati, 0.1)
-    const tempo = clock.elapsedTime
-    let posa: Posa = POSE.in_piedi
-    if (dorme) {
-      posa = {
-        gamba_sx: { x: -86, z: 16 },
-        gamba_dx: { x: -86, z: -16 },
-        braccio_sx: { x: -46, z: -30 },
-        braccio_dx: { x: -46, z: 30 },
-        testa: { x: 8, y: 9 },
-      }
-    } else if (gesto) {
-      posa = { ...posa, ...POSE_SID[gesto] }
-    }
-    if (!fermo && !dorme) {
-      // più la streak è alta, più è vivace
-      const quanto = 1.5 + livello * 0.7
-      posa = dondola(posa, 'busto', Math.sin(tempo * 2.2) * quanto)
-      posa = dondola(posa, 'testa', Math.sin(tempo * 2.2 + 0.8) * quanto * 1.6)
-    }
-    giraVerso(pezzi, posa, secondi, fermo)
-    pezzi.mano_sx.rotation.y = pezzi.braccio_sx.rotation.z * POLLICE_SU
-    pezzi.mano_dx.rotation.y = pezzi.braccio_dx.rotation.z * POLLICE_SU
-    muoviBocca(pezzi, !dorme && (livello > 3 || gesto) ? 0.7 : 0)
-    if (pezzi.fiamma !== undefined) {
-      // due onde che non vanno mai a tempo: guizza, non dondola
-      const quanto = fermo ? 0 : 1
-      pezzi.fiamma.rotation.z = (Math.sin(tempo * 3.1) * 0.05 + Math.sin(tempo * 5.3) * 0.03) * quanto
-      pezzi.fiamma.scale.y = 1 + Math.sin(tempo * 6.7) * 0.04 * quanto
-    }
-    if (fermo) {
-      fermati(pezzi)
-    } else {
-      const respiro = dorme ? Math.sin(tempo * 1.1) * 0.02 : Math.sin(tempo * 1.9) * 0.008
-      vivi(pezzi, tempo, respiro, 0, gesto === 'festeggia')
-    }
-  })
-
-  return (
-    <>
-      <primitive object={pezzi.corpo} dispose={null} />
-      {dorme && (
-        <mesh position={[0, 0.09, 0]} scale={[0.36, 0.09, 0.33]} castShadow receiveShadow>
-          <sphereGeometry args={[1, 40, 24]} />
-          <meshStandardMaterial color="#EBDCC2" roughness={0.8} />
-        </mesh>
-      )}
-    </>
-  )
-}
+// ---------- Le mascotte ----------
 
 interface ProprietaMascotteGruppo {
   quale: string // id in mascotte_gruppi.json
@@ -860,7 +678,7 @@ export function MascotteGruppo3D({ quale, livello, gesto, calma }: ProprietaMasc
       posa = dondola(posa, 'busto', Math.sin(tempo * 2) * 1.6)
       posa = dondola(posa, 'testa', Math.sin(tempo * 2 + 0.8) * 3)
     }
-    giraVerso(pezzi, posa, Math.min(passati, 0.1), fermo)
+    giraVerso(pezzi, posa, Math.min(passati, 0.1), fermo ? 1000 : 11)
     muoviBocca(pezzi, gesto ? 0.7 : 0)
     if (fermo) {
       fermati(pezzi)

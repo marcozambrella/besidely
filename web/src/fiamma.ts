@@ -51,6 +51,40 @@ function colorato(materiale: MeshStandardMaterial, dueColori: DueColori): MeshSt
   return mio
 }
 
+const GRIGIO = 'gl_FragColor.rgb = vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1)));'
+
+/** Spegne i colori di tutto quello che c'è, vestiti compresi, e lascia luci e ombre. Ridà la funzione per riaccenderli. */
+export function ingrigia(corpo: Object3D): () => void {
+  const prima: [Mesh, Mesh['material']][] = []
+  corpo.traverse((nodo) => {
+    const maglia = nodo as Mesh
+    if (!maglia.isMesh) {
+      return
+    }
+    const colorato = maglia.material as MeshStandardMaterial
+    const chiave = colorato.uuid + 'grigio'
+    let spento = materiali.get(chiave)
+    if (spento === undefined) {
+      spento = colorato.clone()
+      spento.onBeforeCompile = (programma) => {
+        programma.fragmentShader = programma.fragmentShader.replace(
+          '#include <tonemapping_fragment>',
+          '#include <tonemapping_fragment>\n' + GRIGIO,
+        )
+      }
+      spento.customProgramCacheKey = () => 'grigio'
+      materiali.set(chiave, spento)
+    }
+    prima.push([maglia, colorato])
+    maglia.material = spento
+  })
+  return () => {
+    for (const [maglia, colorato] of prima) {
+      maglia.material = colorato
+    }
+  }
+}
+
 /** Dà i colori alla fiamma e alla goccia del viso. `stato`: "allegro" o "sgargiante". */
 export function coloraFiamma(corpo: Object3D, stato: string) {
   const colori: Record<string, DueColori> = { fiamma: FIAMME[stato], goccia: VISO }

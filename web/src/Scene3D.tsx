@@ -6,12 +6,13 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Group, PerspectiveCamera as PerspectiveCameraDiThree } from 'three'
-import { Avatar3D, Mascotte3D, PreparaAvatar } from './Avatar3D.tsx'
+import { Avatar3D, PreparaAvatar } from './Avatar3D.tsx'
 import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 import { staturaDi } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { useCalma, useStretto } from './schermo.ts'
+import { Sid3D } from './Sid3D.tsx'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
 export function Luci() {
@@ -257,7 +258,7 @@ export function ConSid(props: { avatar: Avatar; livello: number; gesto: Gesto | 
         />
       </group>
       <group position={[0.85, 0, -0.1]} rotation={[0, -0.2, 0]}>
-        <Mascotte3D livello={props.livello} />
+        <Sid3D livello={props.livello} />
       </group>
     </Vetrina>
   )

@@ -1,7 +1,8 @@
 // Lo studio fotografico: una tela fuori dallo schermo che fotografa i personaggi della fila di foto.ts.
 import { Suspense, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { Avatar3D, Mascotte3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { Avatar3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { Sid3D } from './Sid3D.tsx'
 import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
@@ -40,7 +41,7 @@ export default function Studio({ chiave }: { chiave: string }) {
           {'mascotte' in soggetto && (
             <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
           )}
-          {'sid' in soggetto && <Mascotte3D livello={soggetto.sid} calma />}
+          {'sid' in soggetto && <Sid3D livello={soggetto.sid} calma />}
           <Scatto chiave={chiave} />
         </Suspense>
       </Canvas>
