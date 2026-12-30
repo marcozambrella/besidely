@@ -14,7 +14,7 @@ import { useCalma } from './schermo.ts'
 
 const PASSO = 1.1 // metri al secondo
 const LATO = 10 // metri: spunta da una parte e sparisce dall'altra, fuori dalla vista
-const PRATO = 4.8 // metri a destra del centro: lì si ferma ad annusare
+const PRATO = 5.6 // metri a destra del centro: lì si ferma ad annusare
 const ANNUSA = 6 // secondi
 const LONTANO = 25 // secondi fuori dalla vista, prima di tornare
 const ZAMPE = [
@@ -143,9 +143,9 @@ export function Compagnia({ quale }: { quale: string }) {
   const extra = useExtra()
   let chi: ReactNode = null
   if (quale === 'parigi') {
-    chi = <Cane z={-3.7} />
+    chi = <Cane z={-4.7} />
   } else if (quale === 'spagna') {
-    chi = <Gatto x={4.8} z={-3.3} verso={-0.35} />
+    chi = <Gatto x={5.4} z={-3.9} verso={-0.35} />
   }
   if (chi === null || !extra) {
     return null
