@@ -4029,7 +4029,7 @@ def test_29_febbraio(orologio):
 
 
 def test_cambiare_fuso_non_regala_pescate(orologio):
-    _, intestazione = nuovo_utente("furbo")
+    _, intestazione = nuovo_utente("furbo_col_fuso")
     cambia_fuso(intestazione, LOS_ANGELES)
     punta(orologio, "2026-04-14 20:00", LOS_ANGELES)
     studia(orologio, intestazione, 15)
