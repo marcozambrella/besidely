@@ -146,6 +146,7 @@
 .stanza-tela {
   position: absolute;
   inset: 0;
+  outline-offset: -3px;
 }
 .stanza-luogo {
   position: fixed;
@@ -199,6 +200,9 @@
   border-radius: 1.1rem;
   color: var(--inchiostro);
   background: var(--carta);
+}
+.stanza-fila > p:empty {
+  padding: 0;
 }
 /* il nome, su una targhetta scura: dietro può esserci qualunque colore */
 .stanza-nome {
