@@ -151,6 +151,7 @@ const TOCCHI = ['pointerdown', 'pointerup', 'click', 'keydown']
 class SuonoDelPosto {
   private contesto = new AudioContext()
   private volume = this.contesto.createGain()
+  private partito = false // il file è arrivato e gira
 
   constructor() {
     this.volume.gain.value = 0
@@ -175,10 +176,11 @@ class SuonoDelPosto {
     sorgente.loopEnd = FINE_GIRO
     sorgente.connect(this.volume)
     sorgente.start(0, INIZIO_GIRO)
+    this.partito = true
   }
 
   siSente(): boolean {
-    return this.contesto.state === 'running'
+    return this.partito && this.contesto.state === 'running'
   }
 
   regola(volume: number) {
