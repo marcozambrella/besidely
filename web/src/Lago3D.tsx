@@ -24,6 +24,8 @@ import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
 import { useCalma } from './schermo.ts'
+import { metteSid, soloDiSid } from './sid.ts'
+import { Sid3D } from './Sid3D.tsx'
 
 export type Stato = 'pronti' | 'pesca' | 'risultato' // a che punto è la pagina
 export type Momento = 'pronti' | 'calma' | 'strattone' | 'esplosione' | 'bottiglia' | 'risultato'
@@ -753,6 +755,14 @@ function Dentro({ pescata, tinta }: { pescata: Pescata; tinta: string }) {
   }
   if (pescata.oggetto.posto === 'banner') {
     return <Arrotolato tinta={tinta} />
+  }
+  if (soloDiSid(pescata.oggetto.posto)) {
+    // le sue cose da sole non si vedrebbero: nella bottiglia c'è un piccolo Sid che le porta
+    return (
+      <group position={[0, -0.5, 0]} scale={0.6}>
+        <Sid3D livello={4} vestiti={metteSid({}, pescata.oggetto, true)} />
+      </group>
+    )
   }
   return <Accessorio id={pescata.oggetto.id} />
 }

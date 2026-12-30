@@ -144,6 +144,8 @@ export interface VestitiSid {
   stile?: string
   fiamma?: string
   effetto?: string
+  pantaloncini?: string // questi due sono id di un completo, e possono essere di due completi diversi
+  scarpe?: string
   corpo?: string
   testa?: string
   viso?: string
@@ -637,7 +639,8 @@ export type Rarita = Pescabile | 'compleanno' | 'premio'
 export type Pescabile = 'comune' | 'non_comune' | 'raro' | 'epico' | 'leggendario' | 'segreto'
 
 /** Le cose che ha solo Sid. */
-export type PostoDiSid = 'stile' | 'fiamma' | 'effetto'
+// un completo sono pantaloncini e scarpe insieme: così si compra, ma si mettono uno per uno
+export type PostoDiSid = 'stile' | 'fiamma' | 'effetto' | 'completo' | 'pantaloncini' | 'scarpe'
 
 // La stessa forma ha web/src/catalogo.json
 export interface Oggetto {

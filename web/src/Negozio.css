@@ -68,6 +68,10 @@
   color: var(--inchiostro);
   background: var(--carta);
 }
+.rarita.sid {
+  color: var(--inchiostro);
+  background: var(--sole);
+}
 .ripiano {
   --fondo-ripiano: #2c5546;
   display: grid;
@@ -115,6 +119,9 @@
 [data-ripiano='raro'] .ripiano {
   --fondo-ripiano: #2b4a68;
 }
+[data-ripiano='sid'] .ripiano {
+  --fondo-ripiano: #4f8f8d;
+}
 [data-ripiano='gratis'] .ripiano {
   --figura: 7rem;
   --fondo-ripiano: #7b5a36;
@@ -152,6 +159,9 @@
   transform-origin: bottom;
 }
 @container (min-width: 46rem) {
+  [data-ripiano='sid'] .ripiano {
+    --colonne: 7;
+  }
   [data-ripiano='gratis'] .ripiano {
     --colonne: 8;
   }

@@ -8,10 +8,11 @@ import { effetto } from './chiamate.ts'
 import type { Effetto } from './chiamate.ts'
 import type { Momento, Stato } from './Lago3D.tsx'
 import { CartellinoRarita, FotoOggetto, Monete, Riparo, Scena } from './Pezzi.tsx'
-import { haAddosso, indossa, meritaFesta, modifichePer, soloDiSid } from './aspetto.ts'
+import { haAddosso, indossa, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
-import { messaggioDi, percento } from './testi.ts'
+import { soloDiSid } from './sid.ts'
+import { messaggioDi, paroleDi, percento } from './testi.ts'
 import { Trionfo } from './Trionfo.tsx'
 import './Pesca.css'
 
@@ -284,7 +285,7 @@ function Uscita(props: {
   } else if (pescata.doppione) {
     frase = 'You already had this one, so you get ' + pescata.monete.toLocaleString('en-US') + ' coins back.'
   } else if (haAddosso(utente, oggetto)) {
-    frase = poster ? "It's on your wall." : "You're wearing it."
+    frase = paroleDi(oggetto).addosso
   } else if (poster && utente.banner === 'caricato') {
     frase = "It's yours. On your wall it takes the place of your own picture."
   }
@@ -307,7 +308,7 @@ function Uscita(props: {
       <div className="seguito">
         {oggetto !== null && !pescata.doppione && !haAddosso(utente, oggetto) && (
           <button className="bottone" disabled={invio} onClick={() => metti(oggetto)}>
-            {poster ? 'Hang it up' : 'Wear it'}
+            {paroleDi(oggetto).metti}
           </button>
         )}
         <button className="bottone chiaro" onClick={props.ancora}>

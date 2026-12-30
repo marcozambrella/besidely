@@ -1,6 +1,7 @@
 // Piccole frasi che servono in più schermate, per scriverle sempre uguali.
 import { ErroreServer } from './api.ts'
-import type { Gruppo, Rarita } from './api.ts'
+import type { Gruppo, Oggetto, Rarita } from './api.ts'
+import { soloDiSid } from './sid.ts'
 
 export function giorniScritti(giorni: number): string {
   if (giorni === 7) {
@@ -33,6 +34,29 @@ export const RARITA: Record<Rarita, { nome: string; rombi: number }> = {
   segreto: { nome: 'Secret', rombi: 6 },
   compleanno: { nome: 'Birthday', rombi: 0 },
   premio: { nome: 'Streak reward', rombi: 0 },
+}
+
+interface Parole {
+  metti: string
+  togli: string
+  addosso: string
+  inBreve: string // sul cartellino
+}
+
+/** Un vestito si porta, un poster si appende, e le cose di Sid le porta lui. */
+export function paroleDi(oggetto: Oggetto): Parole {
+  if (oggetto.posto === 'banner') {
+    return {
+      metti: 'Hang it up',
+      togli: 'Take it down',
+      addosso: "It's on your wall.",
+      inBreve: 'On your wall',
+    }
+  }
+  if (soloDiSid(oggetto.posto)) {
+    return { metti: 'Put it on Sid', togli: 'Take it off', addosso: 'Sid is wearing it.', inBreve: 'On Sid' }
+  }
+  return { metti: 'Wear it', togli: 'Take it off', addosso: "You're wearing it.", inBreve: 'Wearing it' }
 }
 
 /** Quello che si dice alla persona quando qualcosa non va. */

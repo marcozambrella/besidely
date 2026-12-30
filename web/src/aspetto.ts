@@ -2,6 +2,7 @@
 // I colori sono gli stessi di modelli3d/crea_modelli.py
 import type { Avatar, CosaUscita, ModificheUtente, Oggetto, PostoDiSid, Utente } from './api.ts'
 import catalogo from './catalogo.json'
+import { metteSid, sidIndossa, soloDiSid } from './sid.ts'
 
 // Le chiavi finiscono nel profilo salvato sul server: si possono aggiungere, non cambiare
 export const PELLI: Record<string, { nome: string; colore: string }> = {
@@ -349,10 +350,6 @@ export function cambiaVestito(avatar: Avatar, vestito: string): Avatar {
   return nuovo
 }
 
-export function soloDiSid(posto: Oggetto['posto']): posto is PostoDiSid {
-  return ['stile', 'fiamma', 'effetto'].includes(posto)
-}
-
 /** Lo stesso avatar con un oggetto in più. `id` undefined lo toglie da quel posto. */
 export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): Avatar {
   if (posto === 'corpo') {
@@ -363,7 +360,7 @@ export function indossa(avatar: Avatar, posto: Posto, id: string | undefined): A
 
 export function haAddosso(utente: Utente, oggetto: Oggetto): boolean {
   if (soloDiSid(oggetto.posto)) {
-    return utente.sid[oggetto.posto] === oggetto.id
+    return sidIndossa(utente.sid, oggetto)
   }
   if (oggetto.posto === 'banner') {
     return utente.banner === oggetto.id
@@ -374,7 +371,7 @@ export function haAddosso(utente: Utente, oggetto: Oggetto): boolean {
 /** Cosa mandare al server per mettersi un oggetto, o per toglierselo. */
 export function modifichePer(utente: Utente, oggetto: Oggetto, addosso: boolean): ModificheUtente {
   if (soloDiSid(oggetto.posto)) {
-    return { sid: { ...utente.sid, [oggetto.posto]: addosso ? oggetto.id : undefined } }
+    return { sid: metteSid(utente.sid, oggetto, addosso) }
   }
   if (oggetto.posto === 'banner') {
     return { banner: addosso ? oggetto.id : '' }

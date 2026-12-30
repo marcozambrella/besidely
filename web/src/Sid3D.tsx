@@ -6,6 +6,7 @@ import { useGLTF } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Gesto } from './animazioni.ts'
 import type { VestitiSid } from './api.ts'
+import { vesteCompleto } from './completi.ts'
 import type { Pezzi } from './corpo.ts'
 import { EffettoSid } from './EffettoSid.tsx'
 import { coloraFiamma, ingrigia, muoviAurora } from './fiamma.ts'
@@ -57,7 +58,7 @@ const AL_SUO_POSTO: Record<string, number> = {}
 
 /** Sid con i suoi colori e i suoi accessori addosso. */
 function useSid(stato: string, vestiti: VestitiSid): Pezzi {
-  const { stile, fiamma, viso, corpo, testa } = vestiti
+  const { stile, fiamma, viso, corpo, testa, pantaloncini, scarpe } = vestiti
   const accessori: string[] = []
   let modello = 'mascotte_' + stato
   let avanti = AL_SUO_POSTO
@@ -80,6 +81,7 @@ function useSid(stato: string, vestiti: VestitiSid): Pezzi {
     if (stato !== 'assonnato') {
       coloraFiamma(sid, fiamma ?? stato)
     }
+    vesteCompleto(sid, pantaloncini, scarpe)
     const agganci = stato === 'assonnato' ? DA_ADDORMENTATO : DA_SVEGLIO
     for (let numero = 1; numero < modelli.length; numero++) {
       const tipo = elenco.split(',')[numero - 1].split('_')[0] // tutti gli occhiali stanno allo stesso posto
@@ -91,7 +93,7 @@ function useSid(stato: string, vestiti: VestitiSid): Pezzi {
       trovati[osso].add(accessorio)
     }
     return { ...trovati, corpo: sid } as Pezzi
-  }, [modelli, stato, fiamma, elenco, avanti])
+  }, [modelli, stato, fiamma, elenco, avanti, pantaloncini, scarpe])
   useEffect(() => () => liberaOssa(pezzi.corpo), [pezzi])
   return pezzi
 }

@@ -25,7 +25,7 @@ import { CartellinoRarita, Finestra, FotoOggetto, Icona, Monete } from './Pezzi.
 import { haAddosso, meritaFesta, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
 import { useCalma } from './schermo.ts'
-import { messaggioDi, percento, RARITA } from './testi.ts'
+import { messaggioDi, paroleDi, percento, RARITA } from './testi.ts'
 import { Trionfo } from './Trionfo.tsx'
 import './Pacchetti.css'
 
@@ -536,7 +536,7 @@ function Indossa({ oggetto }: { oggetto: Oggetto }) {
   const { utente, cambia } = useUtente()
   const [invio, setInvio] = useState(false)
   const [errore, setErrore] = useState('')
-  const poster = oggetto.posto === 'banner'
+  const parole = paroleDi(oggetto)
 
   async function metti() {
     setInvio(true)
@@ -551,12 +551,12 @@ function Indossa({ oggetto }: { oggetto: Oggetto }) {
   }
 
   if (haAddosso(utente, oggetto)) {
-    return <span className="resto">{poster ? 'On your wall' : 'Wearing it'}</span>
+    return <span className="resto">{parole.inBreve}</span>
   }
   return (
     <>
       <button className="bottone chiaro piccolo" disabled={invio} onClick={metti}>
-        {poster ? 'Hang it up' : 'Wear it'}
+        {parole.metti}
         <span className="nascosto"> ({oggetto.nome})</span>
       </button>
       {errore !== '' && <Guasto messaggio={errore} />}

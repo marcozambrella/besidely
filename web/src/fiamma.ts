@@ -5,22 +5,38 @@ import type { Mesh, MeshStandardMaterial, Object3D } from 'three'
 
 type Colori = string[] // dal basso verso l'alto: due o più
 
+type Disegno = 'stelle' | 'crepe'
+
 interface Fiamma {
   corpo: Colori
   viso: Colori // la goccia chiara
-  stelle?: boolean
+  veli?: [Colori, Colori] // dello stile a strati, quando non vanno bene quelli ricavati dal corpo
+  disegno?: Disegno
 }
 
 const VISO = ['#ffe27a', '#fffbe6']
-/** "allegro" e "sgargiante" sono le sue, che cambiano con la streak; le altre si sbloccano. */
+/** "allegro" e "sgargiante" sono le sue, che cambiano con la streak; poi quelle da sbloccare e quelle in vendita. */
 const FIAMME: Record<string, Fiamma> = {
   allegro: { corpo: ['#ff6a0a', '#ffdf1c'], viso: VISO },
   sgargiante: { corpo: ['#f8400f', '#ffdc18'], viso: VISO },
   fiamma_rosa: { corpo: ['#f23f6d', '#ffb59c'], viso: ['#ffd2c4', '#fff5f0'] },
   fiamma_blu: { corpo: ['#1b57e0', '#6fe0ff'], viso: ['#bfe8ff', '#f4fcff'] },
   fiamma_dorata: { corpo: ['#d98a00', '#fff07a'], viso: ['#fff0a8', '#fffdf0'] },
-  fiamma_notte: { corpo: ['#2c1478', '#9a5cff'], viso: ['#d8c6ff', '#f7f1ff'], stelle: true },
+  fiamma_notte: { corpo: ['#2c1478', '#9a5cff'], viso: ['#d8c6ff', '#f7f1ff'], disegno: 'stelle' },
   fiamma_aurora: { corpo: ['#12c48b', '#2f86f0', '#a24bea'], viso: ['#c6fbe6', '#f3fffb'] },
+  fiamma_ciliegia: { corpo: ['#a30d26', '#ff4b57'], viso: ['#ffc4ca', '#fff3f2'] },
+  fiamma_menta: { corpo: ['#0fa37f', '#b4f5d0'], viso: ['#d6fbe8', '#f6fffa'] },
+  fiamma_neve: { corpo: ['#8fbfe6', '#ffffff'], viso: ['#dff0fc', '#ffffff'] },
+  fiamma_tramonto: { corpo: ['#5b2a9d', '#ef4f7b', '#ffb03a'], viso: ['#ffd9b8', '#fff6ea'] },
+  fiamma_lava: {
+    corpo: ['#1f1416', '#43201a'],
+    viso: ['#ffc777', '#fff0cf'],
+    veli: [
+      ['#c2300a', '#f2660f'],
+      ['#ff8a1a', '#ffce47'],
+    ],
+    disegno: 'crepe',
+  },
 }
 
 const RIGHE = 64
@@ -62,7 +78,27 @@ const STELLE = `#include <map_fragment>
   float stella = step(0.87, caso) * smoothstep(0.36, 0.16, lontano);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.93, 0.7), stella);`
 
-function conStelle(materiale: MeshStandardMaterial) {
+// La roccia si divide in scaglie: il bordo tra una e l'altra è dove i due centri più vicini sono lontani uguale. Lì c'è
+// una crepa accesa, qua larga e là quasi chiusa, e intorno la roccia è rovente
+const CREPE = `#include <map_fragment>
+  vec3 posto = vPunto * 7.5;
+  float vicino = 9.0;
+  float secondo = 9.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 scaglia = floor(posto) + vec3(x, y, z);
+    vec3 dove = vec3(dot(scaglia, vec3(12.99, 78.23, 37.72)), dot(scaglia, vec3(39.35, 11.14, 83.16)), dot(scaglia, vec3(73.16, 52.24, 9.15)));
+    float lontano = distance(posto, scaglia + 0.15 + 0.7 * fract(sin(dove) * 43758.55));
+    if (lontano < vicino) { secondo = vicino; vicino = lontano; } else if (lontano < secondo) { secondo = lontano; }
+  }
+  float larga = 0.65 + 0.35 * sin(vPunto.x * 13.0 + 1.0) * sin(vPunto.y * 11.0 + vPunto.z * 9.0);
+  float rovente = pow(smoothstep(0.42 * larga, 0.0, secondo - vicino), 2.0);
+  float crepa = smoothstep(0.1 * larga, 0.02, secondo - vicino);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.05, 0.0), 0.8 * rovente);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.3, 0.01), crepa);`
+const ACCESE = `#include <emissivemap_fragment>
+  totalEmissiveRadiance += vec3(0.3, 0.02, 0.0) * rovente + vec3(0.35, 0.13, 0.0) * crepa;`
+
+function conDisegno(materiale: MeshStandardMaterial, disegno: Disegno) {
   materiale.onBeforeCompile = (programma) => {
     programma.vertexShader = programma.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPunto;')
@@ -72,20 +108,23 @@ function conStelle(materiale: MeshStandardMaterial) {
       )
     programma.fragmentShader = programma.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPunto;')
-      .replace('#include <map_fragment>', STELLE)
+      .replace('#include <map_fragment>', disegno === 'stelle' ? STELLE : CREPE)
+    if (disegno === 'crepe') {
+      programma.fragmentShader = programma.fragmentShader.replace('#include <emissivemap_fragment>', ACCESE)
+    }
   }
-  materiale.customProgramCacheKey = () => 'stelle'
+  materiale.customProgramCacheKey = () => disegno
 }
 
-function colorato(materiale: MeshStandardMaterial, colori: Colori, stelle: boolean): MeshStandardMaterial {
+function colorato(materiale: MeshStandardMaterial, colori: Colori, disegno?: Disegno): MeshStandardMaterial {
   const chiave = materiale.uuid + colori.join()
   let mio = materiali.get(chiave)
   if (mio === undefined) {
     mio = materiale.clone()
     mio.color.set('#ffffff')
     mio.map = sfuma(colori)
-    if (stelle) {
-      conStelle(mio)
+    if (disegno !== undefined) {
+      conDisegno(mio, disegno)
     }
     materiali.set(chiave, mio)
   }
@@ -148,8 +187,8 @@ export function coloraFiamma(corpo: Object3D, quale: string) {
     goccia: fiamma.viso,
     // lo stile a strati: dietro la testa più scura, davanti due veli sempre più chiari
     fiamma_scura: ['#' + new Color(basso).multiplyScalar(0.72).getHexString(), mescola(basso, alto, 0.15)],
-    velo_1: [mescola(basso, alto, 0.12), mescola(basso, alto, 0.6)],
-    velo_2: [mescola(basso, alto, 0.6), alto],
+    velo_1: fiamma.veli?.[0] ?? [mescola(basso, alto, 0.12), mescola(basso, alto, 0.6)],
+    velo_2: fiamma.veli?.[1] ?? [mescola(basso, alto, 0.6), alto],
   }
   corpo.traverse((nodo) => {
     const maglia = nodo as Mesh
@@ -158,8 +197,8 @@ export function coloraFiamma(corpo: Object3D, quale: string) {
     }
     const materiale = maglia.material as MeshStandardMaterial
     if (colori[materiale.name] !== undefined) {
-      const stelle = fiamma.stelle === true && materiale.name.startsWith('fiamma')
-      maglia.material = colorato(materiale, colori[materiale.name], stelle)
+      const disegno = materiale.name.startsWith('fiamma') ? fiamma.disegno : undefined // il viso resta pulito
+      maglia.material = colorato(materiale, colori[materiale.name], disegno)
     }
   })
 }

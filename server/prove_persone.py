@@ -1437,7 +1437,23 @@ def test_vestiti_di_sid(orologio):
         risposta = client.patch("/api/io", headers=intestazione, json={"sid": non_suo})
         assert codice_di(risposta) == "oggetto_non_tuo"
     assert client.patch("/api/io", headers=intestazione, json={"sid": {"mano": "tazza"}}).status_code == 422
+    assert client.patch("/api/io", headers=intestazione, json={"sid": {"completo": "completo_notte"}}).status_code == 422
     assert client.patch("/api/io", headers=intestazione, json={"sid": {}}).json()["sid"] == {}
+
+
+def test_pantaloncini_e_scarpe_di_due_completi():
+    utente, intestazione = nuovo_utente("completi")
+    regala_monete(utente, 600)
+    mischiati = {"pantaloncini": "completo_oceano", "scarpe": "completo_notte"}
+    for id_oggetto in mischiati.values():
+        risposta = client.patch("/api/io", headers=intestazione, json={"sid": mischiati})
+        assert codice_di(risposta) == "oggetto_non_tuo"
+        comprato = client.post("/api/negozio/compra", headers=intestazione, json={"id_oggetto": id_oggetto})
+        assert comprato.status_code == 200
+    assert client.patch("/api/io", headers=intestazione, json={"sid": mischiati}).json()["sid"] == mischiati
+    # un completo non è una fiamma
+    risposta = client.patch("/api/io", headers=intestazione, json={"sid": {"fiamma": "completo_notte"}})
+    assert codice_di(risposta) == "oggetto_non_tuo"
 
 
 def test_i_premi_non_si_comprano_e_non_si_pescano():
@@ -2319,7 +2335,7 @@ def tutti_gli_id() -> list[str]:
 
 def test_catalogo_coerente():
     prezzi = {"comune": 300, "non_comune": 600, "raro": 1200, "epico": 2000, "leggendario": 3000}
-    posti = ["testa", "viso", "corpo", "mano", "schiena", "banner"]
+    posti = ["testa", "viso", "corpo", "mano", "schiena", "banner", "fiamma", "effetto", "completo"]
     for oggetto in CATALOGO:
         voci = set(oggetto) - {"anche_sid"}
         if oggetto["rarita"] == "premio":

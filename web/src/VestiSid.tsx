@@ -8,7 +8,7 @@ import type { Gesto } from './animazioni.ts'
 import { useUtente } from './contesto.ts'
 import { Icona, Riparo, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { IN_COMUNE, metteSid, PREMI, segnaVisti, sidDi } from './sid.ts'
+import { DELLA_BOTTEGA, IN_COMUNE, inPezzi, metteSid, PREMI, segnaVisti, sidDi, sidIndossa } from './sid.ts'
 import type { Premio } from './sid.ts'
 import { messaggioDi } from './testi.ts'
 import './Profilo.css'
@@ -63,6 +63,14 @@ export default function VestiSid() {
     setInvio(false)
   }
 
+  const suoi: Oggetto[] = []
+  for (const oggetto of DELLA_BOTTEGA) {
+    if (posseduti.includes(oggetto.id)) {
+      suoi.push(...inPezzi(oggetto))
+    }
+  }
+  const inComune = IN_COMUNE.filter((oggetto) => posseduti.includes(oggetto.id))
+
   return (
     <Scena
       luogo="profile"
@@ -86,7 +94,7 @@ export default function VestiSid() {
             <Scelta
               oggetto={scelto}
               mio={scelto !== null && posseduti.includes(scelto.id)}
-              addosso={scelto !== null && utente.sid[scelto.posto as 'viso'] === scelto.id}
+              addosso={scelto !== null && sidIndossa(utente.sid, scelto)}
               streak={progressi.streak}
               invio={invio}
               metti={metti}
@@ -105,29 +113,21 @@ export default function VestiSid() {
                     key={premio.id}
                     premio={premio}
                     mio={posseduti.includes(premio.id)}
-                    addosso={utente.sid[premio.posto as 'fiamma'] === premio.id}
+                    addosso={sidIndossa(utente.sid, premio)}
                     streak={progressi.streak}
                     scelto={scelto?.id === premio.id}
                     prova={setScelto}
                   />
                 ))}
               </ol>
-              <h2>Yours to share</h2>
+              <h2>His own things</h2>
               <p>
-                Your glasses, scarf, tie and bow fit Sid too, and you can both wear them.{' '}
-                <Link to="/shop">Find more in the shop</Link>
+                Flames, effects, shorts and shoes just for him. <Link to="/shop">Find more in the shop</Link>
               </p>
-              <ul className="in-comune">
-                {IN_COMUNE.filter((oggetto) => posseduti.includes(oggetto.id)).map((oggetto) => (
-                  <li key={oggetto.id}>
-                    <Figurina oggetto={oggetto} scelto={scelto?.id === oggetto.id} prova={setScelto} />
-                    <strong>{oggetto.nome}</strong>
-                    {utente.sid[oggetto.posto as 'viso'] === oggetto.id && (
-                      <span className="stato">On Sid</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <Cose oggetti={suoi} scelto={scelto} prova={setScelto} />
+              <h2>Yours to share</h2>
+              <p>Your glasses, scarf, tie and bow fit Sid too, and you can both wear them.</p>
+              <Cose oggetti={inComune} scelto={scelto} prova={setScelto} />
             </div>
           </main>
         </>
@@ -183,7 +183,7 @@ function Scelta(props: {
   return (
     <div className="scelta-sid">
       <div role="status">
-        <strong>{oggetto.nome}</strong> {frase}
+        <strong>{oggetto.nome}.</strong> {frase}
       </div>
       <div className="fila">
         {mio && !addosso && (
@@ -240,11 +240,32 @@ function Tappa(props: {
   )
 }
 
+/** Quello che ha già, in tondo. */
+function Cose(props: { oggetti: Oggetto[]; scelto: Oggetto | null; prova: (oggetto: Oggetto) => void }) {
+  const { utente } = useUtente()
+  const { oggetti, scelto } = props
+  return (
+    <ul className="in-comune">
+      {oggetti.map((oggetto) => (
+        <li key={oggetto.nome}>
+          <Figurina
+            oggetto={oggetto}
+            scelto={scelto?.id === oggetto.id && scelto.posto === oggetto.posto}
+            prova={props.prova}
+          />
+          <strong>{oggetto.nome}</strong>
+          {sidIndossa(utente.sid, oggetto) && <span className="stato">On Sid</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Sid con addosso solo questo. */
 function Figurina(props: { oggetto: Oggetto; scelto: boolean; prova: (oggetto: Oggetto) => void }) {
   const { oggetto } = props
   return (
-    <label className="figurina">
+    <label className="figurina" data-posto={oggetto.posto}>
       <input
         className="nascosto"
         type="radio"

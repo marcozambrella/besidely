@@ -248,6 +248,9 @@ class VestitiSid(BaseModel):
     stile: str | None = Field(default=None, pattern=VOCE_AVATAR)
     fiamma: str | None = Field(default=None, pattern=VOCE_AVATAR)
     effetto: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    # si vendono insieme, in un "completo", ma si possono mischiare: ognuno dice di quale completo è
+    pantaloncini: str | None = Field(default=None, pattern=VOCE_AVATAR)
+    scarpe: str | None = Field(default=None, pattern=VOCE_AVATAR)
     corpo: str | None = Field(default=None, pattern=VOCE_AVATAR)
     testa: str | None = Field(default=None, pattern=VOCE_AVATAR)
     viso: str | None = Field(default=None, pattern=VOCE_AVATAR)
@@ -598,7 +601,10 @@ def controlla_sid(db: Database, id_utente: str, vestiti: dict) -> None:
     posseduti = oggetti_posseduti(db, id_utente)
     for posto in vestiti:
         oggetto = trova_oggetto(vestiti[posto])
-        if oggetto is None or oggetto["posto"] != posto or oggetto["id"] not in posseduti:
+        venduto_come = posto
+        if posto in ["pantaloncini", "scarpe"]:
+            venduto_come = "completo"
+        if oggetto is None or oggetto["posto"] != venduto_come or oggetto["id"] not in posseduti:
             raise errore(403, "oggetto_non_tuo", "You don't own this item yet.")
         if posto in POSTI_AVATAR and "anche_sid" not in oggetto:
             raise errore(403, "non_per_sid", "This one doesn't fit Sid.")

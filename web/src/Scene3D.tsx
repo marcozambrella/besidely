@@ -214,12 +214,13 @@ export function AvatarInProva(props: ProprietaAvatar) {
   )
 }
 
-/** Una persona da sola che si prova le cose: è la scena del negozio. */
-export function Camerino(props: { avatar: Avatar; gesto: Gesto | null; girato: boolean }) {
+/** Una persona da sola che si prova le cose: è la scena del negozio. Quelle di Sid le prova lui, al suo posto. */
+export function Camerino(props: { avatar: Avatar; sid: SidDi | null; gesto: Gesto | null; girato: boolean }) {
   return (
     <Vetrina largo={1.5} alto={2.45}>
       <Girevole girato={props.girato}>
-        <AvatarInProva avatar={props.avatar} gesto={props.gesto} />
+        {props.sid === null && <AvatarInProva avatar={props.avatar} gesto={props.gesto} />}
+        {props.sid !== null && <SidDaToccare sid={props.sid} gesto={props.gesto} />}
       </Girevole>
     </Vetrina>
   )

@@ -8,15 +8,18 @@ import type { Gesto } from './Avatar3D.tsx'
 import { Banco } from './Pacchetti.tsx'
 import { CartellinoRarita, FotoOggetto, Icona, Monete, Riparo, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
-import { haAddosso, indossa, modifichePer, soloDiSid } from './aspetto.ts'
+import { haAddosso, indossa, modifichePer } from './aspetto.ts'
 import { useUtente } from './contesto.ts'
-import { messaggioDi, RARITA } from './testi.ts'
+import { metteSid, soloDiSid } from './sid.ts'
+import { messaggioDi, paroleDi, RARITA } from './testi.ts'
 import './Negozio.css'
 
 const Camerino = lazy(async () => {
   const scene = await import('./Scene3D.tsx')
   return { default: scene.Camerino }
 })
+
+const IN_VETRINA = 4 // il livello di Sid che prova le cose: sveglio e contento, anche se oggi il suo dorme
 
 export default function Negozio() {
   const { utente, cambia } = useUtente()
@@ -79,12 +82,18 @@ export default function Negozio() {
     setInvio(false)
   }
 
+  const perSid = scelto !== null && soloDiSid(scelto.posto)
   let avatar = utente.avatar
   let poster = utente.banner
   if (scelto?.posto === 'banner') {
     poster = scelto.id
-  } else if (scelto && !soloDiSid(scelto.posto)) {
+  } else if (scelto !== null && !soloDiSid(scelto.posto)) {
     avatar = indossa(avatar, scelto.posto, scelto.id)
+  }
+
+  let sid = null
+  if (perSid) {
+    sid = { sid: IN_VETRINA, vestiti: metteSid(utente.sid, scelto, true) }
   }
 
   return (
@@ -114,7 +123,7 @@ export default function Negozio() {
             {poster !== '' && poster !== 'caricato' && <div className={'poster ' + poster} />}
             <Riparo invece={<Ritratto soggetto={{ avatar }} nome={utente.soprannome} />}>
               <Suspense fallback={null}>
-                <Camerino avatar={avatar} gesto={gesto} girato={girato} />
+                <Camerino avatar={avatar} sid={sid} gesto={gesto} girato={girato} />
               </Suspense>
             </Riparo>
             <p className="borsellino">
@@ -167,7 +176,7 @@ function eMio(negozio: Dati, oggetto: Oggetto): boolean {
 
 // ---------- L'armadio ----------
 
-// dall'alto in basso. I segreti e i regali di compleanno non ci sono: non si comprano
+// dall'alto in basso, poi il ripiano di Sid. I segreti e i regali di compleanno non ci sono: non si comprano
 const RIPIANI: Rarita[] = ['leggendario', 'epico', 'raro', 'non_comune', 'comune']
 
 const POCHE_MONETE = 300 // con meno di così quasi tutto è ancora caro: le cose gratis stanno per prime
@@ -176,6 +185,7 @@ const POCHE_MONETE = 300 // con meno di così quasi tutto è ancora caro: le cos
 const INGOMBRI: Record<string, string[]> = {
   leggendario: ['/negozio/bottega/cactus.webp', '/oggetti/mappamondo.webp'],
   non_comune: ['/negozio/bottega/matite.webp', '/negozio/bottega/scatole.webp'],
+  sid: ['/negozio/bottega/scatole.webp'],
   gratis: ['/negozio/bottega/lattine.webp'],
 }
 const SOPRA_ALL_ARMADIO = [
@@ -214,13 +224,29 @@ function Armadio(props: ProprietaArmadio) {
           <Ripiano
             {...props}
             nome={rarita}
-            oggetti={oggetti.filter((uno) => uno.rarita === rarita && uno.prezzo !== null && !uno.gratis)}
+            oggetti={oggetti.filter(
+              (uno) => uno.rarita === rarita && inVendita(uno) && !soloDiSid(uno.posto),
+            )}
           />
         </section>
       ))}
+      <section data-ripiano="sid" aria-label="For Sid">
+        <h2>
+          <span className="rarita sid">For Sid</span>
+        </h2>
+        <Ripiano
+          {...props}
+          nome="sid"
+          oggetti={oggetti.filter((uno) => inVendita(uno) && soloDiSid(uno.posto))}
+        />
+      </section>
       {!gratisInAlto && <RipianoGratis {...props} />}
     </div>
   )
+}
+
+function inVendita(oggetto: Oggetto): boolean {
+  return oggetto.prezzo !== null && !oggetto.gratis
 }
 
 function RipianoGratis(props: ProprietaArmadio) {
@@ -273,7 +299,7 @@ function Ripiano(props: ProprietaArmadio & { nome: string; oggetti: Oggetto[] })
 
 function Cartellino({ oggetto, mio, addosso }: { oggetto: Oggetto; mio: boolean; addosso: boolean }) {
   if (addosso) {
-    return <span className="prezzo mio">{oggetto.posto === 'banner' ? 'On your wall' : 'Wearing it'}</span>
+    return <span className="prezzo mio">{paroleDi(oggetto).inBreve}</span>
   }
   if (mio) {
     return <span className="prezzo mio">Yours</span>
@@ -300,10 +326,12 @@ function Cassa(props: {
   const addosso = haAddosso(utente, oggetto)
   const mancano = oggetto.prezzo! - utente.monete // sugli scaffali tutto ha un prezzo
   const eUnPoster = oggetto.posto === 'banner'
+  const perSid = soloDiSid(oggetto.posto)
 
-  let frase = 'Trying it on.'
+  const parole = paroleDi(oggetto)
+  let frase = perSid ? 'Sid is trying it on.' : 'Trying it on.'
   if (addosso) {
-    frase = eUnPoster ? 'On your wall.' : "You're wearing it."
+    frase = parole.addosso
   } else if (mio && utente.banner === 'caricato' && eUnPoster) {
     frase = 'Yours. It takes the place of your own picture.'
   } else if (mio) {
@@ -327,12 +355,12 @@ function Cassa(props: {
         )}
         {mio && !addosso && (
           <button className="bottone" disabled={invio} onClick={() => props.metti(true)}>
-            {eUnPoster ? 'Hang it up' : 'Wear it'}
+            {parole.metti}
           </button>
         )}
         {mio && addosso && (
           <button className="bottone chiaro" disabled={invio} onClick={() => props.metti(false)}>
-            {eUnPoster ? 'Take it down' : 'Take it off'}
+            {parole.togli}
           </button>
         )}
         {!addosso && (
