@@ -158,10 +158,10 @@
 /* il pulsante per salvare resta in vista mentre si scorrono le scelte */
 .salva {
   position: sticky;
-  bottom: 1rem;
+  bottom: 0.4rem;
   box-shadow:
     0 0.28rem 0 var(--sotto),
-    0 0 0 0.7rem var(--carta);
+    0 0.4rem 0 0.7rem var(--carta); /* fino in fondo allo schermo: sotto non spuntano pezzi delle scelte */
 }
 /* chi si muove con la tastiera non finisce sotto quel pulsante */
 .profilo summary,
