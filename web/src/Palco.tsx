@@ -5,6 +5,7 @@ import { Canvas, useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
 import type { Avatar } from './api.ts'
 import { Avatar3D } from './Avatar3D.tsx'
+import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { VIVI_INSIEME } from './vivi.ts'
@@ -48,9 +49,11 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
 
   const persone = []
   for (const vivo of vivi) {
+    const avatar = JSON.parse(vivo.avatar) as Avatar
     persone.push(
       <group
         key={vivo.numero}
+        scale={scalaInFoto(avatar, vivo.seduto)}
         ref={(gruppo) => {
           if (gruppo === null) {
             gruppi.current.delete(vivo.numero)
@@ -62,7 +65,7 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
         <Riparo>
           <Suspense fallback={null}>
             <Avatar3D
-              avatar={JSON.parse(vivo.avatar) as Avatar}
+              avatar={avatar}
               seduto={vivo.seduto}
               seduta={0}
               dorme={vivo.dorme}

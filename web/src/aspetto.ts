@@ -153,6 +153,14 @@ export function staturaDi(avatar: Avatar): number {
   return 1 + (altezzaDi(avatar) / 100) * 0.2
 }
 
+/** Quanto rimpicciolire una persona nelle foto e nei ritratti: da seduti ci stanno tutti, in piedi i più alti uscirebbero. */
+export function scalaInFoto(avatar: Avatar, seduto: boolean | undefined): number {
+  if (seduto) {
+    return 1
+  }
+  return 1 / Math.max(1, staturaDi(avatar))
+}
+
 export function larghezzaDi(avatar: Avatar): number {
   return avatar.larghezza ?? (avatar.corporatura === 'robusta' ? ROBUSTA : 0)
 }

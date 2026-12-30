@@ -2,6 +2,7 @@
 import { Suspense, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Avatar3D, Mascotte3D, MascotteGruppo3D } from './Avatar3D.tsx'
+import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { consegnaFoto } from './foto.ts'
@@ -32,7 +33,9 @@ export default function Studio({ chiave }: { chiave: string }) {
         <Luci />
         <Suspense fallback={null} key={chiave}>
           {'avatar' in soggetto && (
-            <Avatar3D avatar={soggetto.avatar} seduto={soggetto.seduto} seduta={0} calma />
+            <group scale={scalaInFoto(soggetto.avatar, soggetto.seduto)}>
+              <Avatar3D avatar={soggetto.avatar} seduto={soggetto.seduto} seduta={0} calma />
+            </group>
           )}
           {'mascotte' in soggetto && (
             <MascotteGruppo3D quale={soggetto.mascotte} livello={soggetto.livello} calma />
