@@ -25,7 +25,8 @@
 .cursori .link {
   justify-self: start;
 }
-.cursori .link:disabled {
+/* niente da rimettere a posto: sparisce, ma non mentre ha il fuoco, o chi usa la tastiera si perde */
+.cursori .link[aria-disabled='true']:not(:focus) {
   visibility: hidden;
 }
 .regola {

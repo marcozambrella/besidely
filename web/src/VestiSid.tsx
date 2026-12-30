@@ -59,7 +59,8 @@ export default function VestiSid() {
 
   /** I tasti spariscono appena si è scelto: chi usa la tastiera riparte dalla figurina che stava guardando. */
   function tornaAllaFigurina() {
-    figurine.current!.querySelector<HTMLInputElement>('input:checked')!.focus()
+    const scelta = figurine.current!.querySelector<HTMLInputElement>('input:checked')!
+    scelta.focus({ preventScroll: true }) // la pagina resta dov'è
   }
 
   async function metti(oggetto: Oggetto, addosso: boolean) {
