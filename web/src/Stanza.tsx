@@ -22,6 +22,7 @@ import {
   leggiGruppi,
   leggiMateriali,
   leggiMazzi,
+  leggiProgressi,
   leggiStanza,
   votaCarta,
 } from './api.ts'
@@ -34,6 +35,7 @@ import type {
   GiocoQuiz,
   GiocoSpiega,
   ImpostazioniStanza,
+  Mascotte,
   Mazzo,
   Modalita,
   Permesso,
@@ -49,11 +51,12 @@ import { Respiro } from './Respiro.tsx'
 import { useTrattieni } from './ritorno.ts'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
-import type { InScena, Libero } from './Luogo3D.tsx'
+import type { InScena, Libero, SidAccanto } from './Luogo3D.tsx'
 import { Icona } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { TONO_VIVIDO } from './colore.ts'
+import { useUtente } from './contesto.ts'
 import { NOMI_MODALITA } from './modalita.ts'
 import { NOMI_BRANI, useMusica } from './musica.ts'
 import type { Brano } from './musica.ts'
@@ -68,6 +71,7 @@ import {
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
 import { usePiccolo } from './schermo.ts'
+import { sidDi } from './sid.ts'
 import './Lettura.css'
 import './Stanza.css'
 
@@ -76,6 +80,7 @@ type Musica = ReturnType<typeof useMusica>
 
 const POSTI = 6
 const DURATA_AVVISO = 7000 // millisecondi
+const FESTA_DI_SID = 4000
 const PAUSA_CI_SEI = 60_000 // il suono di "Still here?" si ripete: chi studia su carta può non sentire il primo
 const MINUTI_GIORNATA = 10 // in tutto, in una giornata: lo decide il server, qui si scrive soltanto
 const MASSIMO_DOMANDE = 50 // quante domande, o carte, accetta il server
@@ -401,6 +406,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const { codice, io, idCorso, subitoInVoce = false, chiama = [], suUscita } = proprieta
   const stanza = useStanza(codice, io)
   const sessione = useSessione(stanza, idCorso)
+  const sid = useMioSid(sessione)
   const [palco, setPalco] = useState<Palco>('luogo')
   const piccolo = usePiccolo()
   const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
@@ -628,6 +634,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
               suInvita={() => apriPannello('chiama')}
               fatica={fatica}
               suFatica={setFatica}
+              sid={sid}
             />
           )}
           {palco === 'scopo' && <UnaCosaSola scopo={scopo} suScopo={setScopo} />}
@@ -706,6 +713,35 @@ function useGiornataValida({ oggiVale }: Sessione): boolean {
     setMancava(true)
   }
   return mancava && oggiVale === true
+}
+
+/** Il mio Sid, che legge accanto a me. Quando la giornata vale si rilegge com'è: si sveglia o riprende colore, e fa festa. */
+function useMioSid(sessione: Sessione): SidAccanto | undefined {
+  const { utente } = useUtente()
+  const giornataValida = useGiornataValida(sessione)
+  const [mascotte, setMascotte] = useState<Mascotte | null>(null)
+  const [festeggia, setFesteggia] = useState(false)
+
+  useEffect(() => {
+    leggiProgressi()
+      .then((progressi) => {
+        setMascotte(progressi.mascotte)
+        setFesteggia(giornataValida)
+      })
+      .catch(() => {}) // senza rete Sid non c'è, e il resto funziona lo stesso
+  }, [giornataValida])
+
+  useEffect(() => {
+    if (festeggia) {
+      const fine = setTimeout(() => setFesteggia(false), FESTA_DI_SID)
+      return () => clearTimeout(fine)
+    }
+  }, [festeggia])
+
+  if (mascotte === null) {
+    return undefined
+  }
+  return { ...sidDi(mascotte, utente.sid), gesto: festeggia ? 'festeggia' : null }
 }
 
 /** L'ultimo oggetto arrivato nella stanza da quando siamo qui. */
@@ -1081,6 +1117,7 @@ interface ProprietaScena extends Comune {
   suInvita: () => void
   fatica: Fatica
   suFatica: (fatica: Fatica) => void
+  sid?: SidAccanto
 }
 
 function chiSpiegaAdesso(stato: StatoStanza): string | null {
@@ -1136,7 +1173,7 @@ function useLibero(riquadro: RefObject<HTMLElement | null>): Libero | null {
 
 /** Le persone nel luogo, con i nomi sopra le teste e un posto per invitare. */
 function Scena(proprieta: ProprietaScena) {
-  const { stanza, stato, io, posti, suInvita, fatica, suFatica } = proprieta
+  const { stanza, stato, io, posti, suInvita, fatica, suFatica, sid } = proprieta
   const lavagna = useLavagna(stanza.tratti, stato.foglio, useImmagine(stanza.sfondo))
   // un foglio bianco acceso darebbe fastidio: finché è vuoto si vede la lavagna del luogo
   const pulita = stanza.sfondo === null && !stanza.tratti.some((tratto) => tratto.foglio === stato.foglio)
@@ -1219,6 +1256,7 @@ function Scena(proprieta: ProprietaScena) {
               lavagna={pulita ? null : lavagna}
               schermo={stanza.chiamata!.schermo}
               oggetti={stato.stanza_mese === null ? [] : stato.stanza_mese.oggetti}
+              sid={sid}
             />
           )}
         </Tela>

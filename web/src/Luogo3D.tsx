@@ -25,15 +25,18 @@ import type { ProprietaAvatar } from './Avatar3D.tsx'
 import { Ambiente } from './Ambiente.tsx'
 import { Arredi } from './Arredi.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
+import type { Gesto } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
 import { Folla } from './Folla.tsx'
 import { FOLLE } from './folle.ts'
+import type { SidDi } from './foto.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
 import { mettiAPosto } from './oggetti.ts'
 import { oraDelGioco } from './ore.ts'
 import { davantiA, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
 import { useCalma } from './schermo.ts'
+import { Sid3D } from './Sid3D.tsx'
 import { mettiVento } from './vento.ts'
 
 const APERTURA = 36 // gradi in verticale, sugli schermi larghi
@@ -811,7 +814,15 @@ interface Proprieta {
   lavagna: Texture | null
   schermo: MediaStream | null
   oggetti: string[] // gli id di quelli guadagnati, in qualunque ordine
+  sid?: SidAccanto // il Sid di chi guarda: gli altri non lo vedono
 }
+
+export interface SidAccanto extends SidDi {
+  gesto: Gesto | null
+}
+// a sinistra davanti al tavolo, in ogni luogo: lì non passa nessuno. È più piccolo che altrove, se no copre chi gli sta dietro
+const POSTO_DI_SID: [number, number, number] = [-1.1, 0, 1.45] // metri
+const GRANDE_SID = 0.75
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
 export function Luogo3D(props: Proprieta) {
@@ -968,6 +979,19 @@ export function Luogo3D(props: Proprieta) {
       <Superficie nodo={trova(scena, 'schermo')} immagine={video} />
       {seduti}
       {appoggiati}
+      {props.sid !== undefined && (
+        <group position={POSTO_DI_SID} rotation={[0, 0.35, 0]} scale={GRANDE_SID}>
+          <Suspense fallback={null}>
+            <Sid3D
+              livello={props.sid.sid}
+              vestiti={props.sid.vestiti}
+              spento={props.sid.spento}
+              gesto={props.sid.gesto}
+              studia
+            />
+          </Suspense>
+        </group>
+      )}
       <Scritte
         presenti={presenti}
         vuoti={vuoti}
