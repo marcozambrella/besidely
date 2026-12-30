@@ -798,18 +798,18 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
+        {suoni.chiede && (
+          <div className="stanza-avviso">
+            <p>Do you like the room sounds?</p>
+            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(true)}>
+              Keep them
+            </button>
+            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
+              Turn off
+            </button>
+          </div>
+        )}
       </div>
-      {suoni.chiede && (
-        <div className="stanza-avviso">
-          <p role="status">Do you like the room sounds? You can change this in Music.</p>
-          <button type="button" className="bottone sole" onClick={() => suoni.scegli(true)}>
-            Keep them
-          </button>
-          <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
-            Turn off
-          </button>
-        </div>
-      )}
       {stato.turno === io && (
         <div className="stanza-avviso">
           <p role="status">You have the floor.</p>
