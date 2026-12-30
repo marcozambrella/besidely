@@ -26,6 +26,7 @@ import { Ambiente } from './Ambiente.tsx'
 import { Arredi } from './Arredi.tsx'
 import { DURATA_ALZARSI, DURATA_SEDERSI } from './animazioni.ts'
 import { SEDUTA_NORMALE } from './corpo.ts'
+import { Compagnia } from './Compagnia.tsx'
 import { Folla } from './Folla.tsx'
 import { FOLLE } from './folle.ts'
 import { indirizzoModello, salta, useVideo } from './modelli.ts'
@@ -975,6 +976,7 @@ export function Luogo3D(props: Proprieta) {
     <>
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
+      <Compagnia quale={quale} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       <Ambiente
         scena={scena}
