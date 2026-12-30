@@ -1,4 +1,5 @@
-// Un cane che attraversa i prati di Parigi e un gatto che fa la guardia alla fontana di Piazza di Spagna.
+// Un cane che attraversa i prati di Parigi e un gatto seduto in Piazza di Spagna. Tutti e due si fermano a destra della
+// lavagna: dietro alle panche li coprirebbe chi si siede per primo.
 // I pezzi arrivano smontati (modelli3d/crea_animali.py), come per la folla: qui si rimontano e si muovono.
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
@@ -12,7 +13,8 @@ import { Riparo } from './Pezzi.tsx'
 import { useCalma } from './schermo.ts'
 
 const PASSO = 1.1 // metri al secondo
-const CORSA = 10 // metri: da dove spunta a dove si ferma ad annusare. Dall'altra parte altrettanti
+const LATO = 10 // metri: spunta da una parte e sparisce dall'altra, fuori dalla vista
+const PRATO = 4.8 // metri a destra del centro: lì si ferma ad annusare
 const ANNUSA = 6 // secondi
 const LONTANO = 25 // secondi fuori dalla vista, prima di tornare
 const ZAMPE = [
@@ -45,18 +47,19 @@ function usePezzi() {
   return (nome: string): BufferGeometry => (modello.scene.getObjectByName(nome) as Mesh).geometry
 }
 
-/** Dove si trova il cane: "lungo" va da -CORSA a CORSA, "verso" è 1 all'andata e -1 al ritorno. */
+/** Dove si trova il cane: "lungo" va da -LATO a LATO, "verso" è 1 all'andata e -1 al ritorno. */
 function doveCane(tempo: number) {
-  const cammino = CORSA / PASSO
-  const viaggio = cammino + ANNUSA + cammino + LONTANO
-  const verso = Math.floor(tempo / viaggio) % 2 === 0 ? 1 : -1
-  const passati = tempo % viaggio
-  let lungo = -CORSA + passati * PASSO
-  if (passati > cammino) {
-    lungo = Math.max(0, (passati - cammino - ANNUSA) * PASSO)
+  const giro = (2 * LATO) / PASSO + ANNUSA + LONTANO
+  const verso = Math.floor(tempo / giro) % 2 === 0 ? 1 : -1
+  const passati = tempo % giro
+  const primaDiAnnusare = LATO + PRATO * verso // metri
+  const quandoArriva = primaDiAnnusare / PASSO
+  const annusa = passati > quandoArriva && passati < quandoArriva + ANNUSA
+  let metri = passati * PASSO
+  if (passati > quandoArriva) {
+    metri = Math.max(primaDiAnnusare, (passati - ANNUSA) * PASSO)
   }
-  const annusa = passati > cammino && passati < cammino + ANNUSA
-  return { lungo: lungo * verso, verso, annusa }
+  return { lungo: (metri - LATO) * verso, verso, annusa }
 }
 
 function Cane({ z }: { z: number }) {
@@ -69,7 +72,7 @@ function Cane({ z }: { z: number }) {
   const zampe = useRef<(Mesh | null)[]>([])
 
   useFrame((stato, passato) => {
-    const tempo = fermo ? CORSA / PASSO + 1 : stato.clock.elapsedTime // da fermo sta in mezzo al prato
+    const tempo = fermo ? (LATO + PRATO) / PASSO + 1 : stato.clock.elapsedTime // da fermo sta nel prato
     const { lungo, verso, annusa } = doveCane(tempo)
     const cammina = !annusa && !fermo
     cane.current!.position.set(lungo, cammina ? 0.015 * Math.abs(Math.sin(tempo * 9)) : 0, z)
@@ -142,7 +145,7 @@ export function Compagnia({ quale }: { quale: string }) {
   if (quale === 'parigi') {
     chi = <Cane z={-3.7} />
   } else if (quale === 'spagna') {
-    chi = <Gatto x={-0.95} z={-3.3} verso={0.35} />
+    chi = <Gatto x={4.8} z={-3.3} verso={-0.35} />
   }
   if (chi === null || !extra) {
     return null
