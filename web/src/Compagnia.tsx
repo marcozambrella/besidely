@@ -14,7 +14,8 @@ import { useCalma } from './schermo.ts'
 
 const PASSO = 1.1 // metri al secondo
 const LATO = 10 // metri: spunta da una parte e sparisce dall'altra, fuori dalla vista
-const PRATO = 5.6 // metri a destra del centro: lì si ferma ad annusare
+const PRATO = 6 // metri a destra del centro: lì si ferma ad annusare
+const PENDE = -0.05 // va un po' di sbieco: è l'unica strada senza fiori in mezzo
 const ANNUSA = 6 // secondi
 const LONTANO = 25 // secondi fuori dalla vista, prima di tornare
 const ZAMPE = [
@@ -75,7 +76,7 @@ function Cane({ z }: { z: number }) {
     const tempo = fermo ? (LATO + PRATO) / PASSO + 1 : stato.clock.elapsedTime // da fermo sta nel prato
     const { lungo, verso, annusa } = doveCane(tempo)
     const cammina = !annusa && !fermo
-    cane.current!.position.set(lungo, cammina ? 0.015 * Math.abs(Math.sin(tempo * 9)) : 0, z)
+    cane.current!.position.set(lungo, cammina ? 0.015 * Math.abs(Math.sin(tempo * 9)) : 0, z + PENDE * lungo)
     cane.current!.rotation.y = (verso * Math.PI) / 2
     for (let numero = 0; numero < ZAMPE.length; numero++) {
       const giro = cammina ? 0.5 * Math.sin(tempo * 9 + ZAMPE[numero].fase) : 0
@@ -143,7 +144,7 @@ export function Compagnia({ quale }: { quale: string }) {
   const extra = useExtra()
   let chi: ReactNode = null
   if (quale === 'parigi') {
-    chi = <Cane z={-4.7} />
+    chi = <Cane z={-5.1} />
   } else if (quale === 'spagna') {
     chi = <Gatto x={5.4} z={-3.9} verso={-0.35} />
   }
