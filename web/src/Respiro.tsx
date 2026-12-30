@@ -4,7 +4,9 @@ import type { ReactNode } from 'react'
 import { PerformanceMonitor } from '@react-three/drei'
 import { Extra, SENZA_EXTRA } from './fatica.ts'
 
-const POCHI = [40, 40, 15] // fotogrammi al secondo: sotto, da ogni gradino si scende al prossimo
+// fotogrammi al secondo: sotto, da ogni gradino si scende al prossimo. Meno di 30, che è il normale di un telefono in
+// risparmio energetico e di certi schermi
+const POCHI = [24, 24, 15]
 
 interface ProprietaRespiro {
   gradino: number
