@@ -800,10 +800,7 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         )}
         {suoni.chiede && (
           <div className="stanza-avviso">
-            <p>Do you like the room sounds?</p>
-            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(true)}>
-              Keep them
-            </button>
+            <p>Room sounds are on.</p>
             <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
               Turn off
             </button>
