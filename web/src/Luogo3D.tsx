@@ -37,6 +37,7 @@ import { Neve } from './Neve.tsx'
 import { oraDelGioco } from './ore.ts'
 import { davantiA, dentro, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
+import { Riparo } from './Pezzi.tsx'
 import { useCalma } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
 import { mettiVento } from './vento.ts'
@@ -1008,15 +1009,17 @@ export function Luogo3D(props: Proprieta) {
       {appoggiati}
       {props.sid !== undefined && (
         <group position={POSTO_DI_SID} rotation={[0, 0.35, 0]} scale={GRANDE_SID}>
-          <Suspense fallback={null}>
-            <Sid3D
-              livello={props.sid.sid}
-              vestiti={props.sid.vestiti}
-              spento={props.sid.spento}
-              gesto={props.sid.gesto}
-              studia
-            />
-          </Suspense>
+          <Riparo>
+            <Suspense fallback={null}>
+              <Sid3D
+                livello={props.sid.sid}
+                vestiti={props.sid.vestiti}
+                spento={props.sid.spento}
+                gesto={props.sid.gesto}
+                studia
+              />
+            </Suspense>
+          </Riparo>
         </group>
       )}
       <Scritte
