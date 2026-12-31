@@ -19,21 +19,36 @@ const ALTRI_MASSIMI = 5 // con me fanno sei
 const POCHE_AULE = 2 // con tre o più il muro è già pieno
 const PRIMA_I_FAMOSI = [...luoghi].reverse()
 
+/** Le aule dei PDF salvati qui: uno "solo da leggere" sta in questo browser, e il server non lo conosce. */
+async function auleConPdf(idUtente: string): Promise<(string | null)[]> {
+  try {
+    const { elencaLibri } = await import('./archivio.ts') // pesa, e quasi nessuno ne ha bisogno: si scarica qui
+    const libri = await elencaLibri(idUtente)
+    return libri.map((libro) => libro.aula)
+  } catch {
+    return [] // archivio vietato dal browser: le altre stanze si vedono lo stesso
+  }
+}
+
 export default function Aule() {
   const { utente } = useUtente()
   const [aule, setAule] = useState<Aula[] | null>(null)
+  const [conPdf, setConPdf] = useState<(string | null)[]>([])
   const [finestra, setFinestra] = useState<'persone' | 'codice' | null>(null)
   const [errore, setErrore] = useState('')
 
   const carica = useCallback(async () => {
     try {
       const tutte = await leggiAule()
-      setAule(tutte.filter((aula) => !aula.nascosta))
+      setAule(tutte) // l'elenco non aspetta i PDF: su certi browser l'archivio non risponde mai
       setErrore('')
+      if (tutte.some((aula) => aula.nascosta)) {
+        setConPdf(await auleConPdf(utente.id))
+      }
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
     }
-  }, [])
+  }, [utente.id])
 
   useEffect(() => {
     const primo = setTimeout(carica, 0)
@@ -43,6 +58,9 @@ export default function Aule() {
       clearInterval(giro)
     }
   }, [carica])
+
+  // le stanze nate di passaggio restano fuori, tranne quelle dove ho messo un PDF
+  const visibili = (aule ?? []).filter((aula) => !aula.nascosta || conPdf.includes(aula.id))
 
   return (
     <Scena
@@ -61,7 +79,7 @@ export default function Aule() {
       )}
       {aule === null && errore === '' && <p className="nascosto">Loading your study rooms</p>}
       <ul className="muro">
-        {(aule ?? []).map((aula) => (
+        {visibili.map((aula) => (
           <Vano key={aula.id} aula={aula} io={utente.id} />
         ))}
         {aule !== null && (
@@ -79,7 +97,7 @@ export default function Aule() {
             </div>
           </li>
         )}
-        {aule !== null && aule.length <= POCHE_AULE && <FinestreDeiLuoghi />}
+        {aule !== null && visibili.length <= POCHE_AULE && <FinestreDeiLuoghi />}
       </ul>
       <Consigliere />
       {finestra === 'persone' && <FinestraPersone chiudi={() => setFinestra(null)} />}
