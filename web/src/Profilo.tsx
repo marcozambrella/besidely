@@ -723,19 +723,21 @@ function Impostazioni() {
 
   return (
     <div className="impostazioni">
-      <h2>Reading</h2>
-      <p>For answers, outlines, quizzes and anything else you study here. Try your choices on this text.</p>
-      <AreaLettura titolo="Sample text" senzaOpzioni>
-        <p>
-          Photosynthesis turns light, water and carbon dioxide into sugar and oxygen. It happens in the
-          chloroplasts, mostly in the leaves.
-        </p>
-        <p>
-          The light reactions come first and store energy in ATP and NADPH. The Calvin cycle then spends that
-          energy to build sugar.
-        </p>
-      </AreaLettura>
-      <PannelloLettura />
+      <div className="lettura-scelta">
+        <h2>Reading</h2>
+        <p>For answers, outlines, quizzes and anything else you study here. Try your choices on this text.</p>
+        <AreaLettura titolo="Sample text" senzaOpzioni>
+          <p>
+            Photosynthesis turns light, water and carbon dioxide into sugar and oxygen. It happens in the
+            chloroplasts, mostly in the leaves.
+          </p>
+          <p>
+            The light reactions come first and store energy in ATP and NADPH. The Calvin cycle then spends
+            that energy to build sugar.
+          </p>
+        </AreaLettura>
+        <PannelloLettura />
+      </div>
 
       <h2>Motion, color and sound</h2>
       <Scelta

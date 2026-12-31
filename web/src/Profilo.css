@@ -12,7 +12,8 @@
   margin: 2rem max(1.5rem, calc((100% - 78rem) / 2)) 0 auto;
 }
 .profilo .modulo form,
-.impostazioni {
+.impostazioni,
+.impostazioni .lettura-scelta {
   display: grid;
   gap: 1rem;
 }
@@ -27,7 +28,7 @@
   font-size: 1rem;
   text-align: left;
 }
-/* il testo di prova resta in vista mentre si spostano i cursori */
+/* il testo di prova resta in vista mentre si spostano i cursori, e se ne va con loro */
 .impostazioni .area-lettura:not(.da-sola) {
   position: sticky;
   top: 0;
