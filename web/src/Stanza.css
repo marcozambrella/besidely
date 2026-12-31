@@ -726,6 +726,9 @@
     font-size: 1.4rem;
     line-height: 1.15;
   }
+  .stanza-avvisi {
+    top: calc(var(--testa) + 0.6rem); /* sotto le linguette, che qui stanno sulla seconda riga */
+  }
   .stanza-esci {
     order: 1;
     min-height: 3rem;
