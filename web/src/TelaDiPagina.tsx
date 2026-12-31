@@ -25,7 +25,7 @@ export function TelaDiPagina({ preparata, children, ...tela }: Proprieta) {
 }
 
 /** Un pezzo alla volta: tutti insieme terrebbero occupata la scheda grafica, e con lei la pagina, per mezzo secondo. */
-async function preparaProgrammi(gl: WebGLRenderer, scena: Scene, camera: Camera) {
+async function preparaProgrammi(gl: WebGLRenderer, scena: Scene, camera: Camera, chiusura: AbortSignal) {
   const pezzi: Object3D[] = []
   scena.traverse((nodo) => {
     if ((nodo as Mesh).isMesh) {
@@ -33,6 +33,9 @@ async function preparaProgrammi(gl: WebGLRenderer, scena: Scene, camera: Camera)
     }
   })
   for (const pezzo of pezzi) {
+    if (chiusura.aborted) {
+      return // la pagina non c'è più, e nemmeno chi disegna
+    }
     await gl.compileAsync(pezzo, camera, scena)
   }
 }
@@ -52,7 +55,7 @@ export function Prepara({ suPreparata }: { suPreparata: () => void }) {
     }
     // anche dopo un guasto, o se la scheda grafica non risponde più: una scena lenta è meglio di nessuna scena
     const scadenza = setTimeout(disegna, ATTESA_MASSIMA)
-    preparaProgrammi(gl, scena, camera).then(disegna, disegna)
+    preparaProgrammi(gl, scena, camera, chiusura.signal).then(disegna, disegna)
     return () => {
       chiusura.abort()
       clearTimeout(scadenza)
