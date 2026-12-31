@@ -1,5 +1,5 @@
 // La bottega all'angolo del palazzo: il banco con i pacchetti, un armadio pieno con le cose belle in alto, e la
-// propria persona che si prova tutto. Si paga solo con le monete guadagnate studiando.
+// propria persona che si prova tutto. Si paga solo con le monete, mai con soldi veri.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { cambiaUtente, compraOggetto, ErroreServer, leggiNegozio } from './api.ts'
@@ -177,7 +177,7 @@ function eMio(negozio: Dati, oggetto: Oggetto): boolean {
 // dall'alto in basso, poi il ripiano di Sid. I segreti e i regali di compleanno non ci sono: non si comprano
 const RIPIANI: Rarita[] = ['leggendario', 'epico', 'raro', 'non_comune', 'comune']
 
-const POCHE_MONETE = 300 // con meno di così quasi tutto è ancora caro: le cose gratis stanno per prime
+const POCHE_MONETE = 600 // con meno di così quasi tutto è ancora caro: le cose gratis stanno per prime
 
 // le cose del negoziante, che riempiono i posti vuoti: non si comprano, quindi non hanno il cartellino
 const INGOMBRI: Record<string, string[]> = {
