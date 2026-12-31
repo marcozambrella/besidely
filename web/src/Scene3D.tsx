@@ -14,7 +14,7 @@ import { TONO_VIVIDO } from './colore.ts'
 import type { SidDi } from './foto.ts'
 import { useCalma, useStretto } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
-import { Prepara, Tela } from './Tela.tsx'
+import { Prepara, TelaDiPagina } from './TelaDiPagina.tsx'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
 export function Luci() {
@@ -105,7 +105,7 @@ export function Vetrina({ largo, alto, children }: { largo: number; alto: number
   const [preparata, setPreparata] = useState(false)
   const [arrivata, setArrivata] = useState(false) // da qui in poi l'immagine ferma non serve: vedi .ferma in index.css
   return (
-    <Tela
+    <TelaDiPagina
       preparata={preparata}
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
@@ -124,7 +124,7 @@ export function Vetrina({ largo, alto, children }: { largo: number; alto: number
         <planeGeometry args={[12, 0.8]} />
         <shadowMaterial opacity={0.4} />
       </mesh>
-    </Tela>
+    </TelaDiPagina>
   )
 }
 

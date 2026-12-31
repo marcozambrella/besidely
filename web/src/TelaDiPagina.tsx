@@ -11,7 +11,7 @@ interface Proprieta extends CanvasProps {
 }
 
 /** Si accende a viaggio finito, e disegna solo quando i programmi sono pronti. */
-export function Tela({ preparata, children, ...tela }: Proprieta) {
+export function TelaDiPagina({ preparata, children, ...tela }: Proprieta) {
   if (!useArrivati()) {
     return null
   }

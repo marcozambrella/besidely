@@ -8,7 +8,7 @@ import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { Sid3D } from './Sid3D.tsx'
-import { Prepara, Tela } from './Tela.tsx'
+import { Prepara, TelaDiPagina } from './TelaDiPagina.tsx'
 import { VIVI_INSIEME } from './vivi.ts'
 import type { Vivo } from './vivi.ts'
 
@@ -85,11 +85,11 @@ export default function Palco({ vivi }: { vivi: Vivo[] }) {
   const [preparata, setPreparata] = useState(false)
   return (
     <div className="studio" aria-hidden="true">
-      <Tela preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
+      <TelaDiPagina preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Persone vivi={vivi.slice(0, VIVI_INSIEME)} suPreparata={() => setPreparata(true)} />
-      </Tela>
+      </TelaDiPagina>
     </div>
   )
 }

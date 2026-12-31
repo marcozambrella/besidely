@@ -23,7 +23,7 @@ import type { Avatar, Pescata, Rarita } from './api.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
-import { Prepara, Tela } from './Tela.tsx'
+import { Prepara, TelaDiPagina } from './TelaDiPagina.tsx'
 import { useCalma } from './schermo.ts'
 import { metteSid, soloDiSid } from './sid.ts'
 import { Sid3D } from './Sid3D.tsx'
@@ -87,7 +87,7 @@ export default function Lago(props: {
   const colorato = momento !== 'pronti' && momento !== 'calma'
 
   return (
-    <Tela
+    <TelaDiPagina
       preparata={preparata}
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
@@ -132,7 +132,7 @@ export default function Lago(props: {
           </>
         )}
       </Suspense>
-    </Tela>
+    </TelaDiPagina>
   )
 }
 

@@ -8,7 +8,7 @@ import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { consegnaFoto } from './foto.ts'
 import type { Soggetto } from './foto.ts'
-import { Prepara, Tela } from './Tela.tsx'
+import { Prepara, TelaDiPagina } from './TelaDiPagina.tsx'
 
 // luci e pose hanno bisogno di qualche fotogramma per mettersi a posto
 const FOTOGRAMMI_DI_ATTESA = 6
@@ -31,7 +31,7 @@ export default function Studio({ chiave }: { chiave: string }) {
   const [preparata, setPreparata] = useState(false)
   return (
     <div className="studio" aria-hidden="true">
-      <Tela preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
+      <TelaDiPagina preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Suspense fallback={null} key={chiave}>
@@ -49,7 +49,7 @@ export default function Studio({ chiave }: { chiave: string }) {
           <Prepara suPreparata={() => setPreparata(true)} />
           <Scatto chiave={chiave} />
         </Suspense>
-      </Tela>
+      </TelaDiPagina>
     </div>
   )
 }
