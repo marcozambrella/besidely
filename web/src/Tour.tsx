@@ -54,7 +54,7 @@ const PASSI: Passo[] = [
   {
     pagina: '/rooms/me',
     cerca: '.arnesi',
-    titolo: 'Pick a place and a way to study',
+    titolo: 'Pick a way to study',
     testo:
       'Standard is studying the way you always do. The others add a timer or a game. Further down, add a PDF and the AI makes quizzes and flashcards from it.',
   },
