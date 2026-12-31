@@ -911,6 +911,19 @@
     top: 3.9rem;
   }
 }
+/* alla lavagna le linguette salgono al posto del nome, così sotto resta più foglio. Con un timer no: lì ci sono i comandi */
+@media (max-height: 27rem) and (max-width: 60rem) {
+  .stanza[data-lato='chiuso']:has(.stanza-foglio):not(:has(.stanza-tempo)) .insegna {
+    visibility: hidden;
+  }
+  .stanza[data-lato='chiuso']:has(.stanza-foglio):not(:has(.stanza-tempo)) .stanza-lato {
+    inset: 0.5rem auto auto 0.8rem;
+    width: min(26rem, 100% - 21.5rem);
+  }
+  .stanza[data-lato='chiuso']:has(.stanza-foglio):not(:has(.stanza-tempo)) .stanza-foglio {
+    top: 0;
+  }
+}
 /* il nome della stanza è quello che serve di meno: lo si è appena scelto */
 @media (max-height: 34rem) and (max-width: 46rem) {
   .stanza-testata .insegna {
