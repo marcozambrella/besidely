@@ -38,14 +38,19 @@
     top: 12.3rem; /* sotto Sid, che sta fermo in cima: vedi .palchetto in Profilo.css */
   }
 }
-/* telefono girato: Sid sta di lato, vedi Profilo.css */
+/* con poca altezza Sid non sta fermo in cima, vedi Profilo.css */
+@media (max-height: 30rem) {
+  .scelta-sid {
+    top: 0;
+  }
+}
+/* telefono girato: Sid sta di lato */
 @media (max-height: 30rem) and (min-width: 40rem) {
   .profilo.vesti-sid .modulo {
     --bordo: 1.1rem;
     padding: 0 var(--bordo) var(--bordo);
   }
   .scelta-sid {
-    top: 0;
     padding: 0.7rem var(--bordo);
   }
 }

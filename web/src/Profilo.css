@@ -273,6 +273,18 @@
   }
 }
 
+/* con poca altezza (pagina ingrandita, telefono piccolo girato) i personaggi coprirebbero tutto: scorrono via anche loro */
+@media (max-height: 30rem) {
+  .profilo .palchetto {
+    position: relative;
+    top: auto;
+  }
+  .profilo summary,
+  .profilo input {
+    scroll-margin: 0.5rem 0 5rem;
+  }
+}
+
 /* telefono girato: i personaggi a sinistra e le scelte a destra, come sul computer, ma in poco spazio */
 @media (max-height: 30rem) and (min-width: 40rem) {
   .palco.profilo {
@@ -306,9 +318,14 @@
   }
   .numeri {
     position: absolute;
-    top: calc(var(--ripiano-a) + 1.3rem);
+    top: auto;
+    /* in fondo allo schermo, anche se un avviso allunga la pagina: con il testo grande crescono verso l'alto, e
+       "Dress him" non esce */
+    bottom: calc(100% - 100dvh + 0.5rem);
     left: 1rem;
     width: calc(var(--mezza) - 1rem);
+    z-index: 1; /* e i personaggi non li coprono */
+    min-height: 5.2rem; /* tutta la fascia: senza "Dress him" restano dove sono */
     margin: 0;
     gap: 0.5rem;
   }
@@ -330,10 +347,6 @@
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #a8987a transparent;
-  }
-  .profilo summary,
-  .profilo input {
-    scroll-margin: 0.5rem 0 5rem; /* sopra non c'è più il personaggio */
   }
   .impostazioni .area-lettura:not(.da-sola) {
     top: -1rem; /* fino al bordo del cartellino, se no sopra spuntano le righe che scorrono */
