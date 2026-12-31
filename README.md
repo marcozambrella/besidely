@@ -146,11 +146,10 @@ idea of the fishing mini-game comes from an earlier personal project. No code or
   [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). We lowered the volume, trimmed the end and compressed
   them.
 - Room sounds: public domain recordings, with authors and links in [LICENSES.txt](web/public/suoni/LICENSES.txt).
-- Fonts: Caprasimo, Zen Maru Gothic and OpenDyslexic, SIL Open Font License (texts in `web/public/font/`).
+- Fonts (`web/public/font/`): Caprasimo, Zen Maru Gothic and OpenDyslexic, SIL Open Font License.
 - Demo text: adapted from four English Wikipedia articles,
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Links and changes are on its last page.
-- Photo check: two small models that look for nudity in uploaded pictures, MIT and Apache 2.0
-  (`server/modelli_foto/LICENZE.txt`).
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (links and changes inside).
+- Photo check: two small nudity detectors, MIT and Apache 2.0 (`server/modelli_foto/LICENZE.txt`).
 - Blocked words in nicknames: partly from the
   [LDNOOBW list](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed.
