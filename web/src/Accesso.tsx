@@ -63,7 +63,7 @@ interface ProprietaIngresso {
 
 /** La cornice comune: a sinistra i tre personaggi sul ripiano, a destra il cartellino con il modulo. */
 function Ingresso({ titolo, frase, invitato, children }: ProprietaIngresso) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
@@ -94,7 +94,7 @@ function Ingresso({ titolo, frase, invitato, children }: ProprietaIngresso) {
             </p>
             {pathname === '/join' && (
               <p className="altrimenti subito">
-                Already have an account? <Link to="/login">Log in</Link>
+                Already have an account? <Link to={'/login' + search}>Log in</Link>
               </p>
             )}
           </>
@@ -185,6 +185,7 @@ interface ProprietaAccesso {
 }
 
 export function Iscriviti({ entra, invitato }: ProprietaAccesso) {
+  const { search } = useLocation() // l'invito, se c'è: va portato anche di là
   const [soprannome, setSoprannome] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -271,7 +272,7 @@ export function Iscriviti({ entra, invitato }: ProprietaAccesso) {
         </button>
       </form>
       <p className="altrimenti">
-        Already have an account? <Link to="/login">Log in</Link>
+        Already have an account? <Link to={'/login' + search}>Log in</Link>
       </p>
       <p className="altrimenti">
         <Link to="/privacy">What we save and who sees it</Link>
@@ -281,6 +282,7 @@ export function Iscriviti({ entra, invitato }: ProprietaAccesso) {
 }
 
 export function Entra({ entra, invitato }: ProprietaAccesso) {
+  const { search } = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [invio, setInvio] = useState(false)
@@ -313,7 +315,7 @@ export function Entra({ entra, invitato }: ProprietaAccesso) {
         </button>
       </form>
       <p className="altrimenti">
-        New here? <Link to="/join">Create an account</Link>
+        New here? <Link to={'/join' + search}>Create an account</Link>
       </p>
     </Ingresso>
   )

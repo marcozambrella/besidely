@@ -40,10 +40,16 @@ const DocumentoAperto = lazy(() => import('./DocumentoAperto.tsx'))
 
 const NIENTE = {} // le preferenze di chi non è ancora entrato
 
-// chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione
+// chi apre il collegamento a una stanza senza essere entrato ci arriva dopo l'iscrizione. Intanto il codice resta
+// nell'indirizzo, /join?room=OTTER-4821: così l'invito non si perde ricaricando la pagina
+const STANZA = '/room/'
+const APERTA = window.location.pathname
+const INVITO = new URLSearchParams(window.location.search).get('room') ?? ''
 let partenza = CASA
-if (window.location.pathname.startsWith('/room/')) {
-  partenza = window.location.pathname
+if (APERTA.startsWith(STANZA)) {
+  partenza = APERTA
+} else if (['/join', '/login'].includes(APERTA) && /^[A-Z]+-[0-9]{4}$/i.test(INVITO)) {
+  partenza = STANZA + INVITO // solo un codice di stanza, mai un indirizzo scelto da altri
 }
 
 export default function App() {
@@ -167,6 +173,7 @@ function ConAccesso() {
   }
   if (utente === null) {
     const invitato = partenza !== CASA
+    const iscrizione = invitato ? '/join?room=' + partenza.slice(STANZA.length) : '/join'
     return (
       <Routes>
         <Route path="/login" element={<Entra entra={setUtente} invitato={invitato} />} />
@@ -176,7 +183,7 @@ function ConAccesso() {
           element={
             <>
               <InArrivo /> {/* cambiare indirizzo richiede un attimo, e lo schermo resterebbe vuoto */}
-              <Navigate to="/join" replace />
+              <Navigate to={iscrizione} replace />
             </>
           }
         />
