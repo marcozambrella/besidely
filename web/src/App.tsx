@@ -208,8 +208,9 @@ function ConAccesso() {
         <PrimaDiUscire />
         {!pathname.startsWith('/room/') && <GuardaRichieste />}
         <ChiamateInArrivo suAccetta={(codice) => entra(codice, { inVoce: true })} />
-        {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo */}
-        {utente.preferenze.tour !== true && !pathname.startsWith('/room/') && <Tour />}
+        {/* chi entra dal collegamento a una stanza va dai suoi amici: il tour lo vede dopo. Appena iscritto è ancora su
+            /join, e il tour lo porterebbe a casa */}
+        {utente.preferenze.tour !== true && partenza === CASA && !pathname.startsWith('/room/') && <Tour />}
         <Fotografo />
         <PalcoDeiVivi />
       </ContestoPreferenze>
