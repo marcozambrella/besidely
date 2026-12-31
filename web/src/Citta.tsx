@@ -147,12 +147,13 @@ function Portone({ scena, aperto }: { scena: Object3D; aperto: boolean }) {
 interface ProprietaCitta {
   scena: Object3D
   vista: string
+  scenario: string // il posto per cui è vestito: vedi useScenario in viaggio.ts
 }
 
 /** Sta dentro il Canvas di Palazzo3D, al posto delle luci. Il palazzo si vede solo senza "Less motion". */
-export function Citta({ scena, vista }: ProprietaCitta) {
+export function Citta({ scena, vista, scenario }: ProprietaCitta) {
   const invalida = useThree((stato) => stato.invalidate)
-  const inCasa = vista === 'home'
+  const inCasa = scenario === 'home'
   const extra = useExtra()
   const sole = scena.getObjectByName('sole')!
   const centro = scena.getObjectByName('centro')!
@@ -181,7 +182,7 @@ export function Citta({ scena, vista }: ProprietaCitta) {
       {/* andando in un altro posto la telecamera passa sul marciapiede: i passanti le lasciano la strada */}
       <Folla quale="casa" via={!inCasa} />
       {/* in Study Rooms le finestre spariscono, e con loro quello che c'è dietro */}
-      <group visible={vista !== 'rooms'}>
+      <group visible={scenario !== 'rooms'}>
         <Suspense fallback={null}>
           <Scorci scena={scena} />
         </Suspense>

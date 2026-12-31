@@ -8,7 +8,7 @@
 //   sole                          da dove viene la luce. I colori, l'ora e tutto quello che si muove stanno in Citta.tsx
 // Su vista_<nome>: `larga`, i metri che si devono vedere anche sul telefono; `scende`, di quanti metri la telecamera
 // può scendere scorrendo la pagina.
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { CubicBezierCurve3, MathUtils, Vector3 } from 'three'
@@ -18,7 +18,7 @@ import { TONO_VIVIDO } from './colore.ts'
 import { finezza, SENZA_EXTRA, useGradino } from './fatica.ts'
 import { indirizzoModello } from './modelli.ts'
 import { Respiro } from './Respiro.tsx'
-import { VIAGGIO } from './viaggio.ts'
+import { useScenario, VIAGGIO } from './viaggio.ts'
 
 const APERTURA = Math.tan(MathUtils.degToRad(18)) // la tangente di mezza altezza, sugli schermi larghi
 const DURATA = VIAGGIO / 1000 // secondi
@@ -98,6 +98,7 @@ export default function Palazzo3D(props: ProprietaPalazzo) {
 function Edificio(props: ProprietaEdificio) {
   const { scene } = useGLTF(indirizzoModello('palazzo'))
   const { vista, suPronto } = props
+  const scenario = useScenario(vista)
   const invalida = useThree((stato) => stato.invalidate)
 
   useEffect(() => {
@@ -110,18 +111,19 @@ function Edificio(props: ProprietaEdificio) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    scene.getObjectByName('finestre')!.visible = vista !== 'rooms'
+  // prima di disegnare: gli scorci in Citta.tsx spariscono nello stesso fotogramma
+  useLayoutEffect(() => {
+    scene.getObjectByName('finestre')!.visible = scenario !== 'rooms'
     // dietro alle finestre ci sono i vani: qui li copre un muro pieno, che nel file sta più avanti di un metro
     const muroPieno = scene.getObjectByName('muro_pieno')!
-    muroPieno.visible = vista === 'rooms'
+    muroPieno.visible = scenario === 'rooms'
     muroPieno.position.z = -1.05
     invalida()
-  }, [scene, vista, invalida])
+  }, [scene, scenario, invalida])
 
   return (
     <>
-      <Citta scena={scene} vista={vista} />
+      <Citta scena={scene} vista={vista} scenario={scenario} />
       <primitive object={scene} />
       <Telecamera scena={scene} vista={vista} suViaggio={props.suViaggio} />
     </>

@@ -1,6 +1,6 @@
 // Il viaggio della telecamera da un posto all'altro del palazzo, visto dalla pagina. La pagina c'è da subito, così i
 // dati si caricano, ma si vede solo nell'ultimo tratto: finché <html> ha `data-viaggio` la nasconde Palazzo.css.
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { effetto } from './chiamate.ts'
 
 export const VIAGGIO = 1200 // millisecondi
@@ -13,6 +13,23 @@ function fermaTasti(evento: KeyboardEvent) {
   if (TASTI_DELLA_PAGINA.includes(evento.key)) {
     evento.preventDefault()
   }
+}
+
+/**
+ * Il posto per cui è vestito il palazzo. Chi parte dalla home vede ancora le finestre e i passanti di lì finché la pagina
+ * nuova non comincia a comparire: da lontano, vederli sparire al clic è uno scatto. Negli altri casi è subito `vista`.
+ */
+export function useScenario(vista: string): string {
+  const [daCasa, setDaCasa] = useState(vista === 'home')
+  useEffect(() => {
+    if (vista === 'home') {
+      setDaCasa(true)
+      return
+    }
+    const attesa = setTimeout(() => setDaCasa(false), COMPARE)
+    return () => clearTimeout(attesa)
+  }, [vista])
+  return daCasa ? 'home' : vista
 }
 
 /** Segue la telecamera a ogni cambio di vista. Il viaggio dura sempre uguale e non si salta; con "Less motion" non c'è. */
