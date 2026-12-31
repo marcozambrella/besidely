@@ -119,24 +119,12 @@ everything we save.
 ## Run it on your computer
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22 or newer. These commands are for Linux and macOS. Run each
-one in a new terminal, from the main folder of the project.
-
-The server:
+line in its own new terminal, starting from the main folder of the project.
 
 ```bash
-cd server && uv run uvicorn app:app --reload --ws-max-size 600000
-```
-
-The website:
-
-```bash
-cd web && npm install && VITE_SERVER=http://localhost:8000 npm run dev
-```
-
-The server tests:
-
-```bash
-cd server && uv run pytest -n 4
+cd server && uv run uvicorn app:app --reload --ws-max-size 600000         # the server
+cd web && npm install && VITE_SERVER=http://localhost:8000 npm run dev    # the website
+cd server && uv run pytest -n 4                                           # the server tests
 ```
 
 Then open http://localhost:5173. No keys are needed: without them the AI and the calls stay off. Their names are in
