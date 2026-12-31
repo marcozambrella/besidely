@@ -66,12 +66,14 @@ export function useLavagna(tratti: Tratto[], foglio: number, sfondo: Sfondo = nu
   }, [tratti, foglio, sfondo, lavagna])
 
   useEffect(() => {
-    const orologio = setInterval(() => {
+    function disegna() {
       if (daDisegnare.current !== null) {
         ridisegna(lavagna, daDisegnare.current, foglio, sfondo)
         daDisegnare.current = null
       }
-    }, PAUSA)
+    }
+    disegna() // subito: una tela vuota nella stanza è nera
+    const orologio = setInterval(disegna, PAUSA)
     return () => clearInterval(orologio)
   }, [lavagna, foglio, sfondo])
 

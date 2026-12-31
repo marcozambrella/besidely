@@ -67,7 +67,7 @@ interface Proprieta {
   sfondo?: string | HTMLCanvasElement // indirizzo di un'immagine, o pagina PDF (un canvas nuovo per ogni pagina)
   schermo?: MediaStream // lo schermo condiviso, al posto del foglio bianco
   puoScrivere: boolean
-  motivo?: string // perché non può scrivere, in inglese
+  avviso?: string // di chi è lo schermo e se ci si può scrivere, in inglese
   suTratto: (pezzo: Tratto) => void // solo i punti nuovi: va aggiunto a `tratti` e mandato agli altri
   suCancella: (foglio: number, id: string) => void
 }
@@ -211,8 +211,7 @@ function preparaTela(
 
 export default function Lavagna(proprieta: Proprieta) {
   const { foglio, quantiFogli, suFoglio, tratti, io, nomi, sfondo, schermo } = proprieta
-  const { puoScrivere, suTratto, suCancella } = proprieta
-  const motivo = proprieta.motivo ?? 'You can look at the board, but you cannot write on it right now.'
+  const { puoScrivere, avviso, suTratto, suCancella } = proprieta
 
   const [strumento, setStrumento] = useState<Strumento>('penna')
   const [colore, setColore] = useState(COLORI[0].valore)
@@ -798,7 +797,7 @@ export default function Lavagna(proprieta: Proprieta) {
       </div>
 
       <p className="lavagna-avviso" role="status">
-        {!puoScrivere && motivo}
+        {avviso}
       </p>
 
       <div

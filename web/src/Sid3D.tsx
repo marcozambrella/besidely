@@ -1,6 +1,6 @@
 // Sid, la fiamma che cresce con la streak. Quando nessuno gli chiede niente fa piccole cose tranquille, e mentre si
 // studia legge anche lui. A streak persa è tutto grigio; chi non ne ha mai avuta una lo trova azzurro, che dorme.
-import { useEffect, useMemo, useRef } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { MathUtils } from 'three'
@@ -183,7 +183,11 @@ interface Proprieta {
   calma?: boolean
 }
 
-export function Sid3D({ livello, vestiti = NUDO, spento, gesto, studia, calma }: Proprieta) {
+export function Sid3D({ vestiti = NUDO, studia, calma, ...chiesto }: Proprieta) {
+  // quando si sveglia cambia modello: finché quello nuovo non è arrivato resta com'era, se no sparirebbe
+  const livello = useDeferredValue(chiesto.livello)
+  const spento = useDeferredValue(chiesto.spento)
+  const gesto = useDeferredValue(chiesto.gesto)
   const stato = statoDi(livello)
   const pezzi = useSid(stato, vestiti)
   const fermo = useCalma() || calma === true
