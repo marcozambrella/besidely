@@ -155,7 +155,9 @@ const COMPAGNI: Compagno[] = [
   },
 ]
 
-// Dove sta ognuno, da sinistra: su uno schermo largo in fila, su uno stretto in posa come in una foto di classe
+// Dove sta ognuno, da sinistra: su uno schermo largo in fila, su uno stretto in posa come in una foto di classe.
+// In posa chi saluta e chi alza la mano si muovono verso il centro: dall'altra parte uscirebbero dal bordo.
+// Sporgendosi Theo arriva a 86 cm dal suo posto e Amira a 75: ai lati ci devono stare
 interface Posto {
   nome: string
   x: number
@@ -163,16 +165,16 @@ interface Posto {
 }
 
 const IN_FILA: Posto[] = [
-  { nome: 'Theo', x: -2.6, dietro: false },
-  { nome: 'Amira', x: -1.3, dietro: false },
+  { nome: 'Theo', x: -2.35, dietro: false },
+  { nome: 'Amira', x: -1.2, dietro: false },
   { nome: 'You', x: 0, dietro: false },
-  { nome: 'Jordan', x: 1.3, dietro: false },
-  { nome: 'Priya', x: 2.6, dietro: false },
+  { nome: 'Jordan', x: 1.2, dietro: false },
+  { nome: 'Priya', x: 2.4, dietro: false },
 ]
 const IN_POSA: Posto[] = [
-  { nome: 'Theo', x: -1.15, dietro: false },
+  { nome: 'Amira', x: -1.08, dietro: false },
   { nome: 'You', x: 0, dietro: false },
-  { nome: 'Amira', x: 1.15, dietro: false },
+  { nome: 'Theo', x: 1, dietro: false },
   { nome: 'Jordan', x: -0.62, dietro: true },
   { nome: 'Priya', x: 0.62, dietro: true },
 ]
@@ -284,7 +286,7 @@ export default function Demo() {
             />
             <Riparo>
               <Suspense fallback={null}>
-                <Classe persone={persone} largo={inPosa ? 3.5 : 6.6} alto={inPosa ? 2.75 : 2.2} />
+                <Classe persone={persone} largo={inPosa ? 3.8 : 6.6} alto={inPosa ? 2.75 : 2.2} />
               </Suspense>
             </Riparo>
           </div>

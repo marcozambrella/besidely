@@ -218,7 +218,7 @@
     --foto-fino-a: 20rem; /* più in basso nella foto ci sono altre persone, qui coprirebbero i compagni */
     --ripiano-a: max(25rem, 58dvh);
     --alto-tela: calc(var(--ripiano-a) - 4.4rem);
-    --metro: min(var(--alto-tela) / 2.75, 100vw / 3.5);
+    --metro: min(var(--alto-tela) / 2.75, 100vw / 3.8);
   }
   .tabellone {
     top: 4.7rem;
