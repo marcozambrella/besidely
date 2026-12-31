@@ -1388,6 +1388,23 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
     nomi[persona.id] = persona.soprannome
   }
 
+  // in sei non si capisce da soli di chi è lo schermo. Sulla lavagna, a chi ci può scrivere, non si dice niente
+  const avviso: string[] = []
+  if (suSchermo && stanza.schermoDi === io) {
+    avviso.push('Your screen. Everyone in the call can see it.')
+  } else {
+    if (suSchermo) {
+      avviso.push(nomeDi(stato, stanza.schermoDi) + "'s screen.")
+    }
+    if (chiesto && !posso) {
+      avviso.push('You asked to write. Waiting for an answer.')
+    } else if (!posso) {
+      avviso.push('You can look, but not write yet.')
+    } else if (suSchermo) {
+      avviso.push('You can write on it.')
+    }
+  }
+
   function voltaPagina(nuovo: number) {
     stanza.invia('foglio', { foglio: nuovo })
   }
@@ -1419,7 +1436,7 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
         sfondo={stanza.sfondo ?? undefined}
         schermo={suSchermo ? schermo! : undefined}
         puoScrivere={posso}
-        motivo={chiesto ? 'You asked to write. Waiting for an answer.' : 'You can look, but not write yet.'}
+        avviso={avviso.join(' ')}
         suTratto={stanza.scrivi}
         suCancella={stanza.cancella}
       />
