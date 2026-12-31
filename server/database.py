@@ -18,8 +18,8 @@ from psycopg.rows import dict_row
 
 load_dotenv()
 
-# online c'è DATABASE_URL, in locale basta il file
-INDIRIZZO = os.environ.get("DATABASE_URL", "")
+# online c'è DATABASE_URL, in locale basta il file. strip: Neon lo fa copiare tra virgolette, e così non funziona
+INDIRIZZO = os.environ.get("DATABASE_URL", "").strip(" '\"\n")
 FILE_LOCALE = os.environ.get("FILE_DATABASE", "besidely.db")
 
 if INDIRIZZO == "" and os.environ.get("RENDER", "") == "true":
@@ -41,7 +41,11 @@ def prendi_connessione() -> psycopg.Connection:
         except queue.Empty:
             # con l'indirizzo "pooler" di Neon ogni operazione può finire su una sessione diversa di PostgreSQL:
             # prepare_threshold=None evita di contare su richieste preparate in quella di prima
-            return psycopg.connect(INDIRIZZO, row_factory=dict_row, prepare_threshold=None, connect_timeout=15)
+            try:
+                return psycopg.connect(INDIRIZZO, row_factory=dict_row, prepare_threshold=None, connect_timeout=15)
+            except psycopg.ProgrammingError:
+                # scritto male: il messaggio di psycopg ne contiene un pezzo, e la password finirebbe nei registri
+                raise RuntimeError("DATABASE_URL è scritto male: deve cominciare con postgresql://") from None
         # dopo 5 minuti senza richieste Neon si addormenta e chiude le connessioni: qui si scopre quali
         if e_viva(connessione):
             return connessione

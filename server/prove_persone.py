@@ -4083,6 +4083,22 @@ def test_su_render_dice_quale_variabile_manca():
     assert "Manca INDIRIZZO_SITO" in accendi_come_su_render(variabili)
 
 
+def test_la_password_del_database_non_finisce_nei_registri():
+    variabili = {"SEGRETO_INDIRIZZI": "segreto-di-prova", "INDIRIZZO_SITO": "https://example.com"}
+    indirizzo = "postgresql://nessuno:parola-segreta@127.0.0.1:1/niente"
+    # tra virgolette va bene lo stesso: si arriva a cercare il database, che qui non c'è
+    variabili["DATABASE_URL"] = "'" + indirizzo + "'\n"
+    scritto = accendi_come_su_render(variabili)
+    assert "Connection refused" in scritto
+    assert "parola-segreta" not in scritto
+
+    for sbagliato in ["psql '" + indirizzo + "'", indirizzo[5:] + "?sslmode=require", indirizzo.replace("-", " ")]:
+        variabili["DATABASE_URL"] = sbagliato
+        scritto = accendi_come_su_render(variabili)
+        assert "DATABASE_URL è scritto male" in scritto
+        assert "segreta" not in scritto
+
+
 @pytest.fixture
 def database_vecchio(monkeypatch):
     """Un database già online da tempo: durante questa prova il server usa solo quello."""
