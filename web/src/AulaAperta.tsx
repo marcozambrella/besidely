@@ -21,7 +21,6 @@ const Appunti = lazy(() => import('./Appunti.tsx'))
 const Anteprima3D = lazy(() => import('./Anteprima3D.tsx'))
 
 const OGNI_MEZZO_MINUTO = 30_000
-const ATTESA_AMICI = 1500 // se l'elenco tarda di più si comincia senza chiamare nessuno
 const LUOGO_INIZIALE = 'lofi'
 const LUOGO_DEI_GRUPPI = 'gaming' // finché nessuno sceglie: è lo stesso del server
 
@@ -105,7 +104,7 @@ function Avvio({ aula }: { aula: Aula }) {
   const proposto = aula.dentro.length === 0 ? state?.luogo : undefined
   const [luogo, setLuogo] = useState<string>(proposto ?? luogoDi(aula))
   const [modalita, setModalita] = useState<Modalita>('libera')
-  const [amici, setAmici] = useState<Amico[] | null>(null) // null finché non arrivano, o finché non si fa senza
+  const [amici, setAmici] = useState<Amico[] | null>(null) // null finché non arrivano
   const [corsi, setCorsi] = useState<Corso[]>([])
   const [corso, setCorso] = useState('') // vuoto = nessuna materia
   const [nuova, setNuova] = useState('') // la materia scritta a mano
@@ -117,12 +116,9 @@ function Avvio({ aula }: { aula: Aula }) {
     leggiCorsi()
       .then((elenco) => setCorsi(elenco.reverse()))
       .catch(() => {})
-    // vale quello che arriva prima: poi il tasto è in vista, e la sua scritta non deve cambiare
-    const senza = setTimeout(() => setAmici((attuali) => attuali ?? []), ATTESA_AMICI)
     leggiAmici()
-      .then((elenco) => setAmici((attuali) => attuali ?? elenco))
-      .catch(() => setAmici((attuali) => attuali ?? []))
-    return () => clearTimeout(senza)
+      .then(setAmici)
+      .catch(() => setAmici([])) // si comincia senza chiamare nessuno
   }, [])
 
   const altri = altriIn(aula, utente.id)
@@ -135,8 +131,8 @@ function Avvio({ aula }: { aula: Aula }) {
     }
   }
   const dentro = chiCe(aula, utente.id)
-  // il tasto dice chi chiama: prima di saperlo non si vede
-  const pronto = dentro !== '' || aula.tipo === 'gruppo' || altri.length === 0 || amici !== null
+  // il tasto dice chi chiama: prima di saperlo non si può premere
+  const aspettaAmici = dentro === '' && aula.tipo !== 'gruppo' && altri.length > 0 && amici === null
 
   /** L'id della materia scelta. Quella scritta a mano si crea, se non c'è già. */
   async function materia(): Promise<string | undefined> {
@@ -176,6 +172,8 @@ function Avvio({ aula }: { aula: Aula }) {
   let bottone = 'Start studying'
   if (dentro !== '') {
     bottone = 'Go in'
+  } else if (aspettaAmici) {
+    bottone = 'One moment…'
   } else if (daChiamare.length > 1 && daChiamare.length === altri.length) {
     bottone = 'Start and call everyone'
   } else if (daChiamare.length > 0) {
@@ -230,7 +228,7 @@ function Avvio({ aula }: { aula: Aula }) {
           </p>
         )}
         <div className="comincia">
-          <button className={pronto ? 'bottone' : 'bottone attende'} disabled={invio || !pronto}>
+          <button className="bottone" disabled={invio || aspettaAmici}>
             {bottone}
           </button>
         </div>

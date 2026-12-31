@@ -489,10 +489,6 @@ p.nome-luogo {
 .comincia {
   display: grid;
 }
-/* tiene il suo posto, così quando compare niente si sposta */
-.comincia .attende {
-  visibility: hidden;
-}
 .di-questa-aula {
   padding-top: 0.9rem;
   border-top: 2px solid var(--carta-scura);
