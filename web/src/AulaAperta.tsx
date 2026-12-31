@@ -2,8 +2,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
-import type { Aula, Corso, Modalita } from './api.ts'
+import { creaCorso, leggiAmici, leggiAule, leggiCorsi } from './api.ts'
+import type { Amico, Aula, Corso, Modalita, PersonaVicina } from './api.ts'
 import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
 import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
@@ -104,6 +104,7 @@ function Avvio({ aula }: { aula: Aula }) {
   const proposto = aula.dentro.length === 0 ? state?.luogo : undefined
   const [luogo, setLuogo] = useState<string>(proposto ?? luogoDi(aula))
   const [modalita, setModalita] = useState<Modalita>('libera')
+  const [amici, setAmici] = useState<Amico[] | null>(null) // null finché non arrivano
   const [corsi, setCorsi] = useState<Corso[]>([])
   const [corso, setCorso] = useState('') // vuoto = nessuna materia
   const [nuova, setNuova] = useState('') // la materia scritta a mano
@@ -115,9 +116,19 @@ function Avvio({ aula }: { aula: Aula }) {
     leggiCorsi()
       .then((elenco) => setCorsi(elenco.reverse()))
       .catch(() => {})
+    leggiAmici()
+      .then(setAmici)
+      .catch(() => {})
   }, [])
 
   const altri = altriIn(aula, utente.id)
+  // squilla solo agli amici, o a chi è nel gruppo: chi è entrato una volta con un codice può non essere un amico
+  const daChiamare: PersonaVicina[] = []
+  for (const persona of altri) {
+    if (aula.tipo === 'gruppo' || amici === null || amici.some((amico) => amico.id === persona.id)) {
+      daChiamare.push(persona)
+    }
+  }
   const dentro = chiCe(aula, utente.id)
 
   /** L'id della materia scelta. Quella scritta a mano si crea, se non c'è già. */
@@ -145,7 +156,7 @@ function Avvio({ aula }: { aula: Aula }) {
       }
       const nomi = aula.persone.map((persona) => persona.soprannome)
       const nome = aula.tipo === 'gruppo' ? aula.nome : inFila(nomi).slice(0, 60)
-      const chiama = altri.map((persona) => persona.id)
+      const chiama = daChiamare.map((persona) => persona.id)
       // la proposta è servita: tornando indietro si deve vedere il luogo in cui si è studiato
       vai(pathname, { replace: true, state: null })
       await apri({ id_aula: aula.id, nome, modalita, luogo, id_corso: idCorso }, chiama)
@@ -158,10 +169,10 @@ function Avvio({ aula }: { aula: Aula }) {
   let bottone = 'Start studying'
   if (dentro !== '') {
     bottone = 'Go in'
-  } else if (altri.length === 1) {
-    bottone = 'Start and call ' + altri[0].soprannome
-  } else if (altri.length > 1) {
+  } else if (daChiamare.length > 1 && daChiamare.length === altri.length) {
     bottone = 'Start and call everyone'
+  } else if (daChiamare.length > 0) {
+    bottone = 'Start and call ' + inFila(daChiamare.map((persona) => persona.soprannome))
   }
 
   const voci = corsi.map((altro) => ({ valore: altro.id, testo: altro.nome }))
