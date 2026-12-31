@@ -2153,15 +2153,17 @@ def test_still_here_da_soli_e_senza_voce():
     ana.fa("ci_sono")
     assert scheda(codice, ana)["rispondi_entro"] is None
 
-    # risponde: quello che ha fatto fin qui è suo
-    assert leggi_conto(id_sessione) == [2400, 30]
+    # risponde: quello che ha fatto fin qui è suo. Intanto può essere passato un secondo vero, o due
+    contato = leggi_conto(id_sessione)
+    assert 2400 <= contato[0] <= 2402
+    assert contato[1] == 30
     with Database() as db:
         db.esegui("UPDATE sessioni SET secondi = 5400, monete = 80 WHERE id = ?", (id_sessione,))
     passano(stanze.SECONDI_TRA_DOMANDE)
     passano(stanze.SECONDI_PER_RISPONDERE)
     assert scheda(codice, ana)["assente"]
     assert scheda(codice, ana)["rispondi_entro"] is None
-    assert leggi_conto(id_sessione) == [2400, 30]
+    assert leggi_conto(id_sessione) == contato
 
     # finché non torna non le si chiede altro, e ricaricare la pagina non basta
     ana.cade()
