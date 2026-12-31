@@ -319,6 +319,12 @@ export default function Demo() {
             <>
               <h1>You're all studying</h1>
               <p>In the app you pick how long, and you can talk while you work.</p>
+              {/* le foto dei cappelli in vendita si fanno adesso: alla fine ci sono già */}
+              <div hidden>
+                {IN_VENDITA.map((id) => (
+                  <Ritratto key={id} soggetto={{ avatar: { ...IO, testa: id } }} nome="" />
+                ))}
+              </div>
             </>
           )}
           {fase === 'finita' && comprato === '' && <Negozietto monete={monete} compra={compra} />}
