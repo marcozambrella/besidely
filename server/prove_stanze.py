@@ -2063,6 +2063,120 @@ def test_la_stanza_passa_all_aula_di_chi_c_e():
     assert client.get(f"/api/stanze/{codice}", headers=ana.intestazione).json()["id_aula"] == in_tre_id
 
 
+# --- quali aule mostra Study Rooms ---
+
+
+def visibili(amico: Amico) -> list[str | None]:
+    """Gli id delle aule che la pagina mostra. None è la propria, da soli."""
+    viste = []
+    for aula in le_mie_aule(amico):
+        if not aula["nascosta"]:
+            viste.append(aula["id"])
+    return viste
+
+
+def aula_di_passaggio(*amici: Amico) -> str:
+    """Si trovano insieme per poco e poi vanno via: la giornata lì non è valsa. Restituisce l'id dell'aula."""
+    codice = amici[0].crea("libera")
+    for amico in amici:
+        amico.entra(codice)
+    id_aula = stato_di(codice)["id_aula"]
+    se_ne_vanno(*amici)
+    return id_aula
+
+
+def test_dopo_una_sessione_in_sei_non_restano_le_aule_di_passaggio():
+    amici = []
+    for nome in ["Ana", "Ben", "Cleo", "Dario", "Eva", "Fabio"]:
+        amici.append(Amico(nome))
+    codice = amici[0].crea("libera")
+    for amico in amici:
+        amico.entra(codice)
+    in_sei = stato_di(codice)["id_aula"]
+
+    # per il server ognuno ha la propria e una per ogni persona arrivata con lui o dopo. La pagina ne mostra due
+    quante = []
+    for amico in amici:
+        quante.append(len(le_mie_aule(amico)))
+        assert visibili(amico) == [in_sei, None]
+    assert quante == [6, 6, 5, 4, 3, 2]
+
+    # sono stati lì poco: chiusa la stanza resta solo la propria, ma niente è stato cancellato
+    se_ne_vanno(*amici)
+    for amico in amici:
+        assert visibili(amico) == [None]
+    assert len(le_mie_aule(amici[0])) == 6
+
+    # si ritrovano, e stavolta la giornata vale: è l'aula di prima, e resta in vista
+    codice = amici[0].crea("libera")
+    for amico in amici:
+        amico.entra(codice)
+    assert stato_di(codice)["id_aula"] == in_sei
+    studiano_abbastanza(codice, *amici)
+    se_ne_vanno(*amici)
+    for amico in amici:
+        assert visibili(amico) == [None, in_sei]
+
+
+def test_coppie_e_gruppi_si_vedono_sempre():
+    id_gruppo, ana, ben, cleo = gruppo_di_tre()
+    # mai usate: la propria, le due amiche, il gruppo
+    assert len(visibili(ana)) == 4
+    assert aula_del_gruppo(ana, id_gruppo) in visibili(ana)
+
+    # Ben e Cleo si sono trovati con un codice, senza essere amici: la loro compare quando lo diventano
+    in_due = aula_di_passaggio(ben, cleo)
+    assert in_due not in visibili(ben)
+    diventano_amici(ben, cleo)
+    assert in_due in visibili(ben)
+    assert in_due in visibili(cleo)
+
+
+def test_l_aula_aperta_a_mano_si_vede_sempre():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    diventano_amici(ana, ben)
+    diventano_amici(ana, cleo)
+    in_tre_id = aula_di_passaggio(ana, ben, cleo)
+    assert in_tre_id not in visibili(ana)
+
+    # sceglierla dalla pagina la fa ricomparire, e usarla per poco non la nasconde di nuovo
+    assert aula_con(ana, ben, cleo) == in_tre_id
+    assert aula_di_passaggio(ana, ben, cleo) == in_tre_id
+    for amico in [ana, ben, cleo]:
+        assert in_tre_id in visibili(amico)
+
+
+def test_l_aula_con_qualcuno_dentro_si_vede_sempre():
+    codice, ana, ben, cleo = in_tre()
+    in_tre_id = stato_di(codice)["id_aula"]
+    # Cleo è caduta: la ritrova finché la stanza è aperta, anche da vuota, perché c'è ancora la lavagna
+    cleo.cade()
+    assert visibili(cleo) == [in_tre_id, None]
+    ana.cade()
+    ben.cade()
+    passano(stanze.SECONDI_STANZA_VUOTA - 10)
+    assert in_tre_id in visibili(cleo)
+    passano(11)
+    assert visibili(cleo) == [None]
+
+
+@pytest.mark.parametrize("cosa", ["documenti", "mazzi", "mappe"])
+def test_l_aula_con_gli_appunti_di_qualcuno_si_vede_sempre(cosa):
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    cleo = Amico("Cleo")
+    in_tre_id = aula_di_passaggio(ana, ben, cleo)
+    dati = {"titolo": "Cells", "nome": "Cells", "id_aula": in_tre_id}
+    messo = client.post(f"/api/{cosa}", json=dati, headers=ben.intestazione)
+    assert messo.status_code == 200, messo.text
+    # la vedono tutti: quegli appunti sono anche loro
+    assert visibili(ana) == [None, in_tre_id]
+    client.delete(f"/api/{cosa}/{messo.json()['id']}", headers=ben.intestazione)
+    assert visibili(ana) == [None]
+
+
 def test_nell_aula_di_due_chi_arriva_dopo_trova_la_stessa_stanza():
     ana = Amico("Ana")
     ben = Amico("Ben")

@@ -4180,6 +4180,43 @@ def test_chi_era_gia_iscritto_non_perde_niente(database_vecchio, orologio):
     assert studia(orologio, ada, 10)["minuti"] == 10
 
 
+def test_nei_database_vecchi_non_spariscono_le_aule_usate(database_vecchio):
+    """Di quelle di prima non si sa se erano aperte a mano: si vedono se ci hanno studiato o messo qualcosa."""
+    with Database() as db:
+        for nome in ["ada", "ben", "eva"]:
+            db.esegui(
+                """INSERT INTO utenti (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico,
+                                       creato)
+                   VALUES (?, ?, ?, ?, '2009-01-15', 'high_school', 'junior', 'America/New_York', ?,
+                           '2026-01-01T00:00:00+00:00')""",
+                (nome, nome + "@example.com", utenti.cifra_password("una-password-lunga", "00ff"), nome, nome),
+            )
+        for id_aula in ["studiata", "con-un-pdf", "di-passaggio"]:
+            db.esegui(
+                """INSERT INTO aule (id, tipo, chiave, fuso, ultima_volta)
+                   VALUES (?, 'amici', ?, 'America/New_York', '2026-12-30T20:00:00+00:00')""",
+                (id_aula, id_aula),
+            )
+            for nome in ["ada", "ben", "eva"]:
+                db.esegui("INSERT INTO persone_aula (id_aula, id_utente) VALUES (?, ?)", (id_aula, nome))
+        db.esegui(
+            "INSERT INTO oggetti_aula (id_aula, giorno, mese, oggetto) VALUES (?, ?, ?, ?)",
+            ("studiata", "2026-11-30", "2026-11", aule.OGGETTI[0]["id"]),
+        )
+        db.esegui(
+            "INSERT INTO documenti (id, id_utente, id_aula, titolo, creato) VALUES ('pdf', 'ben', ?, 'Cells', '')",
+            ("con-un-pdf",),
+        )
+
+    crea_tabelle(CON_TABELLE)
+    credenziali = {"email": "ada@example.com", "password": "una-password-lunga"}
+    accesso = client.post("/api/accedi", json=credenziali).json()
+    nascoste = {}
+    for aula in leggi_aule({"Authorization": "Bearer " + accesso["token"]}):
+        nascoste[aula["id"]] = aula["nascosta"]
+    assert nascoste == {None: False, "studiata": False, "con-un-pdf": False, "di-passaggio": True}
+
+
 def test_ogni_colonna_nuova_arriva_anche_sui_database_vecchi(database_vecchio, monkeypatch):
     """Se è rossa, c'è una colonna nuova in una tabella che manca in COLONNE_NUOVE, in database.py."""
     crea_tabelle(CON_TABELLE)

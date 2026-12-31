@@ -141,6 +141,7 @@ COLONNE_NUOVE = [
     ("sessioni", "extra_certe", "INTEGER NOT NULL DEFAULT 0"),
     ("utenti", "sid", "TEXT NOT NULL DEFAULT '{}'"),
     ("posseduti", "da_vedere", "INTEGER NOT NULL DEFAULT 0"),
+    ("aule", "aperta_a_mano", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

@@ -1558,6 +1558,10 @@ def scheda_aula(db: Database, aula: dict, utente: dict) -> dict:
     if aula["ultima_volta"] != "":
         ultima_volta = aula["ultima_volta"]
     streak = streak_dell_aula(db, aula, persone, utente)
+    codice_stanza = stanza_aperta(db, aula["id"])
+    # In una sessione ogni persona che entra fa nascere un'aula: Study Rooms non mostra quelle solo di passaggio.
+    # Chi ha una streak è la propria, una coppia di amici o un gruppo, e si vede sempre
+    nascosta = streak["streak"] is None and codice_stanza is None and not aule.da_ritrovare(db, aula)
     return {
         "id": aule.id_per_il_sito(aula),
         "tipo": aula["tipo"],
@@ -1568,8 +1572,9 @@ def scheda_aula(db: Database, aula: dict, utente: dict) -> dict:
         "stanza_mese": oggetti_di(db, aula),
         "streak": streak["streak"],
         "fatta_oggi": streak["fatta_oggi"],
-        "codice_stanza": stanza_aperta(db, aula["id"]),
+        "codice_stanza": codice_stanza,
         "ultima_volta": ultima_volta,
+        "nascosta": nascosta,
     }
 
 
@@ -1596,7 +1601,7 @@ def apri_aula_con(utente: dict, id_amici: list[str]) -> dict:
         for id_amico in id_amici:
             if not sono_amici(db, utente["id"], id_amico):
                 raise errore(403, "non_amici", "You can only do this with your friends.")
-        return scheda_aula(db, aule.aula_di(db, [utente["id"]] + id_amici), utente)
+        return scheda_aula(db, aule.apri_a_mano(db, [utente["id"]] + id_amici), utente)
 
 
 # --- Progressi ---

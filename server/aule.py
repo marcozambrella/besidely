@@ -22,7 +22,8 @@ PRESENTI_MINIMI = 2
 
 TABELLE = [
     # tipo: solo | amici | gruppo. "chiave" dice di chi è l'aula, e impedisce di averne due per le stesse persone.
-    # "fuso" decide quando comincia un giorno nuovo. "luogo" è l'ultimo scelto: i gruppi ne hanno uno loro
+    # "fuso" decide quando comincia un giorno nuovo. "luogo" è l'ultimo scelto: i gruppi ne hanno uno loro.
+    # "aperta_a_mano" è 1 per quelle scelte con "Open a new one", 0 per quelle nate da sole
     """CREATE TABLE IF NOT EXISTS aule (
         id TEXT PRIMARY KEY,
         tipo TEXT NOT NULL,
@@ -30,7 +31,8 @@ TABELLE = [
         id_gruppo TEXT REFERENCES gruppi(id) ON DELETE CASCADE,
         fuso TEXT NOT NULL,
         luogo TEXT NOT NULL DEFAULT '',
-        ultima_volta TEXT NOT NULL DEFAULT ''
+        ultima_volta TEXT NOT NULL DEFAULT '',
+        aperta_a_mano INTEGER NOT NULL DEFAULT 0
     )""",
     # non per i gruppi: lì comanda membri_gruppo, dove si entra e si esce
     """CREATE TABLE IF NOT EXISTS persone_aula (
@@ -97,6 +99,12 @@ def aula_di(db: Database, persone: list[str]) -> dict:
     return aula
 
 
+def apri_a_mano(db: Database, persone: list[str]) -> dict:
+    aula = aula_di(db, persone)
+    db.esegui("UPDATE aule SET aperta_a_mano = 1 WHERE id = ?", (aula["id"],))
+    return leggi_aula(db, aula["id"])
+
+
 def aula_del_gruppo(db: Database, id_gruppo: str) -> dict | None:
     """None se il gruppo non c'è più."""
     aula = db.leggi_uno("SELECT * FROM aule WHERE id_gruppo = ?", (id_gruppo,))
@@ -122,6 +130,17 @@ def id_per_il_sito(aula: dict) -> str | None:
 def cambia_fuso(db: Database, id_utente: str, fuso: str) -> None:
     """Chi viaggia porta con sé i suoi giorni. Le aule con altre persone tengono il fuso con cui sono nate."""
     db.esegui("UPDATE aule SET fuso = ? WHERE chiave = ?", (fuso, id_utente))
+
+
+def da_ritrovare(db: Database, aula: dict) -> bool:
+    """Qualcuno l'ha scelta, ci ha fatto valere una giornata (e allora ha un oggetto) o ci ha messo i suoi appunti?"""
+    if aula["aperta_a_mano"] == 1:
+        return True
+    for tabella in ["oggetti_aula", "documenti", "mazzi", "mappe"]:
+        riga = db.leggi_uno(f"SELECT id_aula FROM {tabella} WHERE id_aula = ? LIMIT 1", (aula["id"],))
+        if riga is not None:
+            return True
+    return False
 
 
 def segna_apertura(db: Database, id_aula: str, luogo: str) -> None:

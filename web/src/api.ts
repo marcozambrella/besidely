@@ -396,6 +396,7 @@ export interface Aula {
   codice_stanza: string | null // la chiamata aperta adesso
   dentro: string[] // gli id di chi è collegato in questo momento
   ultima_volta: string | null
+  nascosta: boolean // nata di passaggio in una sessione, e mai usata davvero: Study Rooms non la mostra
 }
 
 /** Prima dove c'è qualcuno, poi la mia, poi dall'ultima usata. */

@@ -27,7 +27,8 @@ export default function Aule() {
 
   const carica = useCallback(async () => {
     try {
-      setAule(await leggiAule())
+      const tutte = await leggiAule()
+      setAule(tutte.filter((aula) => !aula.nascosta))
       setErrore('')
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
