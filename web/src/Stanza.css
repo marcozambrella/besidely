@@ -969,3 +969,12 @@
     inset: 0 0 0 20rem;
   }
 }
+/* lì i nomi si impilano in poco spazio: se sono grandi, quelli di chi è in fondo finiscono sotto le linguette */
+@media (max-height: 27rem) {
+  .stanza-nome > div {
+    padding: 0 0.4rem 0.15rem;
+  }
+  .stanza-nome strong {
+    font-size: 0.8rem;
+  }
+}
