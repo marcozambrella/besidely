@@ -83,8 +83,8 @@ export function invitoGruppo(codice: string): string {
   return 'Study with my group on Besidely: ' + window.location.origin + '/groups Our group code is ' + codice
 }
 
-/** Chi riceve un invito spesso incolla tutto il messaggio: qui si tiene solo il codice. */
+/** Chi riceve un invito spesso incolla tutto il messaggio, o solo il link: qui si tiene solo il codice. */
 export function codiceDa(testo: string): string {
-  const pezzi = testo.split('code is ')
+  const pezzi = testo.split(/code is |\/room\//)
   return pezzi[pezzi.length - 1]
 }
