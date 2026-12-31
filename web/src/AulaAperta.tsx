@@ -1,7 +1,7 @@
 // Dentro un'aula, prima di cominciare: il luogo, la modalità, la materia. Sotto, i materiali di chi ci studia.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
 import type { Aula, Corso, Modalita } from './api.ts'
 import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
@@ -97,9 +97,12 @@ function luogoDi(aula: Aula): string {
 function Avvio({ aula }: { aula: Aula }) {
   const { utente } = useUtente()
   const { apri, entra } = useStrada()
-  const { state } = useLocation()
-  // dalle finestre dei luoghi si arriva con una proposta: si salva solo aprendo la stanza
-  const [luogo, setLuogo] = useState<string>(state?.luogo ?? luogoDi(aula))
+  const vai = useNavigate()
+  const { pathname, state } = useLocation()
+  // dalle finestre dei luoghi si arriva con una proposta: si salva solo aprendo la stanza. Se c'è già dentro qualcuno,
+  // anche io da un'altra scheda, il luogo non cambia più
+  const proposto = aula.dentro.length === 0 ? state?.luogo : undefined
+  const [luogo, setLuogo] = useState<string>(proposto ?? luogoDi(aula))
   const [modalita, setModalita] = useState<Modalita>('libera')
   const [corsi, setCorsi] = useState<Corso[]>([])
   const [corso, setCorso] = useState('') // vuoto = nessuna materia
@@ -143,6 +146,8 @@ function Avvio({ aula }: { aula: Aula }) {
       const nomi = aula.persone.map((persona) => persona.soprannome)
       const nome = aula.tipo === 'gruppo' ? aula.nome : inFila(nomi).slice(0, 60)
       const chiama = altri.map((persona) => persona.id)
+      // la proposta è servita: tornando indietro si deve vedere il luogo in cui si è studiato
+      vai(pathname, { replace: true, state: null })
       await apri({ id_aula: aula.id, nome, modalita, luogo, id_corso: idCorso }, chiama)
     } catch (guasto) {
       setErrore(messaggioDi(guasto))
