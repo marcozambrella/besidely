@@ -87,3 +87,24 @@
     width: 3.8rem;
   }
 }
+/* telefono girato: per la cosa illuminata resta posto solo di fianco al cartellino, dalla parte opposta */
+@media (max-height: 30rem) and (min-width: 40rem) {
+  .tour .in-basso {
+    --alta: 5.6rem;
+    --largo: 20rem;
+    left: clamp(1rem, (50% - var(--centro)) * 9999, 100% - var(--largo) - 1rem);
+    bottom: 0.7rem;
+    gap: 0.6rem;
+    padding: 0.8rem 1rem;
+  }
+  .tour .in-basso > div {
+    gap: 0.6rem;
+  }
+  .tour .in-basso .fiamme {
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+  }
+  .tour .in-basso .ritratto {
+    width: 3.8rem;
+  }
+}
