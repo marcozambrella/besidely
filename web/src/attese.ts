@@ -659,6 +659,7 @@ export const ATTESE = {
   },
   raccogliere_la_matita: {
     dove: 'seduti',
+    serve: 'posto davanti', // da un cuscino si piega troppo: nella demo chi sta in fondo alla fila esce dall'immagine
     durata: 4.4,
     con_la_destra: true,
     momenti: [
