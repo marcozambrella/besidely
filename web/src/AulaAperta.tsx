@@ -1,5 +1,5 @@
 // Dentro un'aula, prima di cominciare: il luogo, la modalità, la materia. Sotto, i materiali di chi ci studia.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
@@ -271,9 +271,10 @@ function Luoghi(props: { aula: Aula; luogo: string; fisso: boolean; cambia: (luo
   const quale = luoghi.findIndex((altro) => altro.id === luogo)
   const [primo] = useState(quale)
 
-  useEffect(() => {
+  // si apre già ferma sul luogo giusto: scorrendo fin lì si vedrebbero passare, e caricare, tutti gli altri
+  useLayoutEffect(() => {
     if (nastro.current !== null) {
-      nastro.current.scrollLeft = primo * nastro.current.clientWidth
+      nastro.current.scrollTo({ left: primo * nastro.current.clientWidth, behavior: 'instant' })
     }
   }, [primo])
 
