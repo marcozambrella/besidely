@@ -156,3 +156,10 @@
     padding: 1.1rem;
   }
 }
+
+/* testo grande su un telefono stretto: l'anno di nascita non finisce sotto il calendario */
+@media (max-width: 20rem) {
+  .modulo .eta input {
+    padding-inline: 0.35rem;
+  }
+}
