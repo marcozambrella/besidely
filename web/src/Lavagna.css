@@ -96,6 +96,16 @@
 .lavagna-avviso:empty {
   margin-top: -0.6rem;
 }
+/* chi scrive compare e sparisce di continuo: sta sopra il foglio, che se no si stringerebbe sotto la penna degli altri */
+.lavagna-area + .lavagna-avviso:not(:empty) {
+  position: absolute;
+  bottom: 0.4rem;
+  left: 0.4rem;
+  padding: 0.1rem 0.6rem 0.2rem;
+  border-radius: 0.6rem;
+  background: var(--carta);
+  pointer-events: none;
+}
 .lavagna-area {
   position: relative;
   flex: 1;
