@@ -53,6 +53,10 @@
   display: grid;
   gap: 0.9rem;
 }
+/* col testo grande su un telefono stretto i campi si stringono, invece di uscire dal cartellino */
+.modulo :is(form, .campo) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .modulo > p + form,
 .modulo > p + .bottone {
   margin-top: 1rem;
@@ -150,5 +154,12 @@
   .modulo {
     margin-top: 1.4rem;
     padding: 1.1rem;
+  }
+}
+
+/* testo grande su un telefono stretto: l'anno di nascita non finisce sotto il calendario */
+@media (max-width: 20rem) {
+  .modulo .eta input {
+    padding-inline: 0.35rem;
   }
 }

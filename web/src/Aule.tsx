@@ -7,6 +7,7 @@ import type { Amico, Aula } from './api.ts'
 import { altriIn, chiCe, indirizzoAula, nomeAula, ultimaVolta } from './aule.ts'
 import { Consigliere } from './Consigliere.tsx'
 import { useUtente } from './contesto.ts'
+import luoghi from './luoghi.json'
 import { Fiammella, Finestra, Icona, Scena } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { codiceDa, messaggioDi } from './testi.ts'
@@ -15,6 +16,8 @@ import './Aule.css'
 const OGNI_MEZZO_MINUTO = 30_000
 const FACCE = 4 // quante persone stanno in una finestra
 const ALTRI_MASSIMI = 5 // con me fanno sei
+const POCHE_AULE = 2 // con tre o più il muro è già pieno
+const PRIMA_I_FAMOSI = [...luoghi].reverse()
 
 export default function Aule() {
   const { utente } = useUtente()
@@ -75,6 +78,7 @@ export default function Aule() {
             </div>
           </li>
         )}
+        {aule !== null && aule.length <= POCHE_AULE && <FinestreDeiLuoghi />}
       </ul>
       <Consigliere />
       {finestra === 'persone' && <FinestraPersone chiudi={() => setFinestra(null)} />}
@@ -108,6 +112,42 @@ function Vano({ aula, io }: { aula: Aula; io: string }) {
         {novita !== '' && <span>{novita}</span>}
         {aula.streak !== null && aula.streak > 0 && <Fiammella streak={aula.streak} />}
       </div>
+    </li>
+  )
+}
+
+/** Per chi è appena arrivato: i luoghi dove si può studiare. Si apre la propria aula, con quel luogo proposto. */
+function FinestreDeiLuoghi() {
+  return (
+    <li className="altrove">
+      <h2>Where do you want to study?</h2>
+      <ul>
+        {PRIMA_I_FAMOSI.map((luogo) => (
+          <li key={luogo.id} className="vano">
+            <div className="infisso">
+              <div className="vetri">
+                <img
+                  src={'/luoghi/piccole/' + luogo.id + '.webp'}
+                  width="360"
+                  height="225"
+                  alt=""
+                  loading="lazy"
+                />
+              </div>
+            </div>
+            <div className="targa">
+              <Link
+                className="apri nome"
+                to={indirizzoAula(null)}
+                state={{ luogo: luogo.id }}
+                aria-label={luogo.invito}
+              >
+                {luogo.nome}
+              </Link>
+            </div>
+          </li>
+        ))}
+      </ul>
     </li>
   )
 }
