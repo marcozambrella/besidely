@@ -42,7 +42,7 @@ const PASSI: Passo[] = [
     cerca: '.personaggi',
     titolo: "That's you, and that's me",
     testo:
-      'I get happier and stronger as your streak grows. Change your look here, and take this tour again from Settings.',
+      "I'm asleep until you study ten minutes. Then I light up, and I grow with your streak. Change your look here, and take this tour again from Settings.",
   },
   {
     pagina: '/rooms',
@@ -56,7 +56,7 @@ const PASSI: Passo[] = [
     cerca: '.arnesi',
     titolo: 'Pick a place and a way to study',
     testo:
-      'Standard is studying the way you always do. The others add a timer or a game. Ten minutes and today counts.',
+      'Standard is studying the way you always do. The others add a timer or a game. Further down, add a PDF and the AI makes quizzes and flashcards from it.',
   },
 ]
 

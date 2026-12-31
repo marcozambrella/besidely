@@ -10,6 +10,12 @@
   border: 0;
   overflow: hidden;
   background: none;
+  animation: tour-compare 0.6s 3s both; /* prima si guarda la casa accesa, mentre la telecamera arriva */
+}
+@keyframes tour-compare {
+  from {
+    opacity: 0;
+  }
 }
 .tour::backdrop {
   background: none;
