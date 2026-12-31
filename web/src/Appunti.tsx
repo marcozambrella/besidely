@@ -41,6 +41,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
   const [scelto, setScelto] = useState<Appunto | null>(null)
   const [errore, setErrore] = useState('') // del server
   const [erroreLibri, setErroreLibri] = useState('')
+  const [erroreEsempio, setErroreEsempio] = useState('')
   const [trascina, setTrascina] = useState(false)
   const [arrivaEsempio, setArrivaEsempio] = useState(false) // si sta scaricando: un secondo tocco non vale
   const sceltaFile = useRef<HTMLInputElement>(null)
@@ -75,7 +76,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
   /** Per chi non ha un PDF a portata di mano: la lettura della demo, aggiunta come se l'avesse scelta. */
   async function provaEsempio() {
     setArrivaEsempio(true)
-    setErroreLibri('')
+    setErroreEsempio('')
     try {
       const risposta = await fetch('/esempio/camus.pdf')
       if (!risposta.ok) {
@@ -84,7 +85,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
       const pezzi = await risposta.blob()
       aggiungi(new File([pezzi], 'Camus and the Absurd.pdf', { type: 'application/pdf' }))
     } catch (guasto) {
-      setErroreLibri(messaggioLibro(guasto))
+      setErroreEsempio(messaggioLibro(guasto))
     }
     setArrivaEsempio(false)
   }
@@ -138,7 +139,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
     <section className="appunti" style={{ '--posti': posti } as React.CSSProperties}>
       <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />
       <h2>{aula.tipo === 'solo' ? 'Your PDFs' : 'PDFs in this room'}</h2>
-      {[errore, erroreLibri].map(
+      {[errore, erroreLibri, erroreEsempio].map(
         (frase) =>
           frase !== '' && (
             <div key={frase} className="errore avviso" role="alert">
