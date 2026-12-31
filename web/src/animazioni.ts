@@ -88,17 +88,17 @@ export const VISI = {
   sorpreso: { occhi: 'aperti', apertura: 1.28, sopracciglia: [0.04, 0.04, 6], bocca: 'tonda', grande: 0.9 },
   concentrato: {
     occhi: 'aperti',
-    apertura: 0.82,
-    sopracciglia: [-0.016, -0.016, -16],
+    apertura: 0.9,
+    sopracciglia: [0.008, 0.008, 3], // in giù sembrava arrabbiato: chi studia qui è tranquillo
     bocca: 'lingua',
     grande: 1,
   },
-  serio: { occhi: 'aperti', apertura: 0.85, sopracciglia: [-0.012, -0.012, -12], bocca: 'dritta', grande: 1 },
+  serio: { occhi: 'aperti', apertura: 0.95, sopracciglia: [0.012, 0.012, 3], bocca: 'chiusa', grande: 1 },
   pensieroso: {
     occhi: 'aperti',
     apertura: 1,
-    sopracciglia: [0.032, -0.008, -4],
-    bocca: 'dritta',
+    sopracciglia: [0.03, 0.006, 2],
+    bocca: 'chiusa',
     grande: 0.9,
   },
   dubbioso: {
