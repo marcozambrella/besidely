@@ -270,7 +270,7 @@ export function aspettoACaso(): Avatar {
     naso: unoDi(Object.keys(NASI)),
     forma_viso: unoDi(Object.keys(FORME_VISO)),
     sopracciglia: unoDi(Object.keys(SOPRACCIGLIA)),
-    bocca: unoDi(Object.keys(BOCCHE)),
+    bocca: unoDi(Object.keys(BOCCHE).filter((bocca) => bocca !== 'piatta')), // la prima volta ci si vede allegri
     occhi_grandezza: cursoreACaso(),
     occhi_altezza: cursoreACaso(),
     occhi_distanza: cursoreACaso(),
