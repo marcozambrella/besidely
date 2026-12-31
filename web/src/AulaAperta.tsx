@@ -1,7 +1,7 @@
 // Dentro un'aula, prima di cominciare: il luogo, la modalità, la materia. Sotto, i materiali di chi ci studia.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { creaCorso, leggiAule, leggiCorsi } from './api.ts'
 import type { Aula, Corso, Modalita } from './api.ts'
 import { altriIn, chiCe, inFila, nomeAula } from './aule.ts'
@@ -97,7 +97,9 @@ function luogoDi(aula: Aula): string {
 function Avvio({ aula }: { aula: Aula }) {
   const { utente } = useUtente()
   const { apri, entra } = useStrada()
-  const [luogo, setLuogo] = useState(luogoDi(aula))
+  const { state } = useLocation()
+  // dalle finestre dei luoghi si arriva con una proposta: si salva solo aprendo la stanza
+  const [luogo, setLuogo] = useState<string>(state?.luogo ?? luogoDi(aula))
   const [modalita, setModalita] = useState<Modalita>('libera')
   const [corsi, setCorsi] = useState<Corso[]>([])
   const [corso, setCorso] = useState('') // vuoto = nessuna materia
