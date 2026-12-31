@@ -1,9 +1,9 @@
 [
-  {"id": "gaming", "nome": "Gaming lounge"},
-  {"id": "lofi", "nome": "Lo-fi bedroom"},
-  {"id": "salotto", "nome": "Living room"},
-  {"id": "colosseo", "nome": "Colosseum, Rome"},
-  {"id": "parigi", "nome": "Eiffel Tower, Paris"},
-  {"id": "spagna", "nome": "Spanish Steps, Rome"},
-  {"id": "washington", "nome": "Washington, D.C."}
+  {"id": "gaming", "nome": "Gaming lounge", "invito": "Study in the Gaming lounge"},
+  {"id": "lofi", "nome": "Lo-fi bedroom", "invito": "Study in the Lo-fi bedroom"},
+  {"id": "salotto", "nome": "Living room", "invito": "Study in the Living room"},
+  {"id": "colosseo", "nome": "Colosseum, Rome", "invito": "Study at the Colosseum, Rome"},
+  {"id": "parigi", "nome": "Eiffel Tower, Paris", "invito": "Study at the Eiffel Tower, Paris"},
+  {"id": "spagna", "nome": "Spanish Steps, Rome", "invito": "Study at the Spanish Steps, Rome"},
+  {"id": "washington", "nome": "Washington, D.C.", "invito": "Study in Washington, D.C."}
 ]
