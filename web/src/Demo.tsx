@@ -1,6 +1,6 @@
 // La pagina da provare senza registrarsi. Gira tutta nel browser: funziona anche mentre il server si sveglia.
 // I compagni sono finti e la pagina lo dice. Gli esempi dell'AI sono veri, preparati prima.
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { svegliaServer } from './api.ts'
 import type { Avatar, Flashcard, Mappa, Quiz, RispostaDocumento, Schema } from './api.ts'
@@ -187,6 +187,7 @@ export default function Demo() {
   const [festa, setFesta] = useState(false)
   const inPosa = useStretto()
   const calma = useCalma()
+  const passo = useRef<HTMLElement>(null)
 
   useEffect(() => {
     document.title = 'Demo · Besidely'
@@ -214,9 +215,21 @@ export default function Demo() {
     if (!festa) {
       return
     }
-    const fine = setTimeout(() => setFesta(false), FESTA)
+    const fine = setTimeout(() => {
+      setFesta(false)
+      // i cappelli da comprare potrebbero essere più giù dello schermo. Chi sta già leggendo altro resta dov'è
+      if (comprato === '' && window.scrollY === 0) {
+        passo.current?.scrollIntoView({ block: 'nearest', behavior: calma ? 'instant' : 'smooth' })
+      }
+    }, FESTA)
     return () => clearTimeout(fine)
-  }, [festa])
+  }, [festa, comprato, calma])
+
+  function comincia() {
+    setFase('studia')
+    // col telefono girato il pulsante sta sotto ai personaggi: si torna su a vederli studiare
+    window.scrollTo({ top: 0, behavior: calma ? 'instant' : 'smooth' })
+  }
 
   function compra(id: string, prezzo: number) {
     setMonete(monete - prezzo)
@@ -297,7 +310,7 @@ export default function Demo() {
           )}
         </section>
 
-        <section className="passo" aria-live="polite">
+        <section className="passo" aria-live="polite" ref={passo}>
           {fase === 'prima' && (
             <>
               <h1>Sit down and study for 15 seconds</h1>
@@ -306,7 +319,7 @@ export default function Demo() {
                 friends.
               </p>
               <div className="fila">
-                <button className="bottone sole" onClick={() => setFase('studia')}>
+                <button className="bottone sole" onClick={comincia}>
                   Start the session
                 </button>
                 <a className="link" href="#materials">
