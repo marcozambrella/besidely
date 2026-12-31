@@ -244,6 +244,10 @@
     padding-inline: 0.2rem;
   }
 }
+/* questo carattere è più largo: meno finestre per riga, e i nomi restano interi */
+:root[data-carattere='dislessia'] .altrove ul {
+  grid-template-columns: repeat(auto-fill, minmax(9.3rem, 1fr));
+}
 /* l'ultima resta sola nella sua riga, al piano terra: un po' a destra del centro, fra la porta e il negozio */
 @media (max-width: 28rem) {
   .altrove li:last-child {
