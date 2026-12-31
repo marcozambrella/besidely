@@ -1488,16 +1488,17 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
 const NOMI_RUOLI = { host: 'Host', teacher: 'Teacher', student: '' }
 
 function Persone({ stanza, stato, io, ioPersona, prova }: Comune & { prova: Prova }) {
-  const [amici, setAmici] = useState<string[] | null>(null) // gli id. null finché non arrivano: intanto niente tasti
+  // gli id degli amici e di chi ho bloccato: accanto a loro niente "Add friend". null finché non arrivano
+  const [senzaTasto, setSenzaTasto] = useState<string[] | null>(null)
   const [chiesti, setChiesti] = useState<string[]>([]) // a chi l'ho già chiesto, e non ha ancora risposto
 
   useEffect(() => {
     let attuale = true
     prova(async () => {
       const trovati = await leggiAmici()
-      const { inviate } = await leggiRichiesteAmicizia()
+      const { inviate, bloccati } = await leggiRichiesteAmicizia()
       if (attuale) {
-        setAmici(trovati.map((amico) => amico.id))
+        setSenzaTasto([...trovati.map((amico) => amico.id), ...bloccati])
         setChiesti(inviate.map((persona) => persona.id))
       }
     })
@@ -1511,7 +1512,7 @@ function Persone({ stanza, stato, io, ioPersona, prova }: Comune & { prova: Prov
   async function chiedi(id: string) {
     const amicizia = await chiediAmiciziaQui(stato.codice, id)
     if (amicizia.stato === 'amici') {
-      setAmici((attuali) => [...attuali!, id])
+      setSenzaTasto((attuali) => [...attuali!, id])
     } else {
       setChiesti((attuali) => [...attuali, id])
     }
@@ -1538,7 +1539,7 @@ function Persone({ stanza, stato, io, ioPersona, prova }: Comune & { prova: Prov
             </p>
             <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
             {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
-            {persona.id !== io && amici !== null && !amici.includes(persona.id) && (
+            {persona.id !== io && senzaTasto !== null && !senzaTasto.includes(persona.id) && (
               <ChiediAmicizia
                 nome={persona.soprannome}
                 chiesto={chiesti.includes(persona.id)}

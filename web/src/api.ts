@@ -342,14 +342,16 @@ export function chiediAmicizia(codiceAmico: string) {
   return chiama<{ stato: 'richiesta' | 'amici' }>('POST', '/amici', { codice_amico: codiceAmico })
 }
 
-/** Lo stesso, a chi adesso è nella mia stessa stanza: il codice amico non serve. Errori: non_e_qui, sei_tu. */
+/** Lo stesso senza codice amico, a chi è nella mia stanza. Errori: non_e_qui, sei_tu, bloccato_da_te. */
 export function chiediAmiciziaQui(codiceStanza: string, idPersona: string) {
   const indirizzo = '/stanze/' + codiceStanza + '/amici/' + idPersona
   return chiama<{ stato: 'richiesta' | 'amici' }>('POST', indirizzo)
 }
 
+/** `bloccati`: gli id di chi ho bloccato io. */
 export function leggiRichiesteAmicizia() {
-  return chiama<{ ricevute: PersonaVicina[]; inviate: PersonaVicina[] }>('GET', '/amici/richieste')
+  type Richieste = { ricevute: PersonaVicina[]; inviate: PersonaVicina[]; bloccati: string[] }
+  return chiama<Richieste>('GET', '/amici/richieste')
 }
 
 export function accettaAmico(id: string) {

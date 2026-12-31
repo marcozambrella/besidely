@@ -553,6 +553,10 @@ def richieste_di(amico: Amico) -> list[list[str]]:
     return risultato
 
 
+def bloccati_da(amico: Amico) -> list[str]:
+    return client.get("/api/amici/richieste", headers=amico.intestazione).json()["bloccati"]
+
+
 def test_chiedere_l_amicizia_nella_stanza():
     codice, ana, ben, cleo = in_tre()
     assert chiede(codice, ben, ana) == "richiesta"
@@ -591,9 +595,18 @@ def test_chi_e_bloccato_non_lo_scopre_chiedendo_l_amicizia():
     # a Ben sembra partita come quella ad Ana, ma a Cleo non arriva niente
     assert chiede(codice, ben, cleo) == chiede(codice, ben, ana) == "richiesta"
     assert richieste_di(cleo) == [[], []]
-    # se invece è chi ha bloccato a chiederla il blocco si toglie, come con il codice amico
-    assert chiede(codice, cleo, ben) == "richiesta"
-    assert richieste_di(ben)[0] == ["Cleo"]
+    # nemmeno dagli elenchi: ognuno ci trova solo chi ha bloccato lui
+    assert [bloccati_da(ben), bloccati_da(cleo)] == [[], [ben.id]]
+
+
+def test_nella_stanza_non_si_sblocca_con_un_tocco():
+    codice, ana, ben, cleo = in_tre()
+    client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
+    assert chiede(codice, cleo, ben) == "bloccato_da_te"
+    assert [bloccati_da(cleo), richieste_di(ben)] == [[ben.id], [[], []]]
+    # con il codice amico, scritto apposta, si toglie come prima
+    client.post("/api/amici", json={"codice_amico": ben.codice_amico}, headers=cleo.intestazione)
+    assert [bloccati_da(cleo), richieste_di(ben)] == [[], [["Cleo"], []]]
     assert chiede(codice, ben, cleo) == "amici"
 
 

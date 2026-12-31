@@ -757,6 +757,10 @@ def controlla_persona(db: Database, id_utente: str) -> None:
         raise errore(404, "persona_sconosciuta", "We can't find this student.")
 
 
+def ha_bloccato(db: Database, uno: str, altro: str) -> bool:
+    return db.leggi_uno("SELECT da FROM blocchi WHERE da = ? AND a = ?", (uno, altro)) is not None
+
+
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
     erano_amici = sono_amici(db, uno, altro)
@@ -768,9 +772,6 @@ def togli_amicizia(db: Database, uno: str, altro: str) -> None:
 
 def manda_richiesta(db: Database, id_utente: str, id_amico: str) -> str:
     """Restituisce lo stato dell'amicizia. Se l'altra persona l'aveva già chiesta, sono subito amici."""
-    # se ero stato io a bloccare questa persona, chiederle l'amicizia toglie il blocco
-    db.esegui("DELETE FROM blocchi WHERE da = ? AND a = ?", (id_utente, id_amico))
-
     primo, secondo = coppia(id_utente, id_amico)
     comando = db.esegui(
         """INSERT INTO amicizie (primo, secondo, stato, chiesta_da, creata)
@@ -794,8 +795,10 @@ def manda_richiesta(db: Database, id_utente: str, id_amico: str) -> str:
 def chiedi_a_chi_e_qui(id_utente: str, id_persona: str) -> dict:
     """La richiesta a una persona che è nella stessa stanza: lo ha già controllato stanze.py."""
     with Database() as db:
-        bloccato = db.leggi_uno("SELECT da FROM blocchi WHERE da = ? AND a = ?", (id_persona, id_utente))
-        if bloccato is not None:
+        if ha_bloccato(db, id_utente, id_persona):
+            # qui basterebbe un tocco per sbaglio: il blocco si toglie solo scrivendo il codice amico
+            raise errore(409, "bloccato_da_te", "You blocked this student. To undo it, enter their friend code.")
+        if ha_bloccato(db, id_persona, id_utente):
             # sembra partita come le altre: chi è bloccato non deve accorgersene
             return {"stato": "richiesta"}
         return {"stato": manda_richiesta(db, id_utente, id_persona)}
@@ -815,6 +818,8 @@ def chiedi_amicizia(dati: CodiceAmico, utente: dict = Depends(utente_corrente)) 
             raise errore(404, "codice_sconosciuto", "No student has this friend code.")
         if amico["id"] == utente["id"]:
             raise errore(409, "sei_tu", "That's your own code. Share it with a friend!")
+        # se ero stato io a bloccare questa persona, chiederle l'amicizia toglie il blocco
+        db.esegui("DELETE FROM blocchi WHERE da = ? AND a = ?", (utente["id"], amico["id"]))
         return {"stato": manda_richiesta(db, utente["id"], amico["id"])}
 
 
@@ -822,7 +827,10 @@ def chiedi_amicizia(dati: CodiceAmico, utente: dict = Depends(utente_corrente)) 
 def richieste(utente: dict = Depends(utente_corrente)) -> dict:
     ricevute = []
     inviate = []
+    bloccati = []  # solo quelli che ho bloccato io: nella stanza accanto a loro non c'è "Add friend"
     with Database() as db:
+        for blocco in db.leggi_tutti("SELECT a FROM blocchi WHERE da = ?", (utente["id"],)):
+            bloccati.append(blocco["a"])
         # l'altra persona della coppia è quella che non sono io
         righe = db.leggi_tutti(
             """SELECT utenti.id, utenti.soprannome, utenti.avatar, amicizie.chiesta_da FROM amicizie
@@ -841,7 +849,7 @@ def richieste(utente: dict = Depends(utente_corrente)) -> dict:
             inviate.append(persona)
         else:
             ricevute.append(persona)
-    return {"ricevute": ricevute, "inviate": inviate}
+    return {"ricevute": ricevute, "inviate": inviate, "bloccati": bloccati}
 
 
 @router.post("/amici/{id_utente}/accetta")
