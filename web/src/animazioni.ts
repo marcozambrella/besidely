@@ -126,12 +126,11 @@ export const VISI = {
   strizzato: {
     occhi: 'chiusi',
     apertura: 1,
-    sopracciglia: [-0.02, -0.02, -20],
+    sopracciglia: [-0.004, -0.004, -3], // più in giù sembrava arrabbiato
     bocca: 'dritta',
     grande: 1.1,
   },
   sereno: { occhi: 'chiusi', apertura: 1, sopracciglia: [0.01, 0.01, 4], bocca: 'chiusa', grande: 1 },
-  triste: { occhi: 'aperti', apertura: 0.85, sopracciglia: [0.004, 0.004, 22], bocca: 'triste', grande: 1.1 },
   fischietta: { occhi: 'aperti', apertura: 1, sopracciglia: [0.022, 0.022, 2], bocca: 'tonda', grande: 0.5 },
   curioso: { occhi: 'aperti', apertura: 1.15, sopracciglia: [0.034, 0.02, 2], bocca: 'chiusa', grande: 0.9 },
 } satisfies Record<string, Viso>

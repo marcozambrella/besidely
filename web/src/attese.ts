@@ -363,7 +363,7 @@ export const ATTESE = {
         polso_dx: [0, 0, 0],
         testa: [8, 6, 0],
         schiaccia: 1,
-        viso: 'triste',
+        viso: 'dubbioso',
       },
     ],
   },
@@ -374,7 +374,7 @@ export const ATTESE = {
       { a: 0.9, schiaccia: 1.1, testa: [-10, 0, 0], busto: [-6, 0, 0], viso: 'serio', sguardo: [0, 1] },
       { a: 1.1, viso: 'fischietta', sguardo: [0, 0] },
       { a: 2.1, schiaccia: 0.88, testa: [20, 0, 0], busto: [14, 0, 0] },
-      { a: 2.7, viso: 'triste' },
+      { a: 2.7, viso: 'sereno' },
     ],
   },
   salutare: {
@@ -639,7 +639,7 @@ export const ATTESE = {
     dove: 'seduti',
     durata: 5,
     momenti: [
-      { a: 0.4, schiaccia: 1.05, viso: 'triste', testa: [-6, 0, 0] },
+      { a: 0.4, schiaccia: 1.05, viso: 'dubbioso', testa: [-6, 0, 0] },
       {
         a: 1.2,
         busto: [36, 0, 0],
