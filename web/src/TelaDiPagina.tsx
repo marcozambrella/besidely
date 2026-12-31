@@ -6,6 +6,8 @@ import type { CanvasProps } from '@react-three/fiber'
 import type { Camera, Mesh, Object3D, Scene, WebGLRenderer } from 'three'
 import { useArrivati } from './viaggio.ts'
 
+const ATTESA_MASSIMA = 3000 // millisecondi
+
 interface Proprieta extends CanvasProps {
   preparata: boolean // lo dice Prepara, che va messa accanto ai modelli
 }
@@ -41,14 +43,19 @@ export function Prepara({ suPreparata }: { suPreparata: () => void }) {
   const scena = useThree((stato) => stato.scene)
   const camera = useThree((stato) => stato.camera)
   useEffect(() => {
-    let uscita = false
-    preparaProgrammi(gl, scena, camera).then(() => {
-      if (!uscita) {
+    const chiusura = new AbortController()
+    function disegna() {
+      clearTimeout(scadenza)
+      if (!chiusura.signal.aborted) {
         suPreparata()
       }
-    })
+    }
+    // anche dopo un guasto, o se la scheda grafica non risponde più: una scena lenta è meglio di nessuna scena
+    const scadenza = setTimeout(disegna, ATTESA_MASSIMA)
+    preparaProgrammi(gl, scena, camera).then(disegna, disegna)
     return () => {
-      uscita = true
+      chiusura.abort()
+      clearTimeout(scadenza)
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
