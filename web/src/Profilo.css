@@ -157,6 +157,9 @@
 .profilo details > * + * {
   margin-top: 0.8rem;
 }
+.profilo details > .link {
+  margin-right: 1rem; /* il pulsante della foto gli sta accanto */
+}
 .profilo summary {
   padding: 0.5rem 0;
   font: 400 1.2rem/1.3 var(--titoli);
@@ -267,5 +270,86 @@
   .profilo summary,
   .profilo input {
     scroll-margin: calc(var(--ripiano-a) - 4.5rem) 0 5rem; /* sopra c'è il personaggio, sotto il pulsante */
+  }
+}
+
+/* telefono girato: i personaggi a sinistra e le scelte a destra, come sul computer, ma in poco spazio */
+@media (max-height: 30rem) and (min-width: 40rem) {
+  .palco.profilo {
+    --ripiano-a: calc(100dvh - 7rem); /* sotto ci stanno i numeri */
+    --mezza: 47%;
+    padding-bottom: 0;
+  }
+  .profilo .testata {
+    position: absolute;
+    z-index: 2;
+    width: var(--mezza);
+    padding: 0.8rem 0 0 1rem;
+  }
+  .profilo .palchetto,
+  .profilo:has(.impostazioni) .palchetto {
+    position: static;
+    height: auto;
+    border: 0;
+    background: none;
+  }
+  .profilo .personaggi {
+    top: 4.2rem;
+    width: var(--mezza);
+    height: calc(var(--ripiano-a) - 3.5rem);
+  }
+  .profilo .poster {
+    top: 5rem;
+    left: 1rem;
+    width: calc(var(--mezza) - 1rem);
+    height: calc(var(--ripiano-a) - 6rem);
+  }
+  .numeri {
+    position: absolute;
+    top: calc(var(--ripiano-a) + 1.3rem);
+    left: 1rem;
+    width: calc(var(--mezza) - 1rem);
+    margin: 0;
+    gap: 0.5rem;
+  }
+  .numeri dt {
+    font-size: 0.95rem;
+  }
+  .numeri dd {
+    font-size: 1.5rem;
+  }
+  .profilo > .avviso {
+    margin: 0.8rem 1rem 0 calc(var(--mezza) + 1rem);
+  }
+  .profilo .modulo,
+  .profilo .modulo:has(details) {
+    width: calc(100% - var(--mezza) - 2rem);
+    max-height: calc(100dvh - 1.6rem);
+    margin: 0.8rem 1rem 0 auto;
+    padding: 1rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #a8987a transparent;
+  }
+  .profilo summary,
+  .profilo input {
+    scroll-margin: 0.5rem 0 5rem; /* sopra non c'è più il personaggio */
+  }
+  .impostazioni .area-lettura:not(.da-sola) {
+    top: -1rem; /* fino al bordo del cartellino, se no sopra spuntano le righe che scorrono */
+    padding-bottom: 0.5rem;
+  }
+  .impostazioni .area-lettura:not(.da-sola) .lettura {
+    max-height: 28dvh;
+  }
+}
+
+/* dove scorre il cartellino, sotto al pulsante c'è anche il suo margine: la striscia di carta arriva fin lì */
+@media (min-width: 56.01rem), (max-height: 30rem) and (min-width: 40rem) {
+  .salva {
+    box-shadow:
+      0 0.28rem 0 var(--sotto),
+      0 0.4rem 0 0.7rem var(--carta),
+      0 1.1rem 0 0.7rem var(--carta);
   }
 }
