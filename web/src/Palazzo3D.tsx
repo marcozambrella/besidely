@@ -73,7 +73,13 @@ export default function Palazzo3D(props: ProprietaPalazzo) {
 
   return (
     <div className={pronto ? 'vivo pronto' : 'vivo'}>
-      <Canvas frameloop="demand" dpr={finezza(gradino)} gl={{ toneMapping: TONO_VIVIDO }}>
+      {/* offsetSize: nel profilo Palazzo.css ingrandisce il palazzo. Chi apre il sito da lì avrebbe poi una home più larga */}
+      <Canvas
+        frameloop="demand"
+        dpr={finezza(gradino)}
+        resize={{ offsetSize: true }}
+        gl={{ toneMapping: TONO_VIVIDO }}
+      >
         <Suspense fallback={null}>
           <Respiro
             gradino={gradino}
