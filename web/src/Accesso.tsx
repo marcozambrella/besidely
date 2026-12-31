@@ -1,7 +1,7 @@
 // Le pagine di chi è fuori: iscriversi ed entrare.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { accedi, cambiaUtente, registrati } from './api.ts'
 import type { Anno, Livello, Utente } from './api.ts'
 import { aspettoACaso } from './aspetto.ts'
@@ -63,6 +63,7 @@ interface ProprietaIngresso {
 
 /** La cornice comune: a sinistra i tre personaggi sul ripiano, a destra il cartellino con il modulo. */
 function Ingresso({ titolo, frase, invitato, children }: ProprietaIngresso) {
+  const { pathname } = useLocation()
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
@@ -91,6 +92,11 @@ function Ingresso({ titolo, frase, invitato, children }: ProprietaIngresso) {
               Create a free account or log in, and you go straight there. It's a 3D room for up to six, with
               voice, video and a whiteboard.
             </p>
+            {pathname === '/join' && (
+              <p className="altrimenti subito">
+                Already have an account? <Link to="/login">Log in</Link>
+              </p>
+            )}
           </>
         )}
         {!invitato && (
