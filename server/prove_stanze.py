@@ -660,6 +660,26 @@ def test_rifiutare_o_ritirare_una_richiesta_non_cancella_l_aula():
     assert [aule_con(ana, ben), aule_con(ben, ana)] == [0, 0]
 
 
+def test_ritirare_la_richiesta_mentre_l_altro_accetta():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    codice = ana.crea()
+    ana.entra(codice)
+    ben.entra(codice)
+    chiede(codice, ben, ana)
+    with ThreadPoolExecutor() as fili:
+        with Database() as db:
+            # Ana ha accettato, ma il database non ha ancora finito di salvare
+            db.esegui("UPDATE amicizie SET stato = 'amici' WHERE chiesta_da = ?", (ben.id,))
+            ritiro = fili.submit(client.delete, f"/api/amici/{ana.id}", headers=ben.intestazione)
+            time.sleep(0.3)  # il tempo di arrivare davanti alla riga
+            assert not ritiro.done()
+        assert ritiro.result(10).status_code == 200
+    # è finita un'amicizia vera: se ne va anche l'aula
+    assert client.get("/api/amici", headers=ana.intestazione).json() == []
+    assert [aule_con(ana, ben), aule_con(ben, ana)] == [0, 0]
+
+
 @pytest.mark.parametrize("prima", ["sconosciuti", "richiesta", "amici"])
 def test_bloccare_cancella_sempre_le_aule_insieme(prima):
     codice, ana, ben, cleo = in_tre()
