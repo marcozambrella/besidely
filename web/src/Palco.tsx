@@ -1,13 +1,14 @@
 // Una tela sola, fuori dallo schermo: disegna una persona alla volta, o Sid, e la copia nel suo posto della pagina.
-import { Component, Suspense, useRef } from 'react'
+import { Component, Suspense, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
 import { Avatar3D } from './Avatar3D.tsx'
 import { scalaInFoto } from './aspetto.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { Sid3D } from './Sid3D.tsx'
+import { Prepara, Tela } from './Tela.tsx'
 import { VIVI_INSIEME } from './vivi.ts'
 import type { Vivo } from './vivi.ts'
 
@@ -22,7 +23,8 @@ class Riparo extends Component<{ children: ReactNode }, { rotto: boolean }> {
   }
 }
 
-function Persone({ vivi }: { vivi: Vivo[] }) {
+function Persone({ vivi, suPreparata }: { vivi: Vivo[]; suPreparata: () => void }) {
+  const preparati = useRef(new Set<number>()) // gli altri per ora restano una foto
   const gruppi = useRef(new Map<number, Group>())
   const turno = useRef(0)
 
@@ -32,7 +34,7 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
     for (let i = 0; i < vivi.length; i++) {
       // metà persone per fotogramma: 30 disegni al secondo per ognuna bastano
       const gruppo = gruppi.current.get(vivi[i].numero)
-      if (i % 2 !== turno.current % 2 || gruppo === undefined || gruppo.children.length === 0) {
+      if (i % 2 !== turno.current % 2 || gruppo === undefined || !preparati.current.has(vivi[i].numero)) {
         continue
       }
       for (const altro of gruppi.current.values()) {
@@ -65,6 +67,12 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
           <Suspense fallback={null}>
             {'avatar' in vivo.chi && <Avatar3D {...vivo.chi} seduta={0} />}
             {'sid' in vivo.chi && <Sid3D {...vivo.chi} livello={vivo.chi.sid} />}
+            <Prepara
+              suPreparata={() => {
+                preparati.current.add(vivo.numero)
+                suPreparata()
+              }}
+            />
           </Suspense>
         </Riparo>
       </group>,
@@ -74,13 +82,14 @@ function Persone({ vivi }: { vivi: Vivo[] }) {
 }
 
 export default function Palco({ vivi }: { vivi: Vivo[] }) {
+  const [preparata, setPreparata] = useState(false)
   return (
     <div className="studio" aria-hidden="true">
-      <Canvas dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
+      <Tela preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
-        <Persone vivi={vivi.slice(0, VIVI_INSIEME)} />
-      </Canvas>
+        <Persone vivi={vivi.slice(0, VIVI_INSIEME)} suPreparata={() => setPreparata(true)} />
+      </Tela>
     </div>
   )
 }

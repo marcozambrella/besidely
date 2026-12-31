@@ -2,7 +2,7 @@
 // Si caricano a parte: three.js pesa, e la pagina deve comparire prima di lui.
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Group, PerspectiveCamera as PerspectiveCameraDiThree } from 'three'
@@ -14,6 +14,7 @@ import { TONO_VIVIDO } from './colore.ts'
 import type { SidDi } from './foto.ts'
 import { useCalma, useStretto } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
+import { Prepara, Tela } from './Tela.tsx'
 
 /** La luce morbida da studio fotografico, uguale per tutti i personaggi. */
 export function Luci() {
@@ -101,9 +102,11 @@ export function Arrivata({ avvisa }: { avvisa: () => void }) {
 
 /** Una tela trasparente con dentro i personaggi. `largo` e `alto` sono in metri di scena: un avatar è alto 1,6. */
 export function Vetrina({ largo, alto, children }: { largo: number; alto: number; children: ReactNode }) {
+  const [preparata, setPreparata] = useState(false)
   const [arrivata, setArrivata] = useState(false) // da qui in poi l'immagine ferma non serve: vedi .ferma in index.css
   return (
-    <Canvas
+    <Tela
+      preparata={preparata}
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
       dpr={[1, 2]}
@@ -114,13 +117,14 @@ export function Vetrina({ largo, alto, children }: { largo: number; alto: number
       <Luci />
       <Suspense fallback={null}>
         {children}
+        <Prepara suPreparata={() => setPreparata(true)} />
         <Arrivata avvisa={() => setArrivata(true)} />
       </Suspense>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[12, 0.8]} />
         <shadowMaterial opacity={0.4} />
       </mesh>
-    </Canvas>
+    </Tela>
   )
 }
 

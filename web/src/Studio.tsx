@@ -1,6 +1,6 @@
 // Lo studio fotografico: una tela fuori dallo schermo che fotografa i personaggi della fila di foto.ts.
-import { Suspense, useRef } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Suspense, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { Avatar3D, MascotteGruppo3D } from './Avatar3D.tsx'
 import { Sid3D } from './Sid3D.tsx'
 import { scalaInFoto } from './aspetto.ts'
@@ -8,6 +8,7 @@ import { TONO_VIVIDO } from './colore.ts'
 import { Inquadra, Luci } from './Scene3D.tsx'
 import { consegnaFoto } from './foto.ts'
 import type { Soggetto } from './foto.ts'
+import { Prepara, Tela } from './Tela.tsx'
 
 // luci e pose hanno bisogno di qualche fotogramma per mettersi a posto
 const FOTOGRAMMI_DI_ATTESA = 6
@@ -27,9 +28,10 @@ function Scatto({ chiave }: { chiave: string }) {
 
 export default function Studio({ chiave }: { chiave: string }) {
   const soggetto = JSON.parse(chiave) as Soggetto
+  const [preparata, setPreparata] = useState(false)
   return (
     <div className="studio" aria-hidden="true">
-      <Canvas dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
+      <Tela preparata={preparata} dpr={1} gl={{ toneMapping: TONO_VIVIDO }}>
         <Inquadra largo={1.4} alto={1.94} />
         <Luci />
         <Suspense fallback={null} key={chiave}>
@@ -44,9 +46,10 @@ export default function Studio({ chiave }: { chiave: string }) {
           {'sid' in soggetto && (
             <Sid3D livello={soggetto.sid} vestiti={soggetto.vestiti} spento={soggetto.spento} calma />
           )}
+          <Prepara suPreparata={() => setPreparata(true)} />
           <Scatto chiave={chiave} />
         </Suspense>
-      </Canvas>
+      </Tela>
     </div>
   )
 }

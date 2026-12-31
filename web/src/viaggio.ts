@@ -5,6 +5,9 @@ import { effetto } from './chiamate.ts'
 
 export const VIAGGIO = 1200 // millisecondi
 const COMPARE = 800 // quando la pagina comincia a vedersi
+const MARGINE = 100 // la telecamera parte un attimo dopo la pagina, e quindi arriva dopo
+
+let arrivo = 0 // quando finisce l'ultimo viaggio partito
 
 const TASTI_DELLA_PAGINA = ['Tab', 'Enter', ' ']
 
@@ -32,6 +35,16 @@ export function useScenario(vista: string): string {
   return daCasa ? 'home' : vista
 }
 
+/** Vero quando la telecamera è arrivata. Chi apre il sito da una pagina non viaggia, e non aspetta niente. */
+export function useArrivati(): boolean {
+  const [arrivati, setArrivati] = useState(false)
+  useEffect(() => {
+    const attesa = setTimeout(() => setArrivati(true), arrivo - performance.now())
+    return () => clearTimeout(attesa)
+  }, [])
+  return arrivati
+}
+
 /** Segue la telecamera a ogni cambio di vista. Il viaggio dura sempre uguale e non si salta; con "Less motion" non c'è. */
 export function useViaggio(vista: string | null) {
   const prima = useRef(vista)
@@ -45,6 +58,7 @@ export function useViaggio(vista: string | null) {
       return
     }
     radice.dataset.viaggio = 'si'
+    arrivo = performance.now() + VIAGGIO + MARGINE
     effetto('viaggio')
     window.addEventListener('keydown', fermaTasti, true)
     function arriva() {

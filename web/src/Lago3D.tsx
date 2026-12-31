@@ -2,7 +2,7 @@
 // Il molo, le colline e la bottiglia li fa modelli3d/crea_lago.py; l'acqua, gli schizzi e i raggi sono fatti qui.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, useGLTF } from '@react-three/drei'
 import {
   Box3,
@@ -23,6 +23,7 @@ import type { Avatar, Pescata, Rarita } from './api.ts'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
+import { Prepara, Tela } from './Tela.tsx'
 import { useCalma } from './schermo.ts'
 import { metteSid, soloDiSid } from './sid.ts'
 import { Sid3D } from './Sid3D.tsx'
@@ -79,13 +80,15 @@ export default function Lago(props: {
   finita: () => void
 }) {
   const orologio = useRef<Orologio>({ da: 0, momento: 'pronti' })
+  const [preparata, setPreparata] = useState(false)
   const [arrivata, setArrivata] = useState(false) // prima si vede l'immagine ferma del laghetto
   const { momento, pescata } = props
   const tinta = TINTE[pescata?.rarita ?? 'monete']
   const colorato = momento !== 'pronti' && momento !== 'calma'
 
   return (
-    <Canvas
+    <Tela
+      preparata={preparata}
       className={arrivata ? 'arrivata' : undefined}
       shadows="percentage"
       dpr={[1, 2]}
@@ -114,6 +117,7 @@ export default function Lago(props: {
         </group>
         <CannaELenza orologio={orologio} />
         <Anelli orologio={orologio} />
+        <Prepara suPreparata={() => setPreparata(true)} />
         {pescata !== null && (
           <>
             <Schizzi orologio={orologio} tinta={tinta} />
@@ -128,7 +132,7 @@ export default function Lago(props: {
           </>
         )}
       </Suspense>
-    </Canvas>
+    </Tela>
   )
 }
 
