@@ -342,6 +342,13 @@ export default function Demo() {
         </section>
 
         <Esempi />
+        <section className="banco">
+          <h2>Your own room is waiting</h2>
+          <p>It's free. Pick a place, invite a friend or study on your own.</p>
+          <Link className="bottone sole" to="/join">
+            Create account
+          </Link>
+        </section>
       </main>
       <Fotografo />
     </div>
