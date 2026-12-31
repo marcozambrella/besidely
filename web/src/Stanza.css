@@ -916,7 +916,7 @@
 @media (max-height: 27rem) and (min-width: 40rem) and (max-width: 60rem) {
   .stanza[data-lato='chiuso']:has(.stanza-foglio):has(.insegna + .stanza-scelte > :nth-child(3):last-child)
     .insegna {
-    visibility: hidden;
+    clip-path: inset(50%); /* solo alla vista: è il titolo della pagina, e chi ascolta lo cerca */
   }
   .stanza[data-lato='chiuso']:has(.stanza-foglio):has(.insegna + .stanza-scelte > :nth-child(3):last-child)
     .stanza-lato {
