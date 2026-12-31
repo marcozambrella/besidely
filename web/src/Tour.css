@@ -42,6 +42,7 @@
   position: absolute;
   left: clamp(1rem, var(--centro) - var(--largo) / 2, 100% - var(--largo) - 1rem);
   width: var(--largo);
+  max-height: calc(100dvh - 2rem);
   display: flex;
   align-items: end;
   gap: 1rem;
@@ -65,10 +66,19 @@
 .tour .ritratto {
   flex: none;
 }
+/* se lo schermo è basso il testo scorre, e i pulsanti restano in vista */
 .tour .cartellino > div {
   flex: 1;
+  align-self: stretch;
   display: grid;
+  grid-template-rows: minmax(0, auto) auto;
+  align-content: end;
   gap: 1rem;
+}
+.tour [aria-live] {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8987a transparent;
 }
 .tour h2 {
   margin-bottom: 0.4rem;
