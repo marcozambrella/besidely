@@ -273,6 +273,14 @@
   }
 }
 
+/* portatile basso: il palco sale un po', e se non basta la pagina scorre fino ai numeri e a "Dress him" */
+@media (min-width: 56.01rem) and (min-height: 30.01rem) and (max-height: 42rem) {
+  .palco.profilo:has(.numeri) {
+    --ripiano-a: 32rem;
+    min-height: max(100dvh, 40.5rem);
+  }
+}
+
 /* con poca altezza (pagina ingrandita, telefono piccolo girato) i personaggi coprirebbero tutto: scorrono via anche loro */
 @media (max-height: 30rem) {
   .profilo .palchetto {
