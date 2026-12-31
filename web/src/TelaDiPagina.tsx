@@ -1,6 +1,6 @@
 // La tela delle scene 3D piccole che stanno nelle pagine. Accenderne una ferma tutto il resto due volte: un decimo di
 // secondo per la tela, e molto di più la prima volta che la scheda grafica prepara i suoi programmi. Da qui le due attese.
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import type { CanvasProps } from '@react-three/fiber'
 import type { Camera, Mesh, Object3D, Scene, WebGLRenderer } from 'three'
@@ -14,11 +14,21 @@ interface Proprieta extends CanvasProps {
 
 /** Si accende a viaggio finito, e disegna solo quando i programmi sono pronti. */
 export function TelaDiPagina({ preparata, children, ...tela }: Proprieta) {
-  if (!useArrivati()) {
+  const arrivati = useArrivati()
+  const [guasta, setGuasta] = useState(false)
+  if (guasta) {
+    // la tela sarebbe tutta bianca: se ne occupa il Riparo che ogni scena ha intorno
+    throw new Error('la scheda grafica ha perso la scena')
+  }
+  if (!arrivati) {
     return null
   }
   return (
-    <Canvas {...tela} frameloop={preparata ? 'always' : 'never'}>
+    <Canvas
+      {...tela}
+      frameloop={preparata ? 'always' : 'never'}
+      onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', () => setGuasta(true))}
+    >
       {children}
     </Canvas>
   )
