@@ -342,6 +342,12 @@ export function chiediAmicizia(codiceAmico: string) {
   return chiama<{ stato: 'richiesta' | 'amici' }>('POST', '/amici', { codice_amico: codiceAmico })
 }
 
+/** Lo stesso, a chi adesso è nella mia stessa stanza: il codice amico non serve. Errori: non_e_qui, sei_tu. */
+export function chiediAmiciziaQui(codiceStanza: string, idPersona: string) {
+  const indirizzo = '/stanze/' + codiceStanza + '/amici/' + idPersona
+  return chiama<{ stato: 'richiesta' | 'amici' }>('POST', indirizzo)
+}
+
 export function leggiRichiesteAmicizia() {
   return chiama<{ ricevute: PersonaVicina[]; inviate: PersonaVicina[] }>('GET', '/amici/richieste')
 }

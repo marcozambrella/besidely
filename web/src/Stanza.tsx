@@ -13,6 +13,7 @@ import type {
 import { Canvas, type RootState } from '@react-three/fiber'
 import {
   apriMazzo,
+  chiediAmiciziaQui,
   ErroreServer,
   FOGLIO_SCHERMO,
   invitaInStanza,
@@ -23,6 +24,7 @@ import {
   leggiMateriali,
   leggiMazzi,
   leggiProgressi,
+  leggiRichiesteAmicizia,
   leggiStanza,
   votaCarta,
 } from './api.ts'
@@ -667,7 +669,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
           </Scelte>
           {pannello !== null && (
             <div className="cartellino stanza-pannello">
-              {pannello === 'persone' && <Persone {...comune} />}
+              {pannello === 'persone' && <Persone {...comune} prova={prova} />}
               {pannello === 'chat' && <Chat {...comune} />}
               {pannello === 'studio' && <Studio {...comune} sessione={sessione} prova={prova} />}
               {pannello === 'chiama' && <Chiama {...comune} prova={prova} />}
@@ -1485,7 +1487,36 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
 
 const NOMI_RUOLI = { host: 'Host', teacher: 'Teacher', student: '' }
 
-function Persone({ stanza, stato, io, ioPersona }: Comune) {
+function Persone({ stanza, stato, io, ioPersona, prova }: Comune & { prova: Prova }) {
+  const [amici, setAmici] = useState<string[] | null>(null) // gli id. null finché non arrivano: intanto niente tasti
+  const [chiesti, setChiesti] = useState<string[]>([]) // a chi l'ho già chiesto, e non ha ancora risposto
+
+  useEffect(() => {
+    let attuale = true
+    prova(async () => {
+      const trovati = await leggiAmici()
+      const { inviate } = await leggiRichiesteAmicizia()
+      if (attuale) {
+        setAmici(trovati.map((amico) => amico.id))
+        setChiesti(inviate.map((persona) => persona.id))
+      }
+    })
+    return () => {
+      attuale = false
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** Se l'altra persona l'aveva già chiesto a me, vale come un sì. */
+  async function chiedi(id: string) {
+    const amicizia = await chiediAmiciziaQui(stato.codice, id)
+    if (amicizia.stato === 'amici') {
+      setAmici((attuali) => [...attuali!, id])
+    } else {
+      setChiesti((attuali) => [...attuali, id])
+    }
+  }
+
   // prima chi ha la mano alzata, in ordine di arrivo: è la coda per parlare
   const inFila: PersonaStanza[] = []
   for (const id of stato.coda_mani) {
@@ -1507,6 +1538,13 @@ function Persone({ stanza, stato, io, ioPersona }: Comune) {
             </p>
             <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
             {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
+            {persona.id !== io && amici !== null && !amici.includes(persona.id) && (
+              <ChiediAmicizia
+                nome={persona.soprannome}
+                chiesto={chiesti.includes(persona.id)}
+                chiedi={() => prova(() => chiedi(persona.id))}
+              />
+            )}
             {persona.id !== io && (
               <Gestisci stanza={stanza} stato={stato} io={io} ioPersona={ioPersona} persona={persona} />
             )}
@@ -1517,6 +1555,20 @@ function Persone({ stanza, stato, io, ioPersona }: Comune) {
         <p>There's room for five friends. Open Invite to share the code.</p>
       )}
     </>
+  )
+}
+
+/** Chi è entrato col link di solito non è ancora un amico: da qui glielo si chiede, senza passarsi un altro codice. */
+function ChiediAmicizia({ nome, chiesto, chiedi }: { nome: string; chiesto: boolean; chiedi: () => void }) {
+  return (
+    <div role="status">
+      {chiesto && <small>Request sent</small>}
+      {!chiesto && (
+        <button type="button" className="bottone chiaro piccolo" onClick={chiedi}>
+          Add friend<span className="nascosto">: {nome}</span>
+        </button>
+      )}
+    </div>
   )
 }
 

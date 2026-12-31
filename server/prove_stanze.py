@@ -533,6 +533,70 @@ def diventano_amici(uno: Amico, altro: Amico) -> None:
     assert risposta.json()["stato"] == "amici"
 
 
+def chiede(codice: str, chi: Amico, a_chi: Amico) -> str:
+    """Preme "Add friend" nella stanza. Restituisce lo stato dell'amicizia, oppure il codice dell'errore."""
+    risposta = client.post(f"/api/stanze/{codice}/amici/{a_chi.id}", headers=chi.intestazione)
+    if risposta.status_code == 200:
+        return risposta.json()["stato"]
+    return risposta.json()["detail"]["codice"]
+
+
+def richieste_di(amico: Amico) -> list[list[str]]:
+    """[chi l'ha chiesto a me, a chi l'ho chiesto io]"""
+    elenchi = client.get("/api/amici/richieste", headers=amico.intestazione).json()
+    risultato = []
+    for quali in ["ricevute", "inviate"]:
+        nomi = []
+        for persona in elenchi[quali]:
+            nomi.append(persona["soprannome"])
+        risultato.append(nomi)
+    return risultato
+
+
+def test_chiedere_l_amicizia_nella_stanza():
+    codice, ana, ben, cleo = in_tre()
+    assert chiede(codice, ben, ana) == "richiesta"
+    assert chiede(codice, ben, ana) == "richiesta"  # due volte è come una
+    assert [richieste_di(ben), richieste_di(ana)] == [[[], ["Ana"]], [["Ben"], []]]
+    # nessuno diventa amico da solo: finché Ana non risponde, Ben non la può chiamare
+    assert client.get("/api/amici", headers=ben.intestazione).json() == []
+    # Ana preme lo stesso tasto: vale come un sì
+    assert chiede(codice, ana, ben) == "amici"
+    assert chiede(codice, ben, ana) == "amici"
+    assert [richieste_di(ben), richieste_di(ana)] == [[[], []], [[], []]]
+    # la richiesta arrivata dalla stanza si accetta anche dalla pagina Friends, come le altre
+    chiede(codice, cleo, ana)
+    risposta = client.post(f"/api/amici/{cleo.id}/accetta", headers=ana.intestazione)
+    assert risposta.json()["stato"] == "amici"
+
+
+def test_l_amicizia_si_chiede_solo_a_chi_e_nella_stanza():
+    codice, ana, ben, cleo = in_tre()
+    dario = Amico("Dario")
+    assert chiede(codice, ana, dario) == "non_e_qui"  # Dario c'è, ma non in questa stanza
+    assert chiede(codice, dario, ana) == "non_e_qui"  # e chi ha solo il codice non può chiedere a chi è dentro
+    assert chiede("OTTER-0000", ana, ben) == "non_e_qui"
+    assert chiede(codice, ana, ana) == "sei_tu"
+    with pytest.raises(WebSocketDisconnect):
+        ben.fa("esci")
+    assert chiede(codice, ana, ben) == "non_e_qui"
+    assert client.post(f"/api/stanze/{codice}/amici/{cleo.id}").status_code == 401
+    for amico in [ana, ben, cleo, dario]:
+        assert richieste_di(amico) == [[], []]
+
+
+def test_chi_e_bloccato_non_lo_scopre_chiedendo_l_amicizia():
+    codice, ana, ben, cleo = in_tre()
+    client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
+    # a Ben sembra partita come quella ad Ana, ma a Cleo non arriva niente
+    assert chiede(codice, ben, cleo) == chiede(codice, ben, ana) == "richiesta"
+    assert richieste_di(cleo) == [[], []]
+    # se invece è chi ha bloccato a chiederla il blocco si toglie, come con il codice amico
+    assert chiede(codice, cleo, ben) == "richiesta"
+    assert richieste_di(ben)[0] == ["Cleo"]
+    assert chiede(codice, ben, cleo) == "amici"
+
+
 def chiama(codice: str, chi_chiama: Amico, *amici: Amico) -> str:
     """Manda l'invito e restituisce "ok" oppure il codice dell'errore."""
     id_amici = []

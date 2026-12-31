@@ -763,6 +763,41 @@ def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     cancella_aula_di(db, [primo, secondo])
 
 
+def manda_richiesta(db: Database, id_utente: str, id_amico: str) -> str:
+    """Restituisce lo stato dell'amicizia. Se l'altra persona l'aveva già chiesta, sono subito amici."""
+    # se ero stato io a bloccare questa persona, chiederle l'amicizia toglie il blocco
+    db.esegui("DELETE FROM blocchi WHERE da = ? AND a = ?", (id_utente, id_amico))
+
+    primo, secondo = coppia(id_utente, id_amico)
+    comando = db.esegui(
+        """INSERT INTO amicizie (primo, secondo, stato, chiesta_da, creata)
+           VALUES (?, ?, 'richiesta', ?, ?) ON CONFLICT (primo, secondo) DO NOTHING""",
+        (primo, secondo, id_utente, adesso()),
+    )
+    if comando.rowcount == 0:
+        # c'era già una riga: se l'aveva chiesta l'altra persona, questa vale come un sì
+        db.esegui(
+            """UPDATE amicizie SET stato = 'amici'
+               WHERE primo = ? AND secondo = ? AND chiesta_da = ?""",
+            (primo, secondo, id_amico),
+        )
+    amicizia = db.leggi_uno(
+        "SELECT stato FROM amicizie WHERE primo = ? AND secondo = ?",
+        (primo, secondo),
+    )
+    return amicizia["stato"]
+
+
+def chiedi_a_chi_e_qui(id_utente: str, id_persona: str) -> dict:
+    """La richiesta a una persona che è nella stessa stanza: lo ha già controllato stanze.py."""
+    with Database() as db:
+        bloccato = db.leggi_uno("SELECT da FROM blocchi WHERE da = ? AND a = ?", (id_persona, id_utente))
+        if bloccato is not None:
+            # sembra partita come le altre: chi è bloccato non deve accorgersene
+            return {"stato": "richiesta"}
+        return {"stato": manda_richiesta(db, id_utente, id_persona)}
+
+
 @router.post("/amici")
 def chiedi_amicizia(dati: CodiceAmico, utente: dict = Depends(utente_corrente)) -> dict:
     """Manda una richiesta. Se l'altra persona l'aveva già mandata, diventano subito amici."""
@@ -777,28 +812,7 @@ def chiedi_amicizia(dati: CodiceAmico, utente: dict = Depends(utente_corrente)) 
             raise errore(404, "codice_sconosciuto", "No student has this friend code.")
         if amico["id"] == utente["id"]:
             raise errore(409, "sei_tu", "That's your own code. Share it with a friend!")
-
-        # se ero stato io a bloccare questa persona, chiederle l'amicizia toglie il blocco
-        db.esegui("DELETE FROM blocchi WHERE da = ? AND a = ?", (utente["id"], amico["id"]))
-
-        primo, secondo = coppia(utente["id"], amico["id"])
-        comando = db.esegui(
-            """INSERT INTO amicizie (primo, secondo, stato, chiesta_da, creata)
-               VALUES (?, ?, 'richiesta', ?, ?) ON CONFLICT (primo, secondo) DO NOTHING""",
-            (primo, secondo, utente["id"], adesso()),
-        )
-        if comando.rowcount == 0:
-            # c'era già una riga: se l'aveva chiesta l'altra persona, questa vale come un sì
-            db.esegui(
-                """UPDATE amicizie SET stato = 'amici'
-                   WHERE primo = ? AND secondo = ? AND chiesta_da = ?""",
-                (primo, secondo, amico["id"]),
-            )
-        amicizia = db.leggi_uno(
-            "SELECT stato FROM amicizie WHERE primo = ? AND secondo = ?",
-            (primo, secondo),
-        )
-    return {"stato": amicizia["stato"]}
+        return {"stato": manda_richiesta(db, utente["id"], amico["id"])}
 
 
 @router.get("/amici/richieste")

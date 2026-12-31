@@ -34,7 +34,8 @@ import progressi
 from database import Database, adesso
 from limiti import impronta_rete
 from modalita import MODALITA, Impostazioni, Rifiuto, collegati, ora_adesso
-from utenti import controlla_nome_di, errore, sono_amici, usciti_dai_gruppi, utente_corrente, utente_da_token
+from utenti import chiedi_a_chi_e_qui, controlla_nome_di, errore, sono_amici, usciti_dai_gruppi
+from utenti import utente_corrente, utente_da_token
 
 registro = logging.getLogger("stanze")
 
@@ -1908,6 +1909,17 @@ def leggi_blocchi(id_utente: str) -> list[str]:
         else:
             altri.append(riga["da"])
     return altri
+
+
+@router.post("/stanze/{codice}/amici/{id_persona}")
+async def chiedi_amicizia_qui(codice: str, id_persona: str, utente: dict = Depends(utente_corrente)) -> dict:
+    """La solita richiesta di amicizia, senza il codice amico. Vale solo tra chi adesso è in questa stanza."""
+    stanza = stanze_aperte.get(pulisci_codice(codice))
+    if stanza is None or utente["id"] not in stanza["persone"] or id_persona not in stanza["persone"]:
+        raise errore(403, "non_e_qui", "You can only add someone who is in this room with you.")
+    if id_persona == utente["id"]:
+        raise errore(409, "sei_tu", "That's you!")
+    return await asyncio.to_thread(chiedi_a_chi_e_qui, utente["id"], id_persona)
 
 
 @router.post("/stanze/{codice}/invita")
