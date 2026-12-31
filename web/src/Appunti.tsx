@@ -36,7 +36,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
   const { utente } = useUtente()
   const vai = useNavigate()
   const [libri, setLibri] = useState<Libro[] | null>(null)
-  const [documenti, setDocumenti] = useState<Documento[]>([])
+  const [documenti, setDocumenti] = useState<Documento[] | null>(null)
   const [nuovo, setNuovo] = useState<DaAggiungere | null>(null)
   const [scelto, setScelto] = useState<Appunto | null>(null)
   const [errore, setErrore] = useState('') // del server
@@ -120,8 +120,9 @@ export default function Appunti({ aula }: { aula: Aula }) {
     vai('/notes/' + idDocumento, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
   }
 
-  const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
-  const conEsempio = aula.tipo === 'solo' && libri !== null && qui.length === 0
+  const qui = abbina(libri ?? [], documenti ?? []).filter((appunto) => appunto.idAula === aula.id)
+  // solo quando si sa che non c'è già: se il server non ha ancora risposto si creerebbe un doppione
+  const conEsempio = aula.tipo === 'solo' && libri !== null && documenti !== null && qui.length === 0
   const posti = conEsempio ? 2 : qui.length + 1 // il primo è quello per aggiungerne uno
 
   // il server può rispondere con la finestra già aperta: vale l'appunto di adesso, non quello di quando si è toccato
