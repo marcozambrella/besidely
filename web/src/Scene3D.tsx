@@ -91,7 +91,10 @@ export function Inquadra({ largo, alto }: { largo: number; alto: number }) {
 /** Va dentro Suspense, accanto ai modelli: avvisa quando la prima immagine con loro è stata disegnata. */
 export function Arrivata({ avvisa }: { avvisa: () => void }) {
   const giri = useRef(0)
-  useFrame(() => {
+  useFrame(({ gl }) => {
+    if (giri.current === 2 || gl.getContext().isContextLost()) {
+      return // scheda grafica guasta: la tela è tutta bianca, meglio l'immagine ferma
+    }
     giri.current += 1
     if (giri.current === 2) {
       avvisa()

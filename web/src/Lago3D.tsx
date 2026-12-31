@@ -91,7 +91,7 @@ export default function Lago(props: {
   return (
     <TelaDiPagina
       preparata={preparata}
-      className={arrivata ? 'arrivata' : undefined}
+      className={arrivata ? 'arrivata' : 'in-arrivo'}
       shadows="percentage"
       dpr={[1, 2]}
       gl={{ toneMapping: TONO_VIVIDO }}
