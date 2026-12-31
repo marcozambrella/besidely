@@ -75,6 +75,9 @@ export default function Appunti({ aula }: { aula: Aula }) {
 
   /** Per chi non ha un PDF a portata di mano: la lettura della demo, aggiunta come se l'avesse scelta. */
   async function provaEsempio() {
+    if (arrivaEsempio) {
+      return
+    }
     setArrivaEsempio(true)
     setErroreEsempio('')
     try {
@@ -199,7 +202,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
               </span>
             </div>
             <div className="etichetta">
-              <button className="apri nome" disabled={arrivaEsempio} onClick={provaEsempio}>
+              <button className="apri nome" aria-disabled={arrivaEsempio} onClick={provaEsempio}>
                 Try our sample
               </button>
               <span className="stato">A 10-page reading</span>
