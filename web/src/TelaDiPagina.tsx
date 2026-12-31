@@ -46,6 +46,11 @@ export function Prepara({ suPreparata }: { suPreparata: () => void }) {
   const scena = useThree((stato) => stato.scene)
   const camera = useThree((stato) => stato.camera)
   useEffect(() => {
+    // senza questa non si sa quando un programma è pronto, e three aspetterebbe per niente a ogni pezzo
+    if (!gl.extensions.has('KHR_parallel_shader_compile')) {
+      suPreparata()
+      return
+    }
     const chiusura = new AbortController()
     function disegna() {
       clearTimeout(scadenza)
