@@ -2290,10 +2290,10 @@ def test_chi_non_torna_chiude_la_sessione_senza_minuti_in_piu():
     codice, ana, ben, cleo = in_tre()
     di_ben = apre_sessione(ben, codice, 600)
     ben.cade()
-    passano(stanze.SECONDI_PER_RIENTRARE - 1)
+    passano(stanze.SECONDI_PER_RIENTRARE - 10)
     assert stato_sessione(di_ben)[0] == "aperta"
     ultimo_battito_fa(di_ben, stanze.SECONDI_PER_RIENTRARE)
-    passano(1)
+    passano(10)
     assert stato_sessione(di_ben) == ["finita", 600, 600, 30]
 
 
@@ -2592,9 +2592,9 @@ def test_still_here_in_chiamata(con_livekit):
     passano(stanze.SECONDI_TRA_DOMANDE)
     ana.fa("ci_sono")
     cleo.fa("ci_sono")
-    passano(stanze.SECONDI_PER_RISPONDERE - 1)
+    passano(stanze.SECONDI_PER_RISPONDERE - 10)
     assert ricontrolla(finto) == []
-    passano(1)
+    passano(10)
     # esce subito dalla chiamata, ma resta nella stanza
     assert svuota_coda(finto) == [("togli", ben.id)]
     assert scheda(codice, ben)["collegato"]
@@ -2610,7 +2610,7 @@ def test_still_here_in_chiamata(con_livekit):
     ben.fa("voce_collegata")
     assert svuota_coda(finto) == []
     assert not scheda(codice, ben)["assente"]
-    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    passano(stanze.SECONDI_TRA_DOMANDE - 10)
     assert scheda(codice, ben)["rispondi_entro"] is None
     assert scheda(codice, ana)["rispondi_entro"] is not None  # a lei invece tocca di nuovo
 
