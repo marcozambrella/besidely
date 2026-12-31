@@ -166,10 +166,11 @@ function ConAccesso() {
     )
   }
   if (utente === null) {
+    const invitato = partenza !== CASA
     return (
       <Routes>
-        <Route path="/login" element={<Entra entra={setUtente} />} />
-        <Route path="/join" element={<Iscriviti entra={setUtente} />} />
+        <Route path="/login" element={<Entra entra={setUtente} invitato={invitato} />} />
+        <Route path="/join" element={<Iscriviti entra={setUtente} invitato={invitato} />} />
         <Route
           path="*"
           element={

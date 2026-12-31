@@ -54,8 +54,15 @@ export function SceltaAnno({ scuola, cambia }: { scuola: string; cambia: (scuola
   )
 }
 
+interface ProprietaIngresso {
+  titolo: string
+  frase: string
+  invitato: boolean // arriva dal link di una stanza: ci va appena entra
+  children: ReactNode
+}
+
 /** La cornice comune: a sinistra i tre personaggi sul ripiano, a destra il cartellino con il modulo. */
-function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; children: ReactNode }) {
+function Ingresso({ titolo, frase, invitato, children }: ProprietaIngresso) {
   useEffect(() => {
     document.title = titolo + ' · Besidely'
   }, [titolo])
@@ -77,11 +84,24 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
             </Suspense>
           </Riparo>
         </div>
-        <p className="motto">Study beside your friends, wherever they are.</p>
-        <p className="cosa-si-fa">
-          3D study rooms for up to six, with voice, video and a whiteboard. Drop in a PDF and the AI makes
-          quizzes, flashcards and answers with page numbers. The demo needs no account.
-        </p>
+        {invitato && (
+          <>
+            <p className="motto">You're invited to a study room.</p>
+            <p className="cosa-si-fa">
+              Create a free account or log in, and you go straight there. It's a 3D room for up to six, with
+              voice, video and a whiteboard.
+            </p>
+          </>
+        )}
+        {!invitato && (
+          <>
+            <p className="motto">Study beside your friends, wherever they are.</p>
+            <p className="cosa-si-fa">
+              3D study rooms for up to six, with voice, video and a whiteboard. Drop in a PDF and the AI makes
+              quizzes, flashcards and answers with page numbers. The demo needs no account.
+            </p>
+          </>
+        )}
       </div>
       <main className="cartellino modulo">
         <h1>{titolo}</h1>
@@ -153,7 +173,12 @@ async function conUnAspetto(utente: Utente): Promise<Utente> {
   }
 }
 
-export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
+interface ProprietaAccesso {
+  entra: (utente: Utente) => void
+  invitato: boolean
+}
+
+export function Iscriviti({ entra, invitato }: ProprietaAccesso) {
   const [soprannome, setSoprannome] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -193,7 +218,7 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
   }
 
   return (
-    <Ingresso titolo="Create your account" frase={frase}>
+    <Ingresso titolo="Create your account" frase={frase} invitato={invitato}>
       <form onSubmit={manda}>
         <label className="campo">
           <span>Nickname</span>
@@ -249,7 +274,7 @@ export function Iscriviti({ entra }: { entra: (utente: Utente) => void }) {
   )
 }
 
-export function Entra({ entra }: { entra: (utente: Utente) => void }) {
+export function Entra({ entra, invitato }: ProprietaAccesso) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [invio, setInvio] = useState(false)
@@ -268,7 +293,7 @@ export function Entra({ entra }: { entra: (utente: Utente) => void }) {
   }
 
   return (
-    <Ingresso titolo="Log in" frase="Welcome back!">
+    <Ingresso titolo="Log in" frase="Welcome back!" invitato={invitato}>
       <form onSubmit={manda}>
         <CampoEmail valore={email} cambia={setEmail} />
         <CampoPassword valore={password} cambia={setPassword} nuova={false} />
