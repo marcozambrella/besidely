@@ -3201,6 +3201,11 @@ def test_codice_dei_giudici(monkeypatch):
     # se il codice non è impostato non lo indovina nessuno, nemmeno col testo vuoto
     assert not limiti.codice_giudici_giusto("")
     assert not limiti.codice_giudici_giusto(None)
+    monkeypatch.setenv("CODICE_GIUDICI", " ")
+    assert not limiti.codice_giudici_giusto(" ")
+    # incollato su Render con uno spazio e un a capo
+    monkeypatch.setenv("CODICE_GIUDICI", " codice-di-prova\n")
+    assert limiti.codice_giudici_giusto("codice-di-prova")
     monkeypatch.setenv("CODICE_GIUDICI", "codice-di-prova")
     assert not limiti.codice_giudici_giusto("")
     assert not limiti.codice_giudici_giusto("sbagliato é")

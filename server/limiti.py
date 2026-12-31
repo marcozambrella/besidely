@@ -371,7 +371,8 @@ def rete_con_proxy(richiesta: Request) -> bool:
 
 
 def codice_giudici_giusto(codice: str | None) -> bool:
-    segreto = os.environ.get("CODICE_GIUDICI", "")
+    # strip: uno spazio incollato per sbaglio su Render lascerebbe fuori tutti i giudici, senza un messaggio
+    segreto = os.environ.get("CODICE_GIUDICI", "").strip()
     # senza un codice impostato non deve passare nessuno, nemmeno chi manda un testo vuoto
     if segreto == "" or not codice:
         return False
