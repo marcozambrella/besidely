@@ -30,11 +30,22 @@
   font: 400 clamp(2rem, 3.4vw, 3.1rem) / 1.12 var(--titoli);
   text-wrap: balance;
 }
+.cosa-si-fa {
+  margin-top: 0.8rem;
+  max-width: 34rem;
+  font-size: 1.15rem;
+}
 .modulo {
   grid-row: 1 / 3;
   grid-column: 2;
   align-self: center;
   margin-top: 2rem;
+}
+/* sui portatili bassi, 1366x768, "Create account" deve starci senza scorrere */
+@media (max-height: 50rem) {
+  .modulo {
+    margin-top: 0.4rem;
+  }
 }
 .modulo h1 {
   font-size: 1.9rem;
@@ -92,6 +103,8 @@
     padding: 0 1rem 1.5rem;
   }
   .accesso .testata {
+    position: absolute;
+    inset: 0 1rem auto;
     padding-top: 1rem;
   }
   .marchio {
@@ -99,16 +112,17 @@
   }
   .accoglienza {
     position: static;
+    padding-top: calc(var(--ripiano-a) + 1.7rem);
   }
   .motto {
-    position: absolute;
-    top: var(--ripiano-a);
-    margin-top: 1.7rem;
+    margin-top: 0;
     font-size: 1.55rem;
-    padding-right: 1rem;
+  }
+  .cosa-si-fa {
+    font-size: 1rem;
   }
   .modulo {
-    margin-top: calc(var(--ripiano-a) + 2.2rem);
+    margin-top: 1.4rem;
     padding: 1.1rem;
   }
 }
