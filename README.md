@@ -6,9 +6,11 @@ avatars in the same 3D room, pick a way to study, talk, write on a shared whiteb
 Built for [Cosmo Hacks 2026](https://cosmohacks.devpost.com/) (theme: Tech for Student & Community Life),
 Middle/High School division.
 
+<!--
 ## Why this idea, and what I did myself
 
-*To be written by the author.*
+To be written by the author.
+-->
 
 ## What it does
 
@@ -54,8 +56,8 @@ Names and comments in the code are in Italian, the author's language.
 ## The choices behind it
 
 **The website asks, the server decides.** A browser can be tampered with, so the server counts the minutes, coins and
-streaks, draws the prizes, and checks who may write on the board or share their screen. It has 422 automatic tests: one
-makes 100,000 draws and compares them with the odds shown on the site.
+streaks, draws the prizes, and checks who may write on the board or share their screen. It has more than 400 automatic
+tests: one makes 100,000 draws and compares them with the odds shown on the site.
 
 **Live rooms survive a restart.** Open rooms live in the memory of one server process and are saved every ten seconds.
 When we restarted the server in the middle of a session, two friends were back in the room after 13-14 seconds, with
@@ -116,12 +118,25 @@ everything we save.
 
 ## Run it on your computer
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22 or newer. These commands are for Linux and macOS.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22 or newer. These commands are for Linux and macOS. Run each
+one in a new terminal, from the main folder of the project.
+
+The server:
 
 ```bash
-cd server && uv run uvicorn app:app --reload --ws-max-size 600000     # the server
-cd web && npm install && VITE_SERVER=http://localhost:8000 npm run dev    # the website, in another terminal
-cd server && uv run pytest -n 4                                       # the server tests
+cd server && uv run uvicorn app:app --reload --ws-max-size 600000
+```
+
+The website:
+
+```bash
+cd web && npm install && VITE_SERVER=http://localhost:8000 npm run dev
+```
+
+The server tests:
+
+```bash
+cd server && uv run pytest -n 4
 ```
 
 Then open http://localhost:5173. No keys are needed: without them the AI and the calls stay off. Their names are in
