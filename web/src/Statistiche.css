@@ -326,10 +326,10 @@
   }
   .statistiche .testata .fila {
     width: 100%;
-    flex-wrap: nowrap;
   }
+  /* accanto a "Stats" non ci sta: va sotto, su tutta la riga */
   .sceglie-settimana {
-    flex: 1;
+    flex: 1 1 15rem;
   }
   .sceglie-settimana h2 {
     flex: 1;
