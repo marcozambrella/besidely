@@ -1,7 +1,8 @@
 """Negozio dei cosmetici, pesca, pacchetti, missioni e regalo di compleanno.
 
 Nel negozio si sceglie e si paga il prezzo pieno. Con la pesca e con i pacchetti si paga meno, ma decide la sorte.
-Le monete non sono mai soldi veri: si guadagnano solo studiando. Le probabilità si mostrano sempre.
+Le monete non sono mai soldi veri: chi si iscrive ne riceve qualcuna, le altre si guadagnano solo studiando. Le
+probabilità si mostrano sempre.
 """
 
 import json

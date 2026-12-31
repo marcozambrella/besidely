@@ -3,6 +3,11 @@
 I prezzi dei singoli oggetti stanno in web/src/catalogo.json. Il sito non ha numeri suoi: li riceve dal server.
 """
 
+# --- Iscriversi ---
+
+# a ogni account nuovo, una volta sola: bastano per una pescata, o per uno degli oggetti meno cari
+MONETE_BENVENUTO = 300
+
 # --- Studiare ---
 
 # studiati in tutto in un giorno perché valga, in ogni modalità e anche in più volte

@@ -18,6 +18,7 @@ from database import Database, adesso, leggi_file_del_sito, nuovo_id
 from foto import controlla_foto
 from limiti import cancella_vecchi, codice_giudici_giusto, controlla_iscrizione, errore, impronta_rete
 from nomi import nome_adatto, nome_sospetto
+from numeri import MONETE_BENVENUTO
 
 router = APIRouter(prefix="/api")
 
@@ -494,8 +495,8 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
         codice_amico = secrets.token_hex(4).upper()
         comando = db.esegui(
             """INSERT INTO utenti
-               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, giudice, creato)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               (id, email, password, soprannome, nascita, livello, anno, fuso, codice_amico, monete, giudice, creato)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (email) DO NOTHING""",
             (
                 id_utente,
@@ -507,6 +508,7 @@ def registrati(dati: Iscrizione, richiesta: Request) -> dict:
                 dati.anno,
                 dati.fuso,
                 codice_amico,
+                MONETE_BENVENUTO,  # insieme all'account: se l'iscrizione non riesce non restano da nessuna parte
                 int(codice_giudici_giusto(dati.codice_giudici)),
                 adesso(),
             ),
