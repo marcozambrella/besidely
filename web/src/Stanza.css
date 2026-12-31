@@ -918,6 +918,7 @@
   }
   .stanza[data-lato='chiuso']:has(.stanza-foglio):not(:has(.stanza-tempo)) .stanza-lato {
     inset: 0.5rem auto auto 0.8rem;
+    z-index: 3; /* sopra alla testata, che è trasparente ma si prenderebbe il tocco */
     width: min(26rem, 100% - 21.5rem);
   }
   .stanza[data-lato='chiuso']:has(.stanza-foglio):not(:has(.stanza-tempo)) .stanza-foglio {
