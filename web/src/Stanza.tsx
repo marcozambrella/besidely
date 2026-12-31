@@ -70,6 +70,7 @@ import {
   useStanza,
 } from './stanza.ts'
 import type { Reazione, StanzaAperta } from './stanza.ts'
+import { usePreferenze } from './preferenze.ts'
 import { usePiccolo } from './schermo.ts'
 import { sidDi } from './sid.ts'
 import './Lettura.css'
@@ -423,8 +424,13 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const giaChiamati = useRef(false)
   const passati = useRef<Record<string, PersonaStanza>>({}) // chi c'è stato, anche se è uscito prima di me
   const { stato, chiamata, ioPersona, schermoDi, collegamento } = stanza
-  const musica = useMusica(qualcunoParla)
-  const suoni = useSuoni(stato?.luogo ?? null, qualcunoParla, chiamata?.stato === 'accesa')
+  // mandati via, o con la stanza aperta in un'altra scheda, `stato` resta pieno: qui però non si sente più niente
+  let luogoDeiSuoni: string | null = null
+  if (stato !== null && collegamento !== 'rifiutato') {
+    luogoDeiSuoni = stato.luogo
+  }
+  const musica = useMusica(qualcunoParla, luogoDeiSuoni !== null)
+  const suoni = useSuoni(luogoDeiSuoni, qualcunoParla, chiamata?.stato === 'accesa')
 
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
@@ -834,13 +840,20 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
+      </div>
+      {/* la riga c'è sempre, anche vuota: se nascesse insieme alla scritta, chi ascolta la pagina non la sentirebbe */}
+      <div className={suoni.chiede ? 'stanza-avviso' : undefined}>
+        <p role="status">{suoni.chiede && 'Room sounds are on.'}</p>
         {suoni.chiede && (
-          <div className="stanza-avviso">
-            <p>Room sounds are on.</p>
-            <button type="button" className="bottone chiaro" onClick={() => suoni.scegli(false)}>
-              Turn off
-            </button>
-          </div>
+          <button
+            type="button"
+            className="bottone chiaro"
+            onClick={() => suoni.scegli(false)}
+            onFocus={() => suoni.setSulTasto(true)}
+            onBlur={() => suoni.setSulTasto(false)}
+          >
+            Turn off
+          </button>
         )}
       </div>
       {stato.turno === io && (
@@ -1870,6 +1883,7 @@ function Comandi({ stanza, stato, ioPersona, cassetto, suCassetto, prova }: Prop
 
 /** Ognuno ha la sua: gli altri non la sentono e non sanno cosa hai scelto. */
 function SceltaMusica({ musica, suoni, prova }: { musica: Musica; suoni: Suoni; prova: Prova }) {
+  const { preferenze } = usePreferenze()
   return (
     <div className="stanza-musica" role="group" aria-label="Music, only for you">
       <p>Only you can hear it. It gets quieter when someone talks.</p>
@@ -1907,6 +1921,7 @@ function SceltaMusica({ musica, suoni, prova }: { musica: Musica; suoni: Suoni; 
           Room sounds
         </button>
       </div>
+      {suoni.accesi && !preferenze.suoni && <p>Soft sounds is off in Settings.</p>}
     </div>
   )
 }

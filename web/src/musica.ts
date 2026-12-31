@@ -63,8 +63,8 @@ class Lettore {
   }
 }
 
-/** La musica di chi usa questo sito. Si parte senza, e finisce uscendo dalla stanza. */
-export function useMusica(qualcunoParla: () => boolean) {
+/** La musica di chi usa questo sito. Si parte senza, e finisce uscendo dalla stanza o se il server ci manda via. */
+export function useMusica(qualcunoParla: () => boolean, nellaStanza: boolean) {
   const [brano, setBrano] = useState<Brano>('niente')
   const [volume, setVolume] = useState(VOLUME_INIZIALE)
   const lettore = useRef<Lettore | null>(null)
@@ -75,7 +75,7 @@ export function useMusica(qualcunoParla: () => boolean) {
   })
 
   useEffect(() => {
-    if (brano === 'niente') {
+    if (brano === 'niente' || !nellaStanza) {
       return
     }
     let ultimaVoce = -CODA_VOCE
@@ -88,14 +88,14 @@ export function useMusica(qualcunoParla: () => boolean) {
     controlla()
     const battito = setInterval(controlla, PAUSA_ASCOLTO)
     return () => clearInterval(battito)
-  }, [brano, volume])
+  }, [brano, volume, nellaStanza])
 
   useEffect(() => {
     return () => {
       lettore.current?.chiudi()
       lettore.current = null
     }
-  }, [])
+  }, [nellaStanza])
 
   /** Va chiamata da un tocco, altrimenti il browser non fa partire il brano. */
   async function scegli(nuovo: Brano) {
@@ -145,15 +145,20 @@ function ricorda(accesi: boolean) {
   }
 }
 
+// Col dito vale quando si alza, non quando si appoggia: con il solo pointerdown su iPhone i suoni non partirebbero mai
+const TOCCHI = ['pointerdown', 'pointerup', 'click', 'keydown']
+
 class SuonoDelPosto {
   private contesto = new AudioContext()
   private volume = this.contesto.createGain()
+  private partito = false // il file è arrivato e gira
 
   constructor() {
     this.volume.gain.value = 0
     this.volume.connect(this.contesto.destination)
-    document.addEventListener('pointerdown', this.sveglia)
-    document.addEventListener('keydown', this.sveglia)
+    for (const tocco of TOCCHI) {
+      document.addEventListener(tocco, this.sveglia)
+    }
   }
 
   /** Aprendo la stanza da un link il browser tace finché non si tocca qualcosa. */
@@ -171,10 +176,11 @@ class SuonoDelPosto {
     sorgente.loopEnd = FINE_GIRO
     sorgente.connect(this.volume)
     sorgente.start(0, INIZIO_GIRO)
+    this.partito = true
   }
 
   siSente(): boolean {
-    return this.contesto.state === 'running'
+    return this.partito && this.contesto.state === 'running'
   }
 
   regola(volume: number) {
@@ -182,8 +188,9 @@ class SuonoDelPosto {
   }
 
   chiudi() {
-    document.removeEventListener('pointerdown', this.sveglia)
-    document.removeEventListener('keydown', this.sveglia)
+    for (const tocco of TOCCHI) {
+      document.removeEventListener(tocco, this.sveglia)
+    }
     this.contesto.close()
   }
 }
@@ -192,6 +199,7 @@ class SuonoDelPosto {
 export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inChiamata: boolean) {
   const [accesi, setAccesi] = useState(() => leggiScelta() !== 'spenti')
   const [chiede, setChiede] = useState(false)
+  const [sulTasto, setSulTasto] = useState(false) // chi è sul tasto con la tastiera non se lo vede sparire sotto
   const adesso = useRef({ qualcunoParla, inChiamata })
 
   useEffect(() => {
@@ -239,18 +247,19 @@ export function useSuoni(luogo: string | null, qualcunoParla: () => boolean, inC
   }, [luogo, accesi])
 
   useEffect(() => {
-    if (!chiede) {
+    if (!chiede || sulTasto) {
       return
     }
     const sveglia = setTimeout(() => setChiede(false), PER_RISPONDERE)
     return () => clearTimeout(sveglia)
-  }, [chiede])
+  }, [chiede, sulTasto])
 
   function scegli(nuovo: boolean) {
     setAccesi(nuovo)
     setChiede(false)
+    setSulTasto(false)
     ricorda(nuovo)
   }
 
-  return { accesi, chiede, scegli }
+  return { accesi, chiede, scegli, setSulTasto }
 }

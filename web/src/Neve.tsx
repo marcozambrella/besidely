@@ -1,4 +1,5 @@
-// Ogni tanto nevica, dietro le finestre di lofi e salotto. Lo decide l'orologio, così nella stanza la vedono tutti insieme.
+// Ogni tanto nevica, dietro le finestre di lofi e salotto. Lo decide l'ora del server: nella stanza la vedono tutti
+// insieme.
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CircleGeometry, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D } from 'three'
@@ -16,15 +17,20 @@ const FIOCCHI = 60
 const OGNI = 50 // minuti
 const DURA = 10 // minuti, compreso quello in cui comincia e quello in cui smette
 
-/** Quanto nevica adesso, da 0 a 1. */
-function quantaNeve(): number {
-  const minuto = (Date.now() / 60_000) % OGNI
+/** Quanto nevica adesso, da 0 a 1. "scarto" è l'ora del server meno la nostra. */
+function quantaNeve(scarto: number): number {
+  const minuto = ((Date.now() + scarto) / 60_000) % OGNI
   return MathUtils.smoothstep(minuto, 0, 1) - MathUtils.smoothstep(minuto, DURA - 1, DURA)
 }
 
 const fiocco = new Object3D() // uno solo: prende il posto di ognuno, e si segna
 
-function Fiocchi({ quale }: { quale: string }) {
+interface ProprietaNeve {
+  quale: string
+  scarto: number // millisecondi
+}
+
+function Fiocchi({ quale, scarto }: ProprietaNeve) {
   const { x, y, largo, alto } = FINESTRE[quale]
   const fiocchi = useMemo(() => {
     const maglia = new InstancedMesh(new CircleGeometry(1, 7), new MeshBasicMaterial(), FIOCCHI)
@@ -35,8 +41,11 @@ function Fiocchi({ quale }: { quale: string }) {
 
   useFrame((stato) => {
     const tempo = stato.clock.elapsedTime
-    const cadono = Math.round(quantaNeve() * FIOCCHI)
+    const cadono = Math.round(quantaNeve(scarto) * FIOCCHI)
     fiocchi.visible = cadono > 0
+    if (cadono === 0) {
+      return
+    }
     fiocchi.count = cadono
     for (let numero = 0; numero < cadono; numero++) {
       // sparsi, ma sempre gli stessi: sono i numeri della sezione aurea
@@ -56,11 +65,11 @@ function Fiocchi({ quale }: { quale: string }) {
 }
 
 /** Con "Less motion" non nevica: fiocchi fermi a mezz'aria sarebbero strani. */
-export function Neve({ quale }: { quale: string }) {
+export function Neve({ quale, scarto }: ProprietaNeve) {
   const fermo = useCalma()
   const extra = useExtra()
   if (!(quale in FINESTRE) || fermo || !extra) {
     return null
   }
-  return <Fiocchi quale={quale} />
+  return <Fiocchi quale={quale} scarto={scarto} />
 }

@@ -37,6 +37,7 @@ import { Neve } from './Neve.tsx'
 import { oraDelGioco } from './ore.ts'
 import { davantiA, dentro, occupato, trovaStrada } from './percorsi.ts'
 import type { Ostacolo, Punto } from './percorsi.ts'
+import { Riparo } from './Pezzi.tsx'
 import { useCalma } from './schermo.ts'
 import { Sid3D } from './Sid3D.tsx'
 import { mettiVento } from './vento.ts'
@@ -845,9 +846,17 @@ interface Proprieta {
 export interface SidAccanto extends SidDi {
   gesto: Gesto | null
 }
-// a sinistra davanti al tavolo, in ogni luogo: lì non passa nessuno. È più piccolo che altrove, se no copre chi gli sta dietro
+// a sinistra davanti al tavolo, in ogni luogo. È più piccolo che altrove, se no copre chi gli sta dietro
 const POSTO_DI_SID: [number, number, number] = [-1.1, 0, 1.45] // metri
 const GRANDE_SID = 0.75
+const GIRO_SID = 0.35 // radianti
+const SID_PER_TERRA: Ostacolo = {
+  x: POSTO_DI_SID[0],
+  z: POSTO_DI_SID[2],
+  giro: GIRO_SID,
+  largo: LARGO_SEDUTA,
+  fondo: LARGO_SEDUTA,
+}
 
 /** Va dentro un <Canvas>, sotto un <Suspense>: finché il file non è arrivato si vede quello che c'è nel fallback. */
 export function Luogo3D(props: Proprieta) {
@@ -911,6 +920,9 @@ export function Luogo3D(props: Proprieta) {
       occupati.push(metaDi(scena, 'posto_' + (posto + 1), ostacoli))
     }
   }
+  // chi cammina gira attorno a Sid. Dove va si decide senza di lui: gli altri non lo vedono, e devono vedere tutti
+  // lo stesso arrivo
+  const daSchivare = props.sid === undefined ? ostacoli : [...ostacoli, SID_PER_TERRA]
   const inGiro = ospite === null ? null : doveVa(scena, giretto!, occupati, spiegano, ostacoli)
   const fermi = [...occupati, ...spiegano]
 
@@ -952,7 +964,7 @@ export function Luogo3D(props: Proprieta) {
         meta={meta}
         posto={seduta}
         da={arriva ? metaDi(scena, 'ingresso', ostacoli) : null}
-        ostacoli={ostacoli}
+        ostacoli={daSchivare}
         fasce={fasceDi(scena, fermi, seduta.nodo)}
         cammini={cammini}
       />,
@@ -968,7 +980,7 @@ export function Luogo3D(props: Proprieta) {
         meta={porta}
         posto={metaDi(scena, 'posto_' + (persona.posto + 1), ostacoli)}
         da={porta}
-        ostacoli={ostacoli}
+        ostacoli={daSchivare}
         fasce={fasceDi(scena, fermi, '')}
         cammini={cammini}
         suArrivo={() => setUscenti((altri) => altri.filter((altro) => altro.chi !== persona.chi))}
@@ -992,7 +1004,7 @@ export function Luogo3D(props: Proprieta) {
       <primitive object={scena} dispose={null} />
       <Folla quale={quale} />
       <Compagnia quale={quale} />
-      <Neve quale={quale} />
+      <Neve quale={quale} scarto={scarto} />
       <Inquadratura scena={scena} posti={daVedere} libero={props.libero} aperto={quale in FOLLE} />
       <Ambiente
         scena={scena}
@@ -1007,16 +1019,18 @@ export function Luogo3D(props: Proprieta) {
       {seduti}
       {appoggiati}
       {props.sid !== undefined && (
-        <group position={POSTO_DI_SID} rotation={[0, 0.35, 0]} scale={GRANDE_SID}>
-          <Suspense fallback={null}>
-            <Sid3D
-              livello={props.sid.sid}
-              vestiti={props.sid.vestiti}
-              spento={props.sid.spento}
-              gesto={props.sid.gesto}
-              studia
-            />
-          </Suspense>
+        <group position={POSTO_DI_SID} rotation={[0, GIRO_SID, 0]} scale={GRANDE_SID}>
+          <Riparo>
+            <Suspense fallback={null}>
+              <Sid3D
+                livello={props.sid.sid}
+                vestiti={props.sid.vestiti}
+                spento={props.sid.spento}
+                gesto={props.sid.gesto}
+                studia
+              />
+            </Suspense>
+          </Riparo>
         </group>
       )}
       <Scritte
