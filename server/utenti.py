@@ -759,8 +759,11 @@ def controlla_persona(db: Database, id_utente: str) -> None:
 
 def togli_amicizia(db: Database, uno: str, altro: str) -> None:
     primo, secondo = coppia(uno, altro)
+    erano_amici = sono_amici(db, uno, altro)
     db.esegui("DELETE FROM amicizie WHERE primo = ? AND secondo = ?", (primo, secondo))
-    cancella_aula_di(db, [primo, secondo])
+    # con un rifiuto l'aula resta: possono avere già studiato insieme senza essere amici
+    if erano_amici:
+        cancella_aula_di(db, [primo, secondo])
 
 
 def manda_richiesta(db: Database, id_utente: str, id_amico: str) -> str:

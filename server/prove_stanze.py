@@ -597,6 +597,48 @@ def test_chi_e_bloccato_non_lo_scopre_chiedendo_l_amicizia():
     assert chiede(codice, ben, cleo) == "amici"
 
 
+def aule_con(chi: Amico, altro: Amico) -> int:
+    """Quante aule ha questa persona in cui c'è anche l'altra."""
+    quante = 0
+    for aula in client.get("/api/aule", headers=chi.intestazione).json():
+        for persona in aula["persone"]:
+            if persona["id"] == altro.id:
+                quante = quante + 1
+    return quante
+
+
+def test_rifiutare_o_ritirare_una_richiesta_non_cancella_l_aula():
+    ana = Amico("Ana")
+    ben = Amico("Ben")
+    codice = ana.crea()
+    ana.entra(codice)
+    ben.entra(codice)
+    assert [aule_con(ana, ben), aule_con(ben, ana)] == [1, 1]
+    chiede(codice, ben, ana)
+    client.delete(f"/api/amici/{ben.id}", headers=ana.intestazione)  # Ana rifiuta
+    assert [richieste_di(ana), aule_con(ana, ben), aule_con(ben, ana)] == [[[], []], 1, 1]
+    chiede(codice, ben, ana)
+    client.delete(f"/api/amici/{ana.id}", headers=ben.intestazione)  # Ben ci ripensa
+    assert [richieste_di(ana), aule_con(ana, ben), aule_con(ben, ana)] == [[[], []], 1, 1]
+    # togliere un amico vero invece la cancella
+    diventano_amici(ana, ben)
+    client.delete(f"/api/amici/{ben.id}", headers=ana.intestazione)
+    assert [aule_con(ana, ben), aule_con(ben, ana)] == [0, 0]
+
+
+@pytest.mark.parametrize("prima", ["sconosciuti", "richiesta", "amici"])
+def test_bloccare_cancella_sempre_le_aule_insieme(prima):
+    codice, ana, ben, cleo = in_tre()
+    if prima == "richiesta":
+        chiede(codice, ben, ana)
+    if prima == "amici":
+        diventano_amici(ana, ben)
+    assert aule_con(ana, ben) == 2  # loro due, e tutti e tre
+    client.post(f"/api/amici/{ben.id}/blocca", headers=ana.intestazione)
+    assert [aule_con(ana, ben), aule_con(ben, ana)] == [0, 0]
+    assert richieste_di(ana) == [[], []]
+
+
 def chiama(codice: str, chi_chiama: Amico, *amici: Amico) -> str:
     """Manda l'invito e restituisce "ok" oppure il codice dell'errore."""
     id_amici = []
