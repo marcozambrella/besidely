@@ -1845,7 +1845,7 @@ function Chiama({ stato, io, prova }: Comune & { prova: Prova }) {
       )}
       {amici === null && <p>Loading…</p>}
       {amici !== null && amici.length === 0 && stato.id_gruppo === null && (
-        <p>Send the invite in any chat. The link opens this room, even for someone new here.</p>
+        <p>Send the invite to a friend you know. Anyone with the link can join this room.</p>
       )}
       <ul className="stanza-persone">
         {amici !== null &&
