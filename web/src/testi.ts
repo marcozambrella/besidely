@@ -85,6 +85,10 @@ export function invitoGruppo(codice: string): string {
 
 /** Chi riceve un invito spesso incolla tutto il messaggio, o solo il link: qui si tiene solo il codice. */
 export function codiceDa(testo: string): string {
-  const pezzi = testo.split(/code is |\/room\//)
+  if (testo.includes('/room/')) {
+    // nel link dopo il codice può esserci altro: una barra, ?..., #..., o il resto del messaggio
+    return testo.split('/room/')[1].split(/[^A-Za-z0-9-]/)[0]
+  }
+  const pezzi = testo.split('code is ')
   return pezzi[pezzi.length - 1]
 }
