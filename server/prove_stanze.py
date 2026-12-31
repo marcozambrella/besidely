@@ -2184,10 +2184,10 @@ def test_still_here_da_soli_e_senza_voce():
     codice = ana.crea("libera")
     ana.entra(codice)
     id_sessione = apre_sessione(ana, codice, 2400, "libera")
-    passano(stanze.SECONDI_TRA_DOMANDE - 1)
+    passano(stanze.SECONDI_TRA_DOMANDE - 10)
     ana.fa("ci_sono")  # nessuno gliel'ha ancora chiesto: i 45 minuti non ripartono
     ana.leggi()
-    passano(1)
+    passano(10)
     assert ana.ricevuto("stato") is not None
     assert scheda(codice, ana)["rispondi_entro"] is not None
     assert not scheda(codice, ana)["assente"]
