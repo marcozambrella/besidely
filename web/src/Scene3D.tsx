@@ -6,7 +6,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei'
 import { MathUtils } from 'three'
 import type { Group, PerspectiveCamera as PerspectiveCameraDiThree } from 'three'
-import { Avatar3D, PreparaAvatar } from './Avatar3D.tsx'
+import { Avatar3D, PreparaAvatar, usePrecarica } from './Avatar3D.tsx'
 import type { Gesto, ProprietaAvatar } from './Avatar3D.tsx'
 import type { Avatar } from './api.ts'
 import { staturaDi } from './aspetto.ts'
@@ -107,7 +107,7 @@ export function Vetrina({ largo, alto, children }: { largo: number; alto: number
   return (
     <TelaDiPagina
       preparata={preparata}
-      className={arrivata ? 'arrivata' : undefined}
+      className={arrivata ? 'arrivata' : 'in-arrivo'}
       shadows="percentage"
       dpr={[1, 2]}
       gl={{ toneMapping: TONO_VIVIDO }}
@@ -220,6 +220,7 @@ export function AvatarInProva(props: ProprietaAvatar) {
 
 /** Una persona da sola che si prova le cose: è la scena del negozio. Quelle di Sid le prova lui, al suo posto. */
 export function Camerino(props: { avatar: Avatar; sid: SidDi | null; gesto: Gesto | null; girato: boolean }) {
+  usePrecarica(props.avatar)
   return (
     <Vetrina largo={1.5} alto={2.45}>
       <Girevole girato={props.girato}>
@@ -279,6 +280,7 @@ export function SoloSid({ sid, gesto }: { sid: SidDi; gesto: Gesto | null }) {
 
 /** Una persona accanto a Sid, la mascotte che cresce con la sua streak: è la scena del profilo. */
 export function ConSid(props: { avatar: Avatar; sid: SidDi; gesto: Gesto | null; inProva: InProva }) {
+  usePrecarica(props.avatar)
   return (
     <Vetrina largo={3} alto={2.2}>
       <DaVicino

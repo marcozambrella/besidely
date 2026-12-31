@@ -897,6 +897,13 @@ img {
 :has(> .arrivata) > .ferma {
   visibility: hidden;
 }
+/* dove l'immagine ferma non c'è il personaggio compare piano: così il vuoto di prima sembra voluto */
+:is(.personaggi, .specchio) > .in-arrivo:not(.ferma ~ *) {
+  opacity: 0;
+}
+:is(.personaggi, .specchio) > .arrivata:not(.ferma ~ *) {
+  transition: opacity 0.35s;
+}
 /* se il 3D non c'è, al posto del proprio personaggio la sua foto o l'iniziale */
 :is(.personaggi, .specchio) > .ritratto {
   position: absolute;

@@ -20,6 +20,7 @@ import {
 } from 'three'
 import type { Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera } from 'three'
 import type { Avatar, Pescata, Rarita } from './api.ts'
+import { usePrecarica } from './Avatar3D.tsx'
 import { TONO_VIVIDO } from './colore.ts'
 import { indirizzoModello, salta } from './modelli.ts'
 import { Arrivata, AvatarInProva } from './Scene3D.tsx'
@@ -82,6 +83,7 @@ export default function Lago(props: {
   const orologio = useRef<Orologio>({ da: 0, momento: 'pronti' })
   const [preparata, setPreparata] = useState(false)
   const [arrivata, setArrivata] = useState(false) // prima si vede l'immagine ferma del laghetto
+  usePrecarica(props.avatar)
   const { momento, pescata } = props
   const tinta = TINTE[pescata?.rarita ?? 'monete']
   const colorato = momento !== 'pronti' && momento !== 'calma'

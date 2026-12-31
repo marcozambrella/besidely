@@ -632,6 +632,13 @@ export function PreparaAvatar({ avatar, pronto }: { avatar: Avatar; pronto: () =
   return null
 }
 
+/** Scarica i modelli già durante il viaggio: la tela della pagina, che li chiederebbe, si accende solo all'arrivo. */
+export function usePrecarica(avatar: Avatar) {
+  useEffect(() => {
+    useGLTF.preload(modelliDi(avatar), false)
+  }, [avatar])
+}
+
 // ---------- Le mascotte ----------
 
 interface ProprietaMascotteGruppo {
