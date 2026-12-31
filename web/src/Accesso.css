@@ -1,5 +1,9 @@
 /* Iscriversi ed entrare: a sinistra i personaggi sul ripiano, a destra il modulo. Sul telefono uno sotto l'altro. */
 
+/* il ripiano sale quando lo schermo è basso: sotto devono starci il motto e la frase, senza scorrere */
+.palco.accesso {
+  --ripiano-a: clamp(20rem, 100dvh - 16rem, 34rem);
+}
 .accesso {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
@@ -40,12 +44,6 @@
   grid-column: 2;
   align-self: center;
   margin-top: 2rem;
-}
-/* sui portatili bassi, 1366x768, "Create account" deve starci senza scorrere */
-@media (max-height: 50rem) {
-  .modulo {
-    margin-top: 0.4rem;
-  }
 }
 .modulo h1 {
   font-size: 1.9rem;
@@ -97,7 +95,35 @@
   bottom: 0;
 }
 
+/* un portatile 1366x768 lascia alla pagina circa 650 pixel: anche "Create account" ci sta senza scorrere */
+@media (max-height: 50rem) and (min-width: 56.01rem) {
+  .modulo {
+    margin-top: 0.4rem;
+    padding-top: 0.9rem;
+  }
+  .modulo h1 {
+    margin-bottom: 0.4rem;
+    font-size: 1.6rem;
+  }
+  .modulo form {
+    gap: 0.4rem;
+  }
+  .modulo .campo :is(input, select) {
+    min-height: 2.4rem;
+    padding-block: 0.2rem;
+  }
+  .eta {
+    padding-block: 0.4rem 0.6rem;
+  }
+  .eta p {
+    font-size: 1.1rem; /* in una riga sola */
+  }
+}
+
 @media (max-width: 56rem) {
+  .palco.accesso {
+    --ripiano-a: clamp(13rem, 100dvh - 27rem, 17rem);
+  }
   .accesso {
     display: block;
     padding: 0 1rem 1.5rem;

@@ -42,7 +42,7 @@ const PASSI: Passo[] = [
     cerca: '.personaggi',
     titolo: "That's you, and that's me",
     testo:
-      "I'm asleep until you study ten minutes. Then I light up, and I grow with your streak. Change your look here, and take this tour again from Settings.",
+      'Next to you, I sleep until you study ten minutes. Then I light up and grow with your streak. Change your look here, and take this tour again from Settings.',
   },
   {
     pagina: '/rooms',

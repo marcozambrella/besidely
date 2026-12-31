@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { eliminaDocumento, leggiDocumenti } from './api.ts'
 import type { Aula, Documento } from './api.ts'
-import { elencaLibri, eliminaConversazione, eliminaLibro, messaggioLibro } from './archivio.ts'
+import { elencaLibri, eliminaConversazione, eliminaLibro, ErroreLibro, messaggioLibro } from './archivio.ts'
 import type { Libro } from './archivio.ts'
 import { PannelloStudio } from './Attrezzi.tsx'
 import { useUtente } from './contesto.ts'
@@ -15,6 +15,7 @@ import type { DaAggiungere } from './NuovoDocumento.tsx'
 import { Finestra, Icona } from './Pezzi.tsx'
 import './Appunti.css'
 
+const NIENTE_ESEMPIO = "Our sample didn't load. Try again, or add a PDF of yours."
 const NIENTE_ARCHIVIO = "This browser doesn't let us store PDFs. A private window can cause this."
 
 function statoDi(appunto: Appunto): string {
@@ -35,12 +36,13 @@ export default function Appunti({ aula }: { aula: Aula }) {
   const { utente } = useUtente()
   const vai = useNavigate()
   const [libri, setLibri] = useState<Libro[] | null>(null)
-  const [documenti, setDocumenti] = useState<Documento[]>([])
+  const [documenti, setDocumenti] = useState<Documento[] | null>(null)
   const [nuovo, setNuovo] = useState<DaAggiungere | null>(null)
   const [scelto, setScelto] = useState<Appunto | null>(null)
   const [errore, setErrore] = useState('') // del server
   const [erroreLibri, setErroreLibri] = useState('')
   const [trascina, setTrascina] = useState(false)
+  const [arrivaEsempio, setArrivaEsempio] = useState(false) // si sta scaricando: un secondo tocco non vale
   const sceltaFile = useRef<HTMLInputElement>(null)
 
   const carica = useCallback(async () => {
@@ -72,13 +74,19 @@ export default function Appunti({ aula }: { aula: Aula }) {
 
   /** Per chi non ha un PDF a portata di mano: la lettura della demo, aggiunta come se l'avesse scelta. */
   async function provaEsempio() {
+    setArrivaEsempio(true)
+    setErroreLibri('')
     try {
       const risposta = await fetch('/esempio/camus.pdf')
+      if (!risposta.ok) {
+        throw new ErroreLibro(NIENTE_ESEMPIO)
+      }
       const pezzi = await risposta.blob()
       aggiungi(new File([pezzi], 'Camus and the Absurd.pdf', { type: 'application/pdf' }))
     } catch (guasto) {
-      setErrore(messaggioLibro(guasto))
+      setErroreLibri(messaggioLibro(guasto))
     }
+    setArrivaEsempio(false)
   }
 
   function apri(appunto: Appunto) {
@@ -112,8 +120,9 @@ export default function Appunti({ aula }: { aula: Aula }) {
     vai('/notes/' + idDocumento, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
   }
 
-  const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
-  const conEsempio = aula.tipo === 'solo' && libri !== null && qui.length === 0
+  const qui = abbina(libri ?? [], documenti ?? []).filter((appunto) => appunto.idAula === aula.id)
+  // solo quando si sa che non c'è già: se il server non ha ancora risposto si creerebbe un doppione
+  const conEsempio = aula.tipo === 'solo' && libri !== null && documenti !== null && qui.length === 0
   const posti = conEsempio ? 2 : qui.length + 1 // il primo è quello per aggiungerne uno
 
   // il server può rispondere con la finestra già aperta: vale l'appunto di adesso, non quello di quando si è toccato
@@ -189,7 +198,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
               </span>
             </div>
             <div className="etichetta">
-              <button className="apri nome" onClick={provaEsempio}>
+              <button className="apri nome" disabled={arrivaEsempio} onClick={provaEsempio}>
                 Try our sample
               </button>
               <span className="stato">A 10-page reading</span>
