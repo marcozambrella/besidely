@@ -589,14 +589,25 @@ def test_l_amicizia_si_chiede_solo_a_chi_e_nella_stanza():
         assert richieste_di(amico) == [[], []]
 
 
-def test_chi_e_bloccato_non_lo_scopre_chiedendo_l_amicizia():
+@pytest.mark.parametrize("strada", ["stanza", "codice amico"])
+def test_chi_e_bloccato_non_lo_scopre_chiedendo_l_amicizia(strada):
     codice, ana, ben, cleo = in_tre()
     client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
-    # a Ben sembra partita come quella ad Ana, ma a Cleo non arriva niente
-    assert chiede(codice, ben, cleo) == chiede(codice, ben, ana) == "richiesta"
-    assert richieste_di(cleo) == [[], []]
-    # nemmeno dagli elenchi: ognuno ci trova solo chi ha bloccato lui
+    # Ana non l'ha bloccato, Cleo sì: Ben deve vedere la stessa cosa, anche richiedendola e anche ricaricando
+    for amico in [ana, cleo, cleo]:
+        if strada == "stanza":
+            assert chiede(codice, ben, amico) == "richiesta"
+        else:
+            dati = {"codice_amico": amico.codice_amico}
+            risposta = client.post("/api/amici", json=dati, headers=ben.intestazione)
+            assert risposta.json() == {"stato": "richiesta"}
+    assert richieste_di(ben) == [[], ["Ana", "Cleo"]]
     assert [bloccati_da(ben), bloccati_da(cleo)] == [[], [ben.id]]
+    # Cleo non la vede, e non la può accettare nemmeno da una pagina rimasta aperta
+    assert richieste_di(cleo) == [[], []]
+    risposta = client.post(f"/api/amici/{ben.id}/accetta", headers=cleo.intestazione)
+    assert risposta.json()["detail"]["codice"] == "richiesta_sconosciuta"
+    assert client.get("/api/amici", headers=ben.intestazione).json() == []
 
 
 def test_nella_stanza_non_si_sblocca_con_un_tocco():
@@ -608,6 +619,16 @@ def test_nella_stanza_non_si_sblocca_con_un_tocco():
     client.post("/api/amici", json={"codice_amico": ben.codice_amico}, headers=cleo.intestazione)
     assert [bloccati_da(cleo), richieste_di(ben)] == [[], [["Cleo"], []]]
     assert chiede(codice, ben, cleo) == "amici"
+
+
+def test_chi_sblocca_chi_gliel_aveva_chiesta_diventa_subito_amico():
+    codice, ana, ben, cleo = in_tre()
+    client.post(f"/api/amici/{ben.id}/blocca", headers=cleo.intestazione)
+    chiede(codice, ben, cleo)
+    # Cleo scrive il codice di Ben: lo vuole lei, e lui l'aveva già chiesto
+    risposta = client.post("/api/amici", json={"codice_amico": ben.codice_amico}, headers=cleo.intestazione)
+    assert risposta.json() == {"stato": "amici"}
+    assert [bloccati_da(cleo), richieste_di(cleo), richieste_di(ben)] == [[], [[], []], [[], []]]
 
 
 def aule_con(chi: Amico, altro: Amico) -> int:

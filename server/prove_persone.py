@@ -692,8 +692,6 @@ def test_blocco():
     assert "nome_da_cambiare" not in rio
     client.post(f"/api/amici/{sky['id']}/blocca", headers=rio_h)
     assert client.get("/api/amici", headers=sky_h).json() == []
-    # chi è bloccato riceve la stessa risposta di un codice sbagliato
-    assert chiedi_amicizia(sky_h, rio).status_code == 404
     # se chi ha bloccato cambia idea, chiede lui l'amicizia
     assert chiedi_amicizia(rio_h, sky).json() == {"stato": "richiesta"}
 
