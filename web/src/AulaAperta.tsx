@@ -223,7 +223,7 @@ function Oggetti({ aula }: { aula: Aula }) {
     <p className="fila di-questa-aula">
       {aula.streak !== null && aula.streak > 0 && <Fiammella streak={aula.streak} />}
       <span>
-        {oggetti.length} of {oggetti_totali} things in the room this month
+        Study days add things to this room: {oggetti.length} of {oggetti_totali} this month
       </span>
     </p>
   )

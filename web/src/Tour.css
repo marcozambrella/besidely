@@ -14,10 +14,6 @@
 .tour::backdrop {
   background: none;
 }
-/* senza niente da illuminare, buio dappertutto */
-.tour:not(:has(.riflettore)) {
-  background: rgb(13 22 27 / 0.72);
-}
 .riflettore {
   position: absolute;
   border-radius: 1.2rem;
@@ -29,6 +25,12 @@
     top 0.35s,
     width 0.35s,
     height 0.35s;
+  animation: tour-buio 0.6s 2s both; /* col cartellino già lì, si guarda prima la casa accesa */
+}
+@keyframes tour-buio {
+  from {
+    opacity: 0;
+  }
 }
 .tour .cartellino {
   --alta: 9.5rem;

@@ -78,6 +78,10 @@ function Ingresso({ titolo, frase, children }: { titolo: string; frase: string; 
           </Riparo>
         </div>
         <p className="motto">Study beside your friends, wherever they are.</p>
+        <p className="cosa-si-fa">
+          3D study rooms for up to six, with voice, video and a whiteboard. Drop in a PDF and the AI makes
+          quizzes, flashcards and answers with page numbers. The demo needs no account.
+        </p>
       </div>
       <main className="cartellino modulo">
         <h1>{titolo}</h1>

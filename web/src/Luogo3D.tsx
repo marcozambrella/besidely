@@ -59,6 +59,7 @@ const ALTO_MASSIMO = Math.tan(MathUtils.degToRad(20))
 const VIA_AL_MASSIMO = 14 // metri che la camera può fare all'indietro, all'aperto
 const DURATA_SALTO = 0.7 // secondi: un oggetto appena guadagnato
 const STACCO = 6 // pixel tra una scritta e l'altra
+const STACCO_SE_BASSO = 3
 
 const VELOCITA = 0.9 // metri al secondo
 const PIEDE = 0.1 // metri: quanto prima del bordo della pedana si alza il piede
@@ -748,11 +749,12 @@ function posaScritte(punti: Sopra[], scritte: HTMLElement, libero: Libero, camer
   daDavanti.sort(
     (uno, altro) => camera.position.distanceTo(uno.dove) - camera.position.distanceTo(altro.dove),
   )
+  const stacco = libero.alto < BASSO ? STACCO_SE_BASSO : STACCO
   const posate: Posata[] = []
   for (const { posto, dove } of daDavanti) {
     const elemento = scritte.children[posto] as HTMLElement
-    const largo = elemento.offsetWidth + STACCO
-    const alto = elemento.offsetHeight + STACCO
+    const largo = elemento.offsetWidth + stacco
+    const alto = elemento.offsetHeight + stacco
     const { x, y } = dove.clone().project(camera)
     const testa = ((x + 1) / 2) * tela.width
     const inizio = libero.x + largo / 2 // il centro sta tra questi due: più in là la scritta uscirebbe

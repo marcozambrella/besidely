@@ -614,7 +614,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
           <h1>{stato.nome}</h1>
           {stato.modalita === 'libera' && sessione.oggiVale === false && (
             <p>
-              {sessione.minutiOggi} min, today counts at {MINUTI_GIORNATA}
+              {sessione.minutiOggi} of {MINUTI_GIORNATA} min for your streak
             </p>
           )}
         </div>
@@ -1480,21 +1480,26 @@ function Persone({ stanza, stato, io, ioPersona }: Comune) {
     }
   }
   return (
-    <ul className="stanza-persone">
-      {inFila.map((persona) => (
-        <li key={persona.id}>
-          <p>
-            <strong>{persona.soprannome}</strong>
-            {persona.id === io && ' (you)'} <small>{descriviPersona(stato, persona)}</small>
-          </p>
-          <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
-          {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
-          {persona.id !== io && (
-            <Gestisci stanza={stanza} stato={stato} io={io} ioPersona={ioPersona} persona={persona} />
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="stanza-persone">
+        {inFila.map((persona) => (
+          <li key={persona.id}>
+            <p>
+              <strong>{persona.soprannome}</strong>
+              {persona.id === io && ' (you)'} <small>{descriviPersona(stato, persona)}</small>
+            </p>
+            <Ritratto soggetto={{ avatar: persona.avatar }} nome={persona.soprannome} />
+            {persona.in_chiamata && <Livello misura={() => stanza.chiamata!.volume(persona.id)} />}
+            {persona.id !== io && (
+              <Gestisci stanza={stanza} stato={stato} io={io} ioPersona={ioPersona} persona={persona} />
+            )}
+          </li>
+        ))}
+      </ul>
+      {stato.persone.length === 1 && stato.id_gruppo === null && (
+        <p>There's room for five friends. Open Invite to share the code.</p>
+      )}
+    </>
   )
 }
 

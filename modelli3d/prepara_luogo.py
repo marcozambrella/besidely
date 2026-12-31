@@ -366,6 +366,23 @@ def togli_la_grana(luce, normali):
     return media_dei_vicini(luce, guida, normali, 4).reshape(-1, 3)
 
 
+def togli_la_grana_di_sera(sera):
+    """La luce della sera ha dentro anche i colori: nella guida non si mescolano, se no libri e mattoni sbiadiscono."""
+    sera = sera.reshape(LATO_SERA, LATO_SERA, 3)
+    somma = np.zeros_like(sera)
+    quanti = np.zeros_like(sera)
+    for riga in (-1, 0, 1):
+        for colonna in (-1, 0, 1):
+            vicino = np.roll(sera, (riga, colonna), axis=(0, 1))
+            diverso = np.abs(vicino - sera) / (np.maximum(vicino, sera) + 0.02)
+            simile = diverso.max(axis=2, keepdims=True) < 0.6
+            somma += vicino * simile
+            quanti += simile
+    # i versi non servono: tra un pezzo e l'altro c'è il buio, che è già diverso
+    versi_uguali = np.full_like(sera, 3 ** -0.5)
+    return media_dei_vicini(sera, somma / quanti, versi_uguali, 4).reshape(-1, 3)
+
+
 def cuoci_la_luce(luogo_intero, luogo):
     """Calcola la luce vera e la dà al materiale come immagine, da moltiplicare per i colori nei vertici."""
     materia = luogo_intero.data.materials[0]
@@ -422,7 +439,7 @@ def cuoci_la_sera(materia):
     sfondo = bpy.context.scene.world.node_tree.nodes["Background"].inputs["Strength"]
     forza_di_giorno = sfondo.default_value
     sfondo.default_value = 0
-    sera = cuoci(materia, "SERA", LATO_SERA)
+    sera = togli_la_grana_di_sera(cuoci(materia, "SERA", LATO_SERA))
     sfondo.default_value = forza_di_giorno
     print("sera: media %.3f, punti troppo chiari %.1f%%" % (sera.mean(), 100 * (sera.max(axis=1) > 1).mean()))
     return sera

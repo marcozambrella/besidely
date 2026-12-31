@@ -70,6 +70,17 @@ export default function Appunti({ aula }: { aula: Aula }) {
     }
   }
 
+  /** Per chi non ha un PDF a portata di mano: la lettura della demo, aggiunta come se l'avesse scelta. */
+  async function provaEsempio() {
+    try {
+      const risposta = await fetch('/esempio/camus.pdf')
+      const pezzi = await risposta.blob()
+      aggiungi(new File([pezzi], 'Camus and the Absurd.pdf', { type: 'application/pdf' }))
+    } catch (guasto) {
+      setErrore(messaggioLibro(guasto))
+    }
+  }
+
   function apri(appunto: Appunto) {
     const { libro, documento } = appunto
     if (documento !== null && !documento.pronto) {
@@ -102,6 +113,8 @@ export default function Appunti({ aula }: { aula: Aula }) {
   }
 
   const qui = abbina(libri ?? [], documenti).filter((appunto) => appunto.idAula === aula.id)
+  const conEsempio = aula.tipo === 'solo' && libri !== null && qui.length === 0
+  const posti = conEsempio ? 2 : qui.length + 1 // il primo è quello per aggiungerne uno
 
   // il server può rispondere con la finestra già aperta: vale l'appunto di adesso, non quello di quando si è toccato
   let aperto = scelto
@@ -113,7 +126,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
   }
 
   return (
-    <section className="appunti" style={{ '--posti': qui.length + 1 } as React.CSSProperties}>
+    <section className="appunti" style={{ '--posti': posti } as React.CSSProperties}>
       <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />
       <h2>{aula.tipo === 'solo' ? 'Your PDFs' : 'PDFs in this room'}</h2>
       {[errore, erroreLibri].map(
@@ -168,6 +181,21 @@ export default function Appunti({ aula }: { aula: Aula }) {
             />
           </div>
         </li>
+        {conEsempio && (
+          <li className="posto">
+            <div className="figura">
+              <span className="volume ritratto rilegato" style={{ '--tela': TELE[0] } as React.CSSProperties}>
+                <span aria-hidden="true">Camus and the Absurd</span>
+              </span>
+            </div>
+            <div className="etichetta">
+              <button className="apri nome" onClick={provaEsempio}>
+                Try our sample
+              </button>
+              <span className="stato">A 10-page reading</span>
+            </div>
+          </li>
+        )}
         {qui.map((appunto) => (
           <li className="posto" key={appunto.id}>
             <div className="figura">
