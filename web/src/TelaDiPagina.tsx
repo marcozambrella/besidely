@@ -2,7 +2,7 @@
 // secondo per la tela, e molto di più la prima volta che la scheda grafica prepara i suoi programmi. Da qui le due attese.
 import { useEffect, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import type { CanvasProps } from '@react-three/fiber'
+import type { CanvasProps, RootState } from '@react-three/fiber'
 import type { Camera, Mesh, Object3D, Scene, WebGLRenderer } from 'three'
 import { useArrivati } from './viaggio.ts'
 
@@ -23,12 +23,14 @@ export function TelaDiPagina({ preparata, children, ...tela }: Proprieta) {
   if (!arrivati) {
     return null
   }
+  function sorveglia({ gl }: RootState) {
+    gl.domElement.addEventListener('webglcontextlost', () => setGuasta(true))
+    if (gl.getContext().isContextLost()) {
+      setGuasta(true) // l'avviso è passato prima che lo si ascoltasse
+    }
+  }
   return (
-    <Canvas
-      {...tela}
-      frameloop={preparata ? 'always' : 'never'}
-      onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', () => setGuasta(true))}
-    >
+    <Canvas {...tela} frameloop={preparata ? 'always' : 'never'} onCreated={sorveglia}>
       {children}
     </Canvas>
   )
