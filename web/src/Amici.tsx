@@ -447,8 +447,8 @@ function FinestraAmico(props: {
           {pericolo === 'togli' && <p>Remove {amico.soprannome}? Your streak together ends too.</p>}
           {pericolo === 'blocca' && (
             <p>
-              Block {amico.soprannome}? You stop being friends and they can't send you new requests. We won't
-              tell them.
+              Block {amico.soprannome}? You stop being friends and you won't see their requests. We won't tell
+              them.
             </p>
           )}
           <div className="fila">
