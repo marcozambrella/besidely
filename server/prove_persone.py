@@ -42,6 +42,7 @@ from app import CON_TABELLE, app  # noqa: E402
 from database import INDIRIZZO, Database, colonne_di, connessioni_libere, crea_tabelle  # noqa: E402
 from database import prendi_connessione, restituisci_connessione  # noqa: E402
 from nomi import nome_adatto  # noqa: E402
+from numeri import MONETE_BENVENUTO  # noqa: E402
 from utenti import CATALOGO  # noqa: E402
 
 client = TestClient(app)
@@ -194,6 +195,35 @@ def test_iscrizione_e_accesso():
 
     sbagliata = client.post("/api/accedi", json={"email": "sam@example.com", "password": "no"})
     assert sbagliata.status_code == 401
+
+
+def accesso_rotto(db: Database, id_utente: str) -> str:
+    raise RuntimeError("si rompe quando l'account è già scritto")
+
+
+def test_monete_di_benvenuto_una_volta_sola(monkeypatch):
+    # l'iscrizione va in errore a metà: non resta niente, e riprovando le monete sono quelle giuste
+    with monkeypatch.context() as guasto:
+        guasto.setattr(utenti, "crea_accesso", accesso_rotto)
+        with pytest.raises(RuntimeError):
+            iscrivi("benvenuta@example.com")
+    iscritta = iscrivi("benvenuta@example.com").json()
+    assert iscritta["utente"]["monete"] == MONETE_BENVENUTO
+
+    # iscriversi di nuovo o rientrare non ne aggiunge
+    assert codice_di(iscrivi("benvenuta@example.com")) == "email_usata"
+    credenziali = {"email": "benvenuta@example.com", "password": "una-password-lunga"}
+    assert client.post("/api/accedi", json=credenziali).json()["utente"]["monete"] == MONETE_BENVENUTO
+
+
+def test_monete_di_benvenuto_bastano_per_cominciare():
+    _, pesca_h = nuovo_utente("primapescata")
+    pescata = client.post("/api/pesca", json={"gratis": False}, headers=pesca_h).json()
+    assert pescata["saldo"] == MONETE_BENVENUTO - negozio.PREZZO_PESCATA + pescata["monete"]
+
+    _, compra_h = nuovo_utente("primoacquisto")
+    comprato = client.post("/api/negozio/compra", json={"id_oggetto": "cappellino"}, headers=compra_h).json()
+    assert "cappellino" in comprato["posseduti"]
 
 
 def test_sotto_i_16_anni_non_entra():
@@ -706,7 +736,7 @@ def test_una_moneta_al_minuto(orologio):
     assert riepilogo["monete"] == 25
     assert riepilogo["streak"] == 1
     assert riepilogo["pescata_gratis"] is True
-    assert client.get("/api/io", headers=intestazione).json()["monete"] == 25
+    assert client.get("/api/io", headers=intestazione).json()["monete"] == MONETE_BENVENUTO + 25
 
 
 def test_dieci_minuti_valgono_anche_se_il_battito_parte_in_ritardo(orologio):
@@ -785,7 +815,7 @@ def test_fine_due_volte_paga_una_volta(orologio):
     prima = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
     seconda = client.post(f"/api/sessioni/{id_sessione}/fine", json={}, headers=intestazione).json()
     assert prima == seconda
-    assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
+    assert client.get("/api/io", headers=intestazione).json()["monete"] == MONETE_BENVENUTO + 20
 
 
 @pytest.fixture
@@ -898,7 +928,8 @@ def test_still_here_mai_risposto_ma_il_giorno_resta(orologio, monkeypatch):
     fine = client.post(f"/api/sessioni/{id_sessione}/fine", headers=intestazione).json()
     assert [fine["minuti"], fine["monete"]] == [0, 0]
     # le monete della sessione già finita restano
-    assert leggi_utente(utente["id"])["monete"] == prima["monete"] == 20
+    assert prima["monete"] == 20
+    assert leggi_utente(utente["id"])["monete"] == MONETE_BENVENUTO + 20
 
     # stanza lasciata aperta tutta la notte: il giorno dopo non vale
     id_sessione = inizia(intestazione, "SOLA-2")
@@ -989,7 +1020,7 @@ def test_nuova_sessione_chiude_e_paga_quella_vecchia(orologio):
     inizia(intestazione)
     battito = client.post(f"/api/sessioni/{vecchia}/battito", headers=intestazione)
     assert battito.status_code == 409
-    assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
+    assert client.get("/api/io", headers=intestazione).json()["monete"] == MONETE_BENVENUTO + 20
 
 
 def test_sessione_abbandonata_viene_pagata(orologio):
@@ -999,7 +1030,7 @@ def test_sessione_abbandonata_viene_pagata(orologio):
     orologio.avanti(minuti=11)
     progresso = leggi_progressi(intestazione)
     assert progresso["streak"] == 1
-    assert client.get("/api/io", headers=intestazione).json()["monete"] == 20
+    assert client.get("/api/io", headers=intestazione).json()["monete"] == MONETE_BENVENUTO + 20
 
 
 def test_sessione_di_un_altro_non_si_tocca(orologio):
@@ -2158,7 +2189,8 @@ def test_luogo_del_gruppo(orologio):
 
     # la prima scelta è gratis e non conta come cambio del mese
     risposta = scegli_luogo(id_gruppo, capo_h, "lofi", 0).json()
-    assert [risposta["gruppo"]["luogo"], risposta["gruppo"]["prezzo_luogo"], risposta["monete"]] == ["lofi", 500, 0]
+    assert [risposta["gruppo"]["luogo"], risposta["gruppo"]["prezzo_luogo"]] == ["lofi", 500]
+    assert risposta["monete"] == MONETE_BENVENUTO
     assert codice_di(scegli_luogo(id_gruppo, capo_h, "lofi", 500)) == "stesso_luogo"
     regala_monete(capo, 499)
     assert codice_di(scegli_luogo(id_gruppo, capo_h, "colosseo", 500)) == "monete_insufficienti"
@@ -2712,7 +2744,7 @@ def test_scegliere_un_oggetto_tra_quelli_usciti(monkeypatch):
     assert codice_di(client.post(indirizzo, json=altro, headers=intestazione)) == "oggetto_sconosciuto"
     assert codice_di(client.post(indirizzo, json=voglio, headers=estraneo_h)) == "scelta_sconosciuta"
     carta = client.post(indirizzo, json=voglio, headers=intestazione).json()
-    assert [carta["oggetto"], carta["doppione"], carta["saldo"]] == [preso["oggetto"], False, 0]
+    assert [carta["oggetto"], carta["doppione"], carta["saldo"]] == [preso["oggetto"], False, MONETE_BENVENUTO]
     posseduti = client.get("/api/negozio", headers=intestazione).json()["posseduti"]
     assert preso["oggetto"]["id"] in posseduti
     # ne resta uno solo
@@ -3400,7 +3432,8 @@ def spendi(id_utente: str, quante: int) -> str:
 
 def test_venti_spese_insieme_con_monete_per_tre():
     utente, _ = nuovo_utente("spende")
-    dai_monete(utente["id"], 300)
+    dai_monete(utente["id"], 50)
+    saldo = MONETE_BENVENUTO + 50
 
     chiamate = []
     for _ in range(20):
@@ -3414,8 +3447,8 @@ def test_venti_spese_insieme_con_monete_per_tre():
         else:
             # le altre devono essere rifiutate per le monete, non per un errore del database
             assert getattr(risultato, "status_code", None) == 409, repr(risultato)
-    assert riuscite == 3
-    assert leggi_utente(utente["id"])["monete"] == 0
+    assert riuscite == saldo // 100
+    assert leggi_utente(utente["id"])["monete"] == saldo % 100
 
 
 def test_guadagni_e_spese_insieme_tornano():
@@ -3428,8 +3461,8 @@ def test_guadagni_e_spese_insieme_tornano():
         chiamate.append((spendi, (utente["id"], 100)))
     for risultato in tutte_insieme(chiamate):
         assert not isinstance(risultato, Exception), repr(risultato)
-    # 1000 + 10 guadagni da 50 - 10 spese da 100
-    assert leggi_utente(utente["id"])["monete"] == 500
+    # 1000 + 10 guadagni da 50 - 10 spese da 100, più quelle di benvenuto
+    assert leggi_utente(utente["id"])["monete"] == MONETE_BENVENUTO + 500
 
 
 def test_stessa_email_iscritta_due_volte_insieme():
@@ -3517,7 +3550,7 @@ def test_fine_chiamata_piu_volte_insieme_paga_una_volta(lento):
     for risposta in risposte:
         assert risposta.json() == risposte[0].json()
     assert risposte[0].json()["monete"] == 15
-    assert leggi_utente(utente["id"])["monete"] == 15
+    assert leggi_utente(utente["id"])["monete"] == MONETE_BENVENUTO + 15
 
 
 def test_battito_e_fine_insieme(lento):
@@ -3535,7 +3568,7 @@ def test_battito_e_fine_insieme(lento):
     # se la fine arriva per prima il battito trova la sessione chiusa
     assert battito.status_code in [200, 409]
     assert fine.json()["minuti"] == 15
-    assert leggi_utente(utente["id"])["monete"] == 15
+    assert leggi_utente(utente["id"])["monete"] == MONETE_BENVENUTO + 15
 
 
 def test_sessioni_aperte_insieme_ne_resta_una(lento):
@@ -3555,7 +3588,7 @@ def test_sessioni_aperte_insieme_ne_resta_una(lento):
         if sessione["stato"] == "aperta":
             aperte = aperte + 1
     assert aperte == 1
-    assert leggi_utente(utente["id"])["monete"] == 15
+    assert leggi_utente(utente["id"])["monete"] == MONETE_BENVENUTO + 15
 
 
 def test_obiettivi_cambiati_insieme(lento):

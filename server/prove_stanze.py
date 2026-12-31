@@ -30,6 +30,7 @@ import progressi  # noqa: E402
 import stanze  # noqa: E402
 from app import app  # noqa: E402
 from database import Database  # noqa: E402
+from numeri import MONETE_BENVENUTO  # noqa: E402
 from utenti import LUOGHI, POSTI_AVATAR, Avatar  # noqa: E402
 
 # nelle prove l'orologio e i salvataggi li facciamo scattare noi, vedi `passano`
@@ -2277,13 +2278,13 @@ def test_chi_esce_chiude_la_sessione_anche_se_il_sito_non_lo_dice():
     assert stato == "finita"
     assert 620 <= secondi <= 622  # contati fino all'uscita, non solo fino all'ultimo battito
     assert giornata == secondi
-    assert monete == 30
+    assert monete == MONETE_BENVENUTO + 30
     assert stato_sessione(di_cleo)[0] == "aperta"
 
     # il sito può dirlo anche lui, prima o dopo: stesso riepilogo e nessuna moneta in più
     riepilogo = client.post(f"/api/sessioni/{di_ben}/fine", headers=ben.intestazione).json()
     assert riepilogo["minuti"] == 10
-    assert stato_sessione(di_ben) == ["finita", secondi, secondi, 30]
+    assert stato_sessione(di_ben) == ["finita", secondi, secondi, MONETE_BENVENUTO + 30]
 
 
 def test_chi_non_torna_chiude_la_sessione_senza_minuti_in_piu():
@@ -2294,7 +2295,7 @@ def test_chi_non_torna_chiude_la_sessione_senza_minuti_in_piu():
     assert stato_sessione(di_ben)[0] == "aperta"
     ultimo_battito_fa(di_ben, stanze.SECONDI_PER_RIENTRARE)
     passano(10)
-    assert stato_sessione(di_ben) == ["finita", 600, 600, 30]
+    assert stato_sessione(di_ben) == ["finita", 600, 600, MONETE_BENVENUTO + 30]
 
 
 def test_chi_non_c_e_esce_senza_minuti_in_piu():
@@ -2304,7 +2305,7 @@ def test_chi_non_c_e_esce_senza_minuti_in_piu():
     ultimo_battito_fa(di_ben, 100)
     with pytest.raises(WebSocketDisconnect):
         ben.fa("esci")
-    assert stato_sessione(di_ben) == ["finita", 600, 600, 30]
+    assert stato_sessione(di_ben) == ["finita", 600, 600, MONETE_BENVENUTO + 30]
     assert progressi.assenti == set()
 
 
