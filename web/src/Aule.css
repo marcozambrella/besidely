@@ -340,7 +340,7 @@
   position: absolute;
   inset: 0;
   display: flex;
-  overflow-x: auto;
+  overflow: auto hidden; /* in su e in giù scorre la pagina: questa non deve trattenere il dito */
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
   scrollbar-width: none;
@@ -538,7 +538,7 @@ p.nome-luogo {
     display: flex;
     min-width: 0;
     padding: 1.4rem 0.6rem 0.8rem; /* sopra: chi è scelto si alza, e fuori da qui verrebbe tagliato */
-    overflow-x: auto;
+    overflow: auto hidden;
     scroll-behavior: smooth;
     scrollbar-width: none;
   }

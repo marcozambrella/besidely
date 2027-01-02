@@ -26,6 +26,7 @@ const PASSO_INDIETRO = 7 // metri
 const TROPPO_LENTO = 0.07 // secondi tra un fotogramma e l'altro: sotto i 15 al secondo il viaggio dà fastidio
 const LUNGHISSIMO = 1 // secondi: un fotogramma così è un computer sospeso o la scheda del browser cambiata
 const ULTIMA_PROVA = 2 // viaggi lenti di fila, quando non c'è più niente da togliere, e resta l'immagine ferma
+const COL_DITO = window.matchMedia('(pointer: coarse)').matches // telefoni e tablet
 
 interface Punto {
   vista: string
@@ -158,6 +159,9 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
 
   useEffect(() => {
     invalida()
+    if (COL_DITO) {
+      return // il muro sta fermo: ridisegnarlo a ogni passo faceva andare a scatti lo scorrimento
+    }
     window.addEventListener('scroll', invalida as () => void)
     return () => window.removeEventListener('scroll', invalida as () => void)
   }, [meta, invalida])
@@ -201,7 +205,10 @@ function Telecamera(props: Omit<ProprietaEdificio, 'suPronto'> & { scena: Object
 
     // scorrendo la pagina il muro si muove insieme alle finestre che ci stanno sopra
     const metriPerPixel = (2 * apertura * dove.distanceTo(verso)) / misure.height
-    const sceso = Math.min(window.scrollY * metriPerPixel, meta.scende)
+    let sceso = 0
+    if (!COL_DITO) {
+      sceso = Math.min(window.scrollY * metriPerPixel, meta.scende)
+    }
     camera.position.set(dove.x, dove.y - sceso, dove.z)
     camera.lookAt(verso.x, verso.y - sceso, verso.z)
     camera.fov = MathUtils.radToDeg(Math.atan(apertura)) * 2

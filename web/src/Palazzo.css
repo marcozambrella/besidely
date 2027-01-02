@@ -17,6 +17,18 @@
   filter: blur(0.6rem);
   transform: scale(1.04);
 }
+/* Sul telefono la barra del browser va e viene mentre si scorre. Alto come lo schermo senza barra, il palazzo non cambia
+   misura ogni volta. La home non scorre, e i suoi cartelli contano sull'altezza che si vede */
+@media (pointer: coarse) {
+  .palazzo:not([data-vista='home']) {
+    bottom: auto;
+    height: 100lvh;
+  }
+}
+/* se per un attimo il palazzo non arriva in fondo, sotto si vede il mattone e non un rettangolo chiaro */
+:root:has(.palazzo) body {
+  background: #a65f47;
+}
 .palazzo > img,
 .palazzo > .vivo {
   position: absolute;
