@@ -567,8 +567,9 @@ export default function Stanza(proprieta: ProprietaStanza) {
     }
     await prova(async () => {
       const sfondo = rimpicciolisci(await disegna(), LATO_SFONDO, CARATTERI_SFONDO)
-      stanza.invia('foglio', { foglio: stato!.fogli + 1, sfondo, tutti: true })
-      apriVista('lavagna')
+      if (stanza.invia('foglio', { foglio: stato!.fogli + 1, sfondo, tutti: true })) {
+        apriVista('lavagna')
+      }
     })
   }
 

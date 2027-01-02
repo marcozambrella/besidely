@@ -1336,8 +1336,9 @@ export type StatoCanale =
 const ATTESE = [1, 2, 3]
 const CHIUSURA_DEFINITIVA = 4000 // numero con cui il server dice "non riprovare"
 // Mano e reazioni dopo una caduta non hanno più senso. La chat torna indietro a chi l'ha scritta:
-// il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare
-const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci']
+// il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare.
+// `voce` sì: con una pagina grande sulla lavagna, chi entra vede "Join call" prima che il collegamento sia pronto
+const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci', 'voce']
 const MASSIMO_CODA = 1000
 
 /**
