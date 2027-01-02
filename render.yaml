@@ -41,7 +41,7 @@ services:
         generateValue: true
       # 1 accende l'AI. Va cambiata qui e non nella pagina di Render, che al prossimo aggiornamento tornerebbe a questa
       - key: AI_ACCESA
-        value: "0"
+        value: "1"
       - key: CLOUDFLARE_ACCOUNT_ID
         sync: false
       - key: CLOUDFLARE_API_TOKEN
