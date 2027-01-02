@@ -23,6 +23,7 @@ import { Indietro, Lettore, VaiAPagina } from './Lettore.tsx'
 import type { AllaLavagna, Meta } from './Lettore.tsx'
 import { AreaLettura } from './Lettura.tsx'
 import { NuovoDocumento } from './NuovoDocumento.tsx'
+import type { DaAggiungere } from './NuovoDocumento.tsx'
 import { Attesa, Icona } from './Pezzi.tsx'
 import { useAffiancati } from './schermo.ts'
 import { AiutoAI, SenzaAI } from './AiutoAI.tsx'
@@ -73,7 +74,8 @@ export function LeggiDocumento(proprieta: ProprietaLeggi) {
   const [errore, setErrore] = useState('')
   const [meta, setMeta] = useState(inizio)
   const [conAI, setConAI] = useState<boolean | null>(null) // null = non ha ancora scelto
-  const [accende, setAccende] = useState(false)
+  // si tiene da parte: la finestra riapre il file se questo oggetto cambia, e in stanza si ridisegna di continuo
+  const [accende, setAccende] = useState<DaAggiungere | null>(null)
 
   const carica = useCallback(async () => {
     let mio: Libro | null = null
@@ -171,7 +173,7 @@ export function LeggiDocumento(proprieta: ProprietaLeggi) {
         <AiutoAI idDocumento={idDocumento} aperto={aperto} apri={apriCitazione} apriAltro={apriAltro} />
       )}
       {idDocumento === undefined && (
-        <SenzaAI vietata={libro!.copiaVietata === true} accendi={() => setAccende(true)} />
+        <SenzaAI vietata={libro!.copiaVietata === true} accendi={() => setAccende({ libro: libro! })} />
       )}
     </aside>
   )
@@ -202,16 +204,16 @@ export function LeggiDocumento(proprieta: ProprietaLeggi) {
           {accanto}
         </SoloTesto>
       )}
-      {accende && aula !== undefined && (
+      {accende !== null && aula !== undefined && (
         <NuovoDocumento
-          inizio={{ libro: libro! }}
+          inizio={accende}
           aula={aula}
           chiudi={() => {
-            setAccende(false)
+            setAccende(null)
             carica()
           }}
           fatto={(nuovo) => {
-            setAccende(false)
+            setAccende(null)
             suRifatto(nuovo)
           }}
         />
