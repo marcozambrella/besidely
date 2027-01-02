@@ -3,14 +3,14 @@
 // Non parla col server: riceve i tratti dalle proprietà e avvisa chi la usa quando se ne fa o se ne cancella uno.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { FOGLIO_SCHERMO } from './api.ts'
+import { FOGLIO_SCHERMO, MASSIMO_FOGLI } from './api.ts'
 import type { Punto, StrumentoTratto, Tratto } from './api.ts'
 import { Icona } from './Pezzi.tsx'
 import { FIGURE, LARGHEZZA_FOGLIO, PROPORZIONI_FOGLIO, coloraTratto, creaForma, percorso } from './tratti.ts'
 import './Lavagna.css'
 
 const ZOOM_MASSIMO = 8
-const MASSIMO_FOGLI = 20 // quanti ne accetta il server
+const LARGHEZZA_LETTURA = 800 // pixel: così larga una pagina fitta si legge
 const RAGGIO_GOMMA = 12 // pixel sullo schermo
 
 const PAUSA_INVII = 50 // millisecondi tra due gruppi di punti dello stesso tratto
@@ -97,6 +97,8 @@ interface Vista {
   centroY: number
 }
 
+const TUTTO_IL_FOGLIO: Vista = { zoom: 1, centroX: 0.5, centroY: 0.5 }
+
 interface Rettangolo extends Misura {
   sinistra: number
   alto: number
@@ -121,6 +123,17 @@ function limitaCentro(centro: number, latoFoglio: number, latoArea: number): num
   }
   const margine = latoArea / 2 / latoFoglio
   return Math.min(Math.max(centro, margine), 1 - margine)
+}
+
+/** Una pagina in piedi, vista intera, sarebbe un francobollo: si parte dall'alto, larga quanto serve per leggerla. */
+function vistaIniziale(area: Misura, proporzioni: number): Vista {
+  const intero = rettangoloFoglio(TUTTO_IL_FOGLIO, area, proporzioni)
+  const larghezza = Math.min(area.larghezza, LARGHEZZA_LETTURA)
+  if (proporzioni >= 1 || intero.larghezza >= larghezza) {
+    return TUTTO_IL_FOGLIO
+  }
+  const zoom = Math.min(larghezza / intero.larghezza, ZOOM_MASSIMO)
+  return { zoom, centroX: 0.5, centroY: limitaCentro(0, intero.altezza * zoom, area.altezza) }
 }
 
 /** Il punto del foglio che era sotto `prima` finisce sotto `dopo`, ingrandito di `fattore`. */
@@ -220,7 +233,7 @@ export default function Lavagna(proprieta: Proprieta) {
   const [ditoScrive, setDitoScrive] = useState(true) // si spegne da solo quando compare una penna
 
   const [area, setArea] = useState<Misura>({ larghezza: 0, altezza: 0 })
-  const [vista, setVista] = useState<Vista>({ zoom: 1, centroX: 0.5, centroY: 0.5 })
+  const [vista, setVista] = useState<Vista>(TUTTO_IL_FOGLIO)
   const [caricata, setCaricata] = useState<HTMLImageElement | null>(null) // l'ultima immagine di sfondo scaricata
   const [proporzioniSchermo, setProporzioniSchermo] = useState(16 / 9) // si sa solo quando il video parte
   const [idMio, setIdMio] = useState('') // il tratto che sto facendo adesso
@@ -310,10 +323,15 @@ export default function Lavagna(proprieta: Proprieta) {
       return
     }
     const nuova = new Image()
-    nuova.onload = () => setCaricata(nuova)
+    nuova.onload = () => {
+      const { clientWidth, clientHeight } = riquadro.current!
+      setCaricata(nuova)
+      setVista(vistaIniziale({ larghezza: clientWidth, altezza: clientHeight }, nuova.width / nuova.height))
+    }
     nuova.src = sfondo
     return () => {
       nuova.onload = null // intanto lo sfondo è cambiato di nuovo
+      setVista(TUTTO_IL_FOGLIO)
     }
   }, [sfondo])
 

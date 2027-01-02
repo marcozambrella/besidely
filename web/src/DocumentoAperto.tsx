@@ -20,7 +20,7 @@ import type { Libro } from './archivio.ts'
 import { indirizzoAula } from './aule.ts'
 import { useUtente } from './contesto.ts'
 import { Indietro, Lettore, VaiAPagina } from './Lettore.tsx'
-import type { Meta } from './Lettore.tsx'
+import type { AllaLavagna, Meta } from './Lettore.tsx'
 import { AreaLettura } from './Lettura.tsx'
 import { NuovoDocumento } from './NuovoDocumento.tsx'
 import { Attesa, Icona } from './Pezzi.tsx'
@@ -61,10 +61,11 @@ interface ProprietaLeggi {
   suChiudi: (idAula: string | null) => void
   apriAltro: ApriDocumento // una citazione di un altro documento
   suRifatto: (nuovo: string) => void // adesso lo legge anche l'AI, e ha un altro id
+  suLavagna?: AllaLavagna
 }
 
 export function LeggiDocumento(proprieta: ProprietaLeggi) {
-  const { id, inizio, affiancati, torna, suTitolo, suChiudi, apriAltro, suRifatto } = proprieta
+  const { id, inizio, affiancati, torna, suTitolo, suChiudi, apriAltro, suRifatto, suLavagna } = proprieta
   const { utente } = useUtente()
   const [libro, setLibro] = useState<Libro | null | undefined>(undefined) // undefined = lo sto cercando
   const [documento, setDocumento] = useState<Documento | null>(null)
@@ -178,7 +179,14 @@ export function LeggiDocumento(proprieta: ProprietaLeggi) {
   return (
     <>
       {libro !== null && (
-        <Lettore libro={libro} meta={meta} torna={torna} suChiudi={chiudi} attrezzi={interruttore}>
+        <Lettore
+          libro={libro}
+          meta={meta}
+          torna={torna}
+          suChiudi={chiudi}
+          suLavagna={suLavagna}
+          attrezzi={interruttore}
+        >
           {accanto}
         </Lettore>
       )}

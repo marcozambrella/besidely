@@ -6,6 +6,7 @@ import { TextLayer } from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import {
   apriPdf,
+  disegnaPagina,
   elencaEvidenziazioni,
   eliminaEvidenziazione,
   leggiFile,
@@ -67,16 +68,23 @@ const STRUMENTI: { id: NomePannello; nome: string; disegno: string }[] = [
 /** Una citazione da raggiungere. `volta` cambia a ogni tocco: la stessa si può riaprire. */
 export type Meta = { pagina: number; frase: string; volta: number }
 
+/** Mette una pagina sulla lavagna della stanza. La tela la disegna il lettore, quando gliela si chiede. */
+export type AllaLavagna = (disegna: () => Promise<HTMLCanvasElement>) => Promise<void>
+
+const LATO_LAVAGNA = 1600 // punti del lato lungo
+
 type DatiLettore = {
   libro: Libro
   meta: Meta | null
   torna: string // dove porta la freccia
   suChiudi: () => void
+  suLavagna?: AllaLavagna // solo dentro la stanza, per chi può voltare pagina sulla lavagna
   attrezzi?: ReactNode // in fondo alla barra
   children?: ReactNode // accanto alle pagine
 }
 
-export function Lettore({ libro, meta, torna, suChiudi, attrezzi, children }: DatiLettore) {
+export function Lettore(dati: DatiLettore) {
+  const { libro, meta, torna, suChiudi, suLavagna, attrezzi, children } = dati
   const radice = useRef<HTMLDivElement>(null)
   const [documento, setDocumento] = useState<PDFDocumentProxy | null>(null)
   const [errore, setErrore] = useState('')
@@ -90,6 +98,7 @@ export function Lettore({ libro, meta, torna, suChiudi, attrezzi, children }: Da
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
   const [trovato, setTrovato] = useState<Trovato | null>(null)
   const [avviso, setAvviso] = useState('')
+  const [vaInLavagna, setVaInLavagna] = useState(false) // un secondo tocco farebbe un secondo foglio
 
   // Apre il file e lo chiude quando si esce
   useEffect(() => {
@@ -153,6 +162,12 @@ export function Lettore({ libro, meta, torna, suChiudi, attrezzi, children }: Da
   async function chiudi() {
     await salvaLibro({ ...libro, pagina, aperto: Date.now() })
     suChiudi()
+  }
+
+  async function mettiInLavagna() {
+    setVaInLavagna(true)
+    await suLavagna!(async () => disegnaPagina(await documento!.getPage(pagina), LATO_LAVAGNA))
+    setVaInLavagna(false)
   }
 
   function vaiA(numero: number, y = 0) {
@@ -383,6 +398,15 @@ export function Lettore({ libro, meta, torna, suChiudi, attrezzi, children }: Da
                   <Icona disegno="M6 12h12M12 6v12" />
                 </button>
               </div>
+              {suLavagna !== undefined && !libro.copiaVietata && (
+                <button
+                  className="bottone piccolo in-lavagna"
+                  disabled={vaInLavagna}
+                  onClick={mettiInLavagna}
+                >
+                  Put on the board
+                </button>
+              )}
             </>
           )}
           {bozza && <BarraEvidenzia bozza={bozza} suSalva={evidenzia} suChiudi={() => setBozza(null)} />}

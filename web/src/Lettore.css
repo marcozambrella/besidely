@@ -375,6 +375,14 @@
   height: 1.3rem;
 }
 
+/* dall'altra parte dello zoom, senza coprire la barra di scorrimento */
+.lettore .in-lavagna {
+  position: absolute;
+  right: 1.6rem;
+  bottom: 1rem;
+  z-index: 2;
+}
+
 .barra-evidenzia {
   position: absolute;
   inset: auto 0.8rem 0.8rem;

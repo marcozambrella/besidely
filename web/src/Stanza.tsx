@@ -26,6 +26,7 @@ import {
   leggiProgressi,
   leggiRichiesteAmicizia,
   leggiStanza,
+  MASSIMO_FOGLI,
   votaCarta,
 } from './api.ts'
 import type {
@@ -558,6 +559,19 @@ export default function Stanza(proprieta: ProprietaStanza) {
     suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
 
+  /** La pagina di un PDF va su un foglio nuovo della lavagna, e da lì ci scrivono tutti. */
+  async function mettiSullaLavagna(disegna: () => Promise<HTMLCanvasElement>) {
+    if (stato!.fogli >= MASSIMO_FOGLI) {
+      setProblema('The board is full: it holds ' + MASSIMO_FOGLI + ' pages at most.')
+      return
+    }
+    await prova(async () => {
+      const sfondo = rimpicciolisci(await disegna(), LATO_SFONDO, CARATTERI_SFONDO)
+      stanza.invia('foglio', { foglio: stato!.fogli + 1, sfondo, tutti: true })
+      apriVista('lavagna')
+    })
+  }
+
   // con il tasto indietro non si perde la sessione per sbaglio: prima si chiede, poi si esce come con "Leave room"
   const ultimoEsci = useRef(esci)
   useEffect(() => {
@@ -642,6 +656,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         {...comune}
         sessione={sessione}
         suoni={suoni}
+        allaLavagna={palco === 'lavagna'}
         problema={problema}
         suChiudi={() => setProblema('')}
       />
@@ -665,7 +680,11 @@ export default function Stanza(proprieta: ProprietaStanza) {
             <div className="stanza-note" hidden={palco !== 'note'}>
               <Riparo invece={<NoteRotte />}>
                 <Suspense fallback={<NoteInArrivo />}>
-                  <NoteStanza idAula={stato.id_aula} conPannello={pannello !== null} />
+                  <NoteStanza
+                    idAula={stato.id_aula}
+                    conPannello={pannello !== null}
+                    suLavagna={puoVoltare(stato, ioPersona) ? mettiSullaLavagna : undefined}
+                  />
                 </Suspense>
               </Riparo>
             </div>
@@ -788,6 +807,22 @@ function useOggettoNuovo(stato: StatoStanza): string | null {
   return nuovo
 }
 
+/** Quante pagine sono arrivate sulla lavagna mentre si guardava altro: chi non lo sa non va a scriverci. */
+function usePagineNuove(sfondo: string | null, allaLavagna: boolean): number {
+  const [visto, setVisto] = useState<string | null>(null)
+  const [quante, setQuante] = useState(0)
+  if (sfondo !== visto) {
+    setVisto(sfondo)
+    if (sfondo !== null && !allaLavagna) {
+      setQuante(quante + 1)
+    }
+  }
+  if (allaLavagna && quante > 0) {
+    setQuante(0)
+  }
+  return quante
+}
+
 /** Una bella notizia: dopo un po' se ne va da sola. */
 function Notizia({ testo }: { testo: string }) {
   const [passata, setPassata] = useState(false)
@@ -801,16 +836,18 @@ function Notizia({ testo }: { testo: string }) {
 interface ProprietaAvvisi extends Comune {
   sessione: Sessione
   suoni: Suoni
+  allaLavagna: boolean // la sta guardando
   problema: string
   suChiudi: () => void
 }
 
 /** Quello che va saputo subito: richieste da decidere, a chi tocca parlare, rete caduta, errori. */
 function Avvisi(proprieta: ProprietaAvvisi) {
-  const { stanza, stato, io, ioPersona, sessione, suoni, problema, suChiudi } = proprieta
+  const { stanza, stato, io, ioPersona, sessione, suoni, allaLavagna, problema, suChiudi } = proprieta
   const { avviso, schermoDi, chiamata } = stanza
   const giornataValida = useGiornataValida(sessione)
   const oggettoNuovo = useOggettoNuovo(stato)
+  const pagineNuove = usePagineNuove(stanza.sfondo, allaLavagna)
   const [avvisoLetto, setAvvisoLetto] = useState(0)
 
   useEffect(() => {
@@ -855,6 +892,7 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
+        {pagineNuove > 0 && <Notizia key={pagineNuove} testo="There is a page on the board." />}
       </div>
       {/* la riga c'è sempre, anche vuota: se nascesse insieme alla scritta, chi ascolta la pagina non la sentirebbe */}
       <div className={suoni.chiede ? 'stanza-avviso' : undefined}>
@@ -1380,6 +1418,12 @@ function NoteRotte() {
 
 // ---------- Lavagna e schermo condiviso ----------
 
+/** Chi può cambiare pagina e sfondo per tutti: host, teacher e chi spiega in Teach It. Chi ha solo la penna no. */
+function puoVoltare(stato: StatoStanza, ioPersona: PersonaStanza): boolean {
+  const spiega = 'chi' in stato.gioco && stato.gioco.chi === ioPersona.id
+  return ioPersona.ruolo !== 'student' || spiega
+}
+
 interface ProprietaFoglio extends Comune {
   suSchermo: boolean // si scrive sopra lo schermo di qualcuno, invece che sulla lavagna
   prova: Prova
@@ -1389,6 +1433,7 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
   const permesso: Permesso = suSchermo ? 'scrivi_su_schermo' : 'lavagna'
   const foglio = suSchermo ? FOGLIO_SCHERMO : stato.foglio
   const posso = stanza.posso(permesso)
+  const volto = puoVoltare(stato, ioPersona)
   const schermo = stanza.chiamata!.schermo
   let decidoIo = ioPersona.ruolo !== 'student'
   if (suSchermo) {
@@ -1447,7 +1492,7 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
       <Lavagna
         foglio={foglio}
         quantiFogli={stato.fogli}
-        suFoglio={stanza.posso('lavagna') ? voltaPagina : undefined}
+        suFoglio={volto ? voltaPagina : undefined}
         tratti={stanza.tratti}
         io={io}
         nomi={nomi}
@@ -1469,14 +1514,14 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
             {chiesto ? 'Asked' : 'Ask to write'}
           </button>
         )}
-        {posso && !suSchermo && (
+        {volto && !suSchermo && (
           <SceltaFile
             nome="Picture on this page"
             tipi="image/*"
             suFile={(file) => prova(() => mettiSfondo(file))}
           />
         )}
-        {posso && !suSchermo && stanza.sfondo !== null && (
+        {volto && !suSchermo && stanza.sfondo !== null && (
           <button
             type="button"
             className="bottone chiaro piccolo"

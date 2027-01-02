@@ -4,16 +4,17 @@ import { leggiAule } from './api.ts'
 import type { Aula } from './api.ts'
 import Appunti from './Appunti.tsx'
 import { LeggiDocumento } from './DocumentoAperto.tsx'
-import type { Meta } from './Lettore.tsx'
+import type { AllaLavagna, Meta } from './Lettore.tsx'
 import { useAffiancati } from './schermo.ts'
 import { messaggioDi } from './testi.ts'
 
 interface ProprietaNote {
   idAula: string | null // cambia se entra qualcuno: il ripiano diventa quello di tutti, il PDF aperto resta aperto
   conPannello: boolean // le persone o la chat sono aperte di lato
+  suLavagna?: AllaLavagna // manca a chi non può voltare pagina sulla lavagna
 }
 
-export default function NoteStanza({ idAula, conPannello }: ProprietaNote) {
+export default function NoteStanza({ idAula, conPannello, suLavagna }: ProprietaNote) {
   const affiancati = useAffiancati()
   const [aula, setAula] = useState<Aula | null>(null)
   const [errore, setErrore] = useState('')
@@ -54,6 +55,7 @@ export default function NoteStanza({ idAula, conPannello }: ProprietaNote) {
         suChiudi={() => setAperto(null)}
         apriAltro={apri}
         suRifatto={(nuovo) => apri(nuovo, null)}
+        suLavagna={suLavagna}
       />
     )
   }

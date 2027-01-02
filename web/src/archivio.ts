@@ -361,8 +361,8 @@ export async function ritaglia(documento: PDFDocumentProxy, da: number, a: numbe
 
 // ---------- Leggere una pagina ----------
 
-// Disegna la pagina in JPEG, scritta come "data:image/jpeg;base64,..."
-async function fotografaPagina(pagina: PDFPageProxy, lato: number): Promise<string> {
+/** La pagina su una tela nuova, col lato lungo di `lato` punti. */
+export async function disegnaPagina(pagina: PDFPageProxy, lato: number): Promise<HTMLCanvasElement> {
   const naturale = pagina.getViewport({ scale: 1 })
   const scala = lato / Math.max(naturale.width, naturale.height)
   const vista = pagina.getViewport({ scale: scala })
@@ -370,6 +370,12 @@ async function fotografaPagina(pagina: PDFPageProxy, lato: number): Promise<stri
   tela.width = Math.round(vista.width)
   tela.height = Math.round(vista.height)
   await pagina.render({ canvas: tela, viewport: vista }).promise
+  return tela
+}
+
+// La stessa in JPEG, scritta come "data:image/jpeg;base64,..."
+async function fotografaPagina(pagina: PDFPageProxy, lato: number): Promise<string> {
+  const tela = await disegnaPagina(pagina, lato)
   const immagine = tela.toDataURL('image/jpeg', 0.8)
   tela.width = 0 // libera subito la memoria
   return immagine

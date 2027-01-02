@@ -1203,6 +1203,7 @@ export function leggiEsami() {
 
 export type Punto = number[] // [x, y] da 0 a 1 rispetto al foglio; con la penna c'è anche la pressione, [x, y, p]
 
+export const MASSIMO_FOGLI = 20 // quante pagine tiene la lavagna
 export const FOGLIO_SCHERMO = 0 // il foglio trasparente sopra lo schermo condiviso; le pagine partono da 1
 
 export type StrumentoTratto = 'penna' | 'evidenziatore' | 'linea' | 'rettangolo' | 'cerchio'
@@ -1287,7 +1288,8 @@ export interface MessaggiSito {
   chiedi_permesso: { cosa: Permesso }
   rispondi_permesso: { id_utente: string; cosa: Permesso; concesso: boolean }
   togli_permesso: { id_utente: string; cosa: Permesso }
-  foglio: { foglio: number; sfondo?: string | null } // sfondo assente = resta, null = si toglie
+  // sfondo assente = resta, null = si toglie. tutti = da adesso ci scrivono tutti, anche chi entra dopo
+  foglio: { foglio: number; sfondo?: string | null; tutti?: boolean }
   tratto: Tratto
   cancella_tratto: { foglio: number; id: string }
   pulisci: { foglio: number }
