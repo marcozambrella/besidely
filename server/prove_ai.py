@@ -577,6 +577,19 @@ def test_frasi_lontane_cucite_insieme(modello):
     assert citazioni == [{"pagina": 1, "frase": prima}, {"pagina": 2, "frase": seconda}]
 
 
+def test_piu_domande_insieme(modello):
+    """Una senza risposta non deve far sparire le altre: il modello le elenca, e allo studente arriva la risposta."""
+    io = iscrivi("insieme@ai.example.com")
+    id_documento = carica(io, PAGINE)
+    frase = "The French Revolution began in 1789 with the storming of the Bastille."
+    parziale = risposta_ai("The material says nothing about pizza. It began in 1789.", (3, frase))
+    parziale["asked"] = [{"question": "pizza", "in_material": False}, {"question": "when", "in_material": True}]
+    modello.risposte = [parziale]
+    risposta = chiedi(io, id_documento, "What about pizza? When did it begin?").json()
+    assert risposta["trovata"]
+    assert risposta["risposta"] == parziale["answer"]
+
+
 def test_risposta_in_un_altra_lingua(modello):
     io = iscrivi("lingua@ai.example.com")
     id_documento = carica(io, PAGINE)
@@ -653,6 +666,7 @@ def test_al_modello_solo_nomi_inglesi():
     # con i nomi italiani dei campi il modello vero rispondeva in italiano a chi scriveva in inglese
     inglesi = set("page sentence quotes found answer id text from to relation concepts links details points".split())
     inglesi.update("front back cards correct wrong explanation questions feeling danger refuse mode".split())
+    inglesi.update("asked question in_material".split())
     forme = [appunti.RispostaModello, consigliere.RispostaConsigliere] + list(appunti.FORME.values())
     for forma in forme:
         schema = forma.model_json_schema()

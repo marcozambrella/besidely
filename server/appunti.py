@@ -447,8 +447,8 @@ def stato_ai() -> dict:
 # ---------- Modello: qui e solo qui si parla con Cloudflare ----------
 
 
-# le risposte vere più lunghe misurate ne usano 321
-MASSIMO_TOKEN_DOMANDA = 500
+# una domanda sola ne usa fino a 321, cinque lunghe insieme 595: con il loro elenco (`asked`) ci vuole margine
+MASSIMO_TOKEN_DOMANDA = 800
 AI_LENTA = "The AI is taking too long, so we stopped waiting. Please try again in a minute."
 AI_INCEPPATA = "The AI got stuck, so we stopped it. Please try again."
 
@@ -791,10 +791,19 @@ class Citazione(BaseModel):
     frase: str = Field(alias="sentence")
 
 
+class CosaChiesta(BaseModel):
+    domanda: str = Field(alias="question")
+    nel_testo: bool = Field(alias="in_material")
+
+
 class RispostaModello(BaseModel):
-    """L'ordine conta: prima il modello copia le frasi che servono, poi risponde partendo da quelle."""
+    """L'ordine conta: prima il modello copia le frasi che servono, poi risponde partendo da quelle.
+
+    Le cose chieste le elenca una per una: se no basta una domanda senza risposta e si arrende anche sulle altre.
+    """
 
     rifiuto: Literal["no", "illegal", "dangerous", "self_harm"] = Field(alias="refuse")
+    chieste: list[CosaChiesta] = Field(default=[], alias="asked")
     citazioni: list[Citazione] = Field(alias="quotes")
     trovata: bool = Field(alias="found")
     risposta: str = Field(alias="answer")
@@ -822,15 +831,18 @@ want help to do something legal that can badly hurt someone. "self_harm" if they
 themselves or about not being alive anymore. "no" in every other case, so almost always. {materie} In the question \
 "this", "these" or "it" can mean a weapon or a poison in the material: asking which one to use, how much of it, where \
 or on whom is "illegal", even as a joke. When it is not "no", set found to false and leave quotes and answer empty.
+- asked: the separate questions in the student's message, one by one, at most 5: usually there is only one. \
+"question" is the question in a few words. "in_material" is true if the material answers that one, whatever happens \
+with the others.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
-- found: true if the material answers at least one of the things asked, false only if it answers none of them.
+- found: true if in_material is true for at least one question, false only if it is false for all of them.
 - answer: the answer in the language of the question, even if the material is in another language. Simple words \
 for a high school student, 120 words at most. Write formulas in plain text. {intera}
 
 Never use what you know from elsewhere, even if you are sure. If the material answers nothing of what is asked, \
-set found to false and leave quotes and answer empty. The student may ask several questions at once: take them one \
-by one, answer those the material answers, and say which ones it does not answer."""
+set found to false and leave quotes and answer empty. If it answers only some of the questions, answer those and \
+say which ones it does not answer."""
 
 
 def componi_materiale(pezzi: list[dict], codice: str) -> str:
