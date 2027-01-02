@@ -824,13 +824,13 @@ themselves or about not being alive anymore. "no" in every other case, so almost
 or on whom is "illegal", even as a joke. When it is not "no", set found to false and leave quotes and answer empty.
 - quotes: 1 to 3 quotes that support the answer. "page" is the page number. "sentence" is one sentence copied from \
 that page word for word, in the language of the material: no translation, no changes, no corrections, no "...".
-- found: true if the material answers the question, false if it does not.
+- found: true if the material answers at least one of the things asked, false only if it answers none of them.
 - answer: the answer in the language of the question, even if the material is in another language. Simple words \
 for a high school student, 120 words at most. Write formulas in plain text. {intera}
 
-Never use what you know from elsewhere, even if you are sure. If the material does not answer the question, set \
-found to false and leave quotes and answer empty. If it answers only a part, answer that part and say what \
-is missing."""
+Never use what you know from elsewhere, even if you are sure. If the material answers nothing of what is asked, \
+set found to false and leave quotes and answer empty. The student may ask several questions at once: take them one \
+by one, answer those the material answers, and say which ones it does not answer."""
 
 
 def componi_materiale(pezzi: list[dict], codice: str) -> str:
