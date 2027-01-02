@@ -98,7 +98,7 @@ export function Lettore(dati: DatiLettore) {
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
   const [trovato, setTrovato] = useState<Trovato | null>(null)
   const [avviso, setAvviso] = useState('')
-  const [vaInLavagna, setVaInLavagna] = useState(false) // un secondo tocco farebbe un secondo foglio
+  const vaInLavagna = useRef(false) // un secondo tocco farebbe un secondo foglio
 
   // Apre il file e lo chiude quando si esce
   useEffect(() => {
@@ -165,9 +165,12 @@ export function Lettore(dati: DatiLettore) {
   }
 
   async function mettiInLavagna() {
-    setVaInLavagna(true)
+    if (vaInLavagna.current) {
+      return
+    }
+    vaInLavagna.current = true
     await suLavagna!(async () => disegnaPagina(await documento!.getPage(pagina), LATO_LAVAGNA))
-    setVaInLavagna(false)
+    vaInLavagna.current = false
   }
 
   function vaiA(numero: number, y = 0) {
@@ -402,7 +405,6 @@ export function Lettore(dati: DatiLettore) {
                 <button
                   className="bottone piccolo in-lavagna"
                   title="Everyone in the room will see a picture of this page"
-                  disabled={vaInLavagna}
                   onClick={mettiInLavagna}
                 >
                   Put on the board
