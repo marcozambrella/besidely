@@ -1,6 +1,6 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ChangeEvent,
   FocusEvent,
@@ -26,6 +26,7 @@ import {
   leggiProgressi,
   leggiRichiesteAmicizia,
   leggiStanza,
+  MASSIMO_FOGLI,
   votaCarta,
 } from './api.ts'
 import type {
@@ -54,7 +55,7 @@ import { useTrattieni } from './ritorno.ts'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero, SidAccanto } from './Luogo3D.tsx'
-import { Icona } from './Pezzi.tsx'
+import { Icona, Riparo } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { TONO_VIVIDO } from './colore.ts'
@@ -77,6 +78,8 @@ import { usePiccolo } from './schermo.ts'
 import { sidDi } from './sid.ts'
 import './Lettura.css'
 import './Stanza.css'
+
+const NoteStanza = lazy(() => import('./NoteStanza.tsx')) // con il lettore di PDF, che pesa
 
 type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
@@ -367,7 +370,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
 
 // ---------- La stanza ----------
 
-type Palco = 'luogo' | 'lavagna' | 'schermo' | 'scopo'
+type Palco = 'luogo' | 'lavagna' | 'note' | 'schermo'
 type Pannello = 'persone' | 'chat' | 'studio' | 'chiama'
 type Cassetto = 'mostra' | 'reagisci' | 'musica'
 
@@ -412,10 +415,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const sessione = useSessione(stanza, idCorso)
   const sid = useMioSid(sessione)
   const [palco, setPalco] = useState<Palco>('luogo')
+  const [noteAperte, setNoteAperte] = useState(false) // dalla prima volta restano lì nascoste: si ritrova la pagina
   const piccolo = usePiccolo()
   const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
-  const [scopo, setScopo] = useState('') // la cosa sola da fare, nella vista per concentrarsi
   const [problema, setProblema] = useState('')
   const [chatLetta, setChatLetta] = useState(0)
   const [esco, setEsco] = useState(false)
@@ -437,7 +440,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
     setSchermoVisto(schermoDi)
-    if (schermoDi !== null && schermoDi !== io && palco !== 'scopo') {
+    if (schermoDi !== null && schermoDi !== io) {
       apriVista('schermo')
     }
     if (schermoDi === null && palco === 'schermo') {
@@ -484,11 +487,14 @@ export default function Stanza(proprieta: ProprietaStanza) {
 
   /**
    * Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
-   * Chi si vuole concentrare chiude il pannello sempre.
+   * Per leggere serve tutto il posto che c'è: aprendo gli appunti il pannello si chiude sempre.
    */
   function apriVista(nuova: Palco) {
     setPalco(nuova)
-    if (nuova === 'scopo' || (piccolo && nuova !== 'luogo')) {
+    if (nuova === 'note') {
+      setNoteAperte(true)
+    }
+    if (nuova === 'note' || (piccolo && nuova !== 'luogo')) {
       apriPannello(null)
     }
   }
@@ -553,6 +559,20 @@ export default function Stanza(proprieta: ProprietaStanza) {
     suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
 
+  /** La pagina di un PDF va su un foglio nuovo della lavagna, e da lì ci scrivono tutti. Può farlo chiunque. */
+  async function mettiSullaLavagna(disegna: () => Promise<HTMLCanvasElement>) {
+    if (stato!.fogli >= MASSIMO_FOGLI) {
+      setProblema('The board is full: it holds ' + MASSIMO_FOGLI + ' pages at most.')
+      return
+    }
+    await prova(async () => {
+      const sfondo = rimpicciolisci(await disegna(), LATO_SFONDO, CARATTERI_SFONDO)
+      if (stanza.invia('foglio', { foglio: stato!.fogli + 1, sfondo, tutti: true })) {
+        apriVista('lavagna')
+      }
+    })
+  }
+
   // con il tasto indietro non si perde la sessione per sbaglio: prima si chiede, poi si esce come con "Leave room"
   const ultimoEsci = useRef(esci)
   useEffect(() => {
@@ -588,7 +608,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const viste: Voce<Palco>[] = [
     { valore: 'luogo', nome: 'Room' },
     { valore: 'lavagna', nome: 'Board' },
-    { valore: 'scopo', nome: 'Focus' },
+    { valore: 'note', nome: 'Notes' },
   ]
   if (schermoDi !== null) {
     viste.push({ valore: 'schermo', nome: 'Screen' })
@@ -637,6 +657,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
         {...comune}
         sessione={sessione}
         suoni={suoni}
+        allaLavagna={palco === 'lavagna'}
         problema={problema}
         suChiudi={() => setProblema('')}
       />
@@ -653,9 +674,21 @@ export default function Stanza(proprieta: ProprietaStanza) {
               sid={sid}
             />
           )}
-          {palco === 'scopo' && <UnaCosaSola scopo={scopo} suScopo={setScopo} />}
           {(palco === 'lavagna' || palco === 'schermo') && (
             <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />
+          )}
+          {noteAperte && (
+            <div className="stanza-note" hidden={palco !== 'note'}>
+              <Riparo invece={<NoteRotte />}>
+                <Suspense fallback={<NoteInArrivo />}>
+                  <NoteStanza
+                    idAula={stato.id_aula}
+                    conPannello={pannello !== null}
+                    suLavagna={mettiSullaLavagna}
+                  />
+                </Suspense>
+              </Riparo>
+            </div>
           )}
         </section>
 
@@ -775,6 +808,22 @@ function useOggettoNuovo(stato: StatoStanza): string | null {
   return nuovo
 }
 
+/** Quante pagine sono arrivate sulla lavagna mentre si guardava altro: chi non lo sa non va a scriverci. */
+function usePagineNuove(sfondo: string | null, allaLavagna: boolean): number {
+  const [visto, setVisto] = useState<string | null>(null)
+  const [quante, setQuante] = useState(0)
+  if (sfondo !== visto) {
+    setVisto(sfondo)
+    if (sfondo !== null && !allaLavagna) {
+      setQuante(quante + 1)
+    }
+  }
+  if (allaLavagna && quante > 0) {
+    setQuante(0)
+  }
+  return quante
+}
+
 /** Una bella notizia: dopo un po' se ne va da sola. */
 function Notizia({ testo }: { testo: string }) {
   const [passata, setPassata] = useState(false)
@@ -788,16 +837,18 @@ function Notizia({ testo }: { testo: string }) {
 interface ProprietaAvvisi extends Comune {
   sessione: Sessione
   suoni: Suoni
+  allaLavagna: boolean // la sta guardando
   problema: string
   suChiudi: () => void
 }
 
 /** Quello che va saputo subito: richieste da decidere, a chi tocca parlare, rete caduta, errori. */
 function Avvisi(proprieta: ProprietaAvvisi) {
-  const { stanza, stato, io, ioPersona, sessione, suoni, problema, suChiudi } = proprieta
+  const { stanza, stato, io, ioPersona, sessione, suoni, allaLavagna, problema, suChiudi } = proprieta
   const { avviso, schermoDi, chiamata } = stanza
   const giornataValida = useGiornataValida(sessione)
   const oggettoNuovo = useOggettoNuovo(stato)
+  const pagineNuove = usePagineNuove(stanza.sfondo, allaLavagna)
   const [avvisoLetto, setAvvisoLetto] = useState(0)
 
   useEffect(() => {
@@ -842,6 +893,7 @@ function Avvisi(proprieta: ProprietaAvvisi) {
         {oggettoNuovo !== null && (
           <Notizia key={oggettoNuovo} testo={'New in the room: ' + nomiOggetti([oggettoNuovo]) + '.'} />
         )}
+        {pagineNuove > 0 && <Notizia key={pagineNuove} testo="There is a page on the board." />}
       </div>
       {/* la riga c'è sempre, anche vuota: se nascesse insieme alla scritta, chi ascolta la pagina non la sentirebbe */}
       <div className={suoni.chiede ? 'stanza-avviso' : undefined}>
@@ -1346,23 +1398,32 @@ function Targhetta({ nome, dice, children }: { nome: string; dice?: string; chil
   )
 }
 
-/** La vista per concentrarsi: via le persone, le reazioni e il pannello. Il tempo resta in alto. */
-function UnaCosaSola({ scopo, suScopo }: { scopo: string; suScopo: (scopo: string) => void }) {
+// ---------- I PDF ----------
+
+function NoteInArrivo() {
   return (
-    <label className="cartellino stanza-scopo">
-      One thing at a time. What are you working on?
-      <textarea
-        rows={2}
-        value={scopo}
-        maxLength={60}
-        placeholder="Read pages 12 to 20"
-        onChange={(evento) => suScopo(evento.target.value)}
-      />
-    </label>
+    <p className="stanza-vuoto" role="status">
+      Opening your notes…
+    </p>
+  )
+}
+
+/** Il lettore non si è scaricato: la stanza e la chiamata continuano senza. */
+function NoteRotte() {
+  return (
+    <p className="stanza-vuoto" role="alert">
+      The PDFs didn't load. Check your connection and refresh the page: you come straight back to this room.
+    </p>
   )
 }
 
 // ---------- Lavagna e schermo condiviso ----------
+
+/** Chi può cambiare pagina e sfondo per tutti: host, teacher e chi spiega in Teach It. Chi ha solo la penna no. */
+function puoVoltare(stato: StatoStanza, ioPersona: PersonaStanza): boolean {
+  const spiega = 'chi' in stato.gioco && stato.gioco.chi === ioPersona.id
+  return ioPersona.ruolo !== 'student' || spiega
+}
 
 interface ProprietaFoglio extends Comune {
   suSchermo: boolean // si scrive sopra lo schermo di qualcuno, invece che sulla lavagna
@@ -1373,6 +1434,7 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
   const permesso: Permesso = suSchermo ? 'scrivi_su_schermo' : 'lavagna'
   const foglio = suSchermo ? FOGLIO_SCHERMO : stato.foglio
   const posso = stanza.posso(permesso)
+  const volto = puoVoltare(stato, ioPersona)
   const schermo = stanza.chiamata!.schermo
   let decidoIo = ioPersona.ruolo !== 'student'
   if (suSchermo) {
@@ -1431,7 +1493,7 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
       <Lavagna
         foglio={foglio}
         quantiFogli={stato.fogli}
-        suFoglio={stanza.posso('lavagna') ? voltaPagina : undefined}
+        suFoglio={volto ? voltaPagina : undefined}
         tratti={stanza.tratti}
         io={io}
         nomi={nomi}
@@ -1453,14 +1515,14 @@ function Foglio({ stanza, stato, io, ioPersona, suSchermo, prova }: ProprietaFog
             {chiesto ? 'Asked' : 'Ask to write'}
           </button>
         )}
-        {posso && !suSchermo && (
+        {volto && !suSchermo && (
           <SceltaFile
             nome="Picture on this page"
             tipi="image/*"
             suFile={(file) => prova(() => mettiSfondo(file))}
           />
         )}
-        {posso && !suSchermo && stanza.sfondo !== null && (
+        {volto && !suSchermo && stanza.sfondo !== null && (
           <button
             type="button"
             className="bottone chiaro piccolo"

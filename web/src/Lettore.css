@@ -2,6 +2,7 @@
    A destra può esserci l'AI (AiutoAI.css). */
 
 .lettore {
+  container-type: inline-size; /* le misure in fondo contano il suo spazio: dentro la stanza non è tutto lo schermo */
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -374,6 +375,14 @@
   height: 1.3rem;
 }
 
+/* dall'altra parte dello zoom, senza coprire la barra di scorrimento */
+.lettore .in-lavagna {
+  position: absolute;
+  right: 1.6rem;
+  bottom: 1rem;
+  z-index: 2;
+}
+
 .barra-evidenzia {
   position: absolute;
   inset: auto 0.8rem 0.8rem;
@@ -471,14 +480,14 @@
   background: var(--carta-scura);
 }
 
-/* ---------- Schermi più stretti ---------- */
+/* ---------- Dove c'è meno posto ---------- */
 
-@media (max-width: 84rem) {
+@container (max-width: 84rem) {
   .strumenti span {
     display: none; /* il nome resta nel suggerimento e per chi ascolta */
   }
 }
-@media (max-width: 46rem) {
+@container (max-width: 44rem) {
   .cruscotto {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

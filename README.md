@@ -104,8 +104,8 @@ model. The AI plan is free, so each person gets four questions and four new mate
 
 Texts can change in size, spacing, line length and background, with a reading ruler, reading aloud and OpenDyslexic. The
 site has a night theme, less motion and three filters for color blindness, and it works without 3D.
-There are no ads and no trackers, calls are not recorded, and PDFs stay in your browser. The Privacy page lists
-everything we save.
+There are no ads and no trackers, calls are not recorded, and PDFs stay in your browser, except the pages you
+put on a room's board. The Privacy page lists everything we save.
 
 ## Known limits
 

@@ -1203,6 +1203,7 @@ export function leggiEsami() {
 
 export type Punto = number[] // [x, y] da 0 a 1 rispetto al foglio; con la penna c'è anche la pressione, [x, y, p]
 
+export const MASSIMO_FOGLI = 20 // quante pagine tiene la lavagna
 export const FOGLIO_SCHERMO = 0 // il foglio trasparente sopra lo schermo condiviso; le pagine partono da 1
 
 export type StrumentoTratto = 'penna' | 'evidenziatore' | 'linea' | 'rettangolo' | 'cerchio'
@@ -1287,7 +1288,8 @@ export interface MessaggiSito {
   chiedi_permesso: { cosa: Permesso }
   rispondi_permesso: { id_utente: string; cosa: Permesso; concesso: boolean }
   togli_permesso: { id_utente: string; cosa: Permesso }
-  foglio: { foglio: number; sfondo?: string | null } // sfondo assente = resta, null = si toglie
+  // sfondo assente = resta, null = si toglie. tutti = da adesso ci scrivono tutti, anche chi entra dopo
+  foglio: { foglio: number; sfondo?: string | null; tutti?: boolean }
   tratto: Tratto
   cancella_tratto: { foglio: number; id: string }
   pulisci: { foglio: number }
@@ -1334,8 +1336,9 @@ export type StatoCanale =
 const ATTESE = [1, 2, 3]
 const CHIUSURA_DEFINITIVA = 4000 // numero con cui il server dice "non riprovare"
 // Mano e reazioni dopo una caduta non hanno più senso. La chat torna indietro a chi l'ha scritta:
-// il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare
-const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci']
+// il server ne accetta una ogni mezzo secondo, quindi una fila intera andrebbe persa senza avvisare.
+// `voce` sì: con una pagina grande sulla lavagna, chi entra vede "Join call" prima che il collegamento sia pronto
+const DA_NON_PERDERE = ['tratto', 'cancella_tratto', 'pulisci', 'voce']
 const MASSIMO_CODA = 1000
 
 /**

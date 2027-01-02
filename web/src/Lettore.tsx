@@ -6,6 +6,7 @@ import { TextLayer } from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import {
   apriPdf,
+  disegnaPagina,
   elencaEvidenziazioni,
   eliminaEvidenziazione,
   leggiFile,
@@ -67,15 +68,24 @@ const STRUMENTI: { id: NomePannello; nome: string; disegno: string }[] = [
 /** Una citazione da raggiungere. `volta` cambia a ogni tocco: la stessa si può riaprire. */
 export type Meta = { pagina: number; frase: string; volta: number }
 
+/** Mette una pagina sulla lavagna della stanza. La tela la disegna il lettore, quando gliela si chiede. */
+export type AllaLavagna = (disegna: () => Promise<HTMLCanvasElement>) => Promise<void>
+
+const LATO_LAVAGNA = 1600 // punti del lato lungo
+
 type DatiLettore = {
   libro: Libro
   meta: Meta | null
+  torna: string // dove porta la freccia
   suChiudi: () => void
+  suLavagna?: AllaLavagna // solo dentro la stanza
   attrezzi?: ReactNode // in fondo alla barra
   children?: ReactNode // accanto alle pagine
 }
 
-export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLettore) {
+export function Lettore(dati: DatiLettore) {
+  const { libro, meta, torna, suChiudi, suLavagna, attrezzi, children } = dati
+  const radice = useRef<HTMLDivElement>(null)
   const [documento, setDocumento] = useState<PDFDocumentProxy | null>(null)
   const [errore, setErrore] = useState('')
   const [pagina, setPagina] = useState(libro.pagina)
@@ -88,6 +98,7 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   const [scelta, setScelta] = useState('') // evidenziazione aperta nell'elenco
   const [trovato, setTrovato] = useState<Trovato | null>(null)
   const [avviso, setAvviso] = useState('')
+  const vaInLavagna = useRef(false) // un secondo tocco farebbe un secondo foglio
 
   // Apre il file e lo chiude quando si esce
   useEffect(() => {
@@ -151,6 +162,15 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   async function chiudi() {
     await salvaLibro({ ...libro, pagina, aperto: Date.now() })
     suChiudi()
+  }
+
+  async function mettiInLavagna() {
+    if (vaInLavagna.current) {
+      return
+    }
+    vaInLavagna.current = true
+    await suLavagna!(async () => disegnaPagina(await documento!.getPage(pagina), LATO_LAVAGNA))
+    vaInLavagna.current = false
   }
 
   function vaiA(numero: number, y = 0) {
@@ -217,6 +237,11 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   // Tasti: frecce per le pagine, + e - per lo zoom, 1-4 per evidenziare, Esc per chiudere
   function premiTasto(evento: KeyboardEvent) {
     const bersaglio = evento.target as HTMLElement
+    // dentro la stanza può essere nascosto, e chi sta usando la chat o una finestra non vuole girare le pagine
+    const visibile = radice.current !== null && radice.current.offsetParent !== null
+    if (!visibile || (bersaglio !== document.body && !radice.current!.contains(bersaglio))) {
+      return
+    }
     if (evento.key === 'Escape') {
       if (bozza) {
         setBozza(null)
@@ -257,22 +282,22 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
 
   if (errore) {
     return (
-      <main className="lettore">
+      <div className="lettore">
         <header className="cruscotto">
-          <Indietro suChiudi={suChiudi} />
+          <Indietro torna={torna} suChiudi={suChiudi} />
           <h1>{libro.titolo}</h1>
         </header>
         <p role="alert" className="errore">
           {errore}
         </p>
-      </main>
+      </div>
     )
   }
 
   return (
-    <div className="lettore">
+    <div className="lettore" ref={radice}>
       <header className="cruscotto">
-        <Indietro suChiudi={chiudi} />
+        <Indietro torna={torna} suChiudi={chiudi} />
         <h1>{libro.titolo}</h1>
         <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vaiA} />
         <div className="strumenti">
@@ -376,6 +401,15 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
                   <Icona disegno="M6 12h12M12 6v12" />
                 </button>
               </div>
+              {suLavagna !== undefined && !libro.copiaVietata && (
+                <button
+                  className="bottone piccolo in-lavagna"
+                  title="Everyone in the room will see a picture of this page"
+                  onClick={mettiInLavagna}
+                >
+                  Put on the board
+                </button>
+              )}
             </>
           )}
           {bozza && <BarraEvidenzia bozza={bozza} suSalva={evidenzia} suChiudi={() => setBozza(null)} />}
@@ -386,9 +420,9 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   )
 }
 
-export function Indietro({ suChiudi }: { suChiudi: () => void }) {
+export function Indietro({ torna, suChiudi }: { torna: string; suChiudi: () => void }) {
   return (
-    <button className="indietro" aria-label="Back to the room" onClick={suChiudi}>
+    <button className="indietro" aria-label={torna} onClick={suChiudi}>
       <Icona disegno="M14 5l-7 7 7 7" />
     </button>
   )

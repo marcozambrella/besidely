@@ -84,8 +84,8 @@ export default function Privacy() {
       </ul>
       <p>
         We keep the rest until you delete it or delete your account. A live session is different: its people,
-        signs and whiteboard are normally deleted about 5 minutes after everyone leaves. Chat messages and
-        photos you show in a session are passed on, never saved.
+        signs and whiteboard, with any PDF pages on it, are normally deleted about 5 minutes after everyone
+        leaves. Chat messages and photos you show in a session are passed on, never saved.
       </p>
       <p>
         A program on our own server checks every picture you upload for nudity. The ones it stops are not
@@ -94,8 +94,9 @@ export default function Privacy() {
 
       <h2>What stays in your browser</h2>
       <p>
-        Your PDFs, your highlights and your notes on them stay in the browser you used. On a shared computer,
-        other accounts don't see them in Besidely.
+        Your PDFs, your highlights and your notes on them stay in the browser you used. If you put a page on
+        the board, that page goes to our server as a picture, and everyone in the room can see it. On a shared
+        computer, other accounts don't see your PDFs in Besidely.
       </p>
 
       <h2>Who can see what</h2>

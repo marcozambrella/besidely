@@ -1,11 +1,12 @@
 // Il ripiano con i PDF di un'aula: li vede chi ne fa parte. Il PDF aperto sta in DocumentoAperto.tsx.
+// Il ripiano sta nella pagina dell'aula (AulaAperta.tsx) e dentro la stanza dal vivo (NoteStanza.tsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { eliminaDocumento, leggiDocumenti } from './api.ts'
 import type { Aula, Documento } from './api.ts'
 import { elencaLibri, eliminaConversazione, eliminaLibro, ErroreLibro, messaggioLibro } from './archivio.ts'
 import type { Libro } from './archivio.ts'
+import type { ApriDocumento } from './AiutoAI.tsx'
 import { PannelloStudio } from './Attrezzi.tsx'
 import { useUtente } from './contesto.ts'
 import { abbina } from './documenti.ts'
@@ -32,9 +33,14 @@ function statoDi(appunto: Appunto): string {
   return documento!.pagine + ' pages, added by ' + documento!.caricato_da
 }
 
-export default function Appunti({ aula }: { aula: Aula }) {
+interface ProprietaAppunti {
+  aula: Aula
+  apri: ApriDocumento
+  dalVivo?: boolean // dentro la stanza: gli attrezzi di studio lì stanno accanto a ogni PDF
+}
+
+export default function Appunti({ aula, apri, dalVivo = false }: ProprietaAppunti) {
   const { utente } = useUtente()
-  const vai = useNavigate()
   const [libri, setLibri] = useState<Libro[] | null>(null)
   const [documenti, setDocumenti] = useState<Documento[] | null>(null)
   const [nuovo, setNuovo] = useState<DaAggiungere | null>(null)
@@ -93,7 +99,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
     setArrivaEsempio(false)
   }
 
-  function apri(appunto: Appunto) {
+  function tocca(appunto: Appunto) {
     const { libro, documento } = appunto
     if (documento !== null && !documento.pronto) {
       if (libro !== null) {
@@ -103,7 +109,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
       }
       return
     }
-    vai('/notes/' + appunto.id)
+    apri(appunto.id, null)
   }
 
   async function togli(appunto: Appunto) {
@@ -121,12 +127,13 @@ export default function Appunti({ aula }: { aula: Aula }) {
 
   /** Da una citazione degli attrezzi di studio: il documento si apre a quella pagina. */
   function apriPagina(idDocumento: string, pagina: number) {
-    vai('/notes/' + idDocumento, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
+    apri(idDocumento, { pagina, frase: '', volta: Date.now() })
   }
 
   const qui = abbina(libri ?? [], documenti ?? []).filter((appunto) => appunto.idAula === aula.id)
   // solo quando si sa che non c'è già: se il server non ha ancora risposto si creerebbe un doppione
-  const conEsempio = aula.tipo === 'solo' && libri !== null && documenti !== null && qui.length === 0
+  const vuoto = libri !== null && documenti !== null && qui.length === 0
+  const conEsempio = vuoto && (aula.tipo === 'solo' || dalVivo)
   const posti = conEsempio ? 2 : qui.length + 1 // il primo è quello per aggiungerne uno
 
   // il server può rispondere con la finestra già aperta: vale l'appunto di adesso, non quello di quando si è toccato
@@ -140,7 +147,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
 
   return (
     <section className="appunti" style={{ '--posti': posti } as React.CSSProperties}>
-      <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />
+      {!dalVivo && <PannelloStudio idAula={aula.id} apriPagina={apriPagina} />}
       <h2>{aula.tipo === 'solo' ? 'Your PDFs' : 'PDFs in this room'}</h2>
       {[errore, erroreLibri, erroreEsempio].map(
         (frase) =>
@@ -219,7 +226,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
               </Copertina>
             </div>
             <div className="etichetta">
-              <button className="apri nome" onClick={() => apri(appunto)}>
+              <button className="apri nome" onClick={() => tocca(appunto)}>
                 {appunto.titolo}
               </button>
               <span className="stato">{statoDi(appunto)}</span>
@@ -232,7 +239,7 @@ export default function Appunti({ aula }: { aula: Aula }) {
         <NuovoDocumento
           inizio={nuovo}
           aula={aula}
-          fatto={(id) => vai('/notes/' + id)}
+          fatto={(id) => apri(id, null)}
           chiudi={() => {
             setNuovo(null)
             carica() // può averne lasciato uno a metà
