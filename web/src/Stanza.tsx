@@ -1,6 +1,6 @@
 // La schermata di studio: tutto quello che si può fare dentro una stanza, da tastiera e dal telefono.
 // I dati e i comandi arrivano da useStanza e useSessione (stanza.ts): qui si decide solo cosa mostrare e a chi.
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ChangeEvent,
   FocusEvent,
@@ -54,7 +54,7 @@ import { useTrattieni } from './ritorno.ts'
 import { useLavagna } from './lavagna3d.ts'
 import { Luogo3D } from './Luogo3D.tsx'
 import type { InScena, Libero, SidAccanto } from './Luogo3D.tsx'
-import { Icona } from './Pezzi.tsx'
+import { Icona, Riparo } from './Pezzi.tsx'
 import { Ritratto } from './Ritratto.tsx'
 import { suona } from './chiamate.ts'
 import { TONO_VIVIDO } from './colore.ts'
@@ -77,6 +77,8 @@ import { usePiccolo } from './schermo.ts'
 import { sidDi } from './sid.ts'
 import './Lettura.css'
 import './Stanza.css'
+
+const NoteStanza = lazy(() => import('./NoteStanza.tsx')) // con il lettore di PDF, che pesa
 
 type Sessione = ReturnType<typeof useSessione>
 type Musica = ReturnType<typeof useMusica>
@@ -367,7 +369,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
 
 // ---------- La stanza ----------
 
-type Palco = 'luogo' | 'lavagna' | 'schermo'
+type Palco = 'luogo' | 'lavagna' | 'note' | 'schermo'
 type Pannello = 'persone' | 'chat' | 'studio' | 'chiama'
 type Cassetto = 'mostra' | 'reagisci' | 'musica'
 
@@ -412,6 +414,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const sessione = useSessione(stanza, idCorso)
   const sid = useMioSid(sessione)
   const [palco, setPalco] = useState<Palco>('luogo')
+  const [noteAperte, setNoteAperte] = useState(false) // dalla prima volta restano lì nascoste: si ritrova la pagina
   const piccolo = usePiccolo()
   const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
@@ -481,10 +484,16 @@ export default function Stanza(proprieta: ProprietaStanza) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [collegamento])
 
-  /** Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro. */
+  /**
+   * Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
+   * Per leggere serve tutto il posto che c'è: aprendo gli appunti il pannello si chiude sempre.
+   */
   function apriVista(nuova: Palco) {
     setPalco(nuova)
-    if (piccolo && nuova !== 'luogo') {
+    if (nuova === 'note') {
+      setNoteAperte(true)
+    }
+    if (nuova === 'note' || (piccolo && nuova !== 'luogo')) {
       apriPannello(null)
     }
   }
@@ -584,6 +593,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const viste: Voce<Palco>[] = [
     { valore: 'luogo', nome: 'Room' },
     { valore: 'lavagna', nome: 'Board' },
+    { valore: 'note', nome: 'Notes' },
   ]
   if (schermoDi !== null) {
     viste.push({ valore: 'schermo', nome: 'Screen' })
@@ -650,6 +660,15 @@ export default function Stanza(proprieta: ProprietaStanza) {
           )}
           {(palco === 'lavagna' || palco === 'schermo') && (
             <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />
+          )}
+          {noteAperte && (
+            <div className="stanza-note" hidden={palco !== 'note'}>
+              <Riparo invece={<NoteRotte />}>
+                <Suspense fallback={<NoteInArrivo />}>
+                  <NoteStanza idAula={stato.id_aula} conPannello={pannello !== null} />
+                </Suspense>
+              </Riparo>
+            </div>
           )}
         </section>
 
@@ -1337,6 +1356,25 @@ function Targhetta({ nome, dice, children }: { nome: string; dice?: string; chil
         {children}
       </div>
     </div>
+  )
+}
+
+// ---------- I PDF ----------
+
+function NoteInArrivo() {
+  return (
+    <p className="stanza-vuoto" role="status">
+      Opening your notes…
+    </p>
+  )
+}
+
+/** Il lettore non si è scaricato: la stanza e la chiamata continuano senza. */
+function NoteRotte() {
+  return (
+    <p className="stanza-vuoto" role="alert">
+      The PDFs didn't load. Check your connection and refresh the page: you come straight back to this room.
+    </p>
   )
 }
 

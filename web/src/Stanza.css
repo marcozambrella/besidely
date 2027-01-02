@@ -625,6 +625,70 @@
   left: 29rem;
 }
 
+/* ---------- I PDF ---------- */
+
+/* il ripiano va da un bordo all'altro, come nella pagina dell'aula */
+.stanza-note {
+  --stretto: 9rem; /* il meno che serve a un PDF */
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.stanza-note[hidden] {
+  display: none;
+}
+/* il PDF aperto sta in un riquadro, come il foglio della lavagna */
+.stanza-note .lettore {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  margin: 0 1.5rem 0.6rem;
+  border-radius: 1.1rem;
+  overflow: hidden;
+  box-shadow: 0 0.4rem 0 rgb(0 0 0 / 0.28);
+}
+.stanza-note .strumenti span {
+  display: none; /* come negli schermi stretti: il nome resta nel suggerimento e per chi ascolta */
+}
+/* chiuso il pannello le sue linguette stanno sulla riga dei comandi del lettore, che fanno loro posto */
+@media (min-width: 70.01rem) and (min-height: 34.01rem) {
+  .stanza[data-lato='chiuso'] .stanza-note .cruscotto {
+    padding-right: 24.5rem;
+  }
+  .stanza[data-lato='chiuso']:has(.stanza-note:not([hidden]) .lettore) .stanza-lato .stanza-scelte {
+    box-shadow: none;
+  }
+}
+/* dove non ci stanno il lettore comincia sotto */
+@media (min-width: 60.01rem) and (max-width: 70rem), (min-width: 60.01rem) and (max-height: 34rem) {
+  .stanza[data-lato='chiuso'] .stanza-note .lettore {
+    margin-top: 4.6rem;
+  }
+}
+/* "Focus" sul testo copre anche i comandi della stanza, che sono sopra agli appunti */
+.stanza-note:has(.da-sola) {
+  z-index: 5;
+}
+@media (max-height: 34rem) {
+  .stanza-note .appunti .mensola {
+    --alta: 7rem;
+    --figura: 7.6rem;
+  }
+  .stanza-note .volume.rilegato > span {
+    padding: 0.3rem 0.25rem;
+    font-size: 0.68rem;
+  }
+}
+/* l'attesa di tutto il sito qui resta nel riquadro */
+.stanza-note .risveglio {
+  position: absolute;
+  padding-top: 3rem;
+  background: none;
+}
+
 /* ---------- Lavagna e schermo condiviso ---------- */
 
 .stanza-foglio {
@@ -755,6 +819,12 @@
   .stanza[data-lato='chiuso'] .stanza-foglio {
     inset: 2.1rem 0.8rem 0.6rem;
   }
+  .stanza-note {
+    top: 1.4rem;
+  }
+  .stanza-note .lettore {
+    margin-inline: 0.4rem;
+  }
 }
 
 /* i comandi da un bordo all'altro, sotto il pollice */
@@ -862,8 +932,8 @@
   .stanza-pannello {
     padding: 0.7rem 0.9rem 0.9rem;
   }
-  /* la lavagna non si stringe: il pannello, aperto, ne copre un pezzo */
-  .stanza-palco:has(.stanza-foglio) {
+  /* la lavagna e i PDF non si stringono: il pannello, aperto, ne copre un pezzo */
+  .stanza-palco:has(.stanza-foglio, .stanza-note:not([hidden])) {
     right: 0;
   }
   /* i pulsanti accanto al foglio, non sotto: l'altezza serve per disegnare */
@@ -880,23 +950,41 @@
   .stanza[data-lato='chiuso'] .stanza-foglio {
     top: 3.9rem;
   }
+  .stanza-note .lettore {
+    margin: 0 0.8rem 0.4rem;
+  }
+  .stanza[data-lato='chiuso'] .stanza-note .lettore {
+    margin-top: 3.9rem;
+  }
 }
-/* alla lavagna le linguette salgono al posto del nome, così sotto resta più foglio. Solo se nella testata non c'è altro:
-   né il timer dopo il nome, né il quarto pulsante della vista, che arriva con uno schermo condiviso */
+/* alla lavagna e sui PDF le linguette salgono al posto del nome, così sotto resta più posto. Solo se nella testata
+   non c'è altro: né il timer dopo il nome, né il quarto pulsante della vista, che arriva con uno schermo condiviso */
 @media (max-height: 27rem) and (min-width: 40rem) and (max-width: 60rem) {
-  .stanza[data-lato='chiuso']:has(.stanza-foglio):has(.insegna + .stanza-scelte > :nth-child(3):last-child)
+  .stanza[data-lato='chiuso']:has(.stanza-foglio, .stanza-note:not([hidden])):has(
+      .insegna + .stanza-scelte > :nth-child(3):last-child
+    )
     .insegna {
     clip-path: inset(50%); /* solo alla vista: è il titolo della pagina, e chi ascolta lo cerca */
   }
-  .stanza[data-lato='chiuso']:has(.stanza-foglio):has(.insegna + .stanza-scelte > :nth-child(3):last-child)
+  .stanza[data-lato='chiuso']:has(.stanza-foglio, .stanza-note:not([hidden])):has(
+      .insegna + .stanza-scelte > :nth-child(3):last-child
+    )
     .stanza-lato {
     inset: 0.5rem auto auto 0.8rem;
     z-index: 3; /* sopra alla testata, che è trasparente ma si prenderebbe il tocco */
     width: min(26rem, 100% - 21.5rem);
   }
-  .stanza[data-lato='chiuso']:has(.stanza-foglio):has(.insegna + .stanza-scelte > :nth-child(3):last-child)
+  .stanza[data-lato='chiuso']:has(.stanza-foglio, .stanza-note:not([hidden])):has(
+      .insegna + .stanza-scelte > :nth-child(3):last-child
+    )
     .stanza-foglio {
     top: 0;
+  }
+  .stanza[data-lato='chiuso']:has(.stanza-foglio, .stanza-note:not([hidden])):has(
+      .insegna + .stanza-scelte > :nth-child(3):last-child
+    )
+    .lettore {
+    margin-top: 0;
   }
 }
 /* il nome della stanza è quello che serve di meno: lo si è appena scelto */

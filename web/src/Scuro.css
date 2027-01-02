@@ -38,6 +38,12 @@
   background-color: var(--carta-scura);
 }
 
+/* nella stanza la barra del lettore fa una riga sola con le linguette del pannello, che restano uguali anche di notte */
+:root[data-tema='scuro'] .stanza-note .cruscotto {
+  --carta: #fff8e7;
+  --inchiostro: #1d2b33;
+}
+
 /* quello che è colorato resta colorato, con le sue scritte */
 :root[data-tema='scuro'] .bottone:not(.chiaro, .sole, .rosso) {
   --fondo: #2c6aa8;
