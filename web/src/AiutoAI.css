@@ -60,18 +60,16 @@
   margin-top: 1.6rem;
 }
 
-@media (max-width: 59.99rem), (max-height: 33.99rem) {
-  .aiuto-ai {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    width: auto;
-    box-shadow: none;
-  }
-  .aiuto-ai > .chiudi {
-    position: absolute;
-    top: 0.7rem;
-    right: 0.8rem;
-    display: grid;
-  }
+.aiuto-ai.sopra {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: auto;
+  box-shadow: none;
+}
+.aiuto-ai.sopra > .chiudi {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.8rem;
+  display: grid;
 }

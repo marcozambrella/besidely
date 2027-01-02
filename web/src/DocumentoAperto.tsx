@@ -1,5 +1,6 @@
 // Un documento aperto: le pagine da una parte, l'AI dall'altra. Una citazione toccata porta alla sua pagina.
 // Le pagine sono quelle del PDF; dove il PDF non c'è (l'ha aggiunto un compagno, o è un altro computer) c'è il testo.
+// È lo stesso in due posti: nella sua pagina, qui sotto, e dentro la stanza dal vivo (NoteStanza.tsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
@@ -25,19 +26,51 @@ import { NuovoDocumento } from './NuovoDocumento.tsx'
 import { Attesa, Icona } from './Pezzi.tsx'
 import { useAffiancati } from './schermo.ts'
 import { AiutoAI, SenzaAI } from './AiutoAI.tsx'
+import type { ApriDocumento } from './AiutoAI.tsx'
 
+/** La pagina /notes/:id. Chi arriva da una citazione, dagli attrezzi di studio, apre il documento a quella pagina. */
 export default function DocumentoAperto() {
   const { id } = useParams()
-  const { utente } = useUtente()
+  const { state } = useLocation()
   const vai = useNavigate()
   const affiancati = useAffiancati()
+  return (
+    <LeggiDocumento
+      id={id!}
+      inizio={state?.meta ?? null}
+      affiancati={affiancati}
+      torna="Back to the room"
+      suTitolo={scriviTitolo}
+      suChiudi={(idAula) => vai(indirizzoAula(idAula))}
+      apriAltro={(altro, meta) => vai('/notes/' + altro, { state: { meta } })}
+      suRifatto={(nuovo) => vai('/notes/' + nuovo, { replace: true })}
+    />
+  )
+}
+
+function scriviTitolo(titolo: string) {
+  document.title = titolo + ' · Besidely'
+}
+
+interface ProprietaLeggi {
+  id: string // del documento sul server, o del libro in questo browser
+  inizio: Meta | null // la citazione da cui si arriva
+  affiancati: boolean // c'è posto per le pagine e l'AI una accanto all'altra
+  torna: string // dove porta la freccia
+  suTitolo?: (titolo: string) => void
+  suChiudi: (idAula: string | null) => void
+  apriAltro: ApriDocumento // una citazione di un altro documento
+  suRifatto: (nuovo: string) => void // adesso lo legge anche l'AI, e ha un altro id
+}
+
+export function LeggiDocumento(proprieta: ProprietaLeggi) {
+  const { id, inizio, affiancati, torna, suTitolo, suChiudi, apriAltro, suRifatto } = proprieta
+  const { utente } = useUtente()
   const [libro, setLibro] = useState<Libro | null | undefined>(undefined) // undefined = lo sto cercando
   const [documento, setDocumento] = useState<Documento | null>(null)
   const [aule, setAule] = useState<Aula[]>([])
   const [errore, setErrore] = useState('')
-  // chi arriva da una citazione, dal pannello di studio della stanza, apre il documento a quella pagina
-  const { state } = useLocation()
-  const [meta, setMeta] = useState<Meta | null>(state?.meta ?? null)
+  const [meta, setMeta] = useState(inizio)
   const [conAI, setConAI] = useState<boolean | null>(null) // null = non ha ancora scelto
   const [accende, setAccende] = useState(false)
 
@@ -69,9 +102,7 @@ export default function DocumentoAperto() {
   }, [carica])
 
   const titolo = documento?.titolo ?? libro?.titolo ?? 'PDF'
-  useEffect(() => {
-    document.title = titolo + ' · Besidely'
-  }, [titolo])
+  useEffect(() => suTitolo?.(titolo), [titolo, suTitolo])
 
   let idAula: string | null = null // dove sta: è lì che si torna
   if (documento !== null) {
@@ -82,7 +113,7 @@ export default function DocumentoAperto() {
   const aula = aule.find((altra) => altra.id === idAula)
 
   function chiudi() {
-    vai(indirizzoAula(idAula))
+    suChiudi(idAula)
   }
 
   function apriCitazione(pagina: number, frase = '') {
@@ -106,7 +137,7 @@ export default function DocumentoAperto() {
           {errore === '' ? 'It may have been removed, or it belongs to a group you left.' : errore}
         </p>
         <button className="bottone sole" onClick={errore === '' ? chiudi : carica}>
-          {errore === '' ? 'Back to the room' : 'Try again'}
+          {errore === '' ? torna : 'Try again'}
         </button>
       </Attesa>
     )
@@ -129,13 +160,14 @@ export default function DocumentoAperto() {
       {aperto ? 'Hide AI' : 'Ask AI'}
     </button>
   )
+  const dove = affiancati ? 'aiuto-ai' : 'aiuto-ai sopra'
   const accanto = (
-    <aside className="aiuto-ai" aria-label="AI helper" hidden={!aperto}>
+    <aside className={dove} aria-label="AI helper" hidden={!aperto}>
       <button className="chiudi" aria-label="Back to the page" onClick={() => setConAI(false)}>
         <Icona disegno="M6 6l12 12M18 6L6 18" />
       </button>
       {idDocumento !== undefined && (
-        <AiutoAI idDocumento={idDocumento} aperto={aperto} apri={apriCitazione} />
+        <AiutoAI idDocumento={idDocumento} aperto={aperto} apri={apriCitazione} apriAltro={apriAltro} />
       )}
       {idDocumento === undefined && (
         <SenzaAI vietata={libro!.copiaVietata === true} accendi={() => setAccende(true)} />
@@ -146,7 +178,7 @@ export default function DocumentoAperto() {
   return (
     <>
       {libro !== null && (
-        <Lettore libro={libro} meta={meta} suChiudi={chiudi} attrezzi={interruttore}>
+        <Lettore libro={libro} meta={meta} torna={torna} suChiudi={chiudi} attrezzi={interruttore}>
           {accanto}
         </Lettore>
       )}
@@ -154,6 +186,7 @@ export default function DocumentoAperto() {
         <SoloTesto
           documento={documento!}
           meta={meta}
+          torna={torna}
           suChiudi={chiudi}
           attrezzi={interruttore}
           suAggiunto={carica}
@@ -171,7 +204,7 @@ export default function DocumentoAperto() {
           }}
           fatto={(nuovo) => {
             setAccende(false)
-            vai('/notes/' + nuovo, { replace: true })
+            suRifatto(nuovo)
           }}
         />
       )}
@@ -184,13 +217,15 @@ export default function DocumentoAperto() {
 interface ProprietaSoloTesto {
   documento: Documento
   meta: Meta | null
+  torna: string
   suChiudi: () => void
   suAggiunto: () => Promise<void>
   attrezzi: ReactNode
   children: ReactNode
 }
 
-function SoloTesto({ documento, meta, suChiudi, suAggiunto, attrezzi, children }: ProprietaSoloTesto) {
+function SoloTesto(proprieta: ProprietaSoloTesto) {
+  const { documento, meta, torna, suChiudi, suAggiunto, attrezzi, children } = proprieta
   const [pagina, setPagina] = useState(1)
   const [seguita, setSeguita] = useState<Meta | null>(null) // l'ultima citazione aperta
   const [testo, setTesto] = useState<{ pagina: number; testo: string } | null>(null)
@@ -245,7 +280,7 @@ function SoloTesto({ documento, meta, suChiudi, suAggiunto, attrezzi, children }
   return (
     <div className="lettore">
       <header className="cruscotto">
-        <Indietro suChiudi={suChiudi} />
+        <Indietro torna={torna} suChiudi={suChiudi} />
         <h1>{documento.titolo}</h1>
         <VaiAPagina
           pagina={pagina}

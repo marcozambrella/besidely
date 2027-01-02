@@ -1,7 +1,6 @@
 // L'AI accanto a un documento: le domande, con la pagina da cui viene ogni risposta, e gli attrezzi di studio.
 // Quando l'AI è spenta o ha finito la quota tutto il resto funziona lo stesso: qui si dice e basta.
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { chiediAlDocumento } from './api.ts'
 import type { Scambio } from './api.ts'
 import { leggiConversazione, messaggioLibro, salvaConversazione } from './archivio.ts'
@@ -9,6 +8,7 @@ import type { Conversazione } from './archivio.ts'
 import { useUtente } from './contesto.ts'
 import { LIMITI } from './documenti.ts'
 import { Attrezzi } from './Attrezzi.tsx'
+import type { Meta } from './Lettore.tsx'
 import { AreaLettura } from './Lettura.tsx'
 import { Risposta } from './Materiali.tsx'
 import type { Apri } from './Materiali.tsx'
@@ -22,9 +22,17 @@ const LATI = [
   { valore: 'attrezzi', testo: 'Study tools' },
 ]
 
-export function AiutoAI(props: { idDocumento: string; aperto: boolean; apri: Apri }) {
-  const { idDocumento, aperto, apri } = props
-  const vai = useNavigate()
+/** Apre un documento, a una pagina se si arriva da una citazione. */
+export type ApriDocumento = (id: string, meta: Meta | null) => void
+
+interface ProprietaAiuto {
+  idDocumento: string
+  aperto: boolean
+  apri: Apri // una pagina di questo documento
+  apriAltro: ApriDocumento
+}
+
+export function AiutoAI({ idDocumento, aperto, apri, apriAltro }: ProprietaAiuto) {
   const [lato, setLato] = useState('domande')
   const stato = useStatoAI(aperto)
   return (
@@ -47,7 +55,7 @@ export function AiutoAI(props: { idDocumento: string; aperto: boolean; apri: Apr
             if (altro === idDocumento) {
               apri(pagina)
             } else {
-              vai('/notes/' + altro, { state: { meta: { pagina, frase: '', volta: Date.now() } } })
+              apriAltro(altro, { pagina, frase: '', volta: Date.now() })
             }
           }}
         />

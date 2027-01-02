@@ -33,6 +33,7 @@ const INDIETRO = (
 export default function AulaAperta() {
   const { id } = useParams()
   const { utente } = useUtente()
+  const vai = useNavigate()
   const [aula, setAula] = useState<Aula | null | undefined>(undefined) // undefined = la sto cercando
   const [errore, setErrore] = useState('')
 
@@ -77,7 +78,7 @@ export default function AulaAperta() {
         <>
           <Avvio aula={aula} />
           <Suspense fallback={<ul className="mensola" />}>
-            <Appunti aula={aula} />
+            <Appunti aula={aula} apri={(altro, meta) => vai('/notes/' + altro, { state: { meta } })} />
           </Suspense>
         </>
       )}

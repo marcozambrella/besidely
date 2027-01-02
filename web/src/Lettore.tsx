@@ -70,12 +70,14 @@ export type Meta = { pagina: number; frase: string; volta: number }
 type DatiLettore = {
   libro: Libro
   meta: Meta | null
+  torna: string // dove porta la freccia
   suChiudi: () => void
   attrezzi?: ReactNode // in fondo alla barra
   children?: ReactNode // accanto alle pagine
 }
 
-export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLettore) {
+export function Lettore({ libro, meta, torna, suChiudi, attrezzi, children }: DatiLettore) {
+  const radice = useRef<HTMLDivElement>(null)
   const [documento, setDocumento] = useState<PDFDocumentProxy | null>(null)
   const [errore, setErrore] = useState('')
   const [pagina, setPagina] = useState(libro.pagina)
@@ -217,6 +219,11 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   // Tasti: frecce per le pagine, + e - per lo zoom, 1-4 per evidenziare, Esc per chiudere
   function premiTasto(evento: KeyboardEvent) {
     const bersaglio = evento.target as HTMLElement
+    // dentro la stanza può essere nascosto, e chi sta usando la chat o una finestra non vuole girare le pagine
+    const visibile = radice.current !== null && radice.current.offsetParent !== null
+    if (!visibile || (bersaglio !== document.body && !radice.current!.contains(bersaglio))) {
+      return
+    }
     if (evento.key === 'Escape') {
       if (bozza) {
         setBozza(null)
@@ -257,22 +264,22 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
 
   if (errore) {
     return (
-      <main className="lettore">
+      <div className="lettore">
         <header className="cruscotto">
-          <Indietro suChiudi={suChiudi} />
+          <Indietro torna={torna} suChiudi={suChiudi} />
           <h1>{libro.titolo}</h1>
         </header>
         <p role="alert" className="errore">
           {errore}
         </p>
-      </main>
+      </div>
     )
   }
 
   return (
-    <div className="lettore">
+    <div className="lettore" ref={radice}>
       <header className="cruscotto">
-        <Indietro suChiudi={chiudi} />
+        <Indietro torna={torna} suChiudi={chiudi} />
         <h1>{libro.titolo}</h1>
         <VaiAPagina pagina={pagina} pagine={libro.pagine} suVai={vaiA} />
         <div className="strumenti">
@@ -386,9 +393,9 @@ export function Lettore({ libro, meta, suChiudi, attrezzi, children }: DatiLetto
   )
 }
 
-export function Indietro({ suChiudi }: { suChiudi: () => void }) {
+export function Indietro({ torna, suChiudi }: { torna: string; suChiudi: () => void }) {
   return (
-    <button className="indietro" aria-label="Back to the room" onClick={suChiudi}>
+    <button className="indietro" aria-label={torna} onClick={suChiudi}>
       <Icona disegno="M14 5l-7 7 7 7" />
     </button>
   )
