@@ -108,6 +108,14 @@ body {
   margin: 0;
   background: var(--carta);
 }
+/* dentro una stanza la pagina non scorre: il dito non deve farla rimbalzare, e l'iPhone colora la fascia dell'orologio
+   con lo sfondo di body: crema sembrava un rettangolo bianco */
+:root:has(.stanza) {
+  overscroll-behavior: none;
+}
+:root:has(.stanza) body {
+  background: var(--inchiostro);
+}
 
 :is(h1, h2, h3, p, ul, ol, dl, dd, fieldset, figure) {
   margin: 0;
