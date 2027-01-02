@@ -401,6 +401,7 @@ export function Lettore(dati: DatiLettore) {
               {suLavagna !== undefined && !libro.copiaVietata && (
                 <button
                   className="bottone piccolo in-lavagna"
+                  title="Everyone in the room will see a picture of this page"
                   disabled={vaInLavagna}
                   onClick={mettiInLavagna}
                 >

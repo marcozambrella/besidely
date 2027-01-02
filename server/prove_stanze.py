@@ -2951,16 +2951,20 @@ def test_la_pagina_di_un_pdf_la_mette_chiunque(monkeypatch):
     assert scheda(codice, ben)["permessi"] == ["lavagna"]
     assert scheda(codice, cleo)["permessi"] == ["lavagna"]
 
+    # due nello stesso istante: il secondo numero è già preso, ma nessuna pagina copre l'altra
+    cleo.fa("foglio", foglio=2, sfondo=PNG, tutti=True)
+    ana.fa("foglio", foglio=2, sfondo=PNG, tutti=True)
+    assert stato_di(codice)["fogli"] == stato_di(codice)["foglio"] == 4
+
     assert ben.rifiutato("foglio", foglio=1) == "permesso_negato"
-    assert ben.rifiutato("foglio", foglio=2, sfondo=PNG, tutti=True) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=2, sfondo=PNG) == "permesso_negato"
     assert ben.rifiutato("foglio", foglio=2, sfondo=None) == "permesso_negato"
-    assert ben.rifiutato("foglio", foglio=3) == "permesso_negato"
-    assert ben.rifiutato("foglio", foglio=3, tutti=True) == "permesso_negato"
-    assert ben.rifiutato("foglio", foglio=3, sfondo=PNG) == "permesso_negato"
-    assert ben.rifiutato("foglio", foglio=4, sfondo=PNG, tutti=True) == "mossa_non_valida"
-    monkeypatch.setattr(stanze, "MASSIMO_FOGLI", 2)
-    assert ben.rifiutato("foglio", foglio=3, sfondo=PNG, tutti=True) == "lavagna_piena"
-    assert stato_di(codice)["fogli"] == 2
+    assert ben.rifiutato("foglio", foglio=5) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=5, tutti=True) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=5, sfondo=PNG) == "permesso_negato"
+    monkeypatch.setattr(stanze, "MASSIMO_FOGLI", 4)
+    assert ben.rifiutato("foglio", foglio=5, sfondo=PNG, tutti=True) == "lavagna_piena"
+    assert stato_di(codice)["fogli"] == 4
 
 
 def test_la_lavagna_a_tutti_in_teach_it(monkeypatch):

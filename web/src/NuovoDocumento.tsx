@@ -223,8 +223,14 @@ function Modulo({ aperto, inizio, aula, spenta, manda, fatto }: ProprietaModulo)
       )}
       {modo === 'leggi' && (
         <p className="aiuto">
-          The file stays in this browser and nothing is sent. If you clear your browsing data it's gone, so
-          keep the original.
+          The file stays in this browser and its text isn't sent. If you clear your browsing data it's gone,
+          so keep the original.
+        </p>
+      )}
+      {!vietata && (
+        <p className="aiuto">
+          In a live session you can put a page on the board. That page goes to our server as a picture, and
+          everyone in the room can see it.
         </p>
       )}
 

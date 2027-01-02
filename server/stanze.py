@@ -1018,34 +1018,36 @@ class MessaggioPulisci(BaseModel):
 def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
     """Cambia pagina o sfondo per tutti. Il numero dopo l'ultimo crea un foglio nuovo.
 
-    La pagina di un PDF su un foglio nuovo la mette chiunque, il resto lo fa solo chi guida.
+    La pagina di un PDF (`sfondo` e `tutti`) la mette chiunque, il resto lo fa solo chi guida.
     """
-    foglio_nuovo = messaggio.foglio > len(stanza["fogli"])
-    if foglio_nuovo and messaggio.tutti and messaggio.sfondo is not None:
+    numero = messaggio.foglio
+    if messaggio.tutti and messaggio.sfondo is not None:
+        # sempre su un foglio nuovo: se due la mandano insieme, il numero che ha scelto il sito è già preso
+        numero = len(stanza["fogli"]) + 1
         if persona["penna_tolta"] and "lavagna" not in permessi_di(stanza, persona):
             raise Rifiuto("permesso_negato", "The host turned off your pen, so you can't add pages.")
     elif modalita.chi_spiega(stanza) != persona["id"]:
         pretendi_guida(stanza, persona)
-    if messaggio.foglio > MASSIMO_FOGLI:
+    if numero > MASSIMO_FOGLI:
         raise Rifiuto("lavagna_piena", "This board has no room for more pages.")
-    if messaggio.foglio > len(stanza["fogli"]) + 1:
+    if numero > len(stanza["fogli"]) + 1:
         raise Rifiuto("mossa_non_valida", "This page does not exist yet.")
     # `sfondo` assente vuol dire "lascialo com'è", null vuol dire "toglilo"
     sfondo_indicato = "sfondo" in messaggio.model_fields_set
     if messaggio.sfondo is not None:
         controlla_immagine(messaggio.sfondo)
 
-    if foglio_nuovo:
+    if numero > len(stanza["fogli"]):
         stanza["fogli"].append(nuovo_foglio())
     if sfondo_indicato:
-        foglio = stanza["fogli"][messaggio.foglio - 1]
+        foglio = stanza["fogli"][numero - 1]
         foglio["sfondo"] = messaggio.sfondo
         foglio["sfondo_cambiato"] = True
         segna_foglio(stanza, foglio)
     if messaggio.tutti:
         apri_lavagna_a_tutti(stanza)
-    stanza["foglio"] = messaggio.foglio
-    spedisci_a_tutti(stanza, testo_del_foglio(stanza, messaggio.foglio))
+    stanza["foglio"] = numero
+    spedisci_a_tutti(stanza, testo_del_foglio(stanza, numero))
     cambia(stanza)
 
 
