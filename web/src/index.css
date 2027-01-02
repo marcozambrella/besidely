@@ -42,6 +42,7 @@
   font: 700 1rem/1.5 var(--testi);
   color: var(--inchiostro);
   -webkit-text-size-adjust: 100%;
+  color-scheme: light; /* i fogli scuri lo cambiano in Scuro.css: calendario e menu seguono il sito, non il computer */
 }
 
 /* Il carattere scelto nelle impostazioni. Le scelte di lettura le scrive sulla pagina preferenze.ts */
@@ -231,6 +232,11 @@ img {
 .aiuto {
   font-size: 0.9rem;
   line-height: 1.4;
+}
+/* l'elenco aperto di un menu lo disegna il computer: senza uno sfondo nostro, con il tema scuro è nero su nero */
+:is(option, optgroup) {
+  color: var(--inchiostro);
+  background-color: var(--carta);
 }
 :is(.campo input, .campo select, .campo textarea) {
   width: 100%;
