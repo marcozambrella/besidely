@@ -163,6 +163,7 @@ def nuova_stanza(codice: str, id_creatore: str, scelte: dict, aula: dict, person
         "gioco": modalita.nuovo_gioco(scelte["modalita"]),
         "fine_annunciata": False,
         "foglio": 1,  # il foglio della lavagna che tutti stanno guardando
+        "lavagna_a_tutti": False,  # vedi `apri_lavagna_a_tutti`
         "vuota_da": ora_adesso(),
         "senza_host_da": ora_adesso(),
         # da qui in giù resta solo in memoria: vedi SOLO_IN_MEMORIA
@@ -264,6 +265,13 @@ def permessi_di(stanza: dict, persona: dict) -> list[str]:
     if schermo_di(stanza) == persona["id"]:
         permessi.append("scrivi_su_schermo")  # sul proprio schermo si scrive sempre
     return permessi
+
+
+def permessi_iniziali(stanza: dict) -> list[str]:
+    """Quelli di chi entra adesso: niente, oppure la penna se la lavagna è già aperta a tutti."""
+    if stanza["lavagna_a_tutti"]:
+        return ["lavagna"]
+    return []
 
 
 def schermo_di(stanza: dict) -> str | None:
@@ -523,6 +531,7 @@ def fai_entrare(stanza: dict, utente: dict) -> Posta:
     persona = stanza["persone"].get(id_utente)
     if persona is None:
         persona = nuova_persona(utente)
+        persona["permessi_dati"] = permessi_iniziali(stanza)
         if id_utente == stanza["host"]:
             persona["ruolo"] = "teacher"  # quello che resterà se passa ad altri il ruolo di host
         stanza["persone"][id_utente] = persona
@@ -784,7 +793,7 @@ def su_ruolo(stanza: dict, persona: dict, messaggio: MessaggioRuolo) -> None:
     else:
         altra["ruolo"] = messaggio.ruolo
         # il ruolo decide da capo cosa può fare: i permessi dati prima non valgono più
-        altra["permessi_dati"] = []
+        altra["permessi_dati"] = permessi_iniziali(stanza)
     cambia(stanza)
 
 
@@ -979,6 +988,7 @@ Punto = Annotated[list[Frazione], Field(min_length=2, max_length=3)]
 class MessaggioFoglio(BaseModel):
     foglio: int = Field(ge=1)
     sfondo: str | None = Field(default=None, max_length=MASSIMO_SFONDO)
+    tutti: bool = False  # da adesso ci scrivono tutti
 
 
 class MessaggioTratto(BaseModel):
@@ -1019,9 +1029,25 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
         foglio["sfondo"] = messaggio.sfondo
         foglio["sfondo_cambiato"] = True
         segna_foglio(stanza, foglio)
+    if messaggio.tutti:
+        apri_lavagna_a_tutti(stanza)
     stanza["foglio"] = messaggio.foglio
     spedisci_a_tutti(stanza, testo_del_foglio(stanza, messaggio.foglio))
     cambia(stanza)
+
+
+def apri_lavagna_a_tutti(stanza: dict) -> None:
+    """Dà la penna a chi c'è e, da adesso, a chi entra.
+
+    Se la lavagna era già aperta non cambia niente: chi si è visto togliere la penna non la riprende a ogni pagina.
+    """
+    if stanza["lavagna_a_tutti"]:
+        return
+    stanza["lavagna_a_tutti"] = True
+    for persona in stanza["persone"].values():
+        togli_richiesta(stanza, persona["id"], "lavagna")
+        if "lavagna" not in persona["permessi_dati"]:
+            persona["permessi_dati"].append("lavagna")
 
 
 def testo_del_foglio(stanza: dict, numero: int) -> str:
@@ -1420,6 +1446,8 @@ def ricostruisci_stanza(codice: str, stato: str, righe_fogli: list[dict]) -> dic
             progressi.assenti.add((codice, persona["id"]))
         if persona["mostra"] is not None and persona["mostra"]["cosa"] in ["foto", "schermo"]:
             persona["mostra"] = None  # le foto non si salvano mai, lo schermo va annunciato di nuovo
+    if "lavagna_a_tutti" not in stanza:
+        stanza["lavagna_a_tutti"] = False  # salvata prima che ci fosse
     stanza["supplente"] = None
     stanza["senza_host_da"] = ora_adesso()
     stanza["vuota_da"] = ora_adesso()
