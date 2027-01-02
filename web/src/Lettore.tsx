@@ -78,7 +78,7 @@ type DatiLettore = {
   meta: Meta | null
   torna: string // dove porta la freccia
   suChiudi: () => void
-  suLavagna?: AllaLavagna // solo dentro la stanza, per chi può voltare pagina sulla lavagna
+  suLavagna?: AllaLavagna // solo dentro la stanza
   attrezzi?: ReactNode // in fondo alla barra
   children?: ReactNode // accanto alle pagine
 }

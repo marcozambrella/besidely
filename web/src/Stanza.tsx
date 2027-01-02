@@ -559,7 +559,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
     suUscita({ esito, luogo: stato.luogo, idAula: stato.id_aula, persone: [...stato.persone, ...usciti] })
   }
 
-  /** La pagina di un PDF va su un foglio nuovo della lavagna, e da lì ci scrivono tutti. */
+  /** La pagina di un PDF va su un foglio nuovo della lavagna, e da lì ci scrivono tutti. Può farlo chiunque. */
   async function mettiSullaLavagna(disegna: () => Promise<HTMLCanvasElement>) {
     if (stato!.fogli >= MASSIMO_FOGLI) {
       setProblema('The board is full: it holds ' + MASSIMO_FOGLI + ' pages at most.')
@@ -684,7 +684,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
                   <NoteStanza
                     idAula={stato.id_aula}
                     conPannello={pannello !== null}
-                    suLavagna={puoVoltare(stato, ioPersona) ? mettiSullaLavagna : undefined}
+                    suLavagna={mettiSullaLavagna}
                   />
                 </Suspense>
               </Riparo>

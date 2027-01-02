@@ -2941,17 +2941,30 @@ def test_senza_tutti_la_penna_resta_a_chi_ce_l_ha():
     assert scheda(codice, dora)["permessi"] == []
 
 
-def test_chi_puo_aprire_la_lavagna_a_tutti(monkeypatch):
-    """Gli stessi che possono voltare pagina: host, teacher e chi spiega in Teach It."""
+def test_la_pagina_di_un_pdf_la_mette_chiunque(monkeypatch):
+    """Solo su un foglio nuovo: voltare pagina e toccare quelli che ci sono resta a chi guida."""
     monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
     codice, ana, ben, cleo = in_tre()
-    assert ben.rifiutato("foglio", foglio=2, sfondo=PNG, tutti=True) == "permesso_negato"
-    assert stato_di(codice)["fogli"] == 1
-    assert scheda(codice, cleo)["permessi"] == []
-    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")
     ben.fa("foglio", foglio=2, sfondo=PNG, tutti=True)
+    assert stato_di(codice)["foglio"] == 2
+    assert cleo.ricevuto("foglio")["sfondo"] == PNG
+    assert scheda(codice, ben)["permessi"] == ["lavagna"]
     assert scheda(codice, cleo)["permessi"] == ["lavagna"]
 
+    assert ben.rifiutato("foglio", foglio=1) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=2, sfondo=PNG, tutti=True) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=2, sfondo=None) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=3) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=3, tutti=True) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=3, sfondo=PNG) == "permesso_negato"
+    assert ben.rifiutato("foglio", foglio=4, sfondo=PNG, tutti=True) == "mossa_non_valida"
+    monkeypatch.setattr(stanze, "MASSIMO_FOGLI", 2)
+    assert ben.rifiutato("foglio", foglio=3, sfondo=PNG, tutti=True) == "lavagna_piena"
+    assert stato_di(codice)["fogli"] == 2
+
+
+def test_la_lavagna_a_tutti_in_teach_it(monkeypatch):
+    monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
     codice, ana, ben, cleo = in_tre("teach_it")
     ana.fa("timer", azione="avvia")
     ana.fa("timer", azione="salta")
@@ -2980,6 +2993,25 @@ def test_la_penna_tolta_non_torna_con_la_pagina_dopo(monkeypatch):
     assert scheda(codice, cleo)["permessi"] == ["lavagna"]
 
 
+def test_chi_e_senza_penna_non_mette_pagine(monkeypatch):
+    monkeypatch.setitem(stanze.PAUSE, "foglio", 0)
+    codice, ana, ben, cleo = in_tre()
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="lavagna", concesso=True)
+    ana.fa("togli_permesso", id_utente=ben.id, cosa="lavagna")  # prima che la lavagna sia di tutti
+    assert ben.rifiutato("foglio", foglio=2, sfondo=PNG, tutti=True) == "permesso_negato"
+    cleo.fa("foglio", foglio=2, sfondo=PNG, tutti=True)
+    assert scheda(codice, ben)["permessi"] == []
+    assert ben.rifiutato("foglio", foglio=3, sfondo=PNG, tutti=True) == "permesso_negato"
+
+    ben.fa("chiedi_permesso", cosa="lavagna")
+    ana.fa("rispondi_permesso", id_utente=ben.id, cosa="lavagna", concesso=True)
+    ben.fa("foglio", foglio=3, sfondo=PNG, tutti=True)
+    ana.fa("togli_permesso", id_utente=ben.id, cosa="lavagna")
+    assert ben.rifiutato("foglio", foglio=4, sfondo=PNG, tutti=True) == "permesso_negato"
+    ana.fa("ruolo", id_utente=ben.id, ruolo="teacher")  # il ruolo decide da capo
+    ben.fa("foglio", foglio=4, sfondo=PNG, tutti=True)
+
+
 def test_la_lavagna_aperta_a_tutti_dopo_un_riavvio():
     codice, ana, ben, cleo = in_tre()
     ana.fa("foglio", foglio=2, sfondo=PNG, tutti=True)
@@ -2998,6 +3030,8 @@ def test_una_stanza_salvata_prima_della_penna_a_tutti():
     with Database() as db:
         stato = json.loads(db.leggi_uno("SELECT stato FROM stanze WHERE codice = ?", (codice,))["stato"])
         del stato["lavagna_a_tutti"]
+        for persona in stato["persone"].values():
+            del persona["penna_tolta"]
         db.esegui("UPDATE stanze SET stato = ? WHERE codice = ?", (json.dumps(stato), codice))
     assert ana.entra(codice)["tipo"] == "benvenuto"
     ben.entra(codice)

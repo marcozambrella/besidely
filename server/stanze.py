@@ -219,6 +219,7 @@ def nuova_persona(utente: dict) -> dict:
         "avatar": avatar_di(utente),
         "ruolo": "student",
         "permessi_dati": [],
+        "penna_tolta": False,  # gliel'hanno tolta: non la riprende con la lavagna aperta a tutti
         "mostra": None,
         "caduta_alle": None,
         "presenza": nuova_presenza(),
@@ -794,6 +795,7 @@ def su_ruolo(stanza: dict, persona: dict, messaggio: MessaggioRuolo) -> None:
         altra["ruolo"] = messaggio.ruolo
         # il ruolo decide da capo cosa può fare: i permessi dati prima non valgono più
         altra["permessi_dati"] = permessi_iniziali(stanza)
+        altra["penna_tolta"] = False
     cambia(stanza)
 
 
@@ -841,6 +843,8 @@ def su_rispondi_permesso(stanza: dict, persona: dict, messaggio: MessaggioRispon
     togli_richiesta(stanza, altra["id"], messaggio.cosa)
     if messaggio.concesso and messaggio.cosa not in altra["permessi_dati"]:
         altra["permessi_dati"].append(messaggio.cosa)
+    if messaggio.concesso and messaggio.cosa == "lavagna":
+        altra["penna_tolta"] = False
     cambia(stanza)
 
 
@@ -850,6 +854,8 @@ def su_togli_permesso(stanza: dict, persona: dict, messaggio: MessaggioTogliPerm
     togli_richiesta(stanza, altra["id"], messaggio.cosa)
     if messaggio.cosa in altra["permessi_dati"]:
         altra["permessi_dati"].remove(messaggio.cosa)
+        if messaggio.cosa == "lavagna":
+            altra["penna_tolta"] = True
     cambia(stanza)
 
 
@@ -1010,8 +1016,15 @@ class MessaggioPulisci(BaseModel):
 
 
 def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
-    """Cambia pagina o sfondo per tutti. Il numero dopo l'ultimo crea un foglio nuovo."""
-    if modalita.chi_spiega(stanza) != persona["id"]:
+    """Cambia pagina o sfondo per tutti. Il numero dopo l'ultimo crea un foglio nuovo.
+
+    La pagina di un PDF su un foglio nuovo la mette chiunque, il resto lo fa solo chi guida.
+    """
+    foglio_nuovo = messaggio.foglio > len(stanza["fogli"])
+    if foglio_nuovo and messaggio.tutti and messaggio.sfondo is not None:
+        if persona["penna_tolta"] and "lavagna" not in permessi_di(stanza, persona):
+            raise Rifiuto("permesso_negato", "The host turned off your pen, so you can't add pages.")
+    elif modalita.chi_spiega(stanza) != persona["id"]:
         pretendi_guida(stanza, persona)
     if messaggio.foglio > MASSIMO_FOGLI:
         raise Rifiuto("lavagna_piena", "This board has no room for more pages.")
@@ -1022,7 +1035,7 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
     if messaggio.sfondo is not None:
         controlla_immagine(messaggio.sfondo)
 
-    if messaggio.foglio > len(stanza["fogli"]):
+    if foglio_nuovo:
         stanza["fogli"].append(nuovo_foglio())
     if sfondo_indicato:
         foglio = stanza["fogli"][messaggio.foglio - 1]
@@ -1039,12 +1052,14 @@ def su_foglio(stanza: dict, persona: dict, messaggio: MessaggioFoglio) -> None:
 def apri_lavagna_a_tutti(stanza: dict) -> None:
     """Dà la penna a chi c'è e, da adesso, a chi entra.
 
-    Se la lavagna era già aperta non cambia niente: chi si è visto togliere la penna non la riprende a ogni pagina.
+    Chi se l'è vista togliere resta senza, finché non gliela ridanno.
     """
     if stanza["lavagna_a_tutti"]:
         return
     stanza["lavagna_a_tutti"] = True
     for persona in stanza["persone"].values():
+        if persona["penna_tolta"]:
+            continue
         togli_richiesta(stanza, persona["id"], "lavagna")
         if "lavagna" not in persona["permessi_dati"]:
             persona["permessi_dati"].append("lavagna")
@@ -1446,6 +1461,8 @@ def ricostruisci_stanza(codice: str, stato: str, righe_fogli: list[dict]) -> dic
             progressi.assenti.add((codice, persona["id"]))
         if persona["mostra"] is not None and persona["mostra"]["cosa"] in ["foto", "schermo"]:
             persona["mostra"] = None  # le foto non si salvano mai, lo schermo va annunciato di nuovo
+        if "penna_tolta" not in persona:
+            persona["penna_tolta"] = False  # salvata prima che ci fosse
     if "lavagna_a_tutti" not in stanza:
         stanza["lavagna_a_tutti"] = False  # salvata prima che ci fosse
     stanza["supplente"] = None

@@ -11,7 +11,7 @@ import { messaggioDi } from './testi.ts'
 interface ProprietaNote {
   idAula: string | null // cambia se entra qualcuno: il ripiano diventa quello di tutti, il PDF aperto resta aperto
   conPannello: boolean // le persone o la chat sono aperte di lato
-  suLavagna?: AllaLavagna // manca a chi non può voltare pagina sulla lavagna
+  suLavagna: AllaLavagna
 }
 
 export default function NoteStanza({ idAula, conPannello, suLavagna }: ProprietaNote) {
