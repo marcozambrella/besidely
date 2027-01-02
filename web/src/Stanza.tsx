@@ -367,7 +367,7 @@ export function Ingresso(proprieta: { codice: string; suEntra: () => void; suAnn
 
 // ---------- La stanza ----------
 
-type Palco = 'luogo' | 'lavagna' | 'schermo' | 'scopo'
+type Palco = 'luogo' | 'lavagna' | 'schermo'
 type Pannello = 'persone' | 'chat' | 'studio' | 'chiama'
 type Cassetto = 'mostra' | 'reagisci' | 'musica'
 
@@ -415,7 +415,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const piccolo = usePiccolo()
   const [pannello, setPannello] = useState<Pannello | null>(() => pannelloDiPartenza(piccolo, chiama))
   const [cassetto, setCassetto] = useState<Cassetto | null>(null)
-  const [scopo, setScopo] = useState('') // la cosa sola da fare, nella vista per concentrarsi
   const [problema, setProblema] = useState('')
   const [chatLetta, setChatLetta] = useState(0)
   const [esco, setEsco] = useState(false)
@@ -437,7 +436,7 @@ export default function Stanza(proprieta: ProprietaStanza) {
   // Uno schermo condiviso si apre da solo per chi guarda, e quando finisce si torna al luogo
   if (schermoDi !== schermoVisto) {
     setSchermoVisto(schermoDi)
-    if (schermoDi !== null && schermoDi !== io && palco !== 'scopo') {
+    if (schermoDi !== null && schermoDi !== io) {
       apriVista('schermo')
     }
     if (schermoDi === null && palco === 'schermo') {
@@ -482,13 +481,10 @@ export default function Stanza(proprieta: ProprietaStanza) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [collegamento])
 
-  /**
-   * Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro.
-   * Chi si vuole concentrare chiude il pannello sempre.
-   */
+  /** Su uno schermo piccolo lavagna e pannello insieme non ci stanno: aprendo l'una si chiude l'altro. */
   function apriVista(nuova: Palco) {
     setPalco(nuova)
-    if (nuova === 'scopo' || (piccolo && nuova !== 'luogo')) {
+    if (piccolo && nuova !== 'luogo') {
       apriPannello(null)
     }
   }
@@ -588,7 +584,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
   const viste: Voce<Palco>[] = [
     { valore: 'luogo', nome: 'Room' },
     { valore: 'lavagna', nome: 'Board' },
-    { valore: 'scopo', nome: 'Focus' },
   ]
   if (schermoDi !== null) {
     viste.push({ valore: 'schermo', nome: 'Screen' })
@@ -653,7 +648,6 @@ export default function Stanza(proprieta: ProprietaStanza) {
               sid={sid}
             />
           )}
-          {palco === 'scopo' && <UnaCosaSola scopo={scopo} suScopo={setScopo} />}
           {(palco === 'lavagna' || palco === 'schermo') && (
             <Foglio {...comune} suSchermo={palco === 'schermo'} prova={prova} />
           )}
@@ -1343,22 +1337,6 @@ function Targhetta({ nome, dice, children }: { nome: string; dice?: string; chil
         {children}
       </div>
     </div>
-  )
-}
-
-/** La vista per concentrarsi: via le persone, le reazioni e il pannello. Il tempo resta in alto. */
-function UnaCosaSola({ scopo, suScopo }: { scopo: string; suScopo: (scopo: string) => void }) {
-  return (
-    <label className="cartellino stanza-scopo">
-      One thing at a time. What are you working on?
-      <textarea
-        rows={2}
-        value={scopo}
-        maxLength={60}
-        placeholder="Read pages 12 to 20"
-        onChange={(evento) => suScopo(evento.target.value)}
-      />
-    </label>
   )
 }
 

@@ -78,12 +78,11 @@
     .scelta label:not(:has(:checked)),
     .chi-studia label:not(:has(:checked)),
     .da-a input,
-    .stanza-scopo textarea,
     .stanza-chat [role='log'] p
   ) {
   background: #17232a;
 }
-:root[data-tema='scuro'] :is(.campo, .stanza-scopo) ::placeholder {
+:root[data-tema='scuro'] .campo ::placeholder {
   color: #a9b6ba;
 }
 :root[data-tema='scuro'] .stanza-chat [role='log'] p.mia {
